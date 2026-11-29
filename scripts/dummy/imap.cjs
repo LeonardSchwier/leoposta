@@ -343,26 +343,69 @@ function onConn (socket) {
         socket.end()
         break
       case 'STORE': {
-        const [range, flag, ...rest] = cmd.parts.slice(2)
-        const add = (rest[0] || '').toUpperCase() === 'FLAGS'
-        const flags = flag
+        // parts: [tag, STORE, range, '+FLAGS'|'-FLAGS'|..., '(flags)']
+        const range = cmd.parts[2] || '*'
+        const mode = (cmd.parts[3] || '').toUpperCase()
+        const flagsStr = cmd.parts.slice(4).join(' ')
         if (!currentFolder) {
           send(`${cmd.tag} BAD not SELECTed`)
           break
         }
+        const uids = parseRange(range, currentFolder, !!cmd.byUid)
+        const add = mode.startsWith('+')
         for (const mail of currentFolder.mails) {
-          if (add === true) {
-            if (flags.includes('Seen')) mail.seen = true
-            if (flags.includes('Flagged')) mail.flagged = true
-          }
+          if (!uids.includes(mail.uid)) continue
+          if (flagsStr.includes('Seen')) mail.seen = add
+          if (flagsStr.includes('Flagged')) mail.flagged = add
+          if (flagsStr.includes('Deleted')) mail.deleted = add
         }
         currentFolder.unseen = currentFolder.mails.filter(m => !m.seen).length
         send(`${cmd.tag} OK STORE OK`)
         break
       }
+      case 'MOVE':
+      case 'COPY': {
+        const isMove = first === 'MOVE'
+        const dest = dequote(cmd.parts[cmd.parts.length - 1])
+        const range = cmd.parts[2] || '*'
+        if (!currentFolder) {
+          send(`${cmd.tag} BAD not SELECTed`)
+          break
+        }
+        const target = FOLDERS[dest]
+        if (!target) {
+          send(`${cmd.tag} NO unknown mailbox ${dest}`)
+          break
+        }
+        const uids = parseRange(range, currentFolder, !!cmd.byUid)
+        const moving = currentFolder.mails.filter(m => uids.includes(m.uid))
+        for (const m of moving) {
+          if (isMove) {
+            currentFolder.mails = currentFolder.mails.filter(x => x.uid !== m.uid)
+          }
+          target.mails.push({ ...m, uid: target.mails.length ? Math.max(...target.mails.map(x => x.uid)) + 1 : 1 })
+        }
+        currentFolder.exists = currentFolder.mails.length
+        currentFolder.unseen = currentFolder.mails.filter(m => !m.seen).length
+        target.exists = target.mails.length
+        target.unseen = target.mails.filter(m => !m.seen).length
+        send(`${cmd.tag} OK ${first} OK`)
+        break
+      }
+      case 'EXPUNGE': {
+        if (!currentFolder) {
+          send(`${cmd.tag} BAD not SELECTed`)
+          break
+        }
+        currentFolder.mails = currentFolder.mails.filter(m => !m.deleted)
+        currentFolder.exists = currentFolder.mails.length
+        currentFolder.unseen = currentFolder.mails.filter(m => !m.seen).length
+        send(`${cmd.tag} OK EXPUNGE OK`)
+        break
+      }
       case 'UID': {
         const sub = (cmd.parts[2] || '').toUpperCase()
-        if (sub === 'FETCH' || sub === 'SEARCH' || sub === 'STORE') {
+        if (sub === 'FETCH' || sub === 'SEARCH' || sub === 'STORE' || sub === 'MOVE' || sub === 'COPY') {
           // "tag UID FETCH ..." -> "tag FETCH ..." (was re-dispatched as
           // "tag UID <range>", which answered "BAD UID <range> not supported").
           cmd.parts = [

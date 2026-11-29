@@ -36,8 +36,35 @@ async fn main() -> Result<()> {
             let msg = client.fetch_full(&folder, &uid, None).await?;
             println!("{}", serde_json::to_string_pretty(&msg)?);
         }
+        Some("move") => {
+            let folder = args.get(1).cloned().context("folder?")?;
+            let uid = args.get(2).cloned().context("uid?")?;
+            let dest = args.get(3).cloned().context("dest?")?;
+            client.move_messages(&folder, &uid, &dest).await?;
+            println!("moved {uid} from {folder} to {dest}");
+        }
+        Some("flag") => {
+            // flag FOLDER UID [+|-] seen|flagged|deleted
+            let folder = args.get(1).cloned().context("folder?")?;
+            let uid = args.get(2).cloned().context("uid?")?;
+            let sign = args.get(3).cloned().unwrap_or_else(|| "+".into());
+            let name = args.get(4).cloned().context("flag name?")?;
+            let lower = name.to_ascii_lowercase();
+            let flag: &str = match lower.as_str() {
+                "seen" => "\\Seen",
+                "flagged" => "\\Flagged",
+                "deleted" => "\\Deleted",
+                other => other,
+            };
+            if sign == "-" {
+                client.set_flags(&folder, &uid, &[], &[flag]).await?;
+            } else {
+                client.set_flags(&folder, &uid, &[flag], &[]).await?;
+            }
+            println!("{sign}FLAGS ({flag}) on {uid} in {folder}");
+        }
         _ => {
-            eprintln!("usage: leoposta-cli <folders|list [FOLDER] [LIMIT]|show FOLDER UID>");
+            eprintln!("usage: leoposta-cli <folders|list [FOLDER] [LIMIT]|show FOLDER UID|move FOLDER UID DEST|flag FOLDER UID [+|-] seen|flagged|deleted>");
             std::process::exit(2);
         }
     }
