@@ -4,6 +4,7 @@ import {
   fileToAttachment,
   AttachmentTooLargeError,
   MAX_ATTACHMENT_BYTES,
+  attachmentPreviewKind,
 } from '../lib/attachments'
 
 describe('encodeBase64', () => {
@@ -75,5 +76,29 @@ describe('fileToAttachment', () => {
     const att = await fileToAttachment(fake as unknown as File)
     expect(att.filename).toBe('edge.bin')
     expect(att.content).toBe(Buffer.from([0]).toString('base64'))
+  })
+})
+
+describe('attachmentPreviewKind', () => {
+  it('detects PDFs by content type', () => {
+    expect(attachmentPreviewKind({ filename: 'a.bin', contentType: 'application/pdf' })).toBe('pdf')
+  })
+
+  it('detects images by content type prefix', () => {
+    expect(attachmentPreviewKind({ filename: 'x', contentType: 'image/png' })).toBe('image')
+    expect(attachmentPreviewKind({ filename: 'x', contentType: 'image/jpeg; name="x.jpg"' })).toBe('image')
+  })
+
+  it('detects text by content type and by extension fallback', () => {
+    expect(attachmentPreviewKind({ filename: 'x', contentType: 'text/plain' })).toBe('text')
+    expect(attachmentPreviewKind({ filename: 'x', contentType: 'application/json' })).toBe('text')
+    expect(attachmentPreviewKind({ filename: 'notes.md', contentType: '' })).toBe('text')
+    expect(attachmentPreviewKind({ filename: 'data.csv', contentType: 'application/octet-stream' })).toBe('text')
+  })
+
+  it('returns null for binary types without a text extension', () => {
+    expect(attachmentPreviewKind({ filename: 'setup.exe', contentType: 'application/octet-stream' })).toBeNull()
+    expect(attachmentPreviewKind({ filename: 'archive.zip', contentType: 'application/zip' })).toBeNull()
+    expect(attachmentPreviewKind({ filename: '', contentType: '' })).toBeNull()
   })
 })

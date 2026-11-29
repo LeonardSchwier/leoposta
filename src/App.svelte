@@ -11,7 +11,7 @@
   import Outbox from './components/Outbox.svelte'
   import Calendar from './components/Calendar.svelte'
   import Contacts from './components/Contacts.svelte'
-  import { type Folder, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, setUnreadCount, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessage, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
+  import { type Folder, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, setUnreadCount, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessage, extendSelectionTo, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
   import { startReply } from './lib/reply'
   import { startRefresh, stopRefresh } from './refresh'
   import { loadAccounts, rememberActiveAccount } from './lib/accountsBootstrap'
@@ -458,10 +458,12 @@
 
   // `open`: the user clicked the message (vs. moving through the list with
   // the keyboard). A clicked draft opens in Compose.
-  function handleSelectMessage(id: string, open = false) {
+  function handleSelectMessage(id: string, open = false, extend = false) {
     const folder = getState().activeFolder
     if (open && isDraftsFolder(folder)) { void openDraft(id, folder); return }
-    selectMessage(id)
+    // Shift+Arrow: keep the anchor and grow/shrink the multi-selection.
+    if (extend) extendSelectionTo(id)
+    else selectMessage(id)
     // Opening a message marks it read on the server (GET /message/:id), so
     // show it read right away, however it was opened (click, j/k, palette).
     const opened = getState().messages.find((m) => m.id === id)
@@ -504,6 +506,20 @@
   function actOnSelected(action: MessageAction) {
     const id = getState().selectedMessageId
     if (id) act(id, action)
+  }
+  // All messages an action applies to: the multi-selection if any, otherwise
+  // the single open message.
+  function selectedIdsForAction(): string[] {
+    const s = getState()
+    if (s.selectedIds.length > 0) return s.selectedIds
+    return s.selectedMessageId ? [s.selectedMessageId] : []
+  }
+  function actOnAllSelected(action: MessageAction) {
+    for (const id of selectedIdsForAction()) act(id, action)
+  }
+  function moveMessagesTo(ids: string[], target: string) {
+    if (target === getState().activeFolder) return
+    for (const id of ids) act(id, { moveTo: target })
   }
 
   let moveFor = $state<string | null>(null)
@@ -553,6 +569,9 @@
 
     // Compose handles its own Escape (it asks before discarding unsaved text).
     if (isTyping(e)) return
+    // Let browser/OS shortcuts (Ctrl+C copy, Ctrl+V paste, Ctrl+A, ...) pass
+    // through untouched — the single-letter shortcuts below are plain-key only.
+    if (e.ctrlKey || e.metaKey) return
     if (moveFor) return
 
     const s = getState()
@@ -569,14 +588,14 @@
       case 'ArrowDown': {
         e.preventDefault()
         const next = idx < msgs.length - 1 ? idx + 1 : 0
-        handleSelectMessage(msgs[next].id)
+        handleSelectMessage(msgs[next].id, false, e.shiftKey)
         break
       }
       case 'k':
       case 'ArrowUp': {
         e.preventDefault()
         const prev = idx > 0 ? idx - 1 : msgs.length - 1
-        handleSelectMessage(msgs[prev].id)
+        handleSelectMessage(msgs[prev].id, false, e.shiftKey)
         break
       }
       case 'c':
@@ -589,12 +608,12 @@
         break
       case 'a':
         e.preventDefault()
-        actOnSelected('archive')
+        actOnAllSelected('archive')
         break
       case 'd':
       case 'Delete':
         e.preventDefault()
-        actOnSelected('delete')
+        actOnAllSelected('delete')
         break
       case 's':
         e.preventDefault()
@@ -720,6 +739,7 @@
         onNewSubFolder={handleNewSubFolder}
         onRenameFolder={handleRenameFolder}
         onDeleteFolder={handleDeleteFolder}
+        onMoveMessages={(ids, folder) => moveMessagesTo(ids, folder)}
         folders={$store.folders}
         activeView={activeView}
       />
@@ -754,7 +774,9 @@
           onCompose={openCompose}
           onSelectMessage={(id) => handleSelectMessage(id, true)}
           onAction={act}
+          onBulkAction={(action, ids) => ids.forEach((id) => act(id, action))}
           onMoveRequest={requestMove}
+          onMoveSelectedTo={(folder, ids) => moveMessagesTo(ids, folder)}
           onSearch={handleSearch}
           searchQuery={searchQuery}
           hasMore={!searchQuery && $store.messages.length < listTotal}

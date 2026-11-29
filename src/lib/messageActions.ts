@@ -135,8 +135,9 @@ export async function runMessageAction(id: string, action: MessageAction, hooks:
       if (change) updateMessage(id, { flags: before })
       else {
         restoreMessage(msg, index)
-        if (wasSelected && getState().selectedMessageId === null) {
-          // Put the reading pane back on the message the action failed for.
+        if (wasSelected) {
+          // Put the reading pane back on the message the action failed for
+          // (deleteMessage had auto-selected the next one optimistically).
           selectMessage(id)
         }
       }

@@ -3,6 +3,7 @@
   import ContextMenu from './ContextMenu.svelte'
   import AccountSwitcher from './AccountSwitcher.svelte'
   import { specialFolderPath } from '../lib/specialFolders'
+  import { MESSAGE_DND_MIME, decodeDragIds } from '../lib/dragDrop'
   import {
     buildFolderTree,
     loadExpanded,
@@ -20,9 +21,39 @@
     onNewSubFolder,
     onRenameFolder,
     onDeleteFolder,
+    onMoveMessages = undefined as undefined | ((ids: string[], folderId: string) => void),
     folders: apiFolders = [],
     activeView: activeViewProp = ''
   } = $props()
+
+  // Drag & drop of message rows from the list onto a folder moves them there.
+  let dropTargetId = $state<string | null>(null)
+
+  function acceptsMessageDrag(e: DragEvent): boolean {
+    const types = e.dataTransfer?.types
+    return !!types && (types.includes(MESSAGE_DND_MIME) || types.includes('text/plain'))
+  }
+  function handleFolderDragOver(e: DragEvent, folderId: string) {
+    if (!acceptsMessageDrag(e)) return
+    if (folderId === $store.activeFolder) return // dropping onto the current folder is a no-op
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+    dropTargetId = folderId
+  }
+  function handleFolderDragLeave(e: DragEvent, folderId: string) {
+    const row = e.currentTarget as HTMLElement
+    if (row.contains(e.relatedTarget as Node | null)) return
+    if (dropTargetId === folderId) dropTargetId = null
+  }
+  function handleFolderDrop(e: DragEvent, folderId: string) {
+    e.preventDefault()
+    e.stopPropagation()
+    dropTargetId = null
+    if (!acceptsMessageDrag(e)) return
+    const ids = decodeDragIds((mime) => e.dataTransfer?.getData(mime) ?? '')
+    if (ids && ids.length > 0) onMoveMessages?.(ids, folderId)
+  }
 
   type MenuItem = { label: string; icon?: string; action?: () => void; danger?: boolean; divider?: boolean }
   let menuPos = $state({ x: 0, y: 0 })
@@ -138,7 +169,11 @@
       class="folder-row"
       class:active={activeFolder === node.id}
       class:ancestor-active={!isExpanded && isAncestorOfActive(node)}
+      class:drop-target={!node.folder.noselect && dropTargetId === node.id}
       style:padding-left="{4 + node.depth * 14}px"
+      ondragover={(e) => { if (!node.folder.noselect) handleFolderDragOver(e, node.id) }}
+      ondragleave={(e) => { if (!node.folder.noselect) handleFolderDragLeave(e, node.id) }}
+      ondrop={(e) => { if (!node.folder.noselect) handleFolderDrop(e, node.id) }}
       oncontextmenu={(e) => showMenu(e, folderItems(node.folder))}
       role="presentation"
     >
@@ -206,9 +241,13 @@
 
     <div class="section-label">Mailboxes</div>
     {#each specialFolders as folder (folder.id)}
-      <button 
+      <button
         class="folder-item"
         class:active={activeFolder === folder.id}
+        class:drop-target={dropTargetId === folder.id}
+        ondragover={(e) => handleFolderDragOver(e, folder.id)}
+        ondragleave={(e) => handleFolderDragLeave(e, folder.id)}
+        ondrop={(e) => handleFolderDrop(e, folder.id)}
         onclick={() => onFolderSelect(folder.id)}
       >
         <span class="folder-icon">{folder.icon}</span>
@@ -357,7 +396,14 @@
   .folder-item:hover {
     background: var(--color-hover);
   }
-  
+
+  .folder-item.drop-target,
+  .folder-row.drop-target {
+    background: var(--color-accent-soft);
+    outline: 1px dashed var(--color-accent);
+    outline-offset: -1px;
+  }
+
   .folder-item.active {
     background: var(--color-selected);
     font-weight: 500;
