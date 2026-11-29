@@ -4,6 +4,7 @@
   import { sanitizeHtml, hasRemoteImages } from '../lib/sanitizeHtml'
   import { MailAPI } from '../api'
   import { downloadAttachment } from '../lib/attachmentDownload'
+  import { attachmentPreviewKind } from '../lib/attachments'
   import PgpUnlock from './PgpUnlock.svelte'
   import { linkify } from '../lib/linkify'
 
@@ -98,6 +99,75 @@
       downloadingId = null
     }
   }
+
+  // Inline preview: PDFs in an <iframe>, images in an <img>, text in a <pre>.
+  // Bytes are fetched with the authenticated request helper and shown via a
+  // blob: URL, so the token never appears in a URL. Anything not previewable
+  // falls back to a download.
+  interface PreviewState {
+    att: { id?: string; filename?: string; size?: number; contentType?: string }
+    kind: 'pdf' | 'image' | 'text'
+    url: string
+    text: string | null
+    error: string | null
+  }
+  let preview = $state<PreviewState | null>(null)
+  let previewObjectUrl = $state<string | null>(null)
+
+  async function openAttachment(att: any) {
+    const kind = attachmentPreviewKind(att)
+    if (!kind || !att.id) {
+      await handleDownloadAttachment(att)
+      return
+    }
+    const msg = getCurrentMessage()
+    if (!msg || preview) return
+    attachmentError = null
+    try {
+      const res = await MailAPI.attachment(msg.id, att.id as string, msg.folder || getState().activeFolder)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      if (kind === 'text') {
+        const t = await res.text()
+        preview = { att, kind, url: '', text: t.slice(0, 500_000), error: null }
+      } else {
+        const blob = await res.blob()
+        previewObjectUrl = URL.createObjectURL(blob)
+        preview = { att, kind, url: previewObjectUrl, text: null, error: null }
+      }
+    } catch (e) {
+      attachmentError = { messageId: msg.id, text: e instanceof Error ? e.message : String(e) }
+    }
+  }
+
+  function closePreview() {
+    preview = null
+    if (previewObjectUrl) {
+      URL.revokeObjectURL(previewObjectUrl)
+      previewObjectUrl = null
+    }
+  }
+
+  function attachmentIcon(att: any): string {
+    const kind = attachmentPreviewKind(att)
+    if (kind === 'pdf') return '📕'
+    if (kind === 'image') return '🖼️'
+    if (kind === 'text') return '📃'
+    return '📎'
+  }
+
+  // Close the preview on Escape without also clearing the message selection
+  // (capture phase runs before App's window keydown listener).
+  $effect(() => {
+    if (!preview) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        closePreview()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  })
 
   function formatSize(bytes: number) {
     if (typeof bytes !== 'number' || !isFinite(bytes)) return ''
@@ -239,19 +309,32 @@
           <h3>📎 {files.length} Attachment{files.length !== 1 ? 's' : ''}</h3>
           <div class="attachment-list">
             {#each files as att, i (i)}
-              <button
-                class="attachment-item"
-                disabled={!att.id || downloadingId !== null}
-                title={att.id ? undefined : 'Download is not available for this attachment yet'}
-                onclick={() => handleDownloadAttachment(att)}
-              >
-                <span class="att-icon">📄</span>
-                <div class="att-info">
-                  <span class="att-name">{att.filename}</span>
-                  <span class="att-size">{formatSize(att.size)}</span>
-                </div>
-                <span class="att-download">⬇</span>
-              </button>
+              <div class="attachment-item">
+                <button
+                  class="att-main"
+                  disabled={!att.id || downloadingId !== null}
+                  title={att.id
+                    ? (attachmentPreviewKind(att) ? `Preview ${att.filename}` : `Download ${att.filename}`)
+                    : 'Download is not available for this attachment yet'}
+                  onclick={() => void openAttachment(att)}
+                >
+                  <span class="att-icon">{attachmentIcon(att)}</span>
+                  <div class="att-info">
+                    <span class="att-name">{att.filename}</span>
+                    <span class="att-size">{formatSize(att.size)}</span>
+                  </div>
+                  {#if att.id && attachmentPreviewKind(att)}
+                    <span class="att-preview-hint">👁</span>
+                  {/if}
+                </button>
+                <button
+                  class="att-download"
+                  disabled={!att.id || downloadingId !== null}
+                  title={`Download ${att.filename}`}
+                  aria-label={`Download ${att.filename}`}
+                  onclick={() => void handleDownloadAttachment(att)}
+                >⬇</button>
+              </div>
             {/each}
           </div>
           {#if attachmentError && attachmentError.messageId === msg.id}
@@ -270,6 +353,35 @@
   <div class="no-message">
     <div class="empty-icon">📧</div>
     <p>Select a message to view</p>
+  </div>
+{/if}
+
+{#if preview}
+  <div class="preview-backdrop" onclick={closePreview} role="dialog" aria-modal="true" aria-label={`Preview ${preview.att.filename}`}>
+    <div class="preview-modal" onclick={(e) => e.stopPropagation()}>
+      <div class="preview-header">
+        <span class="att-icon">{attachmentIcon(preview.att)}</span>
+        <span class="preview-title">{preview.att.filename}</span>
+        <span class="preview-size">{formatSize(preview.att.size || 0)}</span>
+        <button class="preview-btn" onclick={() => preview && void handleDownloadAttachment(preview.att)} title="Download" aria-label="Download">⬇ Download</button>
+        <button class="preview-btn" onclick={closePreview} title="Close (Esc)" aria-label="Close preview">✕</button>
+      </div>
+      <div class="preview-body">
+        {#if preview.error}
+          <p class="preview-note">Preview failed: {preview.error}</p>
+        {:else if preview.kind === 'pdf'}
+          <iframe src={preview.url} title={preview.att.filename} class="preview-frame"></iframe>
+        {:else if preview.kind === 'image'}
+          <img src={preview.url} alt={preview.att.filename} class="preview-image" />
+        {:else if preview.kind === 'text'}
+          {#if preview.text === null}
+            <p class="preview-note">Loading…</p>
+          {:else}
+            <pre class="preview-text">{preview.text}</pre>
+          {/if}
+        {/if}
+      </div>
+    </div>
   </div>
 {/if}
 
@@ -341,16 +453,30 @@
   .attachments { padding: 16px 24px; border-top: 1px solid var(--color-border); background: var(--color-bg); }
   .attachments h3 { font-size: 13px; font-weight: 600; color: var(--color-text-secondary); margin-bottom: 12px; }
   .attachment-list { display: flex; flex-direction: column; gap: 8px; }
-  .attachment-item { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sm); cursor: pointer; transition: all var(--transition); text-align: left; }
+  .attachment-item { display: flex; align-items: stretch; gap: 4px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sm); transition: all var(--transition); }
   .attachment-item:hover { border-color: var(--color-accent); background: var(--color-hover); }
-  .attachment-item:disabled { opacity: 0.6; cursor: not-allowed; }
-  .attachment-item:disabled:hover { border-color: var(--color-border); background: var(--color-surface); }
+  .att-main { flex: 1; display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: transparent; border: none; cursor: pointer; text-align: left; min-width: 0; color: var(--color-text); }
+  .att-main:disabled { opacity: 0.6; cursor: not-allowed; }
+  .att-preview-hint { font-size: 14px; color: var(--color-text-secondary); flex-shrink: 0; }
   .att-error { margin-top: 10px; font-size: 13px; color: var(--color-danger); }
   .att-icon { font-size: 20px; }
-  .att-info { display: flex; flex-direction: column; min-width: 0; }
+  .att-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
   .att-name { font-size: 13px; font-weight: 500; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .att-size { font-size: 12px; color: var(--color-text-secondary); }
-  .att-download { font-size: 16px; color: var(--color-accent); flex-shrink: 0; }
+  .att-download { background: transparent; border: none; cursor: pointer; font-size: 16px; color: var(--color-accent); flex-shrink: 0; padding: 0 12px; }
+  .att-download:disabled { opacity: 0.6; cursor: not-allowed; }
+  .preview-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 32px; }
+  .preview-modal { background: var(--color-bg); border: 1px solid var(--color-border); border-radius: 12px; width: min(960px, 94vw); height: min(82vh, 900px); display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); }
+  .preview-header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--color-border); }
+  .preview-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .preview-size { color: var(--color-text-secondary); font-size: 12px; }
+  .preview-btn { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 6px; padding: 5px 10px; font-size: 13px; cursor: pointer; color: var(--color-text); }
+  .preview-btn:hover { background: var(--color-hover); }
+  .preview-body { flex: 1; overflow: auto; background: var(--color-bg-secondary); display: flex; }
+  .preview-frame { flex: 1; width: 100%; height: 100%; border: none; background: #fff; }
+  .preview-image { margin: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
+  .preview-text { margin: 0; padding: 16px; font-family: ui-monospace, monospace; font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; flex: 1; color: var(--color-text); }
+  .preview-note { margin: auto; padding: 16px; color: var(--color-text-secondary); font-size: 13px; }
   .no-message { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--color-text-secondary); }
   .empty-icon { font-size: 48px; }
   @media (max-width: 768px) {

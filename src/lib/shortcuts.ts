@@ -5,7 +5,7 @@
  *    (search box, palette input, Compose) '?' is just a character.
  */
 export const KEYBOARD_HELP =
-  'Ctrl+K palette · ? this help · n new · Ctrl+Enter send · r reply · a archive · d delete · s star · u read/unread · v move · / search · Esc close'
+  'Ctrl+K palette · ? this help · n new · j/k or ↑/↓ navigate (Shift = multi-select) · Ctrl+Enter send · r reply · a archive · d delete · s star · u read/unread · v move · / search · Esc close'
 
 export type GlobalShortcut = 'palette' | 'help' | null
 

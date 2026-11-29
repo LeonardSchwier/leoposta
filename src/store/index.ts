@@ -107,6 +107,8 @@ export interface State {
   searchQuery: string
   messages: MailMessage[]
   selectedMessageId: string | null
+  selectedIds: string[]
+  selectionAnchorId: string | null
   unreadCount: number
   isComposing: boolean
   composeTo: string[]
@@ -133,6 +135,8 @@ const initialState: State = {
   searchQuery: '',
   messages: [],
   selectedMessageId: null,
+  selectedIds: [],
+  selectionAnchorId: null,
   unreadCount: 0,
   isComposing: false,
   composeTo: [],
@@ -217,10 +221,25 @@ export function adjustUnseen(folderId: string, delta: number) {
   }))
 }
 export function setActiveFolder(folder: string) {
-  store.update(s => ({ ...s, activeFolder: folder, messages: [], selectedMessageId: null }))
+  store.update(s => ({ ...s, activeFolder: folder, messages: [], selectedMessageId: null, selectedIds: [], selectionAnchorId: null }))
 }
 export function selectMessage(id: string | null) {
-  store.update(s => ({ ...s, selectedMessageId: id }))
+  store.update(s => ({ ...s, selectedMessageId: id, selectedIds: id ? [id] : [], selectionAnchorId: id }))
+}
+// Shift+Arrow: move the active message to `id` and select the whole range
+// between the anchor (where the selection started) and `id`.
+export function extendSelectionTo(id: string) {
+  store.update(s => {
+    const anchor = s.selectionAnchorId ?? s.selectedMessageId
+    const ids = s.messages.map(m => m.id)
+    const a = anchor ? ids.indexOf(anchor) : -1
+    const b = ids.indexOf(id)
+    if (a === -1 || b === -1) {
+      return { ...s, selectedMessageId: id, selectedIds: [id], selectionAnchorId: anchor ?? id }
+    }
+    const [lo, hi] = a <= b ? [a, b] : [b, a]
+    return { ...s, selectedMessageId: id, selectedIds: ids.slice(lo, hi + 1) }
+  })
 }
 export function setMessages(messages: MailMessage[]) {
   store.update(s => ({ ...s, messages }))
@@ -234,12 +253,27 @@ export function updateMessage(id: string, updates: Partial<MailMessage>) {
     messages: s.messages.map(m => m.id === id ? { ...m, ...updates } : m)
   }))
 }
+export function deleteMessages(ids: string[]) {
+  store.update(s => {
+    const remove = new Set(ids)
+    if (![...remove].some(id => s.messages.some(m => m.id === id))) return s
+    const activeIdx = s.messages.findIndex(m => m.id === s.selectedMessageId)
+    const messages = s.messages.filter(m => !remove.has(m.id))
+    let selectedMessageId = s.selectedMessageId
+    let selectedIds = s.selectedIds.filter(id => !remove.has(id))
+    // If the active message was deleted, move the selection to the message
+    // that takes its place (the next one; the new last one if it was last),
+    // so keyboard delete/archive can walk through the whole list.
+    if (selectedMessageId && remove.has(selectedMessageId)) {
+      const next = messages[activeIdx] ?? messages[messages.length - 1] ?? null
+      selectedMessageId = next ? next.id : null
+      selectedIds = next ? [next.id] : []
+    }
+    return { ...s, messages, selectedMessageId, selectedIds }
+  })
+}
 export function deleteMessage(id: string) {
-  store.update(s => ({
-    ...s,
-    messages: s.messages.filter(m => m.id !== id),
-    selectedMessageId: s.selectedMessageId === id ? null : s.selectedMessageId
-  }))
+  deleteMessages([id])
 }
 export function setComposing(composing: boolean) {
   store.update(s => ({ ...s, isComposing: composing }))

@@ -57,3 +57,22 @@ export class AttachmentTooLargeError extends Error {
     this.name = 'AttachmentTooLargeError'
   }
 }
+
+export type AttachmentPreviewKind = 'pdf' | 'image' | 'text' | null
+
+const TEXT_EXTENSIONS = ['txt', 'md', 'csv', 'log', 'json', 'xml', 'yaml', 'yml', 'js', 'ts', 'html', 'css', 'svg']
+
+/**
+ * What kind of inline preview a received attachment can get in the message
+ * view: PDFs render in an <iframe>, images in an <img>, text is fetched and
+ * shown in a <pre>. Everything else is download-only.
+ */
+export function attachmentPreviewKind(att: { filename?: string, contentType?: string }): AttachmentPreviewKind {
+  const type = (att.contentType || '').toLowerCase().split(';')[0].trim()
+  if (type === 'application/pdf') return 'pdf'
+  if (type.startsWith('image/')) return 'image'
+  if (type.startsWith('text/') || type === 'application/json' || type === 'application/xml' || type === 'application/javascript') return 'text'
+  const ext = (att.filename || '').split('.').pop()?.toLowerCase() || ''
+  if (TEXT_EXTENSIONS.includes(ext)) return 'text'
+  return null
+}

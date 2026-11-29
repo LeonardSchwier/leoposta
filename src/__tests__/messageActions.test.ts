@@ -80,11 +80,13 @@ describe('runMessageAction', () => {
     expect(calls[2].body).toEqual({ from: 'INBOX', to: 'INBOX.Projects.2026' })
   })
 
-  it('delete on the open message closes the reading pane and says where it went', async () => {
+  it('delete on the open message selects the next one and says where it went', async () => {
     const h = hooks()
     await runMessageAction('1', 'delete', h)
     expect(calls[0].method).toBe('DELETE')
-    expect(getState().selectedMessageId).toBeNull()
+    // Auto-select-next: the reading pane moves to the message that took the
+    // deleted row's place, so Entf can walk the whole list.
+    expect(getState().selectedMessageId).toBe('2')
     expect(h.notify).toHaveBeenCalledWith('Moved to Trash')
   })
 

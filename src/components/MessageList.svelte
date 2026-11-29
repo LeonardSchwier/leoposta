@@ -1,20 +1,24 @@
 <script lang="ts">
-  import { store, selectMessage, updateMessage } from '../store'
+  import { store, getState, selectMessage, updateMessage } from '../store'
   import { stripTags } from '../lib/stripTags'
   import { startReply } from '../lib/reply'
   import ContextMenu from './ContextMenu.svelte'
   import { computeVirtualRange } from '../lib/virtualList'
   import { hasFlag, isSpecialFolder, type MessageAction } from '../lib/messageActions'
   import { formatListDate } from '../lib/listDate'
+  import { MESSAGE_DND_MIME, messageDragIds, encodeDragIds } from '../lib/dragDrop'
 
   // onAction(id, action) / onMoveRequest(id): every row action names its own
   // message, so starring or right-clicking a row that is not the open one acts
-  // on that row (lib/messageActions.ts).
-  let { onCompose, onSelectMessage, onAction, onMoveRequest, onSearch, onLoadMore, hasMore = false, loadingMore = false, searchQuery = '', isLoading = false, error = null }: {
+  // on that row (lib/messageActions.ts). onBulkAction(action, ids) /
+  // onMoveSelectedTo(folder, ids) cover a multi-selection (Shift+Arrow).
+  let { onCompose, onSelectMessage, onAction, onBulkAction, onMoveRequest, onMoveSelectedTo, onSearch, onLoadMore, hasMore = false, loadingMore = false, searchQuery = '', isLoading = false, error = null }: {
     onCompose?: () => void
     onSelectMessage?: (id: string) => void
     onAction?: (id: string, action: MessageAction) => void
+    onBulkAction?: (action: MessageAction, ids: string[]) => void
     onMoveRequest?: (id: string) => void
+    onMoveSelectedTo?: (folderId: string, ids: string[]) => void
     onSearch?: (q: string) => void
     onLoadMore?: () => void
     hasMore?: boolean
@@ -54,13 +58,27 @@
   function showMenu(e: MouseEvent, message: any) {
     e.preventDefault()
     e.stopPropagation()
+    // Right-click outside the current multi-selection collapses to that row,
+    // so the menu actions apply to what the user actually clicked.
+    if (!getState().selectedIds.includes(message.id)) selectMessage(message.id)
     menuPos = { x: e.clientX, y: e.clientY }
     menuFor = message
   }
   function closeMenu() { menuFor = null }
 
+  // The messages a context-menu action applies to: the whole multi-selection
+  // when the right-clicked row is part of it, otherwise just that row.
+  function targetsFor(message: any): string[] {
+    const sel = getState().selectedIds
+    if (sel.length > 1 && sel.includes(message.id)) return sel
+    return [message.id]
+  }
+
   function menuItems(message: any): MenuItem[] {
     const id = message.id
+    const targets = targetsFor(message)
+    const n = targets.length > 1 ? ` (${targets.length})` : ''
+    const bulk = (action: MessageAction) => () => onBulkAction?.(action, targets)
     const folders = $store.folders
     const folder = $store.activeFolder
     const inJunk = isSpecialFolder(folders, folder, '\\Junk', 'Junk')
@@ -80,13 +98,33 @@
       { divider: true, label: '', action: undefined },
       { label: 'Move to…', icon: '📁', action: () => onMoveRequest?.(id) },
     ]
-    if (!inArchive) items.push({ label: 'Archive', icon: '📦', action: () => onAction?.(id, 'archive') })
+    if (targets.length > 1) {
+      // Bulk move: one item per target folder, acting on the whole selection.
+      for (const f of folders) {
+        if (f.id === folder) continue
+        items.push({ label: `Move${n} to ${f.name || f.id}`, icon: '📁', action: () => onMoveSelectedTo?.(f.id, targets) })
+      }
+    }
+    if (!inArchive) items.push({ label: `Archive${n}`, icon: '📦', action: bulk('archive') })
     items.push(inJunk
-      ? { label: 'Not Junk', icon: '📥', action: () => onAction?.(id, 'notJunk') }
-      : { label: 'Mark as Junk', icon: '🚫', action: () => onAction?.(id, 'junk') })
+      ? { label: `Not Junk${n}`, icon: '📥', action: bulk('notJunk') }
+      : { label: `Mark as Junk${n}`, icon: '🚫', action: bulk('junk') })
     items.push({ divider: true, label: '', action: undefined })
-    items.push({ label: inTrash ? 'Delete Permanently' : 'Delete', icon: '✕', danger: true, action: () => onAction?.(id, 'delete') })
+    items.push({ label: (inTrash ? 'Delete Permanently' : 'Delete') + n, icon: '✕', danger: true, action: bulk('delete') })
     return items
+  }
+
+  function handleDragStart(e: DragEvent, message: any) {
+    // Dragging a row outside the current selection collapses to that row,
+    // so the drag carries exactly what is highlighted (like right-click).
+    if (!getState().selectedIds.includes(message.id)) selectMessage(message.id)
+    const ids = messageDragIds(getState().selectedIds, message.id)
+    const payload = encodeDragIds(ids)
+    if (e.dataTransfer) {
+      e.dataTransfer.setData(MESSAGE_DND_MIME, payload)
+      e.dataTransfer.setData('text/plain', payload)
+      e.dataTransfer.effectAllowed = 'move'
+    }
   }
   
   const formatDate = (dateStr: string) => formatListDate(dateStr)
@@ -161,10 +199,13 @@
         <div
           class="message-row"
           class:unread={!isRead(message)}
-          class:selected={$store.selectedMessageId === message.id}
+          class:selected={$store.selectedIds.includes(message.id)}
+          class:active={$store.selectedMessageId === message.id}
           role="option"
-          aria-selected={$store.selectedMessageId === message.id}
+          aria-selected={$store.selectedIds.includes(message.id)}
           tabindex={rowTabIndex(message.id)}
+          draggable="true"
+          ondragstart={(e) => handleDragStart(e, message)}
           onclick={() => handleSelect(message)}
           onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelect(message) } }}
           oncontextmenu={(e) => showMenu(e, message)}
@@ -366,6 +407,9 @@
   
   .message-row.selected {
     background: var(--color-selected);
+  }
+  .message-row.active {
+    box-shadow: inset 3px 0 0 var(--color-accent);
   }
   /* Inset: the list clips overflow, so the global 2px outside ring would be cut off. */
   .message-row:focus-visible {

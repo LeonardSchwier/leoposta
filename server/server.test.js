@@ -236,6 +236,34 @@ test('PGP: unlock rejects a wrong passphrase with 401', () => withPgpAccount(asy
     assert.equal(st.unlocked, false)
 }))
 
+test('PGP: nested (double-encrypted) messages are decrypted recursively', () => withPgpAccount(async () => {
+    const pass = 'nest pass 123'
+    const { privateKey, publicKey } = await openpgp.generateKey({
+      type: 'ecc', curve: 'curve25519Legacy', userIDs: [{ name: 'n', email: PGP_ACCT.email }], passphrase: pass, format: 'armored'
+    })
+    const json = { ...authed, 'x-account': PGP_ACCT.email, 'content-type': 'application/json' }
+    const put = await fetch(`${base}/api/pgp`, { method: 'PUT', headers: json, body: JSON.stringify({ privateAsc: privateKey, passphrase: pass }) })
+    assert.equal(put.status, 200)
+    const pub = await openpgp.readKey({ armoredKey: publicKey })
+
+    // Inner layer: a normal encrypted message.
+    const innerArmored = await openpgp.encrypt({
+      message: await openpgp.createMessage({ text: 'Content-Type: text/plain\r\n\r\ndeep secret body' }),
+      encryptionKeys: pub
+    })
+    // Outer layer: encrypts the inner armored text (double encryption, as
+    // produced by some E2EE forwarders).
+    const outerArmored = await openpgp.encrypt({
+      message: await openpgp.createMessage({ text: innerArmored }),
+      encryptionKeys: pub
+    })
+
+    const r = await processPgp(outerArmored)
+    assert.equal(r.decrypted, true, `expected decrypted=true, got error: ${r.error}`)
+    assert.match(r.text, /deep secret body/)
+    assert.doesNotMatch(r.text, /BEGIN PGP MESSAGE/)
+}))
+
 test('scheduled send with attachments persists the attachments on disk', async () => {
   await fetch(`${base}/api/account`, {
     method: 'POST',

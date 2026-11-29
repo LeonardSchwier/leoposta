@@ -21,6 +21,8 @@ const KEY_TTL_MS = 15 * 60 * 1000
 // A sender can compress a huge plaintext into a tiny encrypted message
 // (622 KB -> 450 MB, ~2 GB RSS per open). No real mail is this large.
 export const MAX_DECRYPTED_BYTES = 32 * 1024 * 1024
+/** How many nested encryption layers processPgp peels off (encrypt-of-encrypt). */
+const MAX_PGP_NESTING = 5
 /** fingerprint -> { key: decrypted PrivateKey, expiresAt } */
 const unlocked = new Map()
 
@@ -456,9 +458,32 @@ export async function processPgp(input, acct) {
     const { key: decryptedKey, locked, own } = await usableOwnKey(acct)
     if (!own) return { encrypted: true, decrypted: false, armored, error: 'pgp_no_key' }
     if (locked) return { encrypted: true, decrypted: false, armored, error: 'pgp_locked' }
-    const msg = await openpgp.readMessage({ armoredMessage: armored })
-    const { data, signatures } = await openpgp.decrypt({ message: msg, decryptionKeys: [decryptedKey], verificationKeys: await verificationKeys(), expectSigned: false, config: { maxDecompressedMessageSize: MAX_DECRYPTED_BYTES } })
-    const plain = typeof data === 'string' ? data : new TextDecoder().decode(data)
+    // Some mailers nest encryption (the plaintext is itself an armored PGP
+    // message), so decrypt layer by layer up to MAX_PGP_NESTING. If an inner
+    // layer fails (e.g. not encrypted to us), keep the last successfully
+    // decrypted plaintext.
+    let current = armored
+    let signatures = null
+    let plain = ''
+    for (let depth = 0; depth <= MAX_PGP_NESTING; depth++) {
+      let data
+      try {
+        const msg = await openpgp.readMessage({ armoredMessage: current })
+        const res = await openpgp.decrypt({ message: msg, decryptionKeys: [decryptedKey], verificationKeys: await verificationKeys(), expectSigned: false, config: { maxDecompressedMessageSize: MAX_DECRYPTED_BYTES } })
+        data = res.data
+        if (depth === 0) signatures = res.signatures
+      } catch (err) {
+        if (depth === 0) throw err
+        break
+      }
+      plain = typeof data === 'string' ? data : new TextDecoder().decode(data)
+      const inner = plain.match(ARMORED_MESSAGE_RE)?.[0]
+      if (inner && depth < MAX_PGP_NESTING) {
+        current = inner
+        continue
+      }
+      break
+    }
     let text = '', html = ''
     const attachments = []
     const parts = []
