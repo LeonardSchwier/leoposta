@@ -126,10 +126,10 @@ function toBuf (s) {
 }
 function q (s) {
   if (s == null) return 'NIL'
-  s = String(s)
-  if (/^[A-Za-z0-9 _+\-:;.()]+$/.test(s)) return `"${s}"`
-  const n = Buffer.byteLength(s, 'utf-8')
-  return `{${n}}\r\n${s}`
+  // Always a quoted string with proper escaping: some strict parsers reject
+  // literals inside ENVELOPE, and a {0} literal is not valid IMAP at all.
+  s = String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  return `"${s}"`
 }
 const nil = 'NIL'
 
@@ -259,7 +259,7 @@ function onConn (socket) {
         currentFolder = f
         send(`* ${f.exists} EXISTS`)
         send(`* 0 RECENT`)
-        send(`* ${f.unseen} UNSEEN`)
+        send(`* OK [UNSEEN ${f.unseen}]`)
         send(`* OK [UIDVALIDITY 1001]`)
         send(`* FLAGS (\\Seen \\Flagged \\Draft \\Answered \\Deleted)`)
         send(`* OK [PERMANENTFLAGS (\\Seen \\Flagged \\Draft \\Answered \\Deleted)]`)
@@ -414,9 +414,8 @@ function onConn (socket) {
       if (attrs.has('FLAGS'))
         seg.push(
           'FLAGS (' +
-          (mail.seen ? '\\Seen ' : '') +
-          (mail.flagged ? '\\Flagged ' : '') +
-          ')'.trimEnd()
+          [mail.seen ? '\\Seen' : '', mail.flagged ? '\\Flagged' : ''].filter(Boolean).join(' ') +
+          ')'
         )
       if (attrs.has('INTERNALDATE') || attrs.has('UID') && !attrs.has('INTERNALDATE')) {
         seg.push(`INTERNALDATE "${internalDate(mail.date)}"`)
@@ -442,8 +441,7 @@ function onConn (socket) {
       ) {
         seg.push(`BODY[${hdrOnly(attrs)}] {${mail.source.length}}\r\n${mail.source}`)
       }
-      seg.push(')')
-      sendRaw(seg.join(' '))
+      sendRaw(seg[0] + seg.slice(1).join(' ') + ')')
       socket.write(toBuf('\r\n'))
     }
     send(`${cmd.tag} OK FETCH OK`)

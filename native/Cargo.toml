@@ -1,0 +1,13 @@
+# Leoposta native (Rust) workspace — WIP, see docs/design/rust-native.md.
+# Nothing here is wired into the shipping JS app yet.
+[workspace]
+members = ["crates/core", "crates/imap", "crates/cli"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+
+[profile.release]
+# The desktop bundle ships this; keep it lean.
+opt-level = 2

@@ -1,0 +1,13 @@
+[package]
+name = "leoposta-cli"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Dev CLI for native leoposta: folders/list/show against a real or dummy IMAP server"
+
+[dependencies]
+leoposta-core = { path = "../core" }
+leoposta-imap = { path = "../imap" }
+tokio = { version = "1", features = ["full"] }
+serde_json = "1"
+anyhow = "1"

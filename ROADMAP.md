@@ -38,6 +38,20 @@ update it as each item lands.
 
 ## Next (P1 — in-flight or near-term)
 
+- [~] **Rust-native implementation (WIP)** — started 2026-11-29, branch
+  `wip/rust-native`, code under `native/`. Goal: replace the Node backend
+  (and eventually the WebView UI) with a native Rust implementation, keeping
+  the JS app working until the Rust side is feature-complete.
+  - Spec: `docs/design/rust-native.md`. Workspace: `native/` (`crates/core`,
+    `crates/imap`, `crates/cli`).
+  - Milestone 1 (this branch): workspace compiles, `leoposta-core` (types,
+    MIME parsing, nested PGP decrypt, HTML sanitize) unit-tested,
+    `leoposta-imap` client + `leoposta-cli` smoke-tested against
+    `scripts/dummy/imap.cjs`.
+  - Later milestones: SMTP (lettre), REST/Tauri command surface, rules engine,
+    offline store (sled/sqlite), native UI (iced/egui), then JS retirement.
+  - Privacy gate: synthetic test data only, no keys/credentials in the repo.
+
 - [x] **Attachments on compose** — done 2026-11-07.
   - `src/lib/attachments.ts`: `encodeBase64` (chunked, browser + Node ≥ 18),
     `fileToAttachment`, `AttachmentTooLargeError` with `MAX_ATTACHMENT_BYTES`
