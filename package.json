@@ -56,6 +56,6 @@
     "mailparser": "^3.9.39",
     "nodemailer": "10.4.0",
     "openpgp": "^6.3.2",
-    "sanitize-html": "2.18.1"
+    "sanitize-html": "2.18.2"
   }
 }
