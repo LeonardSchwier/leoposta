@@ -72,3 +72,36 @@ export async function pgpMimeEncrypted({ from, to, subject, text, attachments = 
     ''
   ].join('\r\n'), 'utf-8')
 }
+
+/** An encrypted file as `gpg -e` (binary) or `gpg -e --armor` (armored) makes
+ * it: `bytes` in a literal packet named `filename`. Returns a Buffer. */
+export async function encryptFile(bytes, publicKey, { armor = false, filename = '', signWith } = {}) {
+  const encryptionKeys = await openpgp.readKey({ armoredKey: publicKey })
+  const message = await openpgp.createMessage({ binary: new Uint8Array(bytes), filename })
+  const signingKeys = signWith ? await openpgp.readPrivateKey({ armoredKey: signWith }) : undefined
+  const out = await openpgp.encrypt({ message, encryptionKeys, signingKeys, format: armor ? 'armored' : 'binary' })
+  return Buffer.from(out)
+}
+
+/** A plain multipart/mixed mail with ordinary attachments
+ * ({ filename, content, contentType }). */
+export async function withAttachments({ from, to, subject, text, attachments = [] }) {
+  return build({ from, to, subject, text, attachments })
+}
+
+/**
+ * A PGP/MIME entity sent as an ordinary `encrypted.asc` attachment of a
+ * multipart/mixed mail, without the application/pgp-encrypted control part
+ * (what a gateway that rewrites multipart/encrypted leaves). `outerText` is
+ * the visible text part next to it.
+ */
+export async function encryptedAscWrapper({ from, to, subject, text, attachments = [], publicKey, outerText = '', signWith }) {
+  const inner = (await build({ text, attachments })).toString('utf-8')
+  const sep = inner.indexOf('\r\n\r\n')
+  const headers = inner.slice(0, sep).split(/\r\n(?![ \t])/).filter(h => /^content-/i.test(h)).join('\r\n')
+  const armored = await encryptText(headers + '\r\n\r\n' + inner.slice(sep + 4), publicKey, { signWith })
+  return build({
+    from, to, subject, text: outerText,
+    attachments: [{ filename: 'encrypted.asc', content: armored, contentType: 'application/octet-stream' }]
+  })
+}

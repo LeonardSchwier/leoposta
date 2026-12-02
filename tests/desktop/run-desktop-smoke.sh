@@ -12,7 +12,8 @@
 #      loopback port, HOST, ALLOWED_ORIGINS, temp LEOPOSTA_DATA_DIR, fresh
 #      LEOPOSTA_TOKEN, cwd server/, LD_LIBRARY_PATH=libs), configure an account
 #      on the stack with one seeded message, and require the smoke to PASS:
-#      app up, folders listed, the message opens in the reading pane
+#      app up, folders listed, the message opens in the reading pane, and its
+#      PDF and PGP-encrypted PDF attachments are drawn in the preview
 #
 #   tests/desktop/run-desktop-smoke.sh
 #   SKIP_BUNDLE=1 ...      reuse an existing src-tauri/resources/backend
@@ -135,9 +136,12 @@ log "without ALLOWED_ORIGINS the app loads (own origin trusted by default)"
 start_backend with-origins
 SUBJECT="Desktop smoke $(date +%s)"
 BODY="Hello from the WebKitGTK smoke test."
-ACCOUNT="$(node tests/desktop/seed-account.mjs "http://127.0.0.1:$PORT" "$TOKEN" "$SUBJECT" "$BODY")"
+ACCOUNT="$(node tests/desktop/seed-account.mjs "http://127.0.0.1:$PORT" "$TOKEN" "$SUBJECT" "$BODY" pdf)"
 log "account: $ACCOUNT"
+# The message carries square.pdf and square.pdf.gpg: WebKitGTK must draw both
+# with PDF.js (no PDF plugin, frame-src 'none'), the second one decrypted.
 "${SMOKE[@]}" "http://127.0.0.1:$PORT/" --token "$TOKEN" \
   --click-text "$SUBJECT" --expect-text "$BODY" \
+  --open-pdf square.pdf --open-pdf square.pdf.gpg \
   --screenshot "$OUT/desktop-webkit.png"
 log "PASS"

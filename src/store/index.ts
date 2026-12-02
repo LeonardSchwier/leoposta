@@ -58,6 +58,9 @@ export interface Attachment {
   contentId?: string
   /** An image embedded in the HTML body; shown there, not as a download. */
   inline?: boolean
+  /** The file is an OpenPGP encrypted message (.asc/.gpg/.pgp); opening it
+   * decrypts it with the account's key. */
+  encrypted?: boolean
 }
 
 export interface MailAccount {
@@ -253,7 +256,11 @@ export function updateMessage(id: string, updates: Partial<MailMessage>) {
     messages: s.messages.map(m => m.id === id ? { ...m, ...updates } : m)
   }))
 }
-export function deleteMessages(ids: string[]) {
+/** Remove messages from the list. When the open message is among them, the
+ * one that takes its place opens (delete/archive walk the list), unless
+ * `selectNext` is false: a message that turned out to be gone on the server
+ * must not open another one (opening marks it read). */
+export function deleteMessages(ids: string[], { selectNext = true }: { selectNext?: boolean } = {}) {
   store.update(s => {
     const remove = new Set(ids)
     if (![...remove].some(id => s.messages.some(m => m.id === id))) return s
@@ -265,7 +272,7 @@ export function deleteMessages(ids: string[]) {
     // that takes its place (the next one; the new last one if it was last),
     // so keyboard delete/archive can walk through the whole list.
     if (selectedMessageId && remove.has(selectedMessageId)) {
-      const next = messages[activeIdx] ?? messages[messages.length - 1] ?? null
+      const next = selectNext ? (messages[activeIdx] ?? messages[messages.length - 1] ?? null) : null
       selectedMessageId = next ? next.id : null
       selectedIds = next ? [next.id] : []
     }

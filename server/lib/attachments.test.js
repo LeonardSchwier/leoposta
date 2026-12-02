@@ -2,10 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import http from 'node:http'
+import * as openpgp from 'openpgp'
 import {
   attachmentAt,
   bodyStructureAttachments,
   contentDispositionHeader,
+  isEncryptedFile,
   listAttachments,
   mergePgpAttachments,
   parseMessageSource,
@@ -285,4 +287,51 @@ test('a well-formed multipart with only a preamble is not rewritten', async () =
   const raw = crlf(['Content-Type: multipart/mixed; boundary="b"', '', 'just a preamble', '--b--', ''])
   const parsed = await parseMessageSource(raw)
   assert.ok(!parsed.text)
+})
+
+// Encrypted files (design: docs/design/pgp-encrypted-attachments.md, case B).
+const pgpFixtures = (async () => {
+  const { privateKey, publicKey } = await openpgp.generateKey({ type: 'ecc', curve: 'curve25519Legacy', userIDs: [{ email: 'erika@example.test' }], format: 'object' })
+  const message = await openpgp.createMessage({ binary: new Uint8Array([37, 80, 68, 70, 45, 1, 2, 3]) })
+  const armored = await openpgp.encrypt({ message, encryptionKeys: publicKey })
+  const binary = Buffer.from(await openpgp.encrypt({ message, encryptionKeys: publicKey, format: 'binary' }))
+  const symmetric = Buffer.from(await openpgp.encrypt({ message, passwords: ['pw'], format: 'binary' }))
+  const signature = await openpgp.sign({ message, signingKeys: privateKey, detached: true })
+  return { armored, binary, symmetric, signature, publicArmored: publicKey.armor() }
+})()
+
+test('isEncryptedFile: an armored PGP MESSAGE is encrypted, whatever its name', async () => {
+  const { armored } = await pgpFixtures
+  assert.equal(isEncryptedFile({ filename: 'encrypted.asc', content: Buffer.from(armored) }), true)
+  assert.equal(isEncryptedFile({ filename: 'notes', content: Buffer.from('\r\n  ' + armored) }), true)
+  assert.equal(isEncryptedFile({ filename: 'x.asc', content: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(armored)]) }), true, 'a UTF-8 BOM is allowed')
+})
+
+test('isEncryptedFile: binary OpenPGP (public-key or password) is encrypted when named .gpg/.pgp/.asc', async () => {
+  const { binary, symmetric } = await pgpFixtures
+  assert.equal(isEncryptedFile({ filename: 'report.pdf.gpg', content: binary }), true)
+  assert.equal(isEncryptedFile({ filename: 'REPORT.PGP', content: binary }), true)
+  assert.equal(isEncryptedFile({ filename: 'x.asc', content: symmetric }), true)
+  assert.equal(isEncryptedFile({ filename: 'report.bin', content: binary }), false, 'binary needs the extension')
+})
+
+test('isEncryptedFile: signatures, keys, the PGP/MIME control part and ordinary files are not encrypted', async () => {
+  const { signature, publicArmored } = await pgpFixtures
+  assert.equal(isEncryptedFile({ filename: 'signature.asc', content: Buffer.from(signature) }), false)
+  assert.equal(isEncryptedFile({ filename: 'key.asc', content: Buffer.from(publicArmored) }), false)
+  assert.equal(isEncryptedFile({ filename: '', content: Buffer.from('Version: 1\r\n') }), false)
+  assert.equal(isEncryptedFile({ filename: 'a.pdf', content: Buffer.from('%PDF-1.4') }), false)
+  assert.equal(isEncryptedFile({ filename: 'a.gpg', content: Buffer.from([0x89, 0x50, 0x4e, 0x47]) }), false, 'a PNG renamed .gpg: first packet is no session key')
+  assert.equal(isEncryptedFile({ filename: 'a.gpg', content: Buffer.alloc(0) }), false)
+  assert.equal(isEncryptedFile({ filename: 'a.gpg' }), false)
+})
+
+test('listAttachments marks encrypted files, and only those', async () => {
+  const { armored } = await pgpFixtures
+  const list = listAttachments([
+    { filename: 'secret.txt.asc', contentType: 'application/pgp-encrypted', content: Buffer.from(armored) },
+    { filename: 'plain.txt', contentType: 'text/plain', content: Buffer.from('hi') }
+  ])
+  assert.equal(list[0].encrypted, true)
+  assert.equal('encrypted' in list[1], false)
 })

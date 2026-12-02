@@ -50,8 +50,31 @@ function isEmbedded(att) {
   return att.related === true && !!att.contentId && att.contentDisposition !== 'attachment'
 }
 
+const ARMORED_MESSAGE_START = /^(?:\xef\xbb\xbf)?\s*-----BEGIN PGP MESSAGE-----/
+const ENCRYPTED_FILE_NAME = /\.(?:gpg|pgp|asc)$/i
+// OpenPGP packet tags that open an encrypted message (RFC 9580 section 5):
+// a public-key or a symmetric-key encrypted session key.
+const SESSION_KEY_TAGS = new Set([1, 3])
+
+/** Whether an attachment's bytes are an OpenPGP encrypted message: an armored
+ * PGP MESSAGE, or (named .gpg/.pgp/.asc) binary OpenPGP that starts with a
+ * session key packet. Signatures, keys and the PGP/MIME "Version: 1" part are
+ * not. Only the first bytes are read. */
+export function isEncryptedFile(att) {
+  const content = att && att.content
+  if (!content || !content.length) return false
+  const head = Buffer.from(content.subarray(0, 256)).toString('latin1')
+  if (ARMORED_MESSAGE_START.test(head)) return true
+  if (!ENCRYPTED_FILE_NAME.test(String(att.filename || ''))) return false
+  const b = content[0]
+  if (!(b & 0x80)) return false
+  const tag = b & 0x40 ? b & 0x3f : (b >> 2) & 0x0f
+  return SESSION_KEY_TAGS.has(tag)
+}
+
 /** The attachments of a parsed message as the API shows them. Ids stay the
- * index in `parsed.attachments`; embedded images are marked `inline`. */
+ * index in `parsed.attachments`; embedded images are marked `inline`, files
+ * that are an OpenPGP encrypted message `encrypted`. */
 export function listAttachments(attachments = []) {
   return attachments.map((att, index) => ({
     id: String(index),
@@ -59,7 +82,8 @@ export function listAttachments(attachments = []) {
     contentType: att.contentType || '',
     size: att.content?.length ?? att.size ?? 0,
     contentId: att.contentId || undefined,
-    ...(isEmbedded(att) ? { inline: true } : {})
+    ...(isEmbedded(att) ? { inline: true } : {}),
+    ...(isEncryptedFile(att) ? { encrypted: true } : {})
   }))
 }
 

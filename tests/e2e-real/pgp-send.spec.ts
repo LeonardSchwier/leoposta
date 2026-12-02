@@ -141,7 +141,8 @@ test.describe('pgp send', () => {
       await expect(app.locator('.pgp-banner')).toContainText('decrypted')
       await expect(app.locator('.pgp-chip')).toContainText('signature verified')
       await expect(app.locator('.message-content').getByText('Streng geheim — ünïcode ✓')).toBeVisible()
-      const [dl] = await Promise.all([app.waitForEvent('download'), app.locator('.attachment-item', { hasText: 'plan.txt' }).click()])
+      // A text attachment opens in the preview on click; ⬇ downloads it.
+      const [dl] = await Promise.all([app.waitForEvent('download'), app.locator('.attachment-item', { hasText: 'plan.txt' }).locator('.att-download').click()])
       const file = await dl.path()
       expect(fs.readFileSync(file!, 'utf8')).toBe('the secret plan')
       await resetKeyring(request, baseURL!)

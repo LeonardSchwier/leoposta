@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import * as openpgp from 'openpgp'
 import { simpleParser } from 'mailparser'
 import { DATA_DIR, state } from './state.js'
+import { isEncryptedFile } from './attachments.js'
 
 // Every account has its own private key: DATA_DIR/pgp-keys/<account id>.asc
 // (mode 0600). The public keys of other people (to verify their signatures
@@ -283,9 +284,14 @@ export function findPgpPayload(parsed, source) {
   const ct = parsed && parsed.headers && parsed.headers.get && parsed.headers.get('content-type')
   const atts = (parsed && parsed.attachments) || []
   const isPgpMime = ct && ct.value === 'multipart/encrypted' && /application\/pgp-encrypted/i.test(String(ct.params && ct.params.protocol))
-  const ctlIdx = atts.findIndex(a => /application\/pgp-encrypted/i.test(a.contentType || ''))
+  // The control part holds "Version: 1" (RFC 3156 section 4). An encrypted
+  // file that a mailer typed application/pgp-encrypted (common for .pgp and
+  // .asc) is not one: taking it as the control part would replace the
+  // sender's text with the file and hide the file.
+  const ctlIdx = atts.findIndex(a => /application\/pgp-encrypted/i.test(a.contentType || '') &&
+    !!a.content && /^\s*Version:\s*1\s*$/i.test(a.content.subarray(0, 256).toString('utf-8')))
   if (isPgpMime || ctlIdx !== -1) {
-    const dataIdx = atts.findIndex(a => a.content && ARMORED_MESSAGE_RE.test(a.content.toString('utf-8')))
+    const dataIdx = atts.findIndex((a, i) => i !== ctlIdx && a.content && ARMORED_MESSAGE_RE.test(a.content.toString('utf-8')))
     if (dataIdx !== -1) {
       const armored = atts[dataIdx].content.toString('utf-8').match(ARMORED_MESSAGE_RE)[0]
       return { armored, mime: true, hide: [ctlIdx, dataIdx].filter(i => i >= 0) }
@@ -302,7 +308,33 @@ export function findPgpPayload(parsed, source) {
   const text = (parsed && parsed.text) || ''
   const m = text.match(ARMORED_MESSAGE_RE)
   if (m) return { armored: m[0], mime: false, hide: [], text }
-  return null
+  return encryptedAscWrapper(atts, text)
+}
+
+// The visible text next to a wrapped encrypted.asc that may be replaced by the
+// decrypted message: nothing, or a short note like "This is an OpenPGP/MIME
+// encrypted message". Anything else is something the sender wrote.
+const MAX_WRAPPER_NOTE_CHARS = 300
+
+/**
+ * A PGP/MIME entity sent as a plain `encrypted.asc` attachment, without the
+ * application/pgp-encrypted control part (a gateway rewrote multipart/encrypted
+ * into multipart/mixed, or a client sent it that way). Taken as the message
+ * only when it is the one such file and the outer text is empty or a short PGP
+ * note; otherwise the file stays an attachment the user can decrypt.
+ */
+function encryptedAscWrapper(atts, text) {
+  const found = []
+  atts.forEach((a, i) => {
+    if (/^encrypted\.asc$/i.test(a.filename || '') && a.content) {
+      const armored = a.content.toString('utf-8').match(ARMORED_MESSAGE_RE)
+      if (armored) found.push({ i, armored: armored[0] })
+    }
+  })
+  if (found.length !== 1) return null
+  const note = text.trim()
+  if (note && (note.length > MAX_WRAPPER_NOTE_CHARS || !/pgp/i.test(note))) return null
+  return { armored: found[0].armored, mime: undefined, hide: [found[0].i] }
 }
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -499,7 +531,8 @@ export async function processPgp(input, acct) {
             filename: att.filename || `attachment-${attachments.length + 1}`,
             contentType: att.contentType || att.mimeType || '',
             size: att.content?.length || 0,
-            contentId: att.contentId || undefined
+            contentId: att.contentId || undefined,
+            ...(isEncryptedFile(att) ? { encrypted: true } : {})
           })
         }
       } catch {}
@@ -514,4 +547,109 @@ export async function processPgp(input, acct) {
   } catch (err) {
     return { encrypted: true, decrypted: false, armored, error: err.message }
   }
+}
+
+const ARMORED_START = /^(?:\uFEFF)?\s*-----BEGIN PGP MESSAGE-----/
+
+/**
+ * Decrypt an encrypted file (an attachment that isEncryptedFile accepts) with
+ * the key of `acct`, as bytes: a PDF must not go through a UTF-8 round trip.
+ * Nested armored layers are peeled like in processPgp. Returns
+ *   { decrypted: true, data: Buffer, filename, signed, verified, signer }
+ *     (filename: the literal packet's name, '' when the sender's tool set
+ *     none; verified: true / false / null for a signer whose key is unknown)
+ *   { decrypted: false, error: 'pgp_locked' | 'pgp_no_key' | 'pgp_decrypt_failed' }
+ */
+export async function decryptFile(content, acct) {
+  const { key, locked, own } = await usableOwnKey(acct)
+  if (!own) return { decrypted: false, error: 'pgp_no_key' }
+  if (locked) return { decrypted: false, error: 'pgp_locked' }
+  let bytes = Buffer.from(content)
+  let filename = ''
+  let signatures = []
+  const verifyWith = await verificationKeys()
+  for (let depth = 0; depth <= MAX_PGP_NESTING; depth++) {
+    const head = bytes.subarray(0, 256).toString('utf-8')
+    const armored = ARMORED_START.test(head)
+    if (depth > 0 && !armored) break
+    try {
+      const message = armored
+        ? await openpgp.readMessage({ armoredMessage: bytes.toString('utf-8').replace(/^\uFEFF/, '') })
+        : await openpgp.readMessage({ binaryMessage: bytes })
+      const res = await openpgp.decrypt({ message, decryptionKeys: [key], verificationKeys: verifyWith, format: 'binary', expectSigned: false, config: { maxDecompressedMessageSize: MAX_DECRYPTED_BYTES } })
+      bytes = Buffer.from(res.data)
+      filename = res.filename || filename
+      // The signature of the outermost layer, as for a mail (processPgp).
+      if (depth === 0) signatures = res.signatures || []
+    } catch (err) {
+      if (depth === 0) return { decrypted: false, error: 'pgp_decrypt_failed' }
+      break
+    }
+  }
+  const { verified, signer } = await signatureStatus(signatures)
+  return { decrypted: true, data: bytes, filename, signed: signatures.length > 0, verified, signer }
+}
+
+const TYPE_BY_EXTENSION = {
+  pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
+  webp: 'image/webp', svg: 'image/svg+xml', txt: 'text/plain', md: 'text/markdown', csv: 'text/csv',
+  log: 'text/plain', json: 'application/json', xml: 'application/xml', html: 'text/html', htm: 'text/html',
+  ics: 'text/calendar', vcf: 'text/vcard', eml: 'message/rfc822', zip: 'application/zip',
+  doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet'
+}
+// The extension added to a name that has none, per sniffed type.
+const EXTENSION_BY_TYPE = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'text/plain': 'txt' }
+
+const extensionOf = (name) => {
+  const m = /\.([A-Za-z0-9]{1,8})$/.exec(String(name || ''))
+  return m ? m[1].toLowerCase() : ''
+}
+
+function sniffType(data) {
+  const ascii = data.subarray(0, 16).toString('latin1')
+  if (ascii.startsWith('%PDF-')) return 'application/pdf'
+  if (ascii.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png'
+  if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg'
+  if (ascii.startsWith('GIF87a') || ascii.startsWith('GIF89a')) return 'image/gif'
+  if (ascii.startsWith('RIFF') && ascii.slice(8, 12) === 'WEBP') return 'image/webp'
+  return null
+}
+
+function utf8Text(data) {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(data)
+    return text.includes('\u0000') ? null : text
+  } catch { return null }
+}
+
+/**
+ * Name and type of a decrypted file. The name is the attachment's without
+ * .asc/.gpg/.pgp ("decrypted" when nothing is left). The type comes from that
+ * name's extension, else from the literal packet's name, else from the bytes;
+ * a name without an extension then gets one for the sniffed type. A PGP/MIME
+ * entity (an encrypted.asc) is turned into its text, as text/plain, and its
+ * attachments are `parts` ({ filename, contentType, content }).
+ * Returns { filename, contentType, data, parts }.
+ */
+export async function decryptedFileInfo(name, literalName, data) {
+  const bytes = Buffer.from(data)
+  const stripped = String(name || '').replace(/\.(?:asc|gpg|pgp)$/i, '') || 'decrypted'
+  const ownType = TYPE_BY_EXTENSION[extensionOf(stripped)]
+  if (ownType) return { filename: stripped, contentType: ownType, data: bytes, parts: [] }
+  const text = utf8Text(bytes)
+  if (text !== null && looksLikeMime(text)) {
+    const parsed = await simpleParser(bytes).catch(() => null)
+    const body = parsed ? (parsed.text || '').trim() : ''
+    const parts = (parsed?.attachments || []).map((a, i) => ({
+      filename: a.filename || `attachment-${i + 1}`,
+      contentType: a.contentType || 'application/octet-stream',
+      content: a.content
+    }))
+    if (body || parts.length) return { filename: `${stripped}.txt`, contentType: 'text/plain', data: Buffer.from(body + '\n', 'utf-8'), parts }
+  }
+  const type = TYPE_BY_EXTENSION[extensionOf(literalName)] || sniffType(bytes) || (text !== null ? 'text/plain' : 'application/octet-stream')
+  const ext = extensionOf(stripped) ? '' : (EXTENSION_BY_TYPE[type] || extensionOf(literalName))
+  return { filename: ext ? `${stripped}.${ext}` : stripped, contentType: type, data: bytes, parts: [] }
 }

@@ -125,6 +125,39 @@ FIND_TEXT_JS = r"""
 })()
 """
 
+# Open an attachment of the shown message in the preview (closing an open one
+# first, like Escape does).
+OPEN_ATTACHMENT_JS = r"""
+(() => {
+  const want = %(text)s;
+  if (document.querySelector('.preview-modal')) {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    return JSON.stringify({ found: false, closing: true });
+  }
+  const items = [...document.querySelectorAll('.attachment-item')];
+  const item = items.find((i) => (i.querySelector('.att-name') || {}).textContent === want);
+  if (!item) return JSON.stringify({ found: false, items: items.map((i) => i.textContent.trim().slice(0, 60)) });
+  item.querySelector('.att-main').click();
+  return JSON.stringify({ found: true });
+})()
+"""
+
+# The preview shows a PDF page drawn by PDF.js: the middle of the black
+# square (server/fixtures/pdf.js) is dark, a corner white, and no <iframe>.
+EXPECT_PDF_JS = r"""
+(() => {
+  const modal = document.querySelector('.preview-modal');
+  if (!modal) return JSON.stringify({ found: false, view: 'no preview open' });
+  const c = modal.querySelector('canvas.pdf-page');
+  if (!c || !c.width) return JSON.stringify({ found: false, view: modal.textContent.trim().slice(0, 200) });
+  const ctx = c.getContext('2d');
+  const at = (x, y) => Array.from(ctx.getImageData(Math.floor(c.width * x), Math.floor(c.height * y), 1, 1).data);
+  const middle = at(0.5, 0.5), corner = at(0.02, 0.02);
+  const dark = middle[0] < 40 && middle[3] > 200, white = corner[0] > 215 && corner[3] > 200;
+  return JSON.stringify({ found: dark && white && !modal.querySelector('iframe'), view: 'canvas middle=' + middle + ' corner=' + corner });
+})()
+"""
+
 DOM_JS = r"""
 (() => {
   const html = document.documentElement ? document.documentElement.outerHTML : '';
@@ -155,6 +188,9 @@ class Smoke:
             self.steps.append(("click", args.click_text))
         if args.expect_text:
             self.steps.append(("expect", args.expect_text))
+        for name in args.open_pdf or []:
+            self.steps.append(("open-attachment", name))
+            self.steps.append(("expect-pdf", name))
 
         ctx = WebKit2.WebContext.new_ephemeral()
         ctx.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
@@ -255,6 +291,12 @@ class Smoke:
         if self.phase == "expect":
             self.eval(FIND_TEXT_JS % {"text": json.dumps(self.current[1])}, self.on_expect)
             return
+        if self.phase == "open-attachment":
+            self.eval(OPEN_ATTACHMENT_JS % {"text": json.dumps(self.current[1])}, self.on_click)
+            return
+        if self.phase == "expect-pdf":
+            self.eval(EXPECT_PDF_JS, self.on_expect)
+            return
         if self.phase == "done":
             # Quiet period: catch errors that show up just after the last step.
             if time.monotonic() >= self.phase_deadline:
@@ -270,13 +312,13 @@ class Smoke:
             self.phase_deadline = time.monotonic() + self.args.settle
 
     def on_click(self, r):
-        if self.phase == "click" and r.get("found"):
+        if self.phase in ("click", "open-attachment") and r.get("found"):
             self.next_step()
         else:
-            self.last_rows = r.get("rows")
+            self.last_rows = r.get("rows") or r.get("items")
 
     def on_expect(self, r):
-        if self.phase == "expect" and r.get("found"):
+        if self.phase in ("expect", "expect-pdf") and r.get("found"):
             self.next_step()
         else:
             self.last_view = r.get("view")
@@ -352,6 +394,8 @@ def main():
     ap.add_argument("--settle", type=float, default=1.5, help="quiet seconds after the last step")
     ap.add_argument("--click-text", help="click the .message-row containing this text")
     ap.add_argument("--expect-text", help="then wait for this text in .message-view")
+    ap.add_argument("--open-pdf", action="append", metavar="NAME",
+                    help="then open this attachment and require PDF.js to draw its page (repeatable)")
     ap.add_argument("--screenshot", help="write a PNG of the window on success")
     ap.add_argument("--width", type=int, default=1180)
     ap.add_argument("--height", type=int, default=780)

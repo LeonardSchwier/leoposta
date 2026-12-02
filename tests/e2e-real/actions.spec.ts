@@ -82,13 +82,14 @@ test.describe('flags', () => {
 })
 
 test.describe('moves', () => {
-  test('toolbar Archive moves to the \\Archive mailbox, closes the pane and shows a toast', async ({ mailbox, app }) => {
+  test('toolbar Archive moves to the \\Archive mailbox, opens the next message and shows a toast', async ({ mailbox, app }) => {
     await mailbox.seed('INBOX', [{ subject: 'Archive me' }, { subject: 'Stay' }])
     await app.reload()
     await openRow(app, 'Archive me')
     await app.locator('.message-view').getByRole('button', { name: 'Archive' }).click()
     await expect(row(app, 'Archive me')).toHaveCount(0)
-    await expect(app.locator('.message-view')).toHaveCount(0)
+    // Archive walks the list: the message that takes its place opens.
+    await expect(app.locator('.message-view .message-subject')).toHaveText('Stay')
     await expect(toast(app)).toContainText('Archived')
     await mailbox.waitFor('Archive', (m) => m.some((x) => x.subject === 'Archive me'))
     expect(await subjects(mailbox, 'INBOX')).toEqual(['Stay'])
@@ -208,25 +209,45 @@ test.describe('moves', () => {
     await expect(badge(app, 'Junk')).toHaveText('1')
   })
 
-  test('rapid repeated clicks on Delete move the message once, without errors', async ({ mailbox, app }) => {
-    await mailbox.seed('INBOX', [{ subject: 'Click storm' }, { subject: 'Bystander' }])
+  test('Delete walks the list, but a double click or a held key deletes one message only', async ({ mailbox, app }) => {
+    await mailbox.seed('INBOX', [{ subject: 'Click storm' }, { subject: 'Walk one' }, { subject: 'Walk two' }, { subject: 'Bystander' }])
     await app.reload()
     await openRow(app, 'Click storm')
-    const del = app.locator('.message-view').getByRole('button', { name: 'Delete' })
-    await del.click()
-    await del.click({ timeout: 500 }).catch(() => {}) // the pane may already be gone
+    const shown = app.locator('.message-view .message-subject')
+    const trash = (n: number) => mailbox.waitFor('Trash', (m) => m.length >= n)
+
+    // A double click on the toolbar button: the second click would hit the next message.
+    await app.locator('.message-view').getByRole('button', { name: 'Delete' }).dblclick()
+    await trash(1)
+    await expect(row(app, 'Click storm')).toHaveCount(0)
+    const second = (await shown.textContent())!.trim()
+    expect(['Walk one', 'Walk two', 'Bystander']).toContain(second)
+
+    // A held key: the auto-repeated keydowns do nothing.
+    await app.keyboard.down('d')
+    await app.keyboard.down('d')
+    await app.keyboard.down('d')
+    await app.keyboard.up('d')
+    await trash(2)
+    await expect(row(app, second)).toHaveCount(0)
+    const third = (await shown.textContent())!.trim()
+
+    // A deliberate second press walks on.
     await app.keyboard.press('d')
-    await app.keyboard.press('d')
-    await mailbox.waitFor('Trash', (m) => m.some((x) => x.subject === 'Click storm'))
+    await trash(3)
+    await expect(row(app, third)).toHaveCount(0)
     await app.waitForTimeout(500)
-    expect(await subjects(mailbox, 'Trash')).toEqual(['Click storm'])
-    expect(await subjects(mailbox, 'INBOX')).toEqual(['Bystander'])
+    const trashed = await subjects(mailbox, 'Trash')
+    expect(trashed).toEqual(['Click storm', second, third].sort())
+    const [left] = await subjects(mailbox, 'INBOX')
+    expect(await subjects(mailbox, 'INBOX')).toHaveLength(1)
+    await expect(shown).toHaveText(left)
 
     // The row star, hammered: ends in a consistent state on screen and server.
-    for (let i = 0; i < 5; i++) await row(app, 'Bystander').locator('.star-btn').click()
+    for (let i = 0; i < 5; i++) await row(app, left).locator('.star-btn').click()
     await app.waitForTimeout(800)
-    const starred = (await flagsOf(mailbox, 'INBOX', 'Bystander')).includes(FLAGGED)
-    await expect(row(app, 'Bystander').getByRole('button', { name: starred ? 'Unstar' : 'Star' })).toBeVisible()
+    const starred = (await flagsOf(mailbox, 'INBOX', left)).includes(FLAGGED)
+    await expect(row(app, left).getByRole('button', { name: starred ? 'Unstar' : 'Star' })).toBeVisible()
   })
 })
 

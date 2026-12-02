@@ -11,11 +11,11 @@
   import Outbox from './components/Outbox.svelte'
   import Calendar from './components/Calendar.svelte'
   import Contacts from './components/Contacts.svelte'
-  import { type Folder, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, setUnreadCount, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessage, extendSelectionTo, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
+  import { type Folder, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, setUnreadCount, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
   import { startReply } from './lib/reply'
   import { startRefresh, stopRefresh } from './refresh'
   import { loadAccounts, rememberActiveAccount } from './lib/accountsBootstrap'
-  import { globalShortcut, KEYBOARD_HELP } from './lib/shortcuts'
+  import { globalShortcut, isKeyRepeat, KEYBOARD_HELP } from './lib/shortcuts'
   import { loadMessageBody, keepLoadedBodies } from './lib/openMessage'
   import { ApiError, MailAPI } from './api'
   import MovePicker from './components/MovePicker.svelte'
@@ -419,7 +419,7 @@
 
   /** The user opened a message whose server copy is gone (another client deleted it). */
   function messageGone(id: string) {
-    deleteMessage(id)
+    deleteMessages([id], { selectNext: false })
     showToast('That message no longer exists on the server')
     loadFolders()
   }
@@ -608,12 +608,13 @@
         break
       case 'a':
         e.preventDefault()
-        actOnAllSelected('archive')
+        // A held key would archive one message after the other.
+        if (!isKeyRepeat(e)) actOnAllSelected('archive')
         break
       case 'd':
       case 'Delete':
         e.preventDefault()
-        actOnAllSelected('delete')
+        if (!isKeyRepeat(e)) actOnAllSelected('delete')
         break
       case 's':
         e.preventDefault()

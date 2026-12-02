@@ -76,3 +76,18 @@ export function attachmentPreviewKind(att: { filename?: string, contentType?: st
   if (TEXT_EXTENSIONS.includes(ext)) return 'text'
   return null
 }
+
+// The extension a decrypted file gets when its name has none (the server
+// does the same in server/lib/pgp.js decryptedFileInfo).
+const EXTENSION_BY_TYPE: Record<string, string> = {
+  'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'text/plain': 'txt'
+}
+
+/** Name of a decrypted encrypted attachment: without .asc/.gpg/.pgp, plus an
+ * extension for `contentType` when none is left. */
+export function decryptedFilename(name: string, contentType: string): string {
+  const stripped = (name || '').replace(/\.(?:asc|gpg|pgp)$/i, '') || 'decrypted'
+  if (/\.[A-Za-z0-9]{1,8}$/.test(stripped)) return stripped
+  const ext = EXTENSION_BY_TYPE[(contentType || '').toLowerCase().split(';')[0].trim()]
+  return ext ? `${stripped}.${ext}` : stripped
+}

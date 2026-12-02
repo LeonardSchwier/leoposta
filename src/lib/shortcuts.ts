@@ -14,3 +14,10 @@ export function globalShortcut(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaK
   if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing) return 'help'
   return null
 }
+
+/** The auto-repeat of a held key. Delete and Archive open the next message,
+ * so a held "d" would delete one message after the other: they act on the
+ * first keydown only. */
+export function isKeyRepeat(e: Pick<KeyboardEvent, 'repeat'>): boolean {
+  return e.repeat === true
+}

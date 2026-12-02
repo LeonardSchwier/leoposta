@@ -3,9 +3,12 @@
   import { startReply } from '../lib/reply'
   import { sanitizeHtml, hasRemoteImages } from '../lib/sanitizeHtml'
   import { MailAPI } from '../api'
-  import { downloadAttachment } from '../lib/attachmentDownload'
+  import { downloadAttachment, saveBlob } from '../lib/attachmentDownload'
   import { attachmentPreviewKind } from '../lib/attachments'
+  import { fetchDecryptedAttachment, fetchDecryptedInfo, type DecryptedInfo, type DecryptedPart } from '../lib/encryptedAttachment'
+  import { pgpUnlock } from '../lib/pgp'
   import PgpUnlock from './PgpUnlock.svelte'
+  import PdfPreview from './PdfPreview.svelte'
   import { linkify } from '../lib/linkify'
 
   import { hasFlag as messageHasFlag, isSpecialFolder, type MessageAction } from '../lib/messageActions'
@@ -78,6 +81,13 @@
     if (msg) onAction?.(msg.id, action)
   }
 
+  // Delete, Archive and Junk open the next message; the second click of a
+  // double click would then act on that one. Only a new single click acts.
+  function actOnce(e: MouseEvent, action: MessageAction) {
+    if (e.detail > 1) return
+    act(action)
+  }
+
   // The last failed download, keyed by message so it does not follow the user
   // to the next message.
   let attachmentError = $state<{ messageId: string; text: string } | null>(null)
@@ -100,21 +110,41 @@
     }
   }
 
-  // Inline preview: PDFs in an <iframe>, images in an <img>, text in a <pre>.
-  // Bytes are fetched with the authenticated request helper and shown via a
-  // blob: URL, so the token never appears in a URL. Anything not previewable
-  // falls back to a download.
+  // Inline preview: PDFs drawn by PDF.js (PdfPreview; the CSP has no frames),
+  // images in an <img> from a blob: URL, text in a <pre>. Bytes are fetched
+  // with the authenticated request helper, so the token never appears in a URL. Anything not previewable
+  // falls back to a download. An encrypted attachment (.asc/.gpg/.pgp) is
+  // decrypted by the server with the account's key and previewed the same
+  // way; while that key is locked the preview asks for its passphrase.
   interface PreviewState {
-    att: { id?: string; filename?: string; size?: number; contentType?: string }
-    kind: 'pdf' | 'image' | 'text'
+    att: { id?: string; filename?: string; size?: number; contentType?: string; encrypted?: boolean }
+    /** The message the preview belongs to; another selection closes it. */
+    messageId: string
+    /** Shown name: the decrypted file's name for an encrypted attachment. */
+    title: string
+    kind: 'pdf' | 'image' | 'text' | null
     url: string
     text: string | null
     error: string | null
+    /** The bytes shown (decrypted for an encrypted attachment); the preview's
+     * Download saves them for an encrypted attachment. */
+    blob: Blob | null
+    loading: boolean
+    locked: boolean
+    /** A decrypted file: its signature and the attachments of the message it holds. */
+    info: DecryptedInfo | null
   }
   let preview = $state<PreviewState | null>(null)
   let previewObjectUrl = $state<string | null>(null)
+  let unlockPassphrase = $state('')
+  let unlockBusy = $state(false)
+  let unlockError = $state('')
 
   async function openAttachment(att: any) {
+    if (att.encrypted && att.id) {
+      await openEncrypted(att)
+      return
+    }
     const kind = attachmentPreviewKind(att)
     if (!kind || !att.id) {
       await handleDownloadAttachment(att)
@@ -123,31 +153,149 @@
     const msg = getCurrentMessage()
     if (!msg || preview) return
     attachmentError = null
+    // The preview exists from the first click on, so a second click while the
+    // bytes load does nothing (one fetch, one blob URL).
+    preview = { att, messageId: msg.id, title: att.filename, kind, url: '', text: null, error: null, blob: null, loading: true, locked: false, info: null }
+    const p = preview
     try {
       const res = await MailAPI.attachment(msg.id, att.id as string, msg.folder || getState().activeFolder)
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       if (kind === 'text') {
         const t = await res.text()
-        preview = { att, kind, url: '', text: t.slice(0, 500_000), error: null }
+        if (preview !== p) return
+        p.text = t.slice(0, 500_000)
       } else {
         const blob = await res.blob()
-        previewObjectUrl = URL.createObjectURL(blob)
-        preview = { att, kind, url: previewObjectUrl, text: null, error: null }
+        if (preview !== p) return
+        p.blob = blob
+        if (kind === 'image') {
+          previewObjectUrl = URL.createObjectURL(blob)
+          p.url = previewObjectUrl
+        }
       }
+      p.loading = false
     } catch (e) {
+      if (preview !== p) return
+      closePreview()
       attachmentError = { messageId: msg.id, text: e instanceof Error ? e.message : String(e) }
     }
   }
 
+  async function openEncrypted(att: PreviewState['att']) {
+    const msg = getCurrentMessage()
+    if (!msg || preview) return
+    attachmentError = null
+    unlockPassphrase = ''
+    unlockError = ''
+    preview = { att, messageId: msg.id, title: att.filename || 'attachment', kind: null, url: '', text: null, error: null, blob: null, loading: true, locked: false, info: null }
+    await decryptIntoPreview()
+  }
+
+  /** Fetch the open encrypted attachment decrypted and show it: first what
+   * it is (name, type, signature, inner attachments), then its bytes. A
+   * preview that was closed or replaced meanwhile is left alone. */
+  async function decryptIntoPreview() {
+    const p = preview
+    if (!p || !p.att.id) return
+    const attId = p.att.id
+    const msg = getState().messages.find(m => m.id === p.messageId)
+    const folder = msg?.folder || getState().activeFolder
+    p.loading = true
+    p.error = null
+    const fail = (r: { reason: string, message: string }) => {
+      p.loading = false
+      p.locked = r.reason === 'locked'
+      p.error = p.locked ? null : r.message
+    }
+    const i = await fetchDecryptedInfo(() => MailAPI.decryptedAttachmentInfo(p.messageId, attId, folder))
+    if (preview !== p) return
+    if (!i.ok) return fail(i)
+    const r = await fetchDecryptedAttachment(() => MailAPI.decryptedAttachment(p.messageId, attId, folder), p.att.filename || 'attachment')
+    if (preview !== p) return
+    if (!r.ok) return fail(r)
+    const kind = attachmentPreviewKind({ filename: i.info.filename, contentType: i.info.contentType })
+    p.loading = false
+    p.locked = false
+    p.info = i.info
+    p.title = i.info.filename
+    p.blob = r.blob
+    p.kind = kind
+    if (kind === 'text') {
+      const t = await r.blob.text()
+      if (preview !== p) return
+      p.text = t.slice(0, 500_000)
+    } else if (kind === 'image') {
+      previewObjectUrl = URL.createObjectURL(r.blob)
+      p.url = previewObjectUrl
+    }
+  }
+
+  // An attachment of the message inside a decrypted file: saved decrypted.
+  let partBusy = $state<string | null>(null)
+  let partError = $state('')
+  async function downloadPart(part: DecryptedPart) {
+    const p = preview
+    if (!p || !p.att.id || partBusy) return
+    const msg = getState().messages.find(m => m.id === p.messageId)
+    partBusy = part.id
+    partError = ''
+    try {
+      const r = await fetchDecryptedAttachment(() => MailAPI.decryptedAttachment(p.messageId, p.att.id as string, msg?.folder || getState().activeFolder, part.id), part.filename)
+      if (preview !== p) return
+      if (r.ok) saveBlob(r.blob, part.filename)
+      else partError = r.message
+    } finally {
+      partBusy = null
+    }
+  }
+
+  function signatureText(info: DecryptedInfo): string {
+    if (info.verified === true) return '✓ signature verified'
+    if (info.verified === false) return '✕ signature invalid'
+    return 'Signed, unknown key'
+  }
+
+  async function unlockAndDecrypt(e: Event) {
+    e.preventDefault()
+    if (unlockBusy || !preview) return
+    unlockBusy = true
+    unlockError = ''
+    try {
+      await pgpUnlock(unlockPassphrase)
+      unlockPassphrase = ''
+      await decryptIntoPreview()
+    } catch (err) {
+      unlockError = err instanceof Error ? err.message : String(err)
+    } finally {
+      unlockBusy = false
+    }
+  }
+
+  function downloadFromPreview() {
+    const p = preview
+    if (!p) return
+    if (p.att.encrypted && p.blob) saveBlob(p.blob, p.title)
+    else void handleDownloadAttachment(p.att)
+  }
+
   function closePreview() {
     preview = null
+    partError = ''
+    unlockPassphrase = ''
+    unlockError = ''
     if (previewObjectUrl) {
       URL.revokeObjectURL(previewObjectUrl)
       previewObjectUrl = null
     }
   }
 
+  // The preview belongs to one message: selecting another one closes it.
+  $effect(() => {
+    if (preview && $store.selectedMessageId !== preview.messageId) closePreview()
+  })
+
   function attachmentIcon(att: any): string {
+    if (att.encrypted) return '🔐'
     const kind = attachmentPreviewKind(att)
     if (kind === 'pdf') return '📕'
     if (kind === 'image') return '🖼️'
@@ -214,14 +362,14 @@
         {/if}
         <button class="action-btn icon" onclick={() => onMoveRequest?.(msg.id)} title="Move to folder (v)" aria-label="Move to folder">📁</button>
         {#if inJunk}
-          <button class="action-btn icon" onclick={() => act('notJunk')} title="Not junk" aria-label="Not junk">📥</button>
+          <button class="action-btn icon" onclick={(e) => actOnce(e, 'notJunk')} title="Not junk" aria-label="Not junk">📥</button>
         {:else}
-          <button class="action-btn icon" onclick={() => act('junk')} title="Mark as junk" aria-label="Mark as junk">🚫</button>
+          <button class="action-btn icon" onclick={(e) => actOnce(e, 'junk')} title="Mark as junk" aria-label="Mark as junk">🚫</button>
         {/if}
         {#if !inArchive}
-          <button class="action-btn icon" onclick={() => act('archive')} title="Archive (a)" aria-label="Archive">📦</button>
+          <button class="action-btn icon" onclick={(e) => actOnce(e, 'archive')} title="Archive (a)" aria-label="Archive">📦</button>
         {/if}
-        <button class="action-btn icon danger" onclick={() => act('delete')} title="Delete (d)" aria-label="Delete">🗑</button>
+        <button class="action-btn icon danger" onclick={(e) => actOnce(e, 'delete')} title="Delete (d)" aria-label="Delete">🗑</button>
       </div>
       <div class="header-left">
         <button class="back-btn" aria-label="Back to message list" onclick={() => selectMessage(null)}>←</button>
@@ -314,7 +462,7 @@
                   class="att-main"
                   disabled={!att.id || downloadingId !== null}
                   title={att.id
-                    ? (attachmentPreviewKind(att) ? `Preview ${att.filename}` : `Download ${att.filename}`)
+                    ? (att.encrypted ? `Decrypt and preview ${att.filename}` : attachmentPreviewKind(att) ? `Preview ${att.filename}` : `Download ${att.filename}`)
                     : 'Download is not available for this attachment yet'}
                   onclick={() => void openAttachment(att)}
                 >
@@ -323,7 +471,7 @@
                     <span class="att-name">{att.filename}</span>
                     <span class="att-size">{formatSize(att.size)}</span>
                   </div>
-                  {#if att.id && attachmentPreviewKind(att)}
+                  {#if att.id && (att.encrypted || attachmentPreviewKind(att))}
                     <span class="att-preview-hint">👁</span>
                   {/if}
                 </button>
@@ -357,35 +505,67 @@
 {/if}
 
 {#if preview}
-  <div class="preview-backdrop" onclick={closePreview} role="dialog" aria-modal="true" aria-label={`Preview ${preview.att.filename}`}>
+  <div class="preview-backdrop" onclick={closePreview} role="dialog" aria-modal="true" aria-label={`Preview ${preview.title}`}>
     <div class="preview-modal" onclick={(e) => e.stopPropagation()}>
       <div class="preview-header">
         <span class="att-icon">{attachmentIcon(preview.att)}</span>
-        <span class="preview-title">{preview.att.filename}</span>
-        <span class="preview-size">{formatSize(preview.att.size || 0)}</span>
-        <button class="preview-btn" onclick={() => preview && void handleDownloadAttachment(preview.att)} title="Download" aria-label="Download">⬇ Download</button>
+        <span class="preview-title">{preview.title}</span>
+        {#if preview.info?.signed}
+          <span class="pgp-chip" class:verified={preview.info.verified === true} data-testid="preview-signature" title={preview.info.signer ? `Key ID ${preview.info.signer}` : ''}>{signatureText(preview.info)}</span>
+        {/if}
+        <span class="preview-size">{formatSize(preview.blob ? preview.blob.size : preview.att.size || 0)}</span>
+        {#if !preview.att.encrypted || preview.blob}
+          <button class="preview-btn" onclick={downloadFromPreview} title="Download" aria-label="Download">⬇ Download</button>
+        {/if}
         <button class="preview-btn" onclick={closePreview} title="Close (Esc)" aria-label="Close preview">✕</button>
       </div>
       <div class="preview-body">
-        {#if preview.error}
-          <p class="preview-note">Preview failed: {preview.error}</p>
-        {:else if preview.kind === 'pdf'}
-          <iframe src={preview.url} title={preview.att.filename} class="preview-frame"></iframe>
+        {#if preview.locked}
+          <form class="preview-unlock" onsubmit={unlockAndDecrypt}>
+            <label for="preview-pass">Your private key is locked. Enter its passphrase to open this file.</label>
+            <div class="preview-unlock-row">
+              <!-- svelte-ignore a11y_autofocus -->
+              <input id="preview-pass" type="password" autocomplete="off" autofocus bind:value={unlockPassphrase} placeholder="Key passphrase" disabled={unlockBusy} />
+              <button type="submit" class="preview-btn" disabled={unlockBusy || !unlockPassphrase}>{unlockBusy ? 'Unlocking…' : 'Unlock'}</button>
+            </div>
+            {#if unlockError}<p class="preview-note" role="alert">{unlockError}</p>{/if}
+          </form>
+        {:else if preview.loading}
+          <p class="preview-note" aria-busy="true">{preview.att.encrypted ? 'Decrypting…' : 'Loading…'}</p>
+        {:else if preview.error}
+          <p class="preview-note" role="alert">{preview.att.encrypted ? preview.error : `Preview failed: ${preview.error}`}</p>
+        {:else if preview.kind === 'pdf' && preview.blob}
+          <PdfPreview data={preview.blob} title={preview.title} />
         {:else if preview.kind === 'image'}
-          <img src={preview.url} alt={preview.att.filename} class="preview-image" />
+          <img src={preview.url} alt={preview.title} class="preview-image" />
         {:else if preview.kind === 'text'}
           {#if preview.text === null}
             <p class="preview-note">Loading…</p>
           {:else}
             <pre class="preview-text">{preview.text}</pre>
           {/if}
+        {:else}
+          <p class="preview-note">No preview for this file type. Use Download to save the decrypted file.</p>
         {/if}
       </div>
+      {#if preview.info && preview.info.parts.length > 0 && !preview.loading}
+        <div class="preview-parts" aria-label="Attachments in the decrypted message">
+          {#each preview.info.parts as part (part.id)}
+            <button class="preview-btn" onclick={() => preview?.info && void downloadPart(part)} disabled={partBusy !== null} title={`Download ${part.filename}`}>⬇ {part.filename} <span class="preview-size">{formatSize(part.size)}</span></button>
+          {/each}
+          {#if partError}<p class="preview-note" role="alert">{partError}</p>{/if}
+        </div>
+      {/if}
     </div>
   </div>
 {/if}
 
 <style>
+  .preview-parts { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--color-border); }
+  .preview-unlock { display: flex; flex-direction: column; gap: 8px; padding: 16px; }
+  .preview-unlock label { font-size: 13px; color: var(--color-text); }
+  .preview-unlock-row { display: flex; gap: 8px; }
+  .preview-unlock-row input { flex: 1; max-width: 320px; padding: 6px 10px; font-size: 13px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-bg); color: var(--color-text); }
   .message-view { display: flex; flex-direction: column; height: 100%; overflow: hidden; flex: 1; }
   .view-header { display: flex; flex-direction: column; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--color-border); }
   .header-left { display: flex; align-items: flex-start; gap: 16px; min-width: 0; }
@@ -473,7 +653,6 @@
   .preview-btn { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 6px; padding: 5px 10px; font-size: 13px; cursor: pointer; color: var(--color-text); }
   .preview-btn:hover { background: var(--color-hover); }
   .preview-body { flex: 1; overflow: auto; background: var(--color-bg-secondary); display: flex; }
-  .preview-frame { flex: 1; width: 100%; height: 100%; border: none; background: #fff; }
   .preview-image { margin: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
   .preview-text { margin: 0; padding: 16px; font-family: ui-monospace, monospace; font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; flex: 1; color: var(--color-text); }
   .preview-note { margin: auto; padding: 16px; color: var(--color-text-secondary); font-size: 13px; }

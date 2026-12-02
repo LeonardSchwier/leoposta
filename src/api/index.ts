@@ -1,4 +1,4 @@
-import { attachmentPath } from '../lib/attachmentDownload'
+import { attachmentPath, decryptedAttachmentPath } from '../lib/attachmentDownload'
 import { accountHeaders } from '../lib/accountHeader'
 
 const API_BASE = import.meta.env.VITE_API_URL || ''
@@ -114,6 +114,13 @@ export const MailAPI = {
   /** Authenticated download of one received attachment (see lib/attachmentDownload). */
   attachment: (id: string, attachmentId: string, folder: string) =>
     apiFetch(`${API_BASE}${attachmentPath(id, attachmentId, folder)}`),
+  /** An encrypted attachment, decrypted by the server with the account's key
+   * (see lib/encryptedAttachment). */
+  decryptedAttachment: (id: string, attachmentId: string, folder: string, part?: string) =>
+    apiFetch(`${API_BASE}${decryptedAttachmentPath(id, attachmentId, folder, { part })}`),
+  /** Name, type, signature and inner attachments of a decrypted attachment. */
+  decryptedAttachmentInfo: (id: string, attachmentId: string, folder: string) =>
+    apiFetch(`${API_BASE}${decryptedAttachmentPath(id, attachmentId, folder, { info: true })}`),
   scheduled: () => api('/scheduled'),
   cancelScheduled: (id: string) => api(`/scheduled/${id}`, { method: 'DELETE' }),
   idle: () => {

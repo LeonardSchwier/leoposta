@@ -24,6 +24,8 @@
   "GET /idle",
   "GET /message/:id",
   "GET /message/:id/attachment/:attachmentId",
+  "GET /message/:id/attachment/:attachmentId/decrypted",
+  "GET /message/:id/attachment/:attachmentId/decrypted/info",
   "GET /messages",
   "GET /pgp/publics",
   "GET /pgp/status",

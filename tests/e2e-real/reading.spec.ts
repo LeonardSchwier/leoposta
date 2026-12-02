@@ -239,7 +239,13 @@ test.describe('attachments', () => {
     })
     expect(got.equals(bin)).toBe(true)
 
-    const [dl2] = await Promise.all([app.waitForEvent('download'), items.nth(1).click()])
+    // A text file opens in the preview on click; its ⬇ button downloads it.
+    await items.nth(1).locator('.att-main').click()
+    await expect(app.locator('.preview-modal .preview-title')).toHaveText('empty.txt')
+    await expect(app.locator('.preview-modal pre.preview-text')).toHaveText('')
+    await app.keyboard.press('Escape')
+    await expect(app.locator('.preview-modal')).toHaveCount(0)
+    const [dl2] = await Promise.all([app.waitForEvent('download'), items.nth(1).locator('.att-download').click()])
     expect(dl2.suggestedFilename()).toBe('empty.txt')
   })
 

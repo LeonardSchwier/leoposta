@@ -94,6 +94,23 @@ describe('Mail Store', () => {
       expect(get(store).selectedMessageId).toBe('2')
     })
 
+    it('a message dropped because it is gone on the server selects nothing else (it would be marked read unasked)', () => {
+      setMessages([makeMessage('1'), makeMessage('2'), makeMessage('3')])
+      selectMessage('2')
+      deleteMessages(['2'], { selectNext: false })
+      const state = get(store)
+      expect(state.messages.map(m => m.id)).toEqual(['1', '3'])
+      expect(state.selectedMessageId).toBeNull()
+      expect(state.selectedIds).toEqual([])
+    })
+
+    it('selectNext: false keeps the selection when another message is dropped', () => {
+      setMessages([makeMessage('1'), makeMessage('2')])
+      selectMessage('1')
+      deleteMessages(['2'], { selectNext: false })
+      expect(get(store).selectedMessageId).toBe('1')
+    })
+
     it('clears the selection when the only message is deleted', () => {
       setMessages([makeMessage('1')])
       selectMessage('1')

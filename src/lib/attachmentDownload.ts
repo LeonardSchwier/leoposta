@@ -24,6 +24,23 @@ export function attachmentPath(messageId: string, attachmentId: string, folder: 
   )
 }
 
+/** Path of the route that serves an encrypted attachment decrypted; `info`
+ * names its description (/decrypted/info), `part` one attachment of the MIME
+ * message it holds. */
+export function decryptedAttachmentPath(
+  messageId: string,
+  attachmentId: string,
+  folder: string,
+  { info = false, part }: { info?: boolean, part?: string } = {}
+): string {
+  return (
+    `/api/message/${encodeURIComponent(messageId)}` +
+    `/attachment/${encodeURIComponent(attachmentId)}/decrypted${info ? '/info' : ''}` +
+    `?folder=${encodeURIComponent(folder)}` +
+    (part !== undefined ? `&part=${encodeURIComponent(part)}` : '')
+  )
+}
+
 function explain(status: number, code: unknown): string {
   if (status === 404 || code === 'attachment_not_found' || code === 'message_not_found') {
     return 'This attachment is no longer on the server.'

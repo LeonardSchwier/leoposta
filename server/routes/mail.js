@@ -3,7 +3,7 @@ import { state, resolveAccount, saveRuleCursors } from '../lib/state.js'
 import { getPoolFor } from '../lib/imap.js'
 import { normalizeFlags, parseFromAddr, toISO, messageDate } from '../lib/address.js'
 import { messageRange } from '../lib/mailRange.js'
-import { processPgp, findPgpPayload } from '../lib/pgp.js'
+import { processPgp, findPgpPayload, decryptFile, decryptedFileInfo } from '../lib/pgp.js'
 import { runRulesOnNewMail } from '../lib/rules.js'
 import {
   MailActionError, MessageNotFoundError, MOVE_TARGETS, ensureSpecialUsePath, moveChecked, parseUid,
@@ -22,6 +22,7 @@ import {
 } from '../lib/folders.js'
 import {
   attachmentAt,
+  isEncryptedFile,
   bodyStructureAttachments,
   contentDispositionHeader,
   listAttachments,
@@ -556,68 +557,142 @@ router.delete('/folder', async (req, res) => {
   }
 })
 
+// The parsed source of one message for the attachment routes. Returns
+// { acct, parsed } or { status, error }. "Not found" is returned as a value,
+// not thrown: an error thrown inside pool.run makes the pool log the shared
+// IMAP client out. Only the fetch runs under the mailbox lock; parsing a large
+// message there would block the account's other IMAP work, and a parser
+// failure must not drop the connection.
+async function attachmentSource(req) {
+  const uid = parseUid(req.params.id)
+  const folder = req.query.folder === undefined ? 'INBOX' : req.query.folder
+  if (uid === null || typeof folder !== 'string' || !folder) {
+    return { status: 400, error: 'invalid message id or folder' }
+  }
+  const acct = resolveAccount(req)
+  if (!acct) return { status: 404, error: 'No account configured' }
+  const fetched = await getPoolFor(acct).run(async (client) => {
+    const lock = await client.getMailboxLock(folder)
+    try {
+      const msg = await client.fetchOne(uid, { source: true }, { uid: true })
+      if (!msg || !msg.source) return { status: 404, error: 'message_not_found' }
+      return { source: msg.source }
+    } finally {
+      lock.release()
+    }
+  })
+  if (fetched.error) return fetched
+  return { acct, parsed: await parseMessageSource(fetched.source) }
+}
+
+// One attachment by the id the message view showed: an index into the parsed
+// attachments, or "pgp-<n>" for one inside a PGP-encrypted message (decrypted
+// again; the plaintext is never stored). Returns { att } or { status, error }.
+async function findAttachment(parsed, attachmentId, acct) {
+  const pgpMatch = /^pgp-(\d{1,4})$/.exec(String(attachmentId))
+  let att
+  if (pgpMatch) {
+    const payload = findPgpPayload(parsed)
+    const r = payload && payload.armored ? await processPgp(payload, acct) : null
+    if (r && r.encrypted && !r.decrypted) return { status: 423, error: r.error === 'pgp_locked' ? 'pgp_locked' : 'pgp_decrypt_failed' }
+    const i = Number(pgpMatch[1])
+    att = r && r.parts && r.parts[i] ? { ...r.attachments[i], content: r.parts[i] } : null
+  } else {
+    att = attachmentAt(parsed.attachments, attachmentId)
+  }
+  return att ? { att } : { status: 404, error: 'attachment_not_found' }
+}
+
+// The bytes come from whoever sent the mail: always a download, never
+// sniffed, and sandboxed if someone opens the URL directly.
+function sendAttachment(res, { filename, contentType, content }) {
+  res.set({
+    'Content-Type': safeContentType(contentType),
+    'Content-Disposition': contentDispositionHeader(filename),
+    'Content-Length': String(content.length),
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "sandbox; default-src 'none'",
+    'Cache-Control': 'private, no-store'
+  })
+  res.end(content)
+}
+
+function attachmentError(res, label, err) {
+  console.error(label, err)
+  if (!res.headersSent) res.status(500).json({ error: err.message })
+}
+
 // GET /api/message/:id/attachment/:attachmentId?folder=F
 // The attachment id is its index among the parsed message's attachments (see
 // lib/attachments.js). The message source is fetched by UID and parsed with the
 // same helper the message view uses, so the ids match what the user was shown.
 router.get('/message/:id/attachment/:attachmentId', async (req, res) => {
   try {
-    const uid = parseUid(req.params.id)
-    const folder = req.query.folder === undefined ? 'INBOX' : req.query.folder
-    if (uid === null || typeof folder !== 'string' || !folder) {
-      return res.status(400).json({ error: 'invalid message id or folder' })
-    }
-    const acct = resolveAccount(req)
-    if (!acct) return res.status(404).json({ error: 'No account configured' })
-    const pool = getPoolFor(acct)
-
-    // "Not found" is returned as a value, not thrown: an error thrown inside
-    // pool.run makes the pool log the shared IMAP client out. Only the fetch runs
-    // under the mailbox lock; parsing a large message there would block the
-    // account's other IMAP work, and a parser failure must not drop the connection.
-    const fetched = await pool.run(async (client) => {
-      const lock = await client.getMailboxLock(folder)
-      try {
-        const msg = await client.fetchOne(uid, { source: true }, { uid: true })
-        if (!msg || !msg.source) return { status: 404, error: 'message_not_found' }
-        return { source: msg.source }
-      } finally {
-        lock.release()
-      }
-    })
-    if (fetched.error) return res.status(fetched.status).json({ error: fetched.error })
-    const parsed = await parseMessageSource(fetched.source)
-    const pgpMatch = /^pgp-(\d{1,4})$/.exec(String(req.params.attachmentId))
-    let att
-    if (pgpMatch) {
-      // An attachment inside a PGP-encrypted message: decrypt again (the
-      // plaintext is never stored) and serve that part.
-      const payload = findPgpPayload(parsed)
-      const r = payload && payload.armored ? await processPgp(payload, acct) : null
-      if (r && r.encrypted && !r.decrypted) return res.status(423).json({ error: r.error === 'pgp_locked' ? 'pgp_locked' : 'pgp_decrypt_failed' })
-      const i = Number(pgpMatch[1])
-      att = r && r.parts && r.parts[i] ? { ...r.attachments[i], content: r.parts[i] } : null
-    } else {
-      att = attachmentAt(parsed.attachments, req.params.attachmentId)
-    }
-    if (!att) return res.status(404).json({ error: 'attachment_not_found' })
-
-    // The bytes come from whoever sent the mail: always a download, never
-    // sniffed, and sandboxed if someone opens the URL directly.
-    res.set({
-      'Content-Type': safeContentType(att.contentType),
-      'Content-Disposition': contentDispositionHeader(att.filename),
-      'Content-Length': String(att.content.length),
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "sandbox; default-src 'none'",
-      'Cache-Control': 'private, no-store'
-    })
-    res.end(att.content)
+    const src = await attachmentSource(req)
+    if (src.error) return res.status(src.status).json({ error: src.error })
+    const found = await findAttachment(src.parsed, req.params.attachmentId, src.acct)
+    if (found.error) return res.status(found.status).json({ error: found.error })
+    sendAttachment(res, found.att)
   } catch (err) {
-    console.error('Error downloading attachment:', err)
-    if (!res.headersSent) {
-      res.status(500).json({ error: err.message })
+    attachmentError(res, 'Error downloading attachment:', err)
+  }
+})
+
+// Statuses of a file that cannot be decrypted (see decryptFile).
+const DECRYPT_FILE_STATUS = { pgp_locked: 423, pgp_no_key: 409, pgp_decrypt_failed: 422 }
+
+// An attachment that is an OpenPGP encrypted file (marked `encrypted` in the
+// message), decrypted with the key of the message's account. Returns
+// { r, file } (decryptFile's result, decryptedFileInfo's file) or
+// { status, error }. The plaintext is never stored.
+async function decryptedAttachment(req) {
+  const src = await attachmentSource(req)
+  if (src.error) return src
+  const found = await findAttachment(src.parsed, req.params.attachmentId, src.acct)
+  if (found.error) return found
+  if (!isEncryptedFile(found.att)) return { status: 400, error: 'not_encrypted' }
+  const r = await decryptFile(found.att.content, src.acct)
+  if (!r.decrypted) return { status: DECRYPT_FILE_STATUS[r.error] || 422, error: r.error }
+  return { r, file: await decryptedFileInfo(found.att.filename, r.filename, r.data) }
+}
+
+// GET /api/message/:id/attachment/:attachmentId/decrypted?folder=F[&part=N]
+// The decrypted file with its own name and type; with `part`, attachment N of
+// the MIME entity it holds (listed by …/decrypted/info).
+router.get('/message/:id/attachment/:attachmentId/decrypted', async (req, res) => {
+  try {
+    const d = await decryptedAttachment(req)
+    if (d.error) return res.status(d.status).json({ error: d.error })
+    if (req.query.part === undefined) {
+      return sendAttachment(res, { filename: d.file.filename, contentType: d.file.contentType, content: d.file.data })
     }
+    const part = attachmentAt(d.file.parts, req.query.part)
+    if (!part) return res.status(404).json({ error: 'attachment_not_found' })
+    sendAttachment(res, part)
+  } catch (err) {
+    attachmentError(res, 'Error decrypting attachment:', err)
+  }
+})
+
+// GET /api/message/:id/attachment/:attachmentId/decrypted/info?folder=F
+// What the decrypted file is, before its bytes are fetched: name, type, size,
+// the signature status, and the attachments of a MIME entity (ids for ?part=).
+router.get('/message/:id/attachment/:attachmentId/decrypted/info', async (req, res) => {
+  try {
+    const d = await decryptedAttachment(req)
+    if (d.error) return res.status(d.status).json({ error: d.error })
+    res.set('Cache-Control', 'private, no-store')
+    res.json({
+      filename: d.file.filename,
+      contentType: d.file.contentType,
+      size: d.file.data.length,
+      signed: d.r.signed,
+      verified: d.r.verified,
+      signer: d.r.signer,
+      parts: d.file.parts.map((p, i) => ({ id: String(i), filename: p.filename, contentType: p.contentType, size: p.content.length }))
+    })
+  } catch (err) {
+    attachmentError(res, 'Error decrypting attachment:', err)
   }
 })
 
