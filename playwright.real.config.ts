@@ -15,7 +15,7 @@ const DESKTOP_PORT = 3202 + 10 * SID
 
 function server(port: number, dist: string, data: string) {
   return {
-    command: `rm -rf ${data} && mkdir -p ${data} && node server/index.js`,
+    command: `rm -rf ${data} && mkdir -p ${data} && mkdir -m 700 -p ${data}/gnupg && node server/index.js`,
     env: {
       PORT: String(port),
       HOST: '127.0.0.1',
@@ -25,7 +25,10 @@ function server(port: number, dist: string, data: string) {
       ALLOWED_ORIGINS: `http://127.0.0.1:${port}`,
       // Never read the host's real GNOME Online Accounts (session D-Bus):
       // Settings would list the developer's own accounts (server/lib/goa.js).
-      LEOPOSTA_GOA: 'off'
+      LEOPOSTA_GOA: 'off',
+      // Never the developer's own GnuPG keyring either (server/lib/gnupg.js):
+      // an empty one per server, which tests fill with generated keys.
+      GNUPGHOME: `${process.cwd()}/${data}/gnupg`
     },
     url: `http://127.0.0.1:${port}/api/health`,
     reuseExistingServer: false,

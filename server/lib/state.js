@@ -137,15 +137,34 @@ if (fs.existsSync(RULE_CURSORS_FILE)) {
   } catch { state.ruleCursors = {} }
 }
 
+// ui-state.json: small settings of the app (the remembered account, whether
+// GnuPG's keys may be used). Each write keeps the other settings.
+function readUiState() {
+  try {
+    const v = JSON.parse(fs.readFileSync(UI_STATE_FILE, 'utf-8'))
+    return isObject(v) ? v : {}
+  } catch { return {} }
+}
+function writeUiState(patch) {
+  writeFileAtomic(UI_STATE_FILE, JSON.stringify({ ...readUiState(), ...patch }, null, 2), { mode: 0o600 })
+}
+
 /** The remembered active account's email, or null (none / unreadable file). */
 export function getRememberedAccount() {
-  try {
-    const v = JSON.parse(fs.readFileSync(UI_STATE_FILE, 'utf-8'))?.activeAccount
-    return typeof v === 'string' && v ? v : null
-  } catch { return null }
+  const v = readUiState().activeAccount
+  return typeof v === 'string' && v ? v : null
 }
 export function setRememberedAccount(email) {
-  writeFileAtomic(UI_STATE_FILE, JSON.stringify({ activeAccount: email }, null, 2), { mode: 0o600 })
+  writeUiState({ activeAccount: email })
+}
+
+/** A setting of the app (`useGnupg`: true, false, or null when not asked yet). */
+export function getSetting(name) {
+  const v = readUiState()[name]
+  return v === undefined ? null : v
+}
+export function setSetting(name, value) {
+  writeUiState({ [name]: value })
 }
 
 // ── Accessors ────────────────────────────────────────────────────────────────

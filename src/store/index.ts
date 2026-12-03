@@ -34,6 +34,12 @@ export interface MailMessage {
     error?: string
     isKey?: boolean
     armored?: string
+    /** Undecryptable: the key IDs the message is encrypted to. */
+    keyIds?: string[]
+    /** pgp_gnupg_available: the GnuPG key that can open it. */
+    gnupgKey?: string
+    /** 'gnupg' when GnuPG on this computer decrypted it. */
+    via?: string
   }
   date: string
   flags: string[]

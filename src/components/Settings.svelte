@@ -5,7 +5,9 @@
   } from '../store'
   import type { MailAccount } from '../store'
   import type { RefreshMode } from '../refresh'
-  import { pgpUnlock, pgpLock, pgpStatus, pgpPublicKeys, pgpRemovePublicKey, type PgpStatus, type PgpPublicKey } from '../lib/pgp'
+  import { pgpUnlock, pgpLock, pgpStatus, pgpPublicKeys, pgpRemovePublicKey, gnupgState, setGnupg, type PgpStatus, type PgpPublicKey, type GnupgState } from '../lib/pgp'
+  import PgpOwnKeys from './PgpOwnKeys.svelte'
+  import GnupgConsent from './GnupgConsent.svelte'
   import { accountSavePayload } from '../lib/accountForm'
   import { RULE_FIELDS, RULE_OPERATORS, RULE_ACTIONS, ruleProblem } from '../lib/rules'
   import { moveTargets } from '../lib/moveTargets'
@@ -216,6 +218,7 @@
       const d = await r.json().catch(() => ({}))
       if (r.ok && d.success) {
         if (!pgpPrivate) pgpMsg = 'Public key added'
+        else if ((d.state?.keys?.length || 1) > 1) pgpMsg = `PGP key saved: this account now has ${d.state.keys.length} private keys` + (d.state.keys.some((k: { hasPassphrase: boolean, unlocked: boolean }) => k.hasPassphrase && !k.unlocked) ? ' (some are locked: unlock them to read their mail)' : '')
         else pgpMsg = d.state?.unlocked ? 'PGP key saved and unlocked' : (d.state?.hasPassphrase ? 'PGP key saved (locked: unlock it to read encrypted mail)' : 'PGP key saved')
         pgpPrivate = ''; pgpPublic = ''; pgpPassphrase = ''
       }
@@ -226,7 +229,7 @@
   }
 
   async function handlePgpDelete() {
-    if (!confirm(`Remove the PGP private key of ${pgpAccount}?`)) return
+    if (!confirm(`Remove ${(pgpState?.keys?.length || 1) > 1 ? 'all PGP private keys' : 'the PGP private key'} of ${pgpAccount}?`)) return
     pgpErr = ''; pgpMsg = ''
     try {
       const r = await apiFetch('/api/pgp', { method: 'DELETE', headers: accountHeaders(pgpAccount) })
@@ -245,6 +248,17 @@
 
   // Again whenever the section switches to another account.
   $effect(() => { void pgpAccount; refreshPgpState() })
+
+  // GnuPG on this computer (lib/gnupg.js on the server): shown only when it has keys.
+  let gnupg = $state<GnupgState | null>(null)
+  async function refreshGnupg() {
+    try { gnupg = await gnupgState() } catch { gnupg = null }
+  }
+  async function toggleGnupg(enabled: boolean) {
+    pgpErr = ''; pgpMsg = ''
+    try { await setGnupg(enabled); pgpMsg = enabled ? 'GnuPG keys are used for mail Leoposta cannot open' : 'GnuPG keys are not used'; await refreshGnupg() } catch (e) { pgpErr = e instanceof Error ? e.message : String(e) }
+  }
+  $effect(() => { void refreshGnupg() })
 
   function handleSave() {
     if (!email) { error = 'Email is required'; return }
@@ -556,7 +570,7 @@
       {/if}
       <p class="hint">Paste the OpenPGP <b>private</b> key of this account (armored, <code>-----BEGIN PGP PRIVATE KEY-----</code>): it decrypts the mail of this account and signs what you send from it. Public keys of other people let you verify their signatures and encrypt to them.</p>
       <div class="form-group">
-        <label for="pgp-private">Private key (armored)</label>
+        <label for="pgp-private">Private key (armored; several keys, e.g. a GnuPG export, are all added)</label>
         <textarea id="pgp-private" rows="6" bind:value={pgpPrivate} placeholder="-----BEGIN PGP PRIVATE KEY----- ... -----END PGP PRIVATE KEY-----" spellcheck="false"></textarea>
       </div>
       <div class="form-group">
@@ -568,25 +582,40 @@
         <input id="pgp-passphrase" type="password" bind:value={pgpPassphrase} placeholder="Unlocks the key now; never stored" />
       </div>
       {#if pgpState?.hasPrivateKey}
+        {@const ownKeys = pgpState.keys || []}
+        {@const anyLocked = ownKeys.some((k) => k.hasPassphrase && !k.unlocked)}
+        {@const anyUnlocked = ownKeys.some((k) => k.hasPassphrase && k.unlocked)}
         <div class="pgp-keystate" data-testid="pgp-state">
-          <div class="pgp-keyid">
-            {#if pgpState.userIds?.length}{pgpState.userIds.map(u => u.email || u.name).join(', ')} · {/if}<code>{pgpState.fingerprint}</code>
-          </div>
-          {#if !pgpState.hasPassphrase}
-            Key stored (not passphrase-protected): encrypted mail is decrypted automatically.
-          {:else if pgpState.unlocked}
-            Key stored and <b>unlocked</b>.
-            <button class="btn-secondary btn-tiny" onclick={handlePgpLock}>Lock key</button>
+          <PgpOwnKeys keys={ownKeys} account={pgpAccount} onChanged={refreshPgpState} />
+          {#if !ownKeys.some((k) => k.hasPassphrase)}
+            {ownKeys.length > 1 ? 'Keys' : 'Key'} stored (not passphrase-protected): encrypted mail is decrypted automatically.
+          {:else if !anyLocked}
+            {ownKeys.length > 1 ? 'Keys' : 'Key'} stored and <b>unlocked</b>.
+            <button class="btn-secondary btn-tiny" onclick={handlePgpLock}>Lock key{ownKeys.length > 1 ? 's' : ''}</button>
           {:else}
-            Key stored and <b>locked</b>. Enter its passphrase to read encrypted mail:
+            {anyUnlocked ? 'Some keys are' : (ownKeys.length > 1 ? 'Keys stored and' : 'Key stored and')} <b>locked</b>. Enter a passphrase to read encrypted mail (it unlocks every key it opens):
             <div class="pgp-unlock-row">
               <input type="password" aria-label="PGP key passphrase" bind:value={pgpUnlockPass} placeholder="Key passphrase" onkeydown={(e) => { if (e.key === 'Enter') handlePgpUnlock() }} />
               <button class="btn-secondary btn-tiny" onclick={handlePgpUnlock} disabled={pgpLoading || !pgpUnlockPass}>Unlock</button>
+              {#if anyUnlocked}<button class="btn-secondary btn-tiny" onclick={handlePgpLock}>Lock keys</button>{/if}
             </div>
           {/if}
         </div>
       {:else if pgpState}
         <p class="hint" data-testid="pgp-state">No private key for this account yet.</p>
+      {/if}
+      {#if gnupg?.available}
+        <div class="pgp-gnupg" data-testid="pgp-gnupg">
+          {#if gnupg.enabled === null}
+            <GnupgConsent mode="setup" onDecided={refreshGnupg} />
+          {:else}
+            <label class="pgp-gnupg-toggle">
+              <input type="checkbox" checked={gnupg.enabled === true} onchange={(e) => toggleGnupg((e.currentTarget as HTMLInputElement).checked)} />
+              Use the PGP keys of GnuPG on this computer for mail Leoposta's own keys cannot open (the keys stay in GnuPG; it asks for their passphrase itself)
+            </label>
+            {#if gnupg.enabled}<p class="hint">GnuPG keys: {gnupg.keys.flatMap((k) => k.userIds).join(', ') || gnupg.keys.map((k) => k.fingerprint.slice(-16)).join(', ')}</p>{/if}
+          {/if}
+        </div>
       {/if}
       {#if pgpPublics.length}
         <div class="pgp-publics" data-testid="pgp-publics">
@@ -608,7 +637,7 @@
         <button class="btn-primary" onclick={handlePgpSave} disabled={pgpLoading}>
           {#if pgpLoading}Saving...{:else}Save PGP key{/if}
         </button>
-        {#if pgpState?.hasPrivateKey}<button class="btn-secondary" onclick={handlePgpDelete}>Remove private key</button>{/if}
+        {#if pgpState?.hasPrivateKey}<button class="btn-secondary" onclick={handlePgpDelete}>{(pgpState.keys?.length || 1) > 1 ? 'Remove all private keys' : 'Remove private key'}</button>{/if}
       </div>
       {/if}
     </div>
@@ -632,9 +661,10 @@
 </div>
 
 <style>
+  .pgp-gnupg { margin: 10px 0; }
+  .pgp-gnupg-toggle { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.4; }
   .footer-error { flex: 1; min-width: 0; margin-right: 12px; color: var(--color-danger); font-size: 13px; }
   .pgp-keystate { font-size: 13px; margin: 8px 0 12px; color: var(--color-text); }
-  .pgp-keyid { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 4px; word-break: break-all; }
   .pgp-publics { margin: 8px 0 12px; font-size: 13px; }
   .pgp-publics-title { font-weight: 600; margin-bottom: 4px; }
   .pgp-public-row { display: flex; gap: 8px; align-items: center; padding: 3px 0; }

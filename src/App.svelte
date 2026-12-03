@@ -1,6 +1,7 @@
 <script lang="ts">
   import DamagedFilesNotice from './components/DamagedFilesNotice.svelte'
   import ScheduledMail from './components/ScheduledMail.svelte'
+  import GnupgConsent from './components/GnupgConsent.svelte'
   import { onMount } from 'svelte'
   import './app.css'
   import Sidebar from './components/Sidebar.svelte'
@@ -771,6 +772,7 @@
         <h2>Welcome to Leoposta</h2>
         <p>No mail account is set up yet. Add your IMAP/SMTP account to read and send mail; calendar and contacts use the optional CalDAV/CardDAV address of the same account.</p>
         <button class="first-run-btn" onclick={() => showSettings = true}>Set up an account</button>
+        <GnupgConsent mode="setup" />
       </div>
     {:else if $store.isComposing}
       <Compose

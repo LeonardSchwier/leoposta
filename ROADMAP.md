@@ -315,6 +315,11 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
   - Open: a draft saved from an outbox message of another account lands in the active account's Drafts.
   - Tests: `server/scheduledApi.test.js`, `server/pgpKeyFiles.test.js`, `server/stateFiles.test.js`, `server/lib/jsonFile.test.js`, `src/__tests__/editUnsent.test.ts`, `damagedFilesNotice.test.ts`, `contextMenuKeyboard.test.ts`, `offlineOutbox.test.ts`, `tests/e2e-real/unsent.spec.ts`, `tests/e2e-real/damaged-state.spec.ts`.
 
+- [x] **Several PGP keys per account + GnuPG's keys (asked once)** — 2026-12-03 (design `docs/design/pgp-multikey-gnupg.md`).
+  - Every key of a paste is kept (also a two-key GnuPG export, which used to be cut to its first key without a word); decryption picks the key the mail names; each locked key opens with its own passphrase; the first key signs ("Make default"); one key can be removed. Mail for a key set up nowhere names its key ID.
+  - GnuPG: asked once (setup screen, Settings → PGP, or the first mail that needs it), then automatic; gpg decrypts with its own passphrase dialog, the key never leaves GnuPG; "decrypted below by GnuPG"; a checkbox in Settings changes it.
+  - Tests: `server/pgpmultikey.test.js`, `server/gnupg.test.js`, `src/__tests__/pgpKeysUi.test.ts`, `encryptedAttachment*.test.ts`, `tests/e2e-real/pgp-keys.spec.ts`.
+
 ## Later (P2)
 
 - [x] Public GitHub repo + `MIT LICENSE` + leotheca-style README —

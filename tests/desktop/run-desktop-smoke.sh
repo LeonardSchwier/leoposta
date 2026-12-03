@@ -78,7 +78,8 @@ start_backend() {
   local env=(PORT="$PORT" HOST=127.0.0.1
              LD_LIBRARY_PATH="$BACKEND/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
              LEOPOSTA_DATA_DIR="$DATA_DIR" LEOPOSTA_TOKEN="$TOKEN"
-             LEOPOSTA_GOA=off) # never the host's real GNOME Online Accounts
+             LEOPOSTA_GOA=off # never the host's real GNOME Online Accounts
+             LEOPOSTA_GNUPG=off) # nor its GnuPG keyring
   case "$1" in
     with-origins) env+=(ALLOWED_ORIGINS="http://127.0.0.1:$PORT") ;;
     # An origin list without the window's own origin: the white-screen

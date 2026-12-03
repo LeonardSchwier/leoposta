@@ -7,6 +7,7 @@
   import { attachmentPreviewKind } from '../lib/attachments'
   import { fetchDecryptedAttachment, fetchDecryptedInfo, type DecryptedInfo, type DecryptedPart } from '../lib/encryptedAttachment'
   import { pgpUnlock } from '../lib/pgp'
+  import GnupgConsent from './GnupgConsent.svelte'
   import PgpUnlock from './PgpUnlock.svelte'
   import PdfPreview from './PdfPreview.svelte'
   import { linkify } from '../lib/linkify'
@@ -131,6 +132,8 @@
     blob: Blob | null
     loading: boolean
     locked: boolean
+    /** Only GnuPG on this computer can open it, and the owner was not asked yet: its key IDs. */
+    gnupgAsk: string[] | null
     /** A decrypted file: its signature and the attachments of the message it holds. */
     info: DecryptedInfo | null
   }
@@ -155,7 +158,7 @@
     attachmentError = null
     // The preview exists from the first click on, so a second click while the
     // bytes load does nothing (one fetch, one blob URL).
-    preview = { att, messageId: msg.id, title: att.filename, kind, url: '', text: null, error: null, blob: null, loading: true, locked: false, info: null }
+    preview = { att, messageId: msg.id, title: att.filename, kind, url: '', text: null, error: null, blob: null, loading: true, locked: false, gnupgAsk: null, info: null }
     const p = preview
     try {
       const res = await MailAPI.attachment(msg.id, att.id as string, msg.folder || getState().activeFolder)
@@ -187,7 +190,7 @@
     attachmentError = null
     unlockPassphrase = ''
     unlockError = ''
-    preview = { att, messageId: msg.id, title: att.filename || 'attachment', kind: null, url: '', text: null, error: null, blob: null, loading: true, locked: false, info: null }
+    preview = { att, messageId: msg.id, title: att.filename || 'attachment', kind: null, url: '', text: null, error: null, blob: null, loading: true, locked: false, gnupgAsk: null, info: null }
     await decryptIntoPreview()
   }
 
@@ -202,10 +205,11 @@
     const folder = msg?.folder || getState().activeFolder
     p.loading = true
     p.error = null
-    const fail = (r: { reason: string, message: string }) => {
+    const fail = (r: { reason: string, message: string, keyIds?: string[] }) => {
       p.loading = false
       p.locked = r.reason === 'locked'
-      p.error = p.locked ? null : r.message
+      p.gnupgAsk = r.reason === 'gnupg' ? (r.keyIds || []) : null
+      p.error = p.locked || p.gnupgAsk ? null : r.message
     }
     const i = await fetchDecryptedInfo(() => MailAPI.decryptedAttachmentInfo(p.messageId, attId, folder))
     if (preview !== p) return
@@ -392,7 +396,7 @@
             <div class="pgp-banner-row">
               <span class="pgp-ico">🔐</span>
               {#if msg.pgp.decrypted}
-                <span class="pgp-title">Encrypted message — <b>decrypted</b> below</span>
+                <span class="pgp-title">Encrypted message — <b>decrypted</b> below{#if msg.pgp.via === 'gnupg'}{' '}<span class="pgp-via">by GnuPG</span>{/if}</span>
               {:else}
                 <span class="pgp-title">Encrypted message — <b>cannot decrypt</b></span>
               {/if}
@@ -520,7 +524,9 @@
         <button class="preview-btn" onclick={closePreview} title="Close (Esc)" aria-label="Close preview">✕</button>
       </div>
       <div class="preview-body">
-        {#if preview.locked}
+        {#if preview.gnupgAsk}
+          <div class="preview-unlock"><GnupgConsent mode="message" keyIds={preview.gnupgAsk} onDecided={async () => { if (preview) { preview.gnupgAsk = null; await decryptIntoPreview() } }} /></div>
+        {:else if preview.locked}
           <form class="preview-unlock" onsubmit={unlockAndDecrypt}>
             <label for="preview-pass">Your private key is locked. Enter its passphrase to open this file.</label>
             <div class="preview-unlock-row">
@@ -612,6 +618,7 @@
   .pgp-banner-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .pgp-ico { font-size: 18px; }
   .pgp-title { font-weight: 600; }
+  .pgp-via { font-weight: 400; font-size: 12px; color: var(--color-text-secondary); }
   .pgp-title b { color: var(--color-star); }
   .pgp-banner.pgp-banner-decrypted .pgp-title b { color: var(--color-success); }
   .pgp-chip {

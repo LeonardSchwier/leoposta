@@ -81,3 +81,19 @@ describe('fetchDecryptedAttachment', () => {
     expect(!r.ok && r.message).toMatch(/Failed to fetch/)
   })
 })
+
+describe('errors that name a key or GnuPG', () => {
+  const err = (status: number, body: Record<string, unknown>) => answer(status, JSON.stringify(body), 'application/json')
+  it('pgp_gnupg_available asks to use GnuPG, with the key IDs', async () => {
+    const r = await fetchDecryptedInfo(err(409, { error: 'pgp_gnupg_available', keyIds: ['110AA9DAE4F8AF07'] }))
+    expect(r).toMatchObject({ ok: false, reason: 'gnupg', keyIds: ['110AA9DAE4F8AF07'] })
+  })
+  it('pgp_wrong_key names the key the file is encrypted to', async () => {
+    const r = await fetchDecryptedInfo(err(422, { error: 'pgp_wrong_key', keyIds: ['110AA9DAE4F8AF07'] }))
+    expect(r).toMatchObject({ ok: false, reason: 'failed' })
+    expect(!r.ok && r.message).toContain('110AA9DAE4F8AF07')
+  })
+  it('a 409 without a body is still "no key"', async () => {
+    expect(await fetchDecryptedInfo(json(409, 'pgp_no_key'))).toMatchObject({ ok: false, reason: 'no_key' })
+  })
+})

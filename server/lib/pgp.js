@@ -3,7 +3,8 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import * as openpgp from 'openpgp'
 import { simpleParser } from 'mailparser'
-import { DATA_DIR, state } from './state.js'
+import { DATA_DIR, state, getSetting } from './state.js'
+import { secretKeyFor, gnupgDecrypt } from './gnupg.js'
 import { isEncryptedFile } from './attachments.js'
 import { writeFileAtomic, removeStaleTempFiles } from './jsonFile.js'
 
@@ -91,12 +92,42 @@ export function migrateLegacyKey(accounts = state.accounts) {
   }
 }
 
-async function readOwnKey(acct) {
+const PRIVATE_BLOCK_RE = /-----BEGIN PGP PRIVATE KEY BLOCK-----[\s\S]*?-----END PGP PRIVATE KEY BLOCK-----/g
+
+/** Every private key in an armored text: several blocks, and several keys in
+ * one block (what `gpg --export-secret-keys --armor` writes for two keys).
+ * openpgp's readPrivateKey reads only the first key of the first block. */
+async function readPrivateKeysIn(text) {
+  const blocks = String(text).match(PRIVATE_BLOCK_RE)
+  if (!blocks) throw new Error('no -----BEGIN PGP PRIVATE KEY BLOCK----- found')
+  const byFp = new Map()
+  for (const b of blocks) {
+    for (const k of await openpgp.readPrivateKeys({ armoredKeys: b })) {
+      if (!byFp.has(k.getFingerprint())) byFp.set(k.getFingerprint(), k)
+    }
+  }
+  return [...byFp.values()]
+}
+
+/** The private keys of an account, the default (signing) key first. */
+async function readOwnKeys(acct) {
   migrateLegacyKey()
-  if (!acct) return null
+  if (!acct) return []
   const f = keyFileFor(acct)
-  if (!fs.existsSync(f)) return null
-  return openpgp.readPrivateKey({ armoredKey: fs.readFileSync(f, 'utf-8') })
+  if (!fs.existsSync(f)) return []
+  return readPrivateKeysIn(fs.readFileSync(f, 'utf-8'))
+}
+
+/** The default key of an account: the one that signs. */
+async function readOwnKey(acct) {
+  return (await readOwnKeys(acct))[0] || null
+}
+
+/** Keys exactly as they were given (protected ones stay protected), one
+ * armored block each; never a key unlocked in memory. */
+function writeOwnKeys(acct, keys) {
+  if (!keys.length) { try { fs.unlinkSync(keyFileFor(acct)) } catch {} ; return }
+  writePrivate(keyFileFor(acct), keys.map((k) => k.armor().trim()).join('\n\n') + '\n')
 }
 
 export function hasOwnKey(acct) {
@@ -118,24 +149,72 @@ function remember(key) {
   unlocked.set(key.getFingerprint(), { key, expiresAt: Date.now() + KEY_TTL_MS })
 }
 
+/** A key ready to use: itself when unprotected, its unlocked copy, or null. */
+const usable = (k) => (k.isDecrypted() ? k : unlockedFor(k))
+
 /**
- * The account's private key ready for signing/decryption: the unprotected
- * key itself, the unlocked copy of a protected one, or null (no key, or
- * locked). `{ key, locked }` tells the two null cases apart.
+ * The account's default private key ready for signing: the unprotected key
+ * itself, the unlocked copy of a protected one, or null (no key, or locked).
+ * `{ key, locked }` tells the two null cases apart.
  */
 export async function usableOwnKey(acct) {
   const k = await readOwnKey(acct)
   if (!k) return { key: null, locked: false, own: null }
-  if (k.isDecrypted()) return { key: k, locked: false, own: k }
-  const u = unlockedFor(k)
+  const u = usable(k)
   return { key: u, locked: !u, own: k }
 }
 
-/** Lock the key of `acct` (every account holding the same key), or all keys. */
+/** Key IDs of a key and its subkeys (lower-case hex). */
+const keyIdsOf = (k) => [k, ...k.subkeys].map((s) => s.getKeyID().toHex())
+
+/**
+ * The own keys that can decrypt `message` (an openpgp Message): the keys of
+ * the account whose key or subkey IDs the message is encrypted to.
+ *   { keys }                          usable keys (unlocked or unprotected)
+ *   { error: 'pgp_no_key' }           the account has no private key
+ *   { error: 'pgp_locked' }           a matching key is there but locked
+ *   { error: 'pgp_wrong_key', keyIds } none of the account's keys matches
+ * A message for an anonymous recipient (wildcard key ID) is tried with all.
+ */
+async function decryptionKeysFor(acct, message) {
+  const own = await readOwnKeys(acct)
+  if (!own.length) return { error: 'pgp_no_key' }
+  const wanted = message.getEncryptionKeyIDs().map((id) => id.toHex())
+  const wildcard = wanted.length === 0 || wanted.includes('0000000000000000')
+  const matching = wildcard ? own : own.filter((k) => keyIdsOf(k).some((id) => wanted.includes(id)))
+  if (!matching.length) return { error: 'pgp_wrong_key', keyIds: wanted.map((id) => id.toUpperCase()) }
+  const keys = matching.map(usable).filter(Boolean)
+  return keys.length ? { keys } : { error: 'pgp_locked' }
+}
+
+/**
+ * Mail none of the account's keys can open (`found` from decryptionKeysFor:
+ * no key, or not encrypted to one of them): GnuPG on this computer may hold
+ * the key. Returns
+ *   { use: true }                                   decrypt with gpg (the owner said yes)
+ *   { error: 'pgp_gnupg_available', keyIds, gnupgKey }  ask the owner once
+ *   null                                            leave `found`'s error as it is
+ */
+async function gnupgFallback(found, message) {
+  if (found.error !== 'pgp_wrong_key' && found.error !== 'pgp_no_key') return null
+  const keyIds = message.getEncryptionKeyIDs().map((id) => id.toHex().toUpperCase())
+  const decision = getSetting('useGnupg')
+  if (decision === false) return null
+  const key = await secretKeyFor(keyIds).catch(() => null)
+  if (!key) return null
+  if (decision === true) return { use: true }
+  return { error: 'pgp_gnupg_available', keyIds, gnupgKey: key.fingerprint }
+}
+
+/** Every usable own key (for inner layers of a nested message). */
+async function allUsableOwnKeys(acct) {
+  return (await readOwnKeys(acct)).map(usable).filter(Boolean)
+}
+
+/** Lock the keys of `acct` (every account holding the same key), or all keys. */
 export async function pgpLock(acct) {
   if (acct === undefined) { unlocked.clear(); return }
-  const k = await readOwnKey(acct).catch(() => null)
-  if (k) unlocked.delete(k.getFingerprint())
+  for (const k of await readOwnKeys(acct).catch(() => [])) unlocked.delete(k.getFingerprint())
 }
 
 function userIdsOf(key) {
@@ -143,16 +222,26 @@ function userIdsOf(key) {
 }
 
 export async function pgpState(acct) {
-  let k = null
-  try { k = await readOwnKey(acct) } catch {}
+  let keys = []
+  try { keys = await readOwnKeys(acct) } catch {}
+  const k = keys[0] || null
   return {
     account: (acct && acct.email) || null,
     hasPrivateKey: !!k,
     hasPublicKey: (await readPublicKeys()).length > 0,
+    // The default key, as before several keys were possible.
     hasPassphrase: !!k && !k.isDecrypted(),
     unlocked: !!k && !k.isDecrypted() && !!unlockedFor(k),
     fingerprint: k ? k.getFingerprint().toUpperCase() : null,
-    userIds: k ? userIdsOf(k) : []
+    userIds: k ? userIdsOf(k) : [],
+    keys: keys.map((key, i) => ({
+      fingerprint: key.getFingerprint().toUpperCase(),
+      keyIds: keyIdsOf(key).map((id) => id.toUpperCase()),
+      userIds: userIdsOf(key),
+      hasPassphrase: !key.isDecrypted(),
+      unlocked: !key.isDecrypted() && !!unlockedFor(key),
+      isDefault: i === 0
+    }))
   }
 }
 
@@ -170,26 +259,31 @@ async function decryptWithPassphrase(privateKey, passphrase) {
 }
 
 /**
- * Store the private key of `acct` and/or add a public key to the shared
- * keyring. Everything is validated first: a key that does not parse, a
- * public key pasted as private key, or a protected key with a wrong
- * passphrase leaves the stored files untouched. The passphrase only unlocks
- * the key in memory; it is never written anywhere.
+ * Add private keys to `acct` and/or public keys to the shared keyring.
+ * `privateAsc` may hold several keys (several blocks, or one export of
+ * many); they are added to the account's keys (a key already there is
+ * replaced by the new copy, keeping its place), so the first key stays the
+ * default. Everything is validated first: a key that does not parse, a
+ * public key pasted as private key, or a passphrase that unlocks none of the
+ * protected keys leaves the stored files untouched. The passphrase only
+ * unlocks keys in memory; it is never written anywhere.
  */
 export async function savePgp(acct, { privateAsc, publicAsc, passphrase }) {
-  let key = null
-  let unlockedKey = null
+  let keys = null
+  const unlockedKeys = []
   if (privateAsc) {
     if (!acct) throw new Error('No account configured: add an account before its PGP key')
     try {
-      key = await openpgp.readPrivateKey({ armoredKey: privateAsc })
+      keys = await readPrivateKeysIn(privateAsc)
     } catch (e) {
       throw new Error(`Not a valid OpenPGP private key (${e.message})`)
     }
-    if (!key.isDecrypted() && typeof passphrase === 'string' && passphrase.length) {
-      unlockedKey = await decryptWithPassphrase(key, passphrase)
-    } else if (key.isDecrypted()) {
-      unlockedKey = key
+    const prot = keys.filter((k) => !k.isDecrypted())
+    if (prot.length && typeof passphrase === 'string' && passphrase.length) {
+      for (const k of prot) {
+        try { unlockedKeys.push(await decryptWithPassphrase(k, passphrase)) } catch { /* another key's passphrase */ }
+      }
+      if (!unlockedKeys.length) throw new BadPassphraseError()
     }
   }
   let pubs = null
@@ -200,9 +294,15 @@ export async function savePgp(acct, { privateAsc, publicAsc, passphrase }) {
       throw new Error(`Not a valid OpenPGP public key (${e.message})`)
     }
   }
-  if (key) {
-    writePrivate(keyFileFor(acct), privateAsc.trim() + '\n')
-    if (unlockedKey && !key.isDecrypted()) remember(unlockedKey)
+  if (keys) {
+    const merged = await readOwnKeys(acct).catch(() => [])
+    for (const k of keys) {
+      const at = merged.findIndex((m) => m.getFingerprint() === k.getFingerprint())
+      if (at === -1) merged.push(k)
+      else merged[at] = k
+    }
+    writeOwnKeys(acct, merged)
+    for (const u of unlockedKeys) remember(u)
   }
   if (pubs) {
     const known = await readPublicKeys()
@@ -222,26 +322,52 @@ function writePublicKeys(keys) {
   writeFileAtomic(PGP_PUBLIC_FILE, keys.map(k => k.armor().trim()).join('\n\n') + '\n', { mode: 0o600 })
 }
 
-/** Remove the private key of `acct` (other accounts keep theirs). */
+const sameFp = (k, fingerprint) => k.getFingerprint().toUpperCase() === String(fingerprint || '').toUpperCase()
+
+/** Forget an unlocked key unless another account still holds it. */
+async function forgetUnlocked(keys) {
+  const inUse = await fingerprintsInUse()
+  for (const k of keys) if (!inUse.has(k.getFingerprint())) unlocked.delete(k.getFingerprint())
+}
+
+/** Remove the private keys of `acct` (other accounts keep theirs). */
 export async function deletePgp(acct) {
   if (acct) {
-    const k = await readOwnKey(acct).catch(() => null)
+    const keys = await readOwnKeys(acct).catch(() => [])
     try { fs.unlinkSync(keyFileFor(acct)) } catch {}
-    if (k && !(await fingerprintsInUse()).has(k.getFingerprint())) unlocked.delete(k.getFingerprint())
+    await forgetUnlocked(keys)
   }
   return pgpState(acct)
+}
+
+/** Remove one private key of `acct`; false when it has no such key. */
+export async function deleteOwnKey(acct, fingerprint) {
+  const keys = await readOwnKeys(acct)
+  const gone = keys.filter((k) => sameFp(k, fingerprint))
+  if (!gone.length) return false
+  writeOwnKeys(acct, keys.filter((k) => !sameFp(k, fingerprint)))
+  await forgetUnlocked(gone)
+  return true
+}
+
+/** Make one private key of `acct` the default (signing) key; false when it has no such key. */
+export async function setDefaultOwnKey(acct, fingerprint) {
+  const keys = await readOwnKeys(acct)
+  const at = keys.findIndex((k) => sameFp(k, fingerprint))
+  if (at === -1) return false
+  writeOwnKeys(acct, [keys[at], ...keys.filter((_, i) => i !== at)])
+  return true
 }
 
 async function fingerprintsInUse() {
   const fps = new Set()
   for (const a of state.accounts) {
-    const k = await readOwnKey(a).catch(() => null)
-    if (k) fps.add(k.getFingerprint())
+    for (const k of await readOwnKeys(a).catch(() => [])) fps.add(k.getFingerprint())
   }
   return fps
 }
 
-/** Account removed: its key goes with it. */
+/** Account removed: its keys go with it. */
 export async function removeAccountKey(acct) {
   return deletePgp(acct)
 }
@@ -269,12 +395,22 @@ export async function deletePublicKeys(fingerprint) {
   return true
 }
 
+/** Unlock every locked key of `acct` this passphrase opens (keys may have
+ * different passphrases). Throws BadPassphraseError when it opens none. */
 export async function unlockFromPassphrase(acct, passphrase) {
   if (typeof passphrase !== 'string' || !passphrase) throw new Error('bad_passphrase')
-  const privateKey = await readOwnKey(acct)
-  if (!privateKey) throw new Error('no_private_key')
-  if (privateKey.isDecrypted()) return
-  remember(await decryptWithPassphrase(privateKey, passphrase))
+  const keys = await readOwnKeys(acct)
+  if (!keys.length) throw new Error('no_private_key')
+  const protectedKeys = keys.filter((k) => !k.isDecrypted())
+  if (!protectedKeys.length) return
+  // The locked keys; when all are unlocked already, still check it (a wrong
+  // passphrase is reported as wrong, and a right one renews the unlock).
+  const locked = protectedKeys.filter((k) => !unlockedFor(k))
+  let opened = 0
+  for (const k of locked.length ? locked : protectedKeys) {
+    try { remember(await decryptWithPassphrase(k, passphrase)); opened++ } catch { /* another key's passphrase */ }
+  }
+  if (!opened) throw new BadPassphraseError()
 }
 
 const ARMORED_MESSAGE_RE = /-----BEGIN PGP MESSAGE-----[\s\S]*?-----END PGP MESSAGE-----/
@@ -374,8 +510,7 @@ export function signedPart(source, boundary) {
 async function verificationKeys() {
   const own = []
   for (const a of state.accounts) {
-    const k = await readOwnKey(a).catch(() => null)
-    if (k) own.push(k.toPublic())
+    for (const k of await readOwnKeys(a).catch(() => [])) own.push(k.toPublic())
   }
   return [...own, ...await readPublicKeys()]
 }
@@ -497,10 +632,23 @@ export async function processPgp(input, acct) {
   if (!payload || !payload.armored) return null
   const armored = payload.armored
   try {
-    // The key of the account the message belongs to; no other account's.
-    const { key: decryptedKey, locked, own } = await usableOwnKey(acct)
-    if (!own) return { encrypted: true, decrypted: false, armored, error: 'pgp_no_key' }
-    if (locked) return { encrypted: true, decrypted: false, armored, error: 'pgp_locked' }
+    // The keys of the account the message belongs to (no other account's),
+    // and of those the ones it is encrypted to.
+    const outer = await openpgp.readMessage({ armoredMessage: armored })
+    const found = await decryptionKeysFor(acct, outer)
+    let viaGnupg = null
+    if (found.error) {
+      const g = await gnupgFallback(found, outer)
+      if (g && g.use) {
+        const r = await gnupgDecrypt(armored, { maxBytes: MAX_DECRYPTED_BYTES })
+        if (!r.ok) return { encrypted: true, decrypted: false, armored, error: r.error }
+        viaGnupg = r
+      } else {
+        const why = g || found
+        return { encrypted: true, decrypted: false, armored, error: why.error, ...(why.keyIds ? { keyIds: why.keyIds } : {}), ...(why.gnupgKey ? { gnupgKey: why.gnupgKey } : {}) }
+      }
+    }
+    const innerKeys = await allUsableOwnKeys(acct)
     // Some mailers nest encryption (the plaintext is itself an armored PGP
     // message), so decrypt layer by layer up to MAX_PGP_NESTING. If an inner
     // layer fails (e.g. not encrypted to us), keep the last successfully
@@ -510,9 +658,16 @@ export async function processPgp(input, acct) {
     let plain = ''
     for (let depth = 0; depth <= MAX_PGP_NESTING; depth++) {
       let data
+      if (depth === 0 && viaGnupg) {
+        // gpg did the outer layer; inner layers (if any) as usual.
+        plain = viaGnupg.data.toString('utf-8')
+        const inner = plain.match(ARMORED_MESSAGE_RE)?.[0]
+        if (inner && innerKeys.length) { current = inner; continue }
+        break
+      }
       try {
-        const msg = await openpgp.readMessage({ armoredMessage: current })
-        const res = await openpgp.decrypt({ message: msg, decryptionKeys: [decryptedKey], verificationKeys: await verificationKeys(), expectSigned: false, config: { maxDecompressedMessageSize: MAX_DECRYPTED_BYTES } })
+        const msg = depth === 0 ? outer : await openpgp.readMessage({ armoredMessage: current })
+        const res = await openpgp.decrypt({ message: msg, decryptionKeys: depth === 0 ? found.keys : innerKeys, verificationKeys: await verificationKeys(), expectSigned: false, config: { maxDecompressedMessageSize: MAX_DECRYPTED_BYTES } })
         data = res.data
         if (depth === 0) signatures = res.signatures
       } catch (err) {
@@ -553,6 +708,9 @@ export async function processPgp(input, acct) {
       const around = payload.text || armored
       text = around.replace(armored, plain.trimEnd())
     }
+    if (viaGnupg) {
+      return { encrypted: true, decrypted: true, text, html, attachments, parts, signed: viaGnupg.signed, verified: viaGnupg.verified, signer: viaGnupg.signer, via: 'gnupg' }
+    }
     const { verified, signer } = await signatureStatus(signatures)
     return { encrypted: true, decrypted: true, text, html, attachments, parts, signed: !!(signatures && signatures.length), verified, signer }
   } catch (err) {
@@ -569,12 +727,9 @@ const ARMORED_START = /^(?:\uFEFF)?\s*-----BEGIN PGP MESSAGE-----/
  *   { decrypted: true, data: Buffer, filename, signed, verified, signer }
  *     (filename: the literal packet's name, '' when the sender's tool set
  *     none; verified: true / false / null for a signer whose key is unknown)
- *   { decrypted: false, error: 'pgp_locked' | 'pgp_no_key' | 'pgp_decrypt_failed' }
+ *   { decrypted: false, error: 'pgp_locked' | 'pgp_no_key' | 'pgp_wrong_key' | 'pgp_decrypt_failed', keyIds? }
  */
 export async function decryptFile(content, acct) {
-  const { key, locked, own } = await usableOwnKey(acct)
-  if (!own) return { decrypted: false, error: 'pgp_no_key' }
-  if (locked) return { decrypted: false, error: 'pgp_locked' }
   let bytes = Buffer.from(content)
   let filename = ''
   let signatures = []
@@ -587,7 +742,24 @@ export async function decryptFile(content, acct) {
       const message = armored
         ? await openpgp.readMessage({ armoredMessage: bytes.toString('utf-8').replace(/^\uFEFF/, '') })
         : await openpgp.readMessage({ binaryMessage: bytes })
-      const res = await openpgp.decrypt({ message, decryptionKeys: [key], verificationKeys: verifyWith, format: 'binary', expectSigned: false, config: { maxDecompressedMessageSize: MAX_DECRYPTED_BYTES } })
+      let keys
+      if (depth === 0) {
+        const found = await decryptionKeysFor(acct, message)
+        if (found.error) {
+          const g = await gnupgFallback(found, message)
+          if (g && g.use) {
+            const r = await gnupgDecrypt(bytes, { maxBytes: MAX_DECRYPTED_BYTES })
+            if (!r.ok) return { decrypted: false, error: r.error === 'gpg_failed' ? 'pgp_decrypt_failed' : r.error }
+            return { decrypted: true, data: r.data, filename: r.filename, signed: r.signed, verified: r.verified, signer: r.signer, via: 'gnupg' }
+          }
+          const why = g || found
+          return { decrypted: false, error: why.error, ...(why.keyIds ? { keyIds: why.keyIds } : {}), ...(why.gnupgKey ? { gnupgKey: why.gnupgKey } : {}) }
+        }
+        keys = found.keys
+      } else {
+        keys = await allUsableOwnKeys(acct)
+      }
+      const res = await openpgp.decrypt({ message, decryptionKeys: keys, verificationKeys: verifyWith, format: 'binary', expectSigned: false, config: { maxDecompressedMessageSize: MAX_DECRYPTED_BYTES } })
       bytes = Buffer.from(res.data)
       filename = res.filename || filename
       // The signature of the outermost layer, as for a mail (processPgp).

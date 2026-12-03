@@ -4,6 +4,7 @@
   import type { MailMessage } from '../store'
   import { getState } from '../store'
   import { pgpUnlock, pgpLock, reloadMessage } from '../lib/pgp'
+  import GnupgConsent from './GnupgConsent.svelte'
 
   /** `onGone`: the message was deleted on the server meanwhile (App: drop the row + toast). */
   let { msg, onGone }: { msg: MailMessage, onGone?: (id: string) => void } = $props()
@@ -14,6 +15,20 @@
 
   const locked = $derived(!!msg.pgp && !msg.pgp.decrypted && msg.pgp.error === 'pgp_locked')
   const noKey = $derived(!!msg.pgp && !msg.pgp.decrypted && msg.pgp.error === 'pgp_no_key')
+  // Encrypted to a key Leoposta does not have (the IDs the mail names).
+  const wrongKey = $derived(!!msg.pgp && !msg.pgp.decrypted && msg.pgp.error === 'pgp_wrong_key')
+  // Only a key in GnuPG on this computer can open it, and the owner was not asked yet.
+  const gnupgAsk = $derived(!!msg.pgp && !msg.pgp.decrypted && msg.pgp.error === 'pgp_gnupg_available')
+  // GnuPG was asked and did not decrypt (its passphrase dialog was closed, …).
+  const gpgFailed = $derived(!!msg.pgp && !msg.pgp.decrypted && (msg.pgp.error === 'gpg_failed' || msg.pgp.error === 'gpg_missing'))
+  const keyIds = $derived(msg.pgp?.keyIds || [])
+
+  async function reload() {
+    if (busy) return
+    busy = true
+    error = ''
+    try { await reloadMessage(msg.id, msg.folder || getState().activeFolder, onGone) } catch (err) { error = err instanceof Error ? err.message : String(err) } finally { busy = false }
+  }
 
   async function unlock(e: Event) {
     e.preventDefault()
@@ -55,6 +70,16 @@
   </form>
 {:else if noKey}
   <p class="pgp-help">No OpenPGP private key is set up for this account. Add its private key in <b>Settings → PGP</b> to read this message.</p>
+{:else if gnupgAsk}
+  <div class="pgp-unlock"><GnupgConsent mode="message" {keyIds} onDecided={() => reload()} /></div>
+{:else if wrongKey}
+  <p class="pgp-help">This message is encrypted to a key that is not set up in Leoposta{#if keyIds.length}{' '}(key ID <code>{keyIds.join(', ')}</code>){/if}. Add that private key in <b>Settings → PGP</b>{#if keyIds.length}, or, if GnuPG on this computer has it, turn on <b>Use GnuPG keys</b> there{/if}.</p>
+{:else if gpgFailed}
+  <div class="pgp-help">
+    <p>GnuPG could not decrypt this message{msg.pgp?.error === 'gpg_missing' ? ' (GnuPG is not installed or could not be started)' : ' (its passphrase window was closed, or the key cannot be used)'}.</p>
+    <button type="button" class="pgp-lock-btn" onclick={reload} disabled={busy}>Try again</button>
+    {#if error}<span class="pgp-unlock-err" role="alert">{error}</span>{/if}
+  </div>
 {:else if msg.pgp && !msg.pgp.decrypted}
   <p class="pgp-help">This message could not be decrypted with your key: {msg.pgp.error}</p>
 {/if}

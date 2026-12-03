@@ -2,10 +2,12 @@ import { Router } from 'express'
 import { resolveAccount } from '../lib/state.js'
 import { createAttemptLimiter } from '../lib/throttle.js'
 import {
-  pgpState, savePgp, deletePgp, unlockFromPassphrase, pgpLock, hasOwnKey,
+  pgpState, savePgp, deletePgp, deleteOwnKey, setDefaultOwnKey, unlockFromPassphrase, pgpLock, hasOwnKey,
   listPublicKeys, deletePublicKeys
 } from '../lib/pgp.js'
 import { lookupRecipientKeys } from '../lib/pgpSend.js'
+import { secretKeys, gnupgEnabledByEnv } from '../lib/gnupg.js'
+import { getSetting, setSetting } from '../lib/state.js'
 
 const router = Router()
 
@@ -51,8 +53,40 @@ router.put('/pgp', async (req, res) => {
   }
 })
 
-// The account's private key only; the keyring has its own routes.
+// The account's private keys only; the keyring has its own routes.
 router.delete('/pgp', async (req, res) => res.json({ success: true, state: await deletePgp(resolveAccount(req)) }))
+
+// One private key of the account (an account can hold several).
+router.delete('/pgp/keys/:fingerprint', async (req, res) => {
+  const acct = resolveAccount(req)
+  if (!(await deleteOwnKey(acct, req.params.fingerprint).catch(() => false))) return res.status(404).json({ error: 'key_not_found' })
+  res.json({ success: true, state: await pgpState(acct) })
+})
+
+// The key that signs (the default); decryption uses every key.
+router.put('/pgp/keys/:fingerprint/default', async (req, res) => {
+  const acct = resolveAccount(req)
+  if (!(await setDefaultOwnKey(acct, req.params.fingerprint).catch(() => false))) return res.status(404).json({ error: 'key_not_found' })
+  res.json({ success: true, state: await pgpState(acct) })
+})
+
+// GnuPG on this computer: is it there, may its keys be used (true / false /
+// null = not asked yet), and which secret keys it has (IDs and user IDs).
+router.get('/pgp/gnupg', async (req, res) => {
+  const keys = await secretKeys().catch(() => [])
+  res.json({
+    available: gnupgEnabledByEnv() && keys.length > 0,
+    enabled: getSetting('useGnupg'),
+    keys: keys.map((k) => ({ fingerprint: k.fingerprint, userIds: k.userIds }))
+  })
+})
+
+router.put('/pgp/gnupg', (req, res) => {
+  const enabled = req.body && req.body.enabled
+  if (enabled !== true && enabled !== false) return res.status(400).json({ error: 'enabled must be true or false' })
+  setSetting('useGnupg', enabled)
+  res.json({ success: true, enabled })
+})
 
 router.get('/pgp/publics', async (req, res) => res.json({ keys: await listPublicKeys() }))
 

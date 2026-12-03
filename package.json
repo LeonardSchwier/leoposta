@@ -17,7 +17,7 @@
     "tauri:build": "tauri build",
     "install:desktop": "bash scripts/install-desktop.sh",
     "test": "vitest run",
-    "test:server": "node --test \"server/**/*.test.js\" \"scripts/**/*.test.js\"",
+    "test:server": "LEOPOSTA_GNUPG=off node --test \"server/**/*.test.js\" \"scripts/**/*.test.js\"",
     "test:e2e": "playwright test",
     "test:e2e:real": "bash tests/stack/run-e2e.sh",
     "check:svelte": "svelte-check --tsconfig ./tsconfig.app.json --threshold error",

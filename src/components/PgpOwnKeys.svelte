@@ -1,0 +1,55 @@
+<script lang="ts">
+  // The private keys of an account (Settings → PGP): each with the key IDs
+  // an encrypted mail would name, whether it is protected and unlocked, and
+  // which one signs. Decryption uses every key.
+  import { pgpRemoveOwnKey, pgpSetDefaultKey, type PgpOwnKey } from '../lib/pgp'
+
+  let { keys, account, onChanged }: { keys: PgpOwnKey[], account: string | null, onChanged?: () => void } = $props()
+
+  let busy = $state(false)
+  let error = $state('')
+
+  const who = (k: PgpOwnKey) => k.userIds.map((u) => u.email || u.name).join(', ') || '(no user ID)'
+  const short = (fp: string) => fp.slice(-16)
+
+  async function act(fn: () => Promise<void>) {
+    if (busy) return
+    busy = true
+    error = ''
+    try { await fn(); onChanged?.() } catch (e) { error = e instanceof Error ? e.message : String(e) } finally { busy = false }
+  }
+
+  function remove(k: PgpOwnKey) {
+    if (!confirm(`Remove the private key ${short(k.fingerprint)} (${who(k)}) from Leoposta? Mail encrypted to it can then no longer be read here.`)) return
+    void act(() => pgpRemoveOwnKey(k.fingerprint, account))
+  }
+</script>
+
+<ul class="own-keys">
+  {#each keys as k (k.fingerprint)}
+    <li data-testid="pgp-own-key">
+      <div class="who">{who(k)} {#if k.isDefault}<span class="badge">Default for signing</span>{/if}</div>
+      <div class="ids">Key IDs: <code>{k.keyIds.join(', ')}</code></div>
+      <div class="state">
+        {#if !k.hasPassphrase}not passphrase-protected{:else if k.unlocked}unlocked{:else}locked{/if}
+      </div>
+      <div class="actions">
+        {#if !k.isDefault}<button type="button" class="btn-tiny" disabled={busy} onclick={() => act(() => pgpSetDefaultKey(k.fingerprint, account))}>Make default</button>{/if}
+        <button type="button" class="btn-tiny btn-tiny-danger" disabled={busy} aria-label={`Remove key ${short(k.fingerprint)}`} onclick={() => remove(k)}>Remove</button>
+      </div>
+    </li>
+  {/each}
+</ul>
+{#if error}<p class="err" role="alert">{error}</p>{/if}
+
+<style>
+  .own-keys { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .own-keys li { border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 8px 10px; font-size: 12px; background: var(--color-bg-secondary); }
+  .who { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+  .badge { font-weight: 500; font-size: 11px; padding: 1px 6px; margin-left: 6px; border-radius: 8px; background: var(--accent-soft); color: var(--color-success); }
+  .ids, .state { color: var(--color-text-secondary); overflow-wrap: anywhere; }
+  .actions { display: flex; gap: 6px; margin-top: 6px; }
+  .btn-tiny { padding: 3px 8px; font-size: 12px; cursor: pointer; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-bg); color: var(--color-text); }
+  .btn-tiny-danger { border-color: var(--color-danger); color: var(--color-danger); }
+  .err { color: var(--color-danger); font-size: 12px; }
+</style>

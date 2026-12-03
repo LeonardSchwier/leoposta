@@ -2,7 +2,20 @@ import { apiFetch, ApiError, MailAPI } from '../api'
 import { accountHeaders } from './accountHeader'
 import { getState, updateMessage } from '../store'
 
-/** The PGP state of one account (its own private key; the keyring is shared). */
+/** One private key of an account (an account can hold several). */
+export interface PgpOwnKey {
+  fingerprint: string
+  /** The key's and its subkeys' IDs: what an encrypted mail names. */
+  keyIds: string[]
+  userIds: { name: string, email: string }[]
+  hasPassphrase: boolean
+  unlocked: boolean
+  /** The key that signs; decryption uses every key. */
+  isDefault: boolean
+}
+
+/** The PGP state of one account (its own private keys; the keyring is shared).
+ * The single-key fields describe the default key. */
 export interface PgpStatus {
   account?: string | null
   hasPrivateKey: boolean
@@ -11,6 +24,15 @@ export interface PgpStatus {
   unlocked: boolean
   fingerprint?: string | null
   userIds?: { name: string, email: string }[]
+  keys?: PgpOwnKey[]
+}
+
+/** GnuPG on this computer: present with secret keys, may its keys be used
+ * (null: not asked yet), and its secret keys (IDs and user IDs only). */
+export interface GnupgState {
+  available: boolean
+  enabled: boolean | null
+  keys: { fingerprint: string, userIds: string[] }[]
 }
 
 /** A key in the shared keyring (public keys of other people). */
@@ -108,4 +130,28 @@ export async function reloadMessage(id: string, folder: string, onGone?: (id: st
     throw e
   }
   if (data) updateMessage(id, { body: data.body, bodyHtml: data.bodyHtml, pgp: data.pgp, attachments: data.attachments, cc: data.cc, bcc: data.bcc })
+}
+
+/** Remove one private key of `account`. */
+export async function pgpRemoveOwnKey(fingerprint: string, account?: string | null): Promise<void> {
+  const r = await apiFetch(`${API_BASE}/api/pgp/keys/${encodeURIComponent(fingerprint)}`, { method: 'DELETE', headers: forAccount(account) })
+  if (!r.ok && r.status !== 404) throw new Error(`Removing the key failed (${r.status})`)
+}
+
+/** Make one private key of `account` the key that signs. */
+export async function pgpSetDefaultKey(fingerprint: string, account?: string | null): Promise<void> {
+  const r = await apiFetch(`${API_BASE}/api/pgp/keys/${encodeURIComponent(fingerprint)}/default`, { method: 'PUT', headers: forAccount(account) })
+  if (!r.ok) throw new Error(`Changing the default key failed (${r.status})`)
+}
+
+export async function gnupgState(): Promise<GnupgState> {
+  const r = await apiFetch(`${API_BASE}/api/pgp/gnupg`)
+  if (!r.ok) throw new Error(`GnuPG state failed (${r.status})`)
+  return r.json()
+}
+
+/** The owner's answer to "use the keys of GnuPG on this computer?". */
+export async function setGnupg(enabled: boolean): Promise<void> {
+  const r = await apiFetch(`${API_BASE}/api/pgp/gnupg`, { method: 'PUT', body: JSON.stringify({ enabled }) })
+  if (!r.ok) throw new Error(`Saving the GnuPG setting failed (${r.status})`)
 }

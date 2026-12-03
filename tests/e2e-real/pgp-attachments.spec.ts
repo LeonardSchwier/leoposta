@@ -199,7 +199,7 @@ test.describe('pgp encrypted attachments', () => {
 
       expect((await request.put(`${baseURL}/api/pgp`, { headers: H, data: { privateAsc: me.privateKey } })).status()).toBe(200)
       await item.click()
-      await expect(modal(app).getByRole('alert')).toContainText('not encrypted to your key')
+      await expect(modal(app).getByRole('alert')).toContainText(/encrypted to a key that is not set up in Leoposta \(key ID [0-9A-F]{16}\)/)
       await app.keyboard.press('Escape')
       await resetPgp(request, baseURL!)
     })

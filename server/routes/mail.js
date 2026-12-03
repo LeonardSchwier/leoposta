@@ -639,7 +639,7 @@ router.get('/message/:id/attachment/:attachmentId', async (req, res) => {
 })
 
 // Statuses of a file that cannot be decrypted (see decryptFile).
-const DECRYPT_FILE_STATUS = { pgp_locked: 423, pgp_no_key: 409, pgp_decrypt_failed: 422 }
+const DECRYPT_FILE_STATUS = { pgp_locked: 423, pgp_no_key: 409, pgp_gnupg_available: 409, pgp_wrong_key: 422, pgp_decrypt_failed: 422 }
 
 // An attachment that is an OpenPGP encrypted file (marked `encrypted` in the
 // message), decrypted with the key of the message's account. Returns
@@ -652,9 +652,13 @@ async function decryptedAttachment(req) {
   if (found.error) return found
   if (!isEncryptedFile(found.att)) return { status: 400, error: 'not_encrypted' }
   const r = await decryptFile(found.att.content, src.acct)
-  if (!r.decrypted) return { status: DECRYPT_FILE_STATUS[r.error] || 422, error: r.error }
+  if (!r.decrypted) return { status: DECRYPT_FILE_STATUS[r.error] || 422, error: r.error, keyIds: r.keyIds, gnupgKey: r.gnupgKey }
   return { r, file: await decryptedFileInfo(found.att.filename, r.filename, r.data) }
 }
+
+/** The error body of a file that could not be decrypted: the key IDs it is
+ * encrypted to (and the GnuPG key that holds one), so the app can say which. */
+const decryptError = (d) => ({ error: d.error, ...(d.keyIds ? { keyIds: d.keyIds } : {}), ...(d.gnupgKey ? { gnupgKey: d.gnupgKey } : {}) })
 
 // GET /api/message/:id/attachment/:attachmentId/decrypted?folder=F[&part=N]
 // The decrypted file with its own name and type; with `part`, attachment N of
@@ -662,7 +666,7 @@ async function decryptedAttachment(req) {
 router.get('/message/:id/attachment/:attachmentId/decrypted', async (req, res) => {
   try {
     const d = await decryptedAttachment(req)
-    if (d.error) return res.status(d.status).json({ error: d.error })
+    if (d.error) return res.status(d.status).json(decryptError(d))
     if (req.query.part === undefined) {
       return sendAttachment(res, { filename: d.file.filename, contentType: d.file.contentType, content: d.file.data })
     }
@@ -680,7 +684,7 @@ router.get('/message/:id/attachment/:attachmentId/decrypted', async (req, res) =
 router.get('/message/:id/attachment/:attachmentId/decrypted/info', async (req, res) => {
   try {
     const d = await decryptedAttachment(req)
-    if (d.error) return res.status(d.status).json({ error: d.error })
+    if (d.error) return res.status(d.status).json(decryptError(d))
     res.set('Cache-Control', 'private, no-store')
     res.json({
       filename: d.file.filename,
