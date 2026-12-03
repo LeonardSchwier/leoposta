@@ -204,3 +204,30 @@ for (const [file, save, change, oldText] of SAVERS) {
     assert.deepEqual(fs.readdirSync(DIR).filter((n) => n.endsWith('.tmp')), [])
   })
 }
+
+// The desktop app shows no server log: what was set aside is kept for
+// GET /api/status, which the app turns into a notice.
+test('the files set aside at start are listed for the app (name and where they went), without their content', () => {
+  const dir = dataDir({ 'accounts.json': `[{"imapPass":"${SECRET}"`, 'rules.json': '{oops' })
+  const code = `
+    const m = await import(${JSON.stringify(STATE_URL)})
+    process.stdout.write(JSON.stringify(m.damagedFiles))
+  `
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    env: { ...process.env, LEOPOSTA_DATA_DIR: dir, LEOPOSTA_TOKEN: 'test-token' }, encoding: 'utf8', timeout: 30000
+  })
+  assert.equal(run.status, 0, run.stderr)
+  const listed = JSON.parse(run.stdout)
+  assert.deepEqual(listed.map((d) => d.name).sort(), ['accounts.json', 'rules.json'])
+  for (const d of listed) {
+    assert.ok(fs.existsSync(d.movedTo), `${d.movedTo} exists`)
+    assert.equal(path.dirname(d.movedTo), dir)
+    assert.ok(Date.parse(d.at) > 0)
+  }
+  assert.ok(!run.stdout.includes(SECRET))
+  // A clean start lists nothing.
+  const clean = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    env: { ...process.env, LEOPOSTA_DATA_DIR: dataDir(), LEOPOSTA_TOKEN: 'test-token' }, encoding: 'utf8', timeout: 30000
+  })
+  assert.deepEqual(JSON.parse(clean.stdout), [])
+})

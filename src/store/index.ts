@@ -97,9 +97,17 @@ export interface Folder {
 
 /** A draft reopened from the Drafts mailbox: saving or sending it replaces /
  * removes that server copy. */
+/** What Compose was opened from, beyond the fields in the store. */
 export interface ComposeDraft {
-  uid: string
+  /** A draft reopened from the Drafts mailbox (replaced on save, removed on send). */
+  uid?: string
   attachments: OutboundAttachment[]
+  /** An outbox message reopened for editing: removed once Compose sent, queued or saved it. */
+  outboxId?: number
+  /** The account that outbox message was written under: Compose sends from it. */
+  account?: string
+  /** A failed scheduled mail reopened for editing: deleted on the server likewise. */
+  scheduledId?: string
 }
 
 export interface State {

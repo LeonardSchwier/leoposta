@@ -98,6 +98,13 @@ export function invalidateAccountDavCache(acctId) {
 // A state file the server cannot use (cut short by a crash, not JSON, the wrong
 // shape) is moved aside as <name>.corrupt-<time> and the server starts without
 // it, instead of failing to start until someone deletes the file by hand.
+/** The state files set aside at this start: { name, movedTo, at }. The
+ * desktop app shows no server log, so GET /api/status hands this list to the
+ * app, which tells the user (the setup screen alone would not say why the
+ * accounts are gone). Names and paths only, never content. */
+export const damagedFiles = []
+const noteAside = ({ label, aside }) => { damagedFiles.push({ name: label, movedTo: aside, at: new Date().toISOString() }) }
+
 const isListOfObjects = (v) => Array.isArray(v) && v.every(x => x && typeof x === 'object' && !Array.isArray(x))
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 
@@ -107,21 +114,21 @@ removeStaleTempFiles(DATA_DIR, ['accounts.json', 'scheduled.json', 'rules.json',
 // Load accounts: prefer accounts.json; fall back to legacy account.json, but only when there is
 // no accounts.json at all (one that was set aside as damaged must not bring an old account back).
 const hadAccountsFile = fs.existsSync(ACCOUNTS_FILE)
-const savedAccounts = readJsonFile(ACCOUNTS_FILE, { isValid: isListOfObjects, label: 'accounts.json' })
+const savedAccounts = readJsonFile(ACCOUNTS_FILE, { isValid: isListOfObjects, label: 'accounts.json', onAside: noteAside })
 if (savedAccounts !== undefined) {
   state.accounts = savedAccounts
 } else if (!hadAccountsFile) {
-  const legacy = readJsonFile(LEGACY_ACCOUNT_FILE, { isValid: isObject, label: 'account.json' })
+  const legacy = readJsonFile(LEGACY_ACCOUNT_FILE, { isValid: isObject, label: 'account.json', onAside: noteAside })
   if (legacy !== undefined) {
     state.accounts = [{ ...legacy, id: legacy.id || 'acct-legacy' }]
     saveAccounts()
     try { fs.unlinkSync(LEGACY_ACCOUNT_FILE) } catch {}
   }
 }
-state.scheduledMessages = readJsonFile(SCHEDULED_FILE, { fallback: [], isValid: isListOfObjects, label: 'scheduled.json' })
+state.scheduledMessages = readJsonFile(SCHEDULED_FILE, { fallback: [], isValid: isListOfObjects, label: 'scheduled.json', onAside: noteAside })
 // Rules: any list. The engine skips an entry that is not a rule (lib/rules.js: a hand-edited
 // file must not take the message list down), so one stray entry must not set the file aside.
-state.rules = readJsonFile(RULES_FILE, { fallback: [], isValid: Array.isArray, label: 'rules.json' })
+state.rules = readJsonFile(RULES_FILE, { fallback: [], isValid: Array.isArray, label: 'rules.json', onAside: noteAside })
 if (fs.existsSync(RULE_CURSORS_FILE)) {
   // Re-derivable and tiny: a bad file is dropped, not set aside. Only an object will do.
   try {

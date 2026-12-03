@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { indexedDB as fakeIndexedDB, IDBDatabase as FDBDatabase } from 'fake-indexeddb'
 import { setActiveAccountEmail } from '../api'
-import { addQueuedMessage, discardQueuedMessage, flushQueue, getQueuedMessages, queueCount, QUEUE_CHANGED } from '../lib/offlineQueue'
+import { addQueuedMessage, discardQueuedMessage, flushQueue, getQueuedMessages, holdQueuedMessage, releaseHeldMessages, queueCount, QUEUE_CHANGED } from '../lib/offlineQueue'
 
 describe('offline outbox', () => {
   beforeEach(() => {
@@ -23,6 +23,30 @@ describe('offline outbox', () => {
     }) as any
     return sends
   }
+
+  it('a message held for editing in Compose is not sent by a flush until it is released', async () => {
+    await addQueuedMessage(draft({ subject: 'held' }))
+    await addQueuedMessage(draft({ subject: 'free' }))
+    const held = (await getQueuedMessages()).find((m) => m.subject === 'held')!
+    await holdQueuedMessage(held.id!, true)
+    const sends = recordSends()
+    expect(await flushQueue()).toEqual({ sent: 1, failed: 0 })
+    expect(sends.map((x) => x.subject)).toEqual(['free'])
+    expect((await getQueuedMessages()).map((m) => [m.subject, m.held])).toEqual([['held', true]])
+    // Compose did not survive (a reload): every hold is released at start.
+    await releaseHeldMessages()
+    expect(await flushQueue()).toEqual({ sent: 1, failed: 0 })
+    expect(sends.map((x) => x.subject)).toEqual(['free', 'held'])
+    expect(await queueCount()).toBe(0)
+  })
+
+  it('holding a message that was discarded meanwhile does not bring it back', async () => {
+    await addQueuedMessage(draft())
+    const [m] = await getQueuedMessages()
+    await discardQueuedMessage(m.id!)
+    await holdQueuedMessage(m.id!, true)
+    expect(await queueCount()).toBe(0)
+  })
 
   it('overlapping flushes send each queued message once', async () => {
     await addQueuedMessage({ to: ['a@x.test'], subject: 's', body: 'b', inReplyTo: '<p@x>', createdAt: new Date().toISOString() })

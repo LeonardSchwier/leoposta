@@ -117,6 +117,7 @@
   const appItems = $derived([
     { id: 'calendar', name: 'Calendar', icon: '📅' },
     { id: 'contacts', name: 'Contacts', icon: '👥' },
+    { id: 'scheduled', name: 'Scheduled', icon: '🕒' },
   ])
   const activeId = $derived((activeViewProp as string) || '')
   function isAppActive(id: string) { return activeId === id }

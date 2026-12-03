@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { apiFetch, MailAPI } from '../api'
+  import { apiFetch, ApiError, MailAPI } from '../api'
   import { store, getState, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeScheduled, clearCompose, setComposing } from '../store'
   import { onMount } from 'svelte'
-  import { addQueuedMessage } from '../lib/offlineQueue'
+  import { addQueuedMessage, discardQueuedMessage, holdQueuedMessage } from '../lib/offlineQueue'
+  import { accountHeaders } from '../lib/accountHeader'
   import { buildMessageBody, normalizeAccount, type Signature } from '../lib/signature'
   import { fileToAttachment, type OutboundAttachment, AttachmentTooLargeError } from '../lib/attachments'
   import RecipientAutocomplete from './RecipientAutocomplete.svelte'
@@ -14,7 +15,8 @@
   // onDraftSaved(folder): the draft is stored on the server in `folder` (the
   // real IMAP path of the Drafts mailbox), so the app can refresh that view.
   // onSent: the mail was handed to the server (and a reopened draft removed).
-  let { onClose, onDraftSaved, onSent }: { onClose: () => void, onDraftSaved?: (folder: string) => void, onSent?: () => void } = $props()
+  // onSent({ rejected }): the server refused these recipients and accepted the others.
+  let { onClose, onDraftSaved, onSent }: { onClose: () => void, onDraftSaved?: (folder: string) => void, onSent?: (info?: { rejected?: string[] }) => void } = $props()
 
   // A draft reopened from the Drafts mailbox (App.openDraft): its fields are
   // already in the store; saving replaces that server copy, sending removes it.
@@ -304,7 +306,8 @@
       try {
         res = await apiFetch('/api/send', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          // An outbox message goes out from the account it was written under.
+          headers: { 'Content-Type': 'application/json', ...(draft?.account ? accountHeaders(draft.account) : {}) },
           body: JSON.stringify(message)
         })
       } catch (err) {
@@ -318,6 +321,7 @@
           body: bodyInput,
           scheduled: getState().composeScheduled,
           ...(fullOriginal && mode ? threadHeaders(fullOriginal, mode) : {}),
+          ...(draft?.account ? { account: draft.account } : {}),
           createdAt: new Date().toISOString()
         }
         if (attachments.length) queued.attachments = attachments
@@ -327,6 +331,7 @@
           sendError = 'You are offline and the message could not be queued: ' + (qerr instanceof Error ? qerr.message : String(qerr))
           return
         }
+        await settleSource()
         done()
         return
       }
@@ -334,7 +339,7 @@
       const data = await res.json().catch(() => ({ error: `${res.status} ${res.statusText}`.trim() }))
       if (res.ok && data.success) {
         // The reopened draft has been sent: remove it from Drafts.
-        if (draft) {
+        if (draft?.uid) {
           try { await MailAPI.discardDraft(draft.uid) } catch (err) {
             alert('The message was sent, but its draft could not be removed from Drafts: ' + (err instanceof Error ? err.message : String(err)))
           }
@@ -342,7 +347,9 @@
         if (Array.isArray(data.bccFailed) && data.bccFailed.length) {
           alert('The message was sent, but the encrypted copy to these Bcc recipients failed: ' + data.bccFailed.join(', '))
         }
-        onSent?.()
+        await settleSource()
+        const rejected = Array.isArray(data.rejected) ? data.rejected.filter((r: unknown) => typeof r === 'string') : []
+        onSent?.(rejected.length ? { rejected } : undefined)
         done()
       } else if (res.status === 423 && data.code === 'pgp_locked') {
         // The key was locked between the check and the send.
@@ -352,6 +359,28 @@
       sendError = 'Could not send: ' + (err instanceof Error ? err.message : String(err))
     } finally {
       sending = false
+    }
+  }
+
+  /** Unsent mail reopened for editing (lib/reopenInCompose.ts): its new
+   * version was sent, queued or saved, so the original goes. A failure here
+   * leaves a duplicate the user can still discard, never a loss. */
+  let settled = false
+  // Closed without sending, queueing or saving: the outbox message being
+  // edited goes back to the outbox as it was (and is sent by the next flush).
+  onMount(() => () => {
+    if (!settled && draft?.outboxId !== undefined) void holdQueuedMessage(draft.outboxId, false).catch(() => {})
+  })
+  async function settleSource() {
+    settled = true
+    if (!draft) return
+    try {
+      if (draft.outboxId !== undefined) await discardQueuedMessage(draft.outboxId)
+      if (draft.scheduledId) await MailAPI.cancelScheduled(draft.scheduledId).catch((err) => {
+        if (!(err instanceof ApiError && err.status === 404)) throw err
+      })
+    } catch (err) {
+      alert('The new version was kept, but the old one could not be removed: ' + (err instanceof Error ? err.message : String(err)))
     }
   }
 
@@ -373,9 +402,10 @@
     }
     if (attachments.length) payload.attachments = attachments
     // Saving a reopened draft replaces it on the server instead of adding a copy.
-    if (draft) payload.replaceUid = draft.uid
+    if (draft?.uid) payload.replaceUid = draft.uid
     try {
       const data = await MailAPI.saveDraft(payload)
+      await settleSource()
       onDraftSaved?.(data.folder)
       clearCompose()
       setComposing(false)
@@ -455,8 +485,10 @@
 
   onMount(() => {
     pristine = snapshot()
-    // A reopened draft already carries its body (and signature): do not seed again.
+    // A reopened draft or unsent message already carries its body (and
+    // signature): do not seed again. It is ready as it is.
     if (!draft) void seedBody()
+    else seeded = true
     window.addEventListener('keydown', handleKeyDown)
     requestAnimationFrame(() => {
       (document.querySelector<HTMLElement>('.modal.compose input.ra-input')

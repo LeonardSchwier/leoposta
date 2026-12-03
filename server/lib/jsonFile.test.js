@@ -355,3 +355,21 @@ test('readJsonFile: a damaged file behind a link is set aside where it lives, an
   assert.ok(fs.lstatSync(link).isSymbolicLink())
   assert.equal(fs.readFileSync(real, 'utf8'), '[]')
 })
+
+test('readJsonFile tells onAside which file was set aside and where it went', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-onaside-'))
+  try {
+    const file = path.join(dir, 'rules.json')
+    fs.writeFileSync(file, '{bad')
+    const seen = []
+    const value = readJsonFile(file, { fallback: [], label: 'rules.json', log: () => {}, onAside: (info) => seen.push(info) })
+    assert.deepEqual(value, [])
+    assert.equal(seen.length, 1)
+    assert.equal(seen[0].label, 'rules.json')
+    assert.match(path.basename(seen[0].aside), /^rules\.json\.corrupt-\d{8}T\d{6}Z$/)
+    assert.ok(fs.existsSync(seen[0].aside))
+    fs.writeFileSync(file, '[]')
+    readJsonFile(file, { fallback: [], onAside: (info) => seen.push(info) })
+    assert.equal(seen.length, 1, 'a good file is not reported')
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})

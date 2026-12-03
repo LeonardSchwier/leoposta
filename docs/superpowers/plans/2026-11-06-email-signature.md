@@ -328,7 +328,7 @@ cd /home/leonard/opencode/leoposta/.worktrees/email-signature && \
   node server/index.js & sleep 2 && \
   curl -s -X POST http://localhost:3001/api/account \
     -H 'Content-Type: application/json' \
-    -d '{"email":"t@t.com","imapHost":"h","imapPort":993,"smtpHost":"h","smtpPort":465,"name":"Test","signature":{"enabled":true,"text":"— Leo","position":"standard"}}' && \
+    -d '{"email":"t@t.test","imapHost":"h","imapPort":993,"smtpHost":"h","smtpPort":465,"name":"Test","signature":{"enabled":true,"text":"— Leo","position":"standard"}}' && \
   echo && curl -s http://localhost:3001/api/account && \
   pkill -f "node server/index.js"
 ```

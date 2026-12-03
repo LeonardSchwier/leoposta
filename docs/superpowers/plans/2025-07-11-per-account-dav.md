@@ -53,9 +53,9 @@ import { resolveDavTarget } from './dav.js'
 test('resolveDavTarget: davUrl with explicit port and path', () => {
   const acct = {
     davUrl: 'https://dav.example.com:8080/dav/john',
-    davUser: 'john@x.com',
+    davUser: 'john@x.test',
     davPass: 'secret',
-    imapUser: 'john@x.com',
+    imapUser: 'john@x.test',
     imapPass: 'imap-secret'
   }
   const t = resolveDavTarget(acct)
@@ -63,7 +63,7 @@ test('resolveDavTarget: davUrl with explicit port and path', () => {
   assert.equal(t.port, 8080)
   assert.equal(t.tls, true)
   assert.equal(t.basePath, '/dav/john')
-  assert.equal(t.user, 'john@x.com')
+  assert.equal(t.user, 'john@x.test')
   assert.equal(t.pass, 'secret')
 })
 
@@ -272,20 +272,20 @@ import { accountPayloadFrom } from './state.js'
 
 test('accountPayloadFrom: passes through davUrl, davUser, davPass when present', () => {
   const p = accountPayloadFrom({
-    email: 'j@x.com', imapHost: 'imap.x.com', imapPort: 993, imapTls: true,
-    imapUser: 'j', imapPass: 'p', smtpHost: 'smtp.x.com', smtpPort: 465, smtpTls: true,
+    email: 'j@x.test', imapHost: 'imap.x.test', imapPort: 993, imapTls: true,
+    imapUser: 'j', imapPass: 'p', smtpHost: 'smtp.x.test', smtpPort: 465, smtpTls: true,
     smtpUser: 'j', smtpPass: 'p',
-    davUrl: 'https://dav.x.com/dav/j', davUser: 'j', davPass: 'dav-secret'
+    davUrl: 'https://dav.x.test/dav/j', davUser: 'j', davPass: 'dav-secret'
   })
-  assert.equal(p.davUrl, 'https://dav.x.com/dav/j')
+  assert.equal(p.davUrl, 'https://dav.x.test/dav/j')
   assert.equal(p.davUser, 'j')
   assert.equal(p.davPass, 'dav-secret')
 })
 
 test('accountPayloadFrom: omits dav fields when not in body', () => {
   const p = accountPayloadFrom({
-    email: 'j@x.com', imapHost: 'imap.x.com', imapPort: 993, imapTls: true,
-    imapUser: 'j', imapPass: 'p', smtpHost: 'smtp.x.com', smtpPort: 465, smtpTls: true,
+    email: 'j@x.test', imapHost: 'imap.x.test', imapPort: 993, imapTls: true,
+    imapUser: 'j', imapPass: 'p', smtpHost: 'smtp.x.test', smtpPort: 465, smtpTls: true,
     smtpUser: 'j', smtpPass: 'p'
   })
   assert.equal(p.davUrl, undefined)

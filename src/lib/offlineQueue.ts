@@ -50,6 +50,10 @@ export interface QueuedMessage {
    * the outbox afterwards. The flush never sends such a record again: it only
    * tries to delete it. */
   sentAt?: string
+  /** Open in Compose for editing (Outbox → Edit): a flush skips it, so the old
+   * version does not go out meanwhile. Released when Compose closes without
+   * sending, and for every message at start (Compose does not survive a reload). */
+  held?: boolean
 }
 
 const MAX_ERROR_LENGTH = 300
@@ -115,6 +119,36 @@ async function recordFailure(id: number, error: string, extra: Partial<QueuedMes
   })
 }
 
+/** Hold (or release) a queued message: see `held`. Only an existing record
+ * is updated, so a message discarded meanwhile is not put back. */
+export async function holdQueuedMessage(id: number, held: boolean): Promise<void> {
+  const db = await openDB()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(OUTBOX, 'readwrite')
+    const store = tx.objectStore(OUTBOX)
+    const req = store.get(id)
+    req.onsuccess = () => {
+      const current = req.result as QueuedMessage | undefined
+      if (!current) return
+      const next = { ...current }
+      if (held) next.held = true
+      else delete next.held
+      store.put(next)
+    }
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error)
+  })
+  notifyChanged()
+}
+
+/** At start: no Compose window is open, so nothing can be held. */
+export async function releaseHeldMessages(): Promise<void> {
+  for (const m of await getQueuedMessages()) {
+    if (m.held && m.id !== undefined) await holdQueuedMessage(m.id, false)
+  }
+}
+
 /** Deletes a queued message the user chose to give up on, and tells the badge. */
 export async function discardQueuedMessage(id: number): Promise<void> {
   await removeQueuedMessage(id)
@@ -160,6 +194,8 @@ async function doFlush(): Promise<{ sent: number; failed: number }> {
     // since then (the outbox panel) must not go out.
     const msg = await getQueuedMessage(listed.id!).catch(() => listed)
     if (!msg) continue
+    // Being edited in Compose: the new version replaces it.
+    if (msg.held) continue
     if (msg.sentAt) {
       // The server has this one already; only the cleanup failed last time.
       try {

@@ -31,6 +31,7 @@
   "GET /pgp/status",
   "GET /rules",
   "GET /scheduled",
+  "GET /scheduled/:id",
   "GET /search",
   "POST /account",
   "POST /accounts",

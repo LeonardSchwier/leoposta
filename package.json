@@ -17,15 +17,17 @@
     "tauri:build": "tauri build",
     "install:desktop": "bash scripts/install-desktop.sh",
     "test": "vitest run",
-    "test:server": "node --test \"server/**/*.test.js\"",
+    "test:server": "node --test \"server/**/*.test.js\" \"scripts/**/*.test.js\"",
     "test:e2e": "playwright test",
     "test:e2e:real": "bash tests/stack/run-e2e.sh",
     "check:svelte": "svelte-check --tsconfig ./tsconfig.app.json --threshold error",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json && npm run check:svelte",
     "screenshots": "SCREENSHOTS=1 playwright test",
     "setup": "npm ci && playwright install chromium",
-    "check": "npm run typecheck && npm test && npm run test:server && npm run build",
-    "check:redos": "node scripts/check-redos.cjs"
+    "check": "npm run typecheck && npm test && npm run test:server && npm run check:pii && npm run build",
+    "check:redos": "node scripts/check-redos.cjs",
+    "check:pii": "node scripts/check-pii.mjs",
+    "hooks:install": "git config core.hooksPath scripts/git-hooks"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

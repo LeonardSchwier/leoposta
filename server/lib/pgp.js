@@ -5,6 +5,7 @@ import * as openpgp from 'openpgp'
 import { simpleParser } from 'mailparser'
 import { DATA_DIR, state } from './state.js'
 import { isEncryptedFile } from './attachments.js'
+import { writeFileAtomic, removeStaleTempFiles } from './jsonFile.js'
 
 // Every account has its own private key: DATA_DIR/pgp-keys/<account id>.asc
 // (mode 0600). The public keys of other people (to verify their signatures
@@ -42,11 +43,21 @@ export function keyFileFor(acct) {
   return path.join(PGP_KEY_DIR, `${safe}.asc`)
 }
 
+// Key files are written like the state files (temp file, fsync, rename: a
+// crash leaves the old key or the new one, never half of one). A temp file
+// that a killed save left behind holds the whole key: remove it at start.
+removeStaleTempFiles(DATA_DIR, ['pgp_publics.asc', 'pgp_private.asc'])
+try {
+  const keyTemps = fs.readdirSync(PGP_KEY_DIR)
+    .map((n) => /^(.+\.asc)\.\d+\.tmp$/.exec(n))
+    .filter(Boolean)
+    .map((m) => m[1])
+  if (keyTemps.length) removeStaleTempFiles(PGP_KEY_DIR, keyTemps)
+} catch { /* no pgp-keys directory yet */ }
+
 function writePrivate(file, armored) {
   fs.mkdirSync(PGP_KEY_DIR, { recursive: true, mode: 0o700 })
-  const tmp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, armored, { mode: 0o600 })
-  fs.renameSync(tmp, file)
+  writeFileAtomic(file, armored, { mode: 0o600 })
 }
 
 /**
@@ -208,7 +219,7 @@ export async function savePgp(acct, { privateAsc, publicAsc, passphrase }) {
 
 function writePublicKeys(keys) {
   if (!keys.length) { try { fs.unlinkSync(PGP_PUBLIC_FILE) } catch {} ; return }
-  fs.writeFileSync(PGP_PUBLIC_FILE, keys.map(k => k.armor().trim()).join('\n\n') + '\n', { mode: 0o600 })
+  writeFileAtomic(PGP_PUBLIC_FILE, keys.map(k => k.armor().trim()).join('\n\n') + '\n', { mode: 0o600 })
 }
 
 /** Remove the private key of `acct` (other accounts keep theirs). */

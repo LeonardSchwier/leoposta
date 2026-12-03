@@ -8,7 +8,7 @@ import { requireToken } from './lib/auth.js'
 import { requireAllowedHost } from './lib/hostcheck.js'
 import { appCsp } from './lib/csp.js'
 import { apiErrorHandler, originNotAllowedError } from './lib/errors.js'
-import { API_TOKEN, TOKEN_FROM_ENV, ALLOWED_ORIGINS, state } from './lib/state.js'
+import { API_TOKEN, TOKEN_FROM_ENV, ALLOWED_ORIGINS, state, damagedFiles } from './lib/state.js'
 
 import accountRoutes from './routes/account.js'
 import mailRoutes from './routes/mail.js'
@@ -44,6 +44,8 @@ app.get('/api/status', (req, res) => {
     connected: accounts.length > 0,
     account: accounts.length > 0 ? accounts[0].email : null,
     accounts: accounts.map(a => a.email),
+    // State files that were damaged and set aside at start (lib/state.js).
+    damagedFiles,
     version: '0.1.0'
   })
 })

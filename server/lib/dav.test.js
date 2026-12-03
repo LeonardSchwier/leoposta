@@ -7,9 +7,9 @@ import { accountPayloadFrom } from './state.js'
 test('resolveDavTarget: davUrl with explicit port and path', () => {
   const acct = {
     davUrl: 'https://dav.example.com:8080/dav/john',
-    davUser: 'john@x.com',
+    davUser: 'john@x.test',
     davPass: 'secret',
-    imapUser: 'john@x.com',
+    imapUser: 'john@x.test',
     imapPass: 'imap-secret'
   }
   const t = resolveDavTarget(acct)
@@ -17,7 +17,7 @@ test('resolveDavTarget: davUrl with explicit port and path', () => {
   assert.equal(t.port, 8080)
   assert.equal(t.tls, true)
   assert.equal(t.basePath, '/dav/john')
-  assert.equal(t.user, 'john@x.com')
+  assert.equal(t.user, 'john@x.test')
   assert.equal(t.pass, 'secret')
 })
 
@@ -94,20 +94,20 @@ test('resolveDavBase: Radicale-style discovery (default namespace, encoded hrefs
 
 test('accountPayloadFrom: passes through davUrl, davUser, davPass when present', () => {
   const p = accountPayloadFrom({
-    email: 'j@x.com', imapHost: 'imap.x.com', imapPort: 993, imapTls: true,
-    imapUser: 'j', imapPass: 'p', smtpHost: 'smtp.x.com', smtpPort: 465, smtpTls: true,
+    email: 'j@x.test', imapHost: 'imap.x.test', imapPort: 993, imapTls: true,
+    imapUser: 'j', imapPass: 'p', smtpHost: 'smtp.x.test', smtpPort: 465, smtpTls: true,
     smtpUser: 'j', smtpPass: 'p',
-    davUrl: 'https://dav.x.com/dav/j', davUser: 'j', davPass: 'dav-secret'
+    davUrl: 'https://dav.x.test/dav/j', davUser: 'j', davPass: 'dav-secret'
   })
-  assert.equal(p.davUrl, 'https://dav.x.com/dav/j')
+  assert.equal(p.davUrl, 'https://dav.x.test/dav/j')
   assert.equal(p.davUser, 'j')
   assert.equal(p.davPass, 'dav-secret')
 })
 
 test('accountPayloadFrom: omits dav fields when not in body', () => {
   const p = accountPayloadFrom({
-    email: 'j@x.com', imapHost: 'imap.x.com', imapPort: 993, imapTls: true,
-    imapUser: 'j', imapPass: 'p', smtpHost: 'smtp.x.com', smtpPort: 465, smtpTls: true,
+    email: 'j@x.test', imapHost: 'imap.x.test', imapPort: 993, imapTls: true,
+    imapUser: 'j', imapPass: 'p', smtpHost: 'smtp.x.test', smtpPort: 465, smtpTls: true,
     smtpUser: 'j', smtpPass: 'p'
   })
   assert.equal(p.davUrl, undefined)
@@ -182,8 +182,8 @@ test('resolveDavBase: explicit davUrl sub-path is returned verbatim, no discover
   try {
     const acct = {
       davUrl: `http://127.0.0.1:${port}/dav/john`,
-      davUser: 'john@x.com', davPass: 'secret',
-      imapUser: 'john@x.com', imapPass: 'p'
+      davUser: 'john@x.test', davPass: 'secret',
+      imapUser: 'john@x.test', imapPass: 'p'
     }
     const r = await resolveDavBase(acct, 'calendar')
     assert.equal(r.basePath, '/dav/john')
@@ -199,8 +199,8 @@ test('resolveDavBase: discoves principal + calendar-home-set when davUrl has no 
   const s = await startFakeDavServer({ counts })
   try {
     const acct = {
-      davUrl: s.url, davUser: 'u@x.com', davPass: 'p',
-      imapUser: 'u@x.com', imapPass: 'p'
+      davUrl: s.url, davUser: 'u@x.test', davPass: 'p',
+      imapUser: 'u@x.test', imapPass: 'p'
     }
     const r = await resolveDavBase(acct, 'calendar')
     assert.equal(r.basePath, '/caldav/')
@@ -213,7 +213,7 @@ test('resolveDavBase: cards kind hits address-book-home-set', async () => {
   clearDavBaseCache()
   const s = await startFakeDavServer()
   try {
-    const acct = { davUrl: s.url, davUser: 'u@x.com', davPass: 'p', imapUser: 'u@x.com', imapPass: 'p' }
+    const acct = { davUrl: s.url, davUser: 'u@x.test', davPass: 'p', imapUser: 'u@x.test', imapPass: 'p' }
     const r = await resolveDavBase(acct, 'cards')
     assert.equal(r.basePath, '/carddav/')
   } finally { await s.close() }
@@ -224,7 +224,7 @@ test('resolveDavBase: caches per account+kind — second call does not re-propfi
   const counts = { root: 0, principal: 0 }
   const s = await startFakeDavServer({ counts })
   try {
-    const acct = { davUrl: s.url, davUser: 'u@x.com', davPass: 'p', imapUser: 'u@x.com', imapPass: 'p' }
+    const acct = { davUrl: s.url, davUser: 'u@x.test', davPass: 'p', imapUser: 'u@x.test', imapPass: 'p' }
     const r1 = await resolveDavBase(acct, 'calendar')
     const r2 = await resolveDavBase(acct, 'calendar')
     assert.equal(r1.basePath, r2.basePath)
@@ -238,7 +238,7 @@ test('resolveDavBase: clearDavBaseCache invalidates the cached home-set', async 
   const counts = { root: 0, principal: 0 }
   const s = await startFakeDavServer({ counts })
   try {
-    const acct = { davUrl: s.url, davUser: 'u@x.com', davPass: 'p', imapUser: 'u@x.com', imapPass: 'p' }
+    const acct = { davUrl: s.url, davUser: 'u@x.test', davPass: 'p', imapUser: 'u@x.test', imapPass: 'p' }
     await resolveDavBase(acct, 'calendar')
     clearDavBaseCache()
     await resolveDavBase(acct, 'calendar')

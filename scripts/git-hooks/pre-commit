@@ -1,0 +1,5 @@
+#!/bin/sh
+# No personal data or credentials in a commit (AGENTS.md, quality gate 8).
+# Installed by `npm run hooks:install` (core.hooksPath). Your own identifiers go
+# in ~/.config/leoposta/pii-denylist, one per line (never in the repository).
+exec node scripts/check-pii.mjs --staged

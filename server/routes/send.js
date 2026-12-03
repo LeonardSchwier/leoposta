@@ -1,4 +1,5 @@
 import express, { Router } from 'express'
+import { randomUUID } from 'node:crypto'
 import { state, saveScheduled, resolveAccount, getActiveAccount } from '../lib/state.js'
 import { createSmtpTransporter, saveToSentFolder, getPoolFor } from '../lib/imap.js'
 import { buildDraftSource, ensureDraftsPath, appendDraft, discardDraft } from '../lib/drafts.js'
@@ -79,7 +80,9 @@ router.post('/send', express.json({ limit: '35mb' }), async (req, res) => {
       if (Number.isNaN(at.getTime())) return res.status(400).json({ error: 'scheduled is not a valid date' })
       const when = at.toISOString()
       const msg = {
-        id: Date.now().toString(),
+        // Random, not Date.now(): two mails scheduled in the same millisecond
+        // (two tabs, a quick double send) must not share an id.
+        id: randomUUID(),
         ...messageData,
         scheduled: when,
         status: 'pending'
@@ -93,12 +96,13 @@ router.post('/send', express.json({ limit: '35mb' }), async (req, res) => {
       const date = new Date()
       const info = await transporter.sendMail({ ...messageData, date })
       const messageId = info.messageId
-      console.log(`[send] IMMEDIATE send to ${messageData.to} (id=${messageId})`)
+      const rejected = rejectedOf(info)
+      console.log(`[send] IMMEDIATE send to ${messageData.to} (id=${messageId})${rejected.length ? `, refused by the server: ${rejected.join(', ')}` : ''}`)
       // Async fire-and-forget; never blocks the response or fails the send.
       saveToSentFolder(acct, messageData, { messageId, date }).catch(err => {
         console.error('[send] saveToSentFolder failed (immediate):', err && err.message)
       })
-      res.json({ success: true, messageId })
+      res.json({ success: true, messageId, ...(rejected.length ? { rejected } : {}) })
     }
   } catch (err) {
     if (err instanceof PgpSendError) {
@@ -121,7 +125,7 @@ async function sendPgp(acct, messageData, pgp) {
   const built = await buildPgpMail(acct, messageData, pgp, { date })
   const transporter = createSmtpTransporter(acct)
   const [main, ...bccCopies] = built.sends
-  await transporter.sendMail({ envelope: main.envelope, raw: main.raw })
+  const rejected = rejectedOf(await transporter.sendMail({ envelope: main.envelope, raw: main.raw }))
   const bccFailed = []
   for (const copy of bccCopies) {
     try {
@@ -135,7 +139,17 @@ async function sendPgp(acct, messageData, pgp) {
   saveToSentFolder(acct, messageData, { messageId: built.messageId, date, raw: built.sentRaw }).catch(err => {
     console.error('[send] saveToSentFolder failed (pgp):', err && err.message)
   })
-  return { success: true, messageId: built.messageId, ...(bccFailed.length ? { bccFailed } : {}) }
+  return { success: true, messageId: built.messageId, ...(bccFailed.length ? { bccFailed } : {}), ...(rejected.length ? { rejected } : {}) }
+}
+
+/**
+ * The recipients the SMTP server refused while it accepted the others.
+ * nodemailer resolves such a send as a success and lists them in
+ * `info.rejected` (it rejects the whole send only when no recipient is left).
+ */
+export function rejectedOf(info) {
+  const list = info && Array.isArray(info.rejected) ? info.rejected : []
+  return list.map((r) => (typeof r === 'string' ? r : r && r.address)).filter(Boolean)
 }
 
 // A refusal by the server is returned as a value, not thrown: an error thrown
@@ -213,14 +227,52 @@ router.delete('/drafts/:uid', async (req, res) => {
   }
 })
 
-// GET /api/scheduled
+/** Whether a scheduled mail belongs to `acct`. One saved before mails carried
+ * their account belongs to the active account, which is where it is sent from. */
+function belongsTo(msg, acct) {
+  if (!acct) return false
+  const owner = msg.accountId || (getActiveAccount() && getActiveAccount().email) || ''
+  return String(owner).toLowerCase() === String(acct.email).toLowerCase()
+}
+
+/** A scheduled mail in the list: what the user needs to recognise and act on
+ * it, not its body or its attachments (those are for GET /scheduled/:id). */
+function scheduledSummary(m) {
+  return {
+    id: m.id,
+    accountId: m.accountId ?? null,
+    to: m.to ?? null,
+    cc: m.cc ?? null,
+    bcc: m.bcc ?? null,
+    subject: m.subject ?? '',
+    scheduled: m.scheduled ?? null,
+    status: m.status,
+    sentAt: m.sentAt ?? null,
+    attempts: m.attempts ?? 0,
+    lastError: m.lastError ?? null,
+    nextAttemptAt: m.nextAttemptAt ?? null,
+    rejected: m.rejected ?? [],
+    attachmentCount: Array.isArray(m.attachments) ? m.attachments.length : 0
+  }
+}
+
+// GET /api/scheduled: the scheduled, sent and failed mail of the account.
 router.get('/scheduled', (req, res) => {
-  res.json({ messages: state.scheduledMessages })
+  const acct = resolveAccount(req)
+  res.json({ messages: state.scheduledMessages.filter((m) => belongsTo(m, acct)).map(scheduledSummary) })
+})
+
+// GET /api/scheduled/:id: the whole mail, to edit it in Compose.
+router.get('/scheduled/:id', (req, res) => {
+  const msg = state.scheduledMessages.find((m) => m.id === req.params.id && belongsTo(m, resolveAccount(req)))
+  if (!msg) return res.status(404).json({ error: 'Message not found' })
+  res.json(msg)
 })
 
 // DELETE /api/scheduled/:id
 router.delete('/scheduled/:id', (req, res) => {
-  const idx = state.scheduledMessages.findIndex(m => m.id === req.params.id)
+  const acct = resolveAccount(req)
+  const idx = state.scheduledMessages.findIndex(m => m.id === req.params.id && belongsTo(m, acct))
   if (idx !== -1) {
     state.scheduledMessages.splice(idx, 1)
     saveScheduled()
@@ -262,8 +314,28 @@ export async function sendScheduledMessage(msg) {
   saveToSentFolder(acct, messageData, { messageId, date }).catch(err => {
     console.error('[send] saveToSentFolder failed (scheduled):', err && err.message)
   })
-  return messageId
+  return { messageId, rejected: rejectedOf(info) }
 }
+
+/** How long a sent scheduled mail stays in the list (as a stub, see below). */
+export const SENT_KEEP_MS = 30 * 24 * 60 * 60 * 1000
+
+/** Drop sent entries older than SENT_KEEP_MS (by `sentAt`, else their
+ * scheduled time). Pending and failed mail is never dropped: the user acts
+ * on it. Returns how many were removed; the caller saves. */
+export function pruneScheduled(now = Date.now()) {
+  const before = state.scheduledMessages.length
+  state.scheduledMessages = state.scheduledMessages.filter((m) => {
+    if (m.status !== 'sent') return true
+    const at = Date.parse(m.sentAt || m.scheduled)
+    return !Number.isFinite(at) || now - at <= SENT_KEEP_MS
+  })
+  return before - state.scheduledMessages.length
+}
+
+// What a sent mail no longer needs: it is in Sent on the server, and
+// scheduled.json is rewritten on every status change.
+const SENT_DROPS = ['text', 'html', 'attachments', 'bcc']
 
 // Messages whose send is in flight. They stay `pending` on disk until the send
 // resolves (a crash mid-send re-sends rather than loses the mail), so the
@@ -300,6 +372,7 @@ function persistScheduled() {
  */
 export function processScheduledMessages(send = sendScheduledMessage, clock = Date.now) {
   const tickMs = clock()
+  if (pruneScheduled(tickMs) > 0) persistScheduled()
   const dueMessages = state.scheduledMessages.filter(
     m => m.status === 'pending' && !inFlight.has(m) && dueAtMs(m) <= tickMs
   )
@@ -318,9 +391,13 @@ export function processScheduledMessages(send = sendScheduledMessage, clock = Da
 
   for (const msg of dueMessages) {
     inFlight.add(msg)
-    Promise.resolve().then(() => send(msg)).then(() => {
+    Promise.resolve().then(() => send(msg)).then((result) => {
       msg.status = 'sent'
+      msg.sentAt = new Date(clock()).toISOString()
       delete msg.nextAttemptAt
+      for (const key of SENT_DROPS) delete msg[key]
+      const rejected = rejectedOf(result)
+      if (rejected.length) msg.rejected = rejected
       persistScheduled()
     }, err => {
       const outcome = afterFailedAttempt(msg, err, clock())

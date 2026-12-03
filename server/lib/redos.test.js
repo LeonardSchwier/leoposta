@@ -35,7 +35,7 @@ test('parseAddr: "Name addr" without brackets, same results, linear', () => {
   assert.deepEqual(parseAddr('just a name'), { name: 'just a name', address: '' })
   assert.deepEqual(parseAddr('bad @ thing'), { name: '', address: 'bad @ thing' })
   fast(() => parseAddr(' '.repeat(N) + 'x'), 'parseAddr spaces')
-  fast(() => parseAddr('a '.repeat(N / 2) + 'b@c.de'), 'parseAddr words')
+  fast(() => parseAddr('a '.repeat(N / 2) + 'b@c.test'), 'parseAddr words')
 })
 
 test('sameHref: trailing slashes ignored, linear', () => {

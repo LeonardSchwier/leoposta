@@ -122,7 +122,9 @@ export const MailAPI = {
   decryptedAttachmentInfo: (id: string, attachmentId: string, folder: string) =>
     apiFetch(`${API_BASE}${decryptedAttachmentPath(id, attachmentId, folder, { info: true })}`),
   scheduled: () => api('/scheduled'),
-  cancelScheduled: (id: string) => api(`/scheduled/${id}`, { method: 'DELETE' }),
+  /** One scheduled mail whole (body and attachments), to edit it. */
+  scheduledMessage: (id: string) => api(`/scheduled/${encodeURIComponent(id)}`),
+  cancelScheduled: (id: string) => api(`/scheduled/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   idle: () => {
     const base = withToken(`${API_BASE}/api/idle`)
     if (!activeAccountEmail) return base

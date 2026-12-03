@@ -71,8 +71,8 @@ Use a fake fetcher that records calls:
 let calls: { kind: 'books' | 'contacts'; uri?: string }[] = []
 const fetcher: ContactsFetcher = async (book) => {
   calls.push({ kind: 'contacts', uri: book })
-  if (book.endsWith('/b1')) return [ { uid: 'u1', name: 'Jane Do', email: 'jane@doe.com', org: 'Corp' } ]
-  return [ { uid: 'u2', name: 'Bob', email: 'bob@corp.com' },
+  if (book.endsWith('/b1')) return [ { uid: 'u1', name: 'Jane Do', email: 'jane@doe.test', org: 'Corp' } ]
+  return [ { uid: 'u2', name: 'Bob', email: 'bob@corp.test' },
            { uid: 'u3', name: 'Jani', email: 'jani@example.com' } ]
 }
 ```

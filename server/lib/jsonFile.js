@@ -124,12 +124,13 @@ function asideName(fs, file) {
  *   stays, so a password in it stays private) and `fallback` returned, with one
  *   line to `log` that names the file and where it went. The parser's own message is
  *   left out on purpose: Node quotes the start of the text, and this text holds passwords.
+ *   `onAside({ label, aside })` is told as well (the desktop app shows no log).
  * - any other read error (EACCES, EISDIR, EIO ...) is thrown as it is. Moving a file
  *   aside because it could not be read right now would replace its data with
  *   `fallback` at the next save.
  * Callers that mutate the result should pass a fresh `fallback` each time.
  */
-export function readJsonFile(file, { fallback, isValid = () => true, label = path.basename(file), log = console.error, fs = nodeFs } = {}) {
+export function readJsonFile(file, { fallback, isValid = () => true, label = path.basename(file), log = console.error, onAside = () => {}, fs = nodeFs } = {}) {
   let text
   try {
     text = fs.readFileSync(file, 'utf-8')
@@ -151,5 +152,6 @@ export function readJsonFile(file, { fallback, isValid = () => true, label = pat
   const aside = asideName(fs, real)
   fs.renameSync(real, aside)
   log(`${label} is damaged (not valid JSON or not the expected shape) and was moved to ${aside}; starting without it.`)
+  onAside({ label, aside })
   return fallback
 }

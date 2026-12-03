@@ -33,6 +33,16 @@ const server = new SMTPServer({
   authOptional: true,
   disabledCommands: ['STARTTLS'],
   onAuth(auth, _session, cb) { cb(null, { user: auth.username }) },
+  // A mailbox that does not exist, as a real server answers it: tests send to
+  // refused-...@ to see how the app reports recipients the server refused.
+  onRcptTo(address, _session, cb) {
+    if (/^refused-/i.test(address.address)) {
+      const err = new Error('5.1.1 <' + address.address + '>: Recipient address rejected: User unknown')
+      err.responseCode = 550
+      return cb(err)
+    }
+    cb()
+  },
   onData(stream, session, cb) {
     const chunks = []
     stream.on('data', (c) => chunks.push(c))

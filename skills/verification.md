@@ -17,6 +17,7 @@ reach is verified end to end against the real stack** before it is pushed.
 | `npm run typecheck` | `tsc` **and** `svelte-check` (0 errors). `tsc` alone does not read `.svelte` files. | ~30 s |
 | `npm test` | Vitest: frontend logic and mounted components | ~10 s |
 | `npm run test:server` | `node --test`: routes and libs against fakes | ~20 s |
+| `npm run check:pii` | No personal data or credentials in tracked files (AGENTS.md gate 8); CI also checks commit messages and author addresses | ~1 s |
 | `npm run test:e2e:real` | Playwright: the real UI against a real Dovecot (IMAP), Radicale (CalDAV/CardDAV) and SMTP sink, in two IMAP layouts (`/` and `INBOX.`+`.`), as the PWA build **and** the desktop build | ~3–6 min |
 | `tests/desktop/run-desktop-smoke.sh` | The bundled desktop backend in **WebKitGTK** (the engine the Tauri app really uses) mounts the app, loads folders and opens a message | ~1–2 min |
 
@@ -28,9 +29,9 @@ parallel checkouts their own ports and containers.
 
 | You changed | Run |
 |---|---|
-| Anything in `src/` or `server/` | all of: typecheck, `npm test`, `test:server`, `test:e2e:real` |
+| Anything in `src/` or `server/` | all of: typecheck, `npm test`, `test:server`, `check:pii`, `test:e2e:real` |
 | `src-tauri/`, `scripts/bundle-backend.sh`, `vite.config.ts`, CORS / token / headers / CSP | the above **plus** the desktop smoke |
-| Docs only | nothing, but do not claim behaviour you did not run |
+| Docs only | `check:pii`; do not claim behaviour you did not run |
 
 ## The gate (every push, no exceptions)
 

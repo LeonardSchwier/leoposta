@@ -8,15 +8,15 @@ const BOOKS: AddressBook[] = [
 
 const CONTACTS_BY_BOOK: Record<string, Contact[]> = {
   'dav://host/b1': [
-    { uid: 'u1', name: 'Jane Do', email: 'jane@doe.com', org: 'Corp' },
+    { uid: 'u1', name: 'Jane Do', email: 'jane@doe.test', org: 'Corp' },
   ],
   'dav://host/b2': [
-    { uid: 'u2', name: 'Bob', email: 'bob@corp.com' },
+    { uid: 'u2', name: 'Bob', email: 'bob@corp.test' },
     { uid: 'u3', name: 'Jani', email: 'jani@example.com' },
     // same uid as u1 -> dedupe by uid
-    { uid: 'u1', name: 'Jane Do (dup)', email: 'jane-dup@corp.com' },
+    { uid: 'u1', name: 'Jane Do (dup)', email: 'jane-dup@corp.test' },
     // same email as u1 -> dedupe by email
-    { uid: 'u4', name: 'Jane Other', email: 'jane@doe.com' },
+    { uid: 'u4', name: 'Jane Other', email: 'jane@doe.test' },
   ],
 }
 
@@ -71,7 +71,7 @@ describe('createContactsCache', () => {
     await Promise.all(BOOKS.map((b) => cache.loadContacts(b.uri)))
     const all = cache.allContacts()
     expect(all).toHaveLength(3) // b1+raw = [u1, u2, u3, u1dup, u4]; u1dup deduped by uid, u4 deduped by email(u1)
-    expect(all.filter((c) => c.email === 'jane@doe.com')).toHaveLength(1)
+    expect(all.filter((c) => c.email === 'jane@doe.test')).toHaveLength(1)
     expect(all.filter((c) => c.uid === 'u1')).toHaveLength(1)
   })
 

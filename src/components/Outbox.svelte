@@ -5,9 +5,10 @@
   // retried on every reconnect and could be neither read nor discarded.
   import { onMount, tick } from 'svelte'
   import {
-    getQueuedMessages, discardQueuedMessage, flushQueue, QUEUE_CHANGED,
+    getQueuedMessages, discardQueuedMessage, holdQueuedMessage, flushQueue, QUEUE_CHANGED,
     type QueuedMessage
   } from '../lib/offlineQueue'
+  import { openInCompose } from '../lib/reopenInCompose'
 
   let { online = true, onClose }: { online?: boolean; onClose: () => void } = $props()
 
@@ -73,6 +74,24 @@
       error = `The message could not be discarded: ${describe(e)}`
     }
     await load()
+  }
+
+  /** Open the message in Compose to fix it (a refused recipient, a typo).
+   * It stays in the outbox until Compose sent, queued or saved the new version. */
+  async function edit(m: QueuedMessage) {
+    error = ''
+    try {
+      // Held first: a flush (back online) must not send the old version while it is edited.
+      await holdQueuedMessage(m.id!, true)
+    } catch (e) {
+      error = `The message could not be opened: ${describe(e)}`
+      return
+    }
+    openInCompose(
+      { to: m.to, cc: m.cc, bcc: m.bcc, subject: m.subject, body: m.body, attachments: m.attachments },
+      { outboxId: m.id, ...(m.account ? { account: m.account } : {}) }
+    )
+    onClose()
   }
 
   function recipients(m: QueuedMessage): string {
@@ -150,7 +169,9 @@
             <div class="outbox-meta">{m.attachments.length} attachment{m.attachments.length === 1 ? '' : 's'}</div>
           {/if}
           {#if m.lastError}<div class="outbox-error">Last attempt failed: {m.lastError}</div>{/if}
+          {#if m.held}<div class="outbox-meta">Open in Compose: not sent until you send or close it there.</div>{/if}
           <div class="outbox-item-actions">
+            <button type="button" class="outbox-edit" aria-label={`Edit "${m.subject.trim() || '(no subject)'}"`} onclick={() => void edit(m)}>Edit</button>
             <button type="button" class="outbox-discard" aria-label={`Discard "${m.subject.trim() || '(no subject)'}"`} onclick={() => discard(m)}>Discard</button>
           </div>
         </li>
@@ -180,7 +201,9 @@
   .outbox-subject { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
   .outbox-meta { font-size: 12px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
   .outbox-error { font-size: 12px; color: var(--color-danger); margin-top: 4px; overflow-wrap: anywhere; }
-  .outbox-item-actions { margin-top: 8px; display: flex; justify-content: flex-end; }
+  .outbox-item-actions { margin-top: 8px; display: flex; justify-content: flex-end; gap: 8px; }
+  .outbox-edit { padding: 6px 10px; min-height: 32px; border-radius: 6px; font-size: 12px; cursor: pointer; border: 1px solid var(--color-border); background: transparent; color: var(--color-text); }
+  .outbox-edit:hover { background: var(--color-hover); }
   .outbox-discard { padding: 6px 10px; min-height: 32px; border-radius: 6px; font-size: 12px; cursor: pointer; border: 1px solid var(--color-danger); background: transparent; color: var(--color-danger); }
   .outbox-discard:hover { background: var(--color-hover); }
   .actions { display: flex; gap: 8px; margin-top: 6px; }

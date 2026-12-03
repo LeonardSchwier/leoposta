@@ -62,12 +62,12 @@ after(async () => {
   fs.rmSync(DATA_DIR, { recursive: true, force: true })
 })
 
-async function seedAccount(email = 'j@x.com') {
+async function seedAccount(email = 'j@x.test') {
   const res = await fetch(`${base}/api/account`, {
     method: 'POST', headers: authed,
     body: JSON.stringify({
-      email, imapHost: 'imap.x.com', imapPort: 993, imapTls: true,
-      imapUser: 'j', imapPass: 'p', smtpHost: 'smtp.x.com', smtpPort: 465, smtpTls: true,
+      email, imapHost: 'imap.x.test', imapPort: 993, imapTls: true,
+      imapUser: 'j', imapPass: 'p', smtpHost: 'smtp.x.test', smtpPort: 465, smtpTls: true,
       smtpUser: 'j', smtpPass: 'p', davUrl: `http://127.0.0.1:${fakeDav.address().port}`,
       davUser: 'j', davPass: 'p',
     }),
@@ -77,7 +77,7 @@ async function seedAccount(email = 'j@x.com') {
 }
 
 test('second GET /api/contacts is served from cache (DAV is not re-hit)', async () => {
-  await seedAccount('j1@x.com')
+  await seedAccount('j1@x.test')
   // First call: should be a miss, hits DAV.
   const first = await fetch(`${base}/api/contacts?book=personal`, { headers: authed })
   assert.equal(first.status, 200)
@@ -97,7 +97,7 @@ test('second GET /api/contacts is served from cache (DAV is not re-hit)', async 
 })
 
 test('write (PUT /api/contact) invalidates the /api/contacts cache', async () => {
-  await seedAccount('j2@x.com')
+  await seedAccount('j2@x.test')
   const putVcf = 'BEGIN:VCARD\r\nVERSION:3.0\r\nUID:a\r\nFN:Beta\r\nEND:VCARD'
   const putRes = await fetch(`${base}/api/contact`, {
     method: 'PUT', headers: authed, body: JSON.stringify({ book: 'personal', vcf: putVcf }),
@@ -122,7 +122,7 @@ test('write (PUT /api/contact) invalidates the /api/contacts cache', async () =>
 })
 
 test('calendar events is cached and invalidated on write', async () => {
-  await seedAccount('j3@x.com')
+  await seedAccount('j3@x.test')
   const g1 = await fetch(`${base}/api/calendar/events?calendar=personal&start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z`, { headers: authed })
   assert.equal(g1.status, 200)
   const multigetBefore = davCalls.multiget

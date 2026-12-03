@@ -1,0 +1,12 @@
+#!/bin/sh
+# The commit message and the author address are published with the commit.
+node scripts/check-pii.mjs --message "$1" || exit 1
+author=$(git var GIT_AUTHOR_IDENT | sed 's/>.*/>/')
+committer=$(git var GIT_COMMITTER_IDENT | sed 's/>.*/>/')
+tmp=$(mktemp) && printf '%s\n%s\n' "$author" "$committer" > "$tmp"
+node scripts/check-pii.mjs --message "$tmp"; st=$?
+rm -f "$tmp"
+if [ $st -ne 0 ]; then
+  echo "Commit as your GitHub no-reply address: git config user.email '<id>+<user>@users.noreply.github.com'" >&2
+fi
+exit $st

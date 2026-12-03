@@ -51,10 +51,27 @@ take precedence over speed:
      but print only status codes and counts, and never copy its output
      (`busctl`, API answers, logs, screenshots) into a fixture or a doc —
      rebuild it with fictional values first.
-   - gitleaks and semgrep look for secrets, not personal data: they will not
-     catch this. Read your staged diff and your PR text for real identifiers
-     before every commit and PR. (The owner's machine also runs a local
-     pre-commit/pre-push guard.)
+   - **Enforced by `scripts/check-pii.mjs`** (gitleaks and semgrep find
+     secrets, not personal data). It fails on e-mail addresses outside the
+     reserved fictional domains (`.test`, `.example`, `.invalid`, `.localhost`,
+     `example.com/.org/.net`), on mail/DAV hosts (`imap.`, `smtp.`, `dav.` ...)
+     on real domains, on private keys with key material, and on every entry of
+     the owner's denylist. Placeholders on real domains (an address at
+     `x.com` or `gmail.com`) fail too: use `.test`.
+     - CI: the `personal-data` job in `.github/workflows/security.yml` checks
+       every tracked file and the messages **and author/committer addresses**
+       of the pushed commits. The denylist is the `PII_DENYLIST` repository
+       secret (one identifier per line), so it is never public itself.
+     - Locally: `npm run hooks:install` once per clone (pre-commit checks the
+       staged lines, commit-msg the message and your author address); your
+       identifiers go in `~/.config/leoposta/pii-denylist`, outside the repo.
+       `npm run check:pii` checks the whole tree.
+     - Commit as your GitHub no-reply address
+       (`<id>+<user>@users.noreply.github.com`), never a personal one: the
+       author address is published with every commit.
+     - Never weaken the check or allowlist a real domain to get green; replace
+       the value with a fictional one. Still read your staged diff and your PR
+       text yourself: a name or a mail text in prose is not machine-findable.
 
 ## Roadmap (source of truth for open work)
 **Open features and their status: see [`ROADMAP.md`](./ROADMAP.md).**

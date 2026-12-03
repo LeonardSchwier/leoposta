@@ -43,7 +43,7 @@ function rng(seed: number) {
   return () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff }
 }
 const PIECES = ['a', 'B', '1', '_', '.', '-', '+', '%', '@', ' ', '\n', ':', '/', '(', ')', ',', '!', '"', "'", '<', '>', '»',
-  'http://', 'https://', 'www.', 'mailto:', 'x.com', 'de', 'HTTP://', 'Www.', '@x.org', 'a@b.cd']
+  'http://', 'https://', 'www.', 'mailto:', 'x.com', 'de', 'HTTP://', 'Www.', '@x.org', 'a@b.test']
 function randomText(next: () => number, len: number) {
   let s = ''
   for (let i = 0; i < len; i++) s += PIECES[Math.floor(next() * PIECES.length)]

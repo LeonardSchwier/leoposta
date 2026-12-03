@@ -1,4 +1,6 @@
 <script lang="ts">
+  import DamagedFilesNotice from './components/DamagedFilesNotice.svelte'
+  import ScheduledMail from './components/ScheduledMail.svelte'
   import { onMount } from 'svelte'
   import './app.css'
   import Sidebar from './components/Sidebar.svelte'
@@ -21,7 +23,7 @@
   import MovePicker from './components/MovePicker.svelte'
   import { runMessageAction, hasFlag, type MessageAction } from './lib/messageActions'
   import { encodeBase64, type OutboundAttachment } from './lib/attachments'
-  import { flushQueue, queueCount, QUEUE_CHANGED, cacheFolderList, cachedMessagesForFolder, putMessageCache, getMessageCache, cacheScope } from './lib/offlineQueue'
+  import { flushQueue, releaseHeldMessages, queueCount, QUEUE_CHANGED, cacheFolderList, cachedMessagesForFolder, putMessageCache, getMessageCache, cacheScope } from './lib/offlineQueue'
   import { beginSplitDrag } from './lib/splitHandle'
   import { specialFolderPath } from './lib/specialFolders'
   import { isSameOrBelow, movedPath } from './lib/folderTree'
@@ -34,6 +36,7 @@
   let toast = $state('')
   let queuedCount = $state(0)
   let showOutbox = $state(false)
+  let showScheduled = $state(false)
   // `navigator.onLine` is not reactive: track it so the badge follows it.
   let online = $state(typeof navigator === 'undefined' ? true : navigator.onLine)
   // True while the outbox is being sent: the badge then says "sending", not "unsent".
@@ -375,6 +378,8 @@
   }
 
   function handleFolderSelect(folder: string) {
+    // A dialog over the current view, not a view of its own.
+    if (folder === 'scheduled') { showScheduled = true; return }
     activeView = folder
     clearTimeout(searchTimer)
     searchQuery = ''
@@ -408,7 +413,10 @@
 
   // A mail was sent; if it was a reopened draft, Compose removed that draft:
   // refresh the Drafts list when it is on screen.
-  function handleSent() {
+  function handleSent(info?: { rejected?: string[] }) {
+    // nodemailer counts a send as done when the server accepted at least one
+    // recipient; the ones it refused must not go unnoticed.
+    if (info?.rejected?.length) showToast(`Sent, but the server refused: ${info.rejected.join(', ')}`, 8000)
     loadFolders()
     if (isDraftsFolder(getState().activeFolder)) loadMessages(getState().activeFolder)
   }
@@ -539,7 +547,7 @@
   function isTyping(e: KeyboardEvent): boolean {
     const t = e.target as HTMLElement
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return true
-    if (getState().isComposing || showSettings || showOutbox) return true
+    if (getState().isComposing || showSettings || showOutbox || showScheduled) return true
     return false
   }
 
@@ -681,7 +689,11 @@
 
   onMount(() => {
     bootstrapRefreshMode()
-    loadAccounts().then(({ accounts, reachable }) => {
+    // No Compose window is open at start: nothing in the outbox can be held
+    // for editing any more (lib/offlineQueue.ts `held`).
+    const released = releaseHeldMessages().catch(() => {})
+    loadAccounts().then(async ({ accounts, reachable }) => {
+      await released
       // Seed the switch tracker first so the effect above does not load twice.
       prevAccountId = getState().activeAccountId
       // Only now: the start-up fallback to the first account must not
@@ -753,6 +765,7 @@
       ></div>
   
   <main class="main">
+    <DamagedFilesNotice />
     {#if accountsLoaded && accountsReachable && $store.accounts.length === 0 && !$store.isComposing}
       <div class="first-run" data-testid="first-run">
         <h2>Welcome to Leoposta</h2>
@@ -827,6 +840,9 @@
     <div class="toast" data-testid="toast" role="status">{toast}</div>
   {/if}
 
+  {#if showScheduled}
+    <ScheduledMail onClose={() => showScheduled = false} />
+  {/if}
   {#if showOutbox}
     <Outbox {online} onClose={() => showOutbox = false} />
   {/if}

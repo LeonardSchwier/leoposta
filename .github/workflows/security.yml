@@ -26,6 +26,34 @@ jobs:
       - name: npm audit (runtime dependencies)
         run: npm audit --omit=dev --audit-level=high
 
+  personal-data:
+    # AGENTS.md quality gate 8: no personal data or credentials in files,
+    # commit messages or commit authors (gitleaks finds secrets, not this).
+    # The owner's real identifiers come from the PII_DENYLIST secret, one per
+    # line, so the list itself is not public. Only the new commits of a push or
+    # PR are checked; every tracked file is checked always.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: No personal data or credentials (scripts/check-pii.mjs)
+        env:
+          PII_DENYLIST: ${{ secrets.PII_DENYLIST }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          range=""
+          if [ "$EVENT" = pull_request ]; then range="$BASE..$HEAD"
+          elif [ "$EVENT" = push ] && [ -n "$BEFORE" ] && ! printf '%s' "$BEFORE" | grep -qE '^0+$'; then range="$BEFORE..$GITHUB_SHA"
+          fi
+          if [ -n "$range" ]; then node scripts/check-pii.mjs --range "$range"; else node scripts/check-pii.mjs; fi
+
   gitleaks:
     runs-on: ubuntu-latest
     steps:

@@ -73,7 +73,7 @@ const MIXED_WITH_UNSUPPORTED = {
       'org.gnome.OnlineAccounts.Account': {
         Id: { type: 's', data: 'account_google' },
         ProviderType: { type: 's', data: 'google' },
-        Identity: { type: 's', data: 'someone@gmail.com' }
+        Identity: { type: 's', data: 'someone@example.test' }
       }
     },
     [MAIL_PATH]: MAIL_ACCOUNT.data[0][MAIL_PATH]
