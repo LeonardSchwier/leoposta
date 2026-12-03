@@ -56,3 +56,9 @@ test('the denylist comes from PII_DENYLIST and the local file; comments and blan
   assert.deepEqual(parseDenylist('Erika Real\n', '# my identifiers\n\nreal.provider.invalid\n  \n'), ['Erika Real', 'real.provider.invalid'])
   assert.deepEqual(parseDenylist(undefined, undefined), [])
 })
+
+test('a long run without an address is scanned in linear time', () => {
+  const t0 = performance.now()
+  assert.deepEqual(kinds('9'.repeat(200_000) + '!'), [])
+  assert.ok(performance.now() - t0 < 200, 'well under the time a quadratic scan takes')
+})

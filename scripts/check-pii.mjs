@@ -38,7 +38,9 @@ const FILE_TLDS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico', 'a
 const SKIP = [/(^|\/)package-lock\.json$/, /(^|\/)Cargo\.lock$/, /\.(png|jpe?g|gif|webp|ico|icns|woff2?|ttf|otf|pdf|zip|gz|wasm)$/i, /^scripts\/check-pii(\.test)?\.(m?js)$/]
 
 // A domain ends in a letters-only TLD ("pkg@6.2.7" is a version, not an address).
-const EMAIL = /[A-Za-z0-9._%+\-[\]]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24})\b/g
+// The local part starts where a run of address characters starts (the
+// lookbehind): otherwise every position of a long run is tried again (quadratic).
+const EMAIL = /(?<![A-Za-z0-9._%+\-[\]])[A-Za-z0-9._%+\-[\]]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24})\b/g
 const HOST = /\b(?:imap|imaps|smtp|smtps|mail|webmail|mx|pop|pop3|dav|caldav|carddav|webdav)\.((?:[a-z0-9-]+\.)*[a-z0-9-]+\.([a-z]{2,12}))\b(?![.(\w])/g
 // Host names are told from code ("mail.text.length", "dav.test.js") by their
 // last label: a top-level domain, not a file extension or a property.
