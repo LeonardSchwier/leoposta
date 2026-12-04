@@ -88,8 +88,8 @@
 </script>
 
 <!-- Backdrop click is a mouse shortcut; keyboard users close with Escape (handleKey). -->
-<div class="palette-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose() }} onkeydown={(e) => e.stopPropagation()}>
-  <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette" tabindex="-1">
+<div class="palette-backdrop lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose() }} onkeydown={(e) => e.stopPropagation()}>
+  <div class="palette lp-dialog" role="dialog" aria-modal="true" aria-label="Command palette" tabindex="-1">
     <div class="palette-input-row">
       <span class="palette-glyph" aria-hidden="true">⌘</span>
       <input
@@ -145,7 +145,6 @@
     justify-content: center;
     padding-top: 12vh;
     z-index: 300;
-    animation: fade-in 120ms ease-out;
   }
   .palette {
     width: min(620px, 92vw);

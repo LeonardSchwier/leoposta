@@ -234,8 +234,8 @@
 
   {#if showEditor}
     <!-- Backdrop click is a mouse shortcut; Escape closes for keyboard users (svelte:window below). -->
-    <div class="modal-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) showEditor = false }}>
-      <div class="modal" role="dialog" aria-modal="true" aria-label={editingUid ? 'Edit contact' : 'New contact'} tabindex="-1">
+    <div class="modal-back lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) showEditor = false }}>
+      <div class="modal lp-dialog" role="dialog" aria-modal="true" aria-label={editingUid ? 'Edit contact' : 'New contact'} tabindex="-1">
         <h4>{editingUid ? 'Edit contact' : 'New contact'}</h4>
         <label>
           <span>{editingUid ? 'Address book' : 'Create in'}</span>

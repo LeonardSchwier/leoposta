@@ -471,8 +471,8 @@
   </div>
   {#if showEditor}
     <!-- Backdrop click is a mouse shortcut; Escape closes for keyboard users (svelte:window above). -->
-    <div class="modal-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) showEditor = false }}>
-      <div class="modal" role="dialog" aria-modal="true" aria-label={editing ? 'Edit event' : 'New event'} tabindex="-1">
+    <div class="modal-back lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) showEditor = false }}>
+      <div class="modal lp-dialog" role="dialog" aria-modal="true" aria-label={editing ? 'Edit event' : 'New event'} tabindex="-1">
         <h4>{editing ? 'Edit event' : 'New event'}</h4>
         {#if editing?.recurring}<p class="cal-target">This is a repeating event: changes apply to every repetition.</p>{/if}
         {#if calendars.length}

@@ -509,8 +509,8 @@
 {/if}
 
 {#if preview}
-  <div class="preview-backdrop" onclick={closePreview} role="dialog" aria-modal="true" aria-label={`Preview ${preview.title}`}>
-    <div class="preview-modal" onclick={(e) => e.stopPropagation()}>
+  <div class="preview-backdrop lp-backdrop" onclick={closePreview} role="dialog" aria-modal="true" aria-label={`Preview ${preview.title}`}>
+    <div class="preview-modal lp-dialog" onclick={(e) => e.stopPropagation()}>
       <div class="preview-header">
         <span class="att-icon">{attachmentIcon(preview.att)}</span>
         <span class="preview-title">{preview.title}</span>
@@ -599,7 +599,8 @@
   .message-content :global(pre) { background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 12px; overflow-x: auto; font-size: 13px; }
   .plain-body { white-space: pre-wrap; word-wrap: break-word; }
   .load-error { color: var(--color-danger); padding: 24px; text-align: center; }
-  .loading-body { color: var(--color-text-secondary); padding: 40px; text-align: center; }
+  /* Shown only if the body takes longer than 250 ms: a fast open never flashes "Loading…". */
+  .loading-body { color: var(--color-text-secondary); padding: 40px; text-align: center; animation: fade-in var(--motion-dialog) var(--ease-out) 250ms both; }
   .empty-body { color: var(--color-text-secondary); font-style: italic; padding: 40px; text-align: center; }
 
   /* ---- PGP banner ---- */

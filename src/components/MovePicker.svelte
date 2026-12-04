@@ -37,8 +37,8 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
-<div class="picker-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose() }}>
-  <div class="picker" role="dialog" aria-modal="true" aria-label="Move to folder" tabindex="-1" onkeydown={onKey}>
+<div class="picker-back lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose() }}>
+  <div class="picker lp-dialog" role="dialog" aria-modal="true" aria-label="Move to folder" tabindex="-1" onkeydown={onKey}>
     <h3>Move to folder</h3>
     <input bind:this={input} bind:value={filter} placeholder="Filter folders…" aria-label="Filter folders" />
     <ul class="targets">

@@ -74,7 +74,7 @@
 </script>
 
 <div
-  class="context-menu"
+  class="context-menu lp-menu"
   role="menu"
   aria-orientation="vertical"
   tabindex="-1"

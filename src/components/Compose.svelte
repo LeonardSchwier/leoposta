@@ -499,8 +499,8 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
-<div class="modal-back" onclick={onCloseBack} role="dialog" aria-modal="true" aria-label="Compose message" tabindex="-1">
-<div class="modal compose">
+<div class="modal-back lp-backdrop" onclick={onCloseBack} role="dialog" aria-modal="true" aria-label="Compose message" tabindex="-1">
+<div class="modal compose lp-dialog">
   <div class="compose-header">
     <h2 class="compose-title">
       {#if draft}Edit Draft{:else if $store.composeReplyTo}Reply{:else if $store.composeForward}Forward{:else}New Message{/if}

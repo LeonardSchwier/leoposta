@@ -317,8 +317,8 @@
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); onClose() } }} />
 
 <!-- Backdrop click is a mouse shortcut; Escape closes for keyboard users. -->
-<div class="settings-overlay" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose() }}>
-  <div class="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" tabindex="-1">
+<div class="settings-overlay lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose() }}>
+  <div class="settings-modal lp-dialog" role="dialog" aria-modal="true" aria-label="Settings" tabindex="-1">
     <div class="modal-header">
       <h2>Settings</h2>
       <button class="close-btn" aria-label="Close settings" onclick={onClose}>✕</button>

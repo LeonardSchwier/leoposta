@@ -389,20 +389,28 @@
     font-size: 13px;
     color: var(--color-text);
     cursor: pointer;
-    transition: background 0.1s;
+    transition: background-color var(--motion-hover) var(--ease-out), box-shadow var(--motion-hover) var(--ease-out);
     text-align: left;
     position: relative;
   }
   
   .folder-item:hover {
     background: var(--color-hover);
+    transition-duration: 0s;
   }
 
+  /* Drop target while dragging messages: a soft accent fill and ring that
+     appear at once (no lag under the pointer) and fade out as the pointer
+     moves on; the folder icon lifts a little to say "here". */
   .folder-item.drop-target,
   .folder-row.drop-target {
     background: var(--color-accent-soft);
-    outline: 1px dashed var(--color-accent);
-    outline-offset: -1px;
+    box-shadow: inset 0 0 0 1.5px var(--color-accent);
+    transition-duration: 0s;
+  }
+  .folder-item.drop-target .folder-icon,
+  .folder-row.drop-target .folder-icon {
+    transform: scale(1.18);
   }
 
   .folder-item.active {
@@ -411,6 +419,7 @@
   }
   
   .folder-icon {
+    transition: transform var(--motion-hover) var(--ease-out);
     font-size: 14px;
     width: 18px;
     text-align: center;
@@ -460,10 +469,11 @@
     border-radius: 6px;
     font-size: 13px;
     color: var(--color-text);
-    transition: background 0.1s;
+    transition: background-color var(--motion-hover) var(--ease-out), box-shadow var(--motion-hover) var(--ease-out);
   }
 
   .folder-row:hover {
+    transition-duration: 0s;
     background: var(--color-hover);
   }
 

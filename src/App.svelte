@@ -14,6 +14,7 @@
   import Outbox from './components/Outbox.svelte'
   import Calendar from './components/Calendar.svelte'
   import Contacts from './components/Contacts.svelte'
+  import Toast from './components/Toast.svelte'
   import { type Folder, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, setUnreadCount, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
   import { startReply } from './lib/reply'
   import { startRefresh, stopRefresh } from './refresh'
@@ -838,9 +839,7 @@
     <Settings onClose={() => showSettings = false} />
   {/if}
 
-  {#if toast}
-    <div class="toast" data-testid="toast" role="status">{toast}</div>
-  {/if}
+  <Toast message={toast} />
 
   {#if showScheduled}
     <ScheduledMail onClose={() => showScheduled = false} />
@@ -934,26 +933,6 @@
     .content.has-selection :global(.message-list-container) { display: none; }
   }
 
-  .toast {
-    position: fixed;
-    bottom: 28px;
-    left: 50%;
-    transform: translateX(-50%);
-    background: var(--color-text);
-    color: var(--color-bg);
-    padding: 10px 20px;
-    border-radius: var(--radius-sm);
-    font-size: 13px;
-    font-weight: 500;
-    box-shadow: 0 8px 24px rgba(0,0,0,0.25);
-    animation: toast-in 200ms ease-out;
-    z-index: 200;
-    max-width: 90vw;
-    /* A status message, not a control: clicks go to what is underneath
-       (it sits over the compose/message action bars for seconds). */
-    pointer-events: none;
-  }
-
   .queue-badge {
     position: fixed;
     bottom: 12px;
@@ -965,7 +944,9 @@
     font-size: 12px;
     font-weight: 600;
     box-shadow: 0 4px 16px rgba(0,0,0,0.2);
-    animation: toast-in 200ms ease-out;
+    /* Not toast-in: that keyframe carries the toast's translateX(-50%) and
+       made this corner badge jump sideways while it slid in. */
+    animation: badge-in var(--motion-toast) var(--ease-out);
     z-index: 200;
     border: none;
     cursor: pointer;

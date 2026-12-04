@@ -121,8 +121,8 @@
   })
 </script>
 
-<div class="modal-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose() }} onkeydown={onKeydown}>
-  <div class="modal scheduled-panel" role="dialog" aria-modal="true" aria-labelledby="scheduled-title" tabindex="-1" bind:this={panel}>
+<div class="modal-back lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose() }} onkeydown={onKeydown}>
+  <div class="modal scheduled-panel lp-dialog" role="dialog" aria-modal="true" aria-labelledby="scheduled-title" tabindex="-1" bind:this={panel}>
     <h4 id="scheduled-title">Scheduled mail</h4>
     <p class="intro">Mail of this account that is waiting for its time, could not be sent, or went out in the last 30 days.</p>
 

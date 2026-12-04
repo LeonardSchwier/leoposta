@@ -140,12 +140,12 @@
 </script>
 
 <div
-  class="modal-back"
+  class="modal-back lp-backdrop"
   role="presentation"
   onclick={(e) => { if (e.target === e.currentTarget) onClose() }}
   onkeydown={onKeydown}
 >
-  <div class="modal outbox-panel" role="dialog" aria-modal="true" aria-labelledby="outbox-title" tabindex="-1" bind:this={panel}>
+  <div class="modal outbox-panel lp-dialog" role="dialog" aria-modal="true" aria-labelledby="outbox-title" tabindex="-1" bind:this={panel}>
     <h4 id="outbox-title">Unsent messages</h4>
     <p class="outbox-intro">
       Written without a connection and not sent yet.

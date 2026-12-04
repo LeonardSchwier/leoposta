@@ -7,6 +7,7 @@
   import { hasFlag, isSpecialFolder, type MessageAction } from '../lib/messageActions'
   import { formatListDate } from '../lib/listDate'
   import { MESSAGE_DND_MIME, messageDragIds, encodeDragIds } from '../lib/dragDrop'
+  import { attachMessageDragImage, dragImageScale } from '../lib/dragImage'
 
   // onAction(id, action) / onMoveRequest(id): every row action names its own
   // message, so starring or right-clicking a row that is not the open one acts
@@ -124,8 +125,26 @@
       e.dataTransfer.setData(MESSAGE_DND_MIME, payload)
       e.dataTransfer.setData('text/plain', payload)
       e.dataTransfer.effectAllowed = 'move'
+      // A small crisp chip (envelope + subject + count) instead of the
+      // browser's snapshot of the whole row (lib/dragImage.ts).
+      endDragImage()
+      endDragImage = attachMessageDragImage(e.dataTransfer, document, {
+        subject: message.subject,
+        count: ids.length,
+        scale: dragImageScale(navigator.userAgent, window.devicePixelRatio),
+      })
     }
+    draggingIds = ids
   }
+  // Rows being dragged are dimmed, like a file being dragged in a file manager.
+  let draggingIds = $state<string[]>([])
+  let endDragImage: () => void = () => {}
+  function handleDragEnd() {
+    endDragImage()
+    endDragImage = () => {}
+    draggingIds = []
+  }
+  $effect(() => () => endDragImage())
   
   const formatDate = (dateStr: string) => formatListDate(dateStr)
   
@@ -183,9 +202,17 @@
   {/if}
   
   {#if isLoading}
-    <div class="loading">
-      <div class="spinner"></div>
-      <p>Loading…</p>
+    <!-- Placeholder rows in the shape of the list (shown after 250 ms, so a
+         fast load never flashes them) instead of a spinner and a text line. -->
+    <div class="loading lp-delayed" role="status" aria-busy="true" aria-live="polite">
+      <span class="visually-hidden">Loading…</span>
+      {#each [0, 1, 2, 3, 4, 5] as i (i)}
+        <div class="skeleton-row" aria-hidden="true">
+          <span class="lp-skeleton sk-from" style:width="{38 + ((i * 17) % 30)}%"></span>
+          <span class="lp-skeleton sk-subject" style:width="{55 + ((i * 23) % 35)}%"></span>
+          <span class="lp-skeleton sk-preview"></span>
+        </div>
+      {/each}
     </div>
   {:else if $store.messages.length === 0}
     <div class="empty-state">
@@ -205,7 +232,9 @@
           aria-selected={$store.selectedIds.includes(message.id)}
           tabindex={rowTabIndex(message.id)}
           draggable="true"
+          class:dragging={draggingIds.includes(message.id)}
           ondragstart={(e) => handleDragStart(e, message)}
+          ondragend={handleDragEnd}
           onclick={() => handleSelect(message)}
           onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelect(message) } }}
           oncontextmenu={(e) => showMenu(e, message)}
@@ -308,23 +337,22 @@
   
   .loading {
     flex: 1;
+    overflow: hidden;
+  }
+  /* Same height and padding as a real row, so content replaces it in place. */
+  .skeleton-row {
+    height: 76px;
+    box-sizing: border-box;
+    padding: 12px 12px 0 64px;
+    border-bottom: 1px solid var(--color-border);
     display: flex;
     flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    color: var(--color-text-secondary);
-    font-size: 13px;
+    gap: 7px;
   }
-  
-  .spinner {
-    width: 24px;
-    height: 24px;
-    border: 2px solid var(--color-border);
-    border-top-color: var(--color-accent);
-    border-radius: 50%;
-    animation: spin 1s linear infinite;
-  }
+  .sk-from { height: 10px; }
+  .sk-subject { height: 9px; }
+  .sk-preview { height: 8px; width: 85%; opacity: 0.7; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   
   .empty-state {
     flex: 1;
@@ -383,7 +411,9 @@
     padding: 7px 12px;
     border-bottom: 1px solid var(--color-border);
     cursor: pointer;
-    transition: background 0.08s;
+    /* Highlights appear instantly (hover, j/k selection) and fade out, so the
+       list never lags behind the keyboard but nothing blinks either. */
+    transition: background-color var(--motion-hover) var(--ease-out);
     position: relative;
      height: 76px;
      overflow: hidden;
@@ -403,10 +433,16 @@
   }
   .message-row:hover {
     background: var(--color-hover);
+    transition-duration: 0s;
   }
   
   .message-row.selected {
     background: var(--color-selected);
+    transition-duration: 0s;
+  }
+  /* The rows being dragged, like a file being dragged in a file manager. */
+  .message-row.dragging {
+    opacity: 0.5;
   }
   .message-row.active {
     box-shadow: inset 3px 0 0 var(--color-accent);
@@ -510,9 +546,6 @@
     white-space: nowrap;
   }
   
-  @keyframes spin {
-    to { transform: rotate(360deg); }
-  }
   
     @media (max-width: 768px) {
     .message-row {

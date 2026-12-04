@@ -57,9 +57,149 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* ── Motion ────────────────────────────────────────────────────────────────
+   One small system for every animation in the app; see docs/design/ux-polish.md.
+   Rules: transform and opacity only (compositor-only, 60 fps in WebKitGTK
+   too); 100–200 ms; a strong ease-out for things that arrive; leaving is
+   faster or instant; nothing ever waits for an animation (no input is
+   blocked, no action is delayed, keyboard list navigation is never animated).
+   prefers-reduced-motion: the global rule further down turns all of it off.
+   The JS twins of these numbers live in src/lib/motion.ts. */
+:root {
+  --motion-press: 100ms;   /* button press feedback */
+  --motion-hover: 120ms;   /* hover / selection fading OUT (in is instant) */
+  --motion-menu: 120ms;    /* context menus, popovers */
+  --motion-dialog: 160ms;  /* dialogs, sheets, command palette */
+  --motion-toast: 200ms;   /* toast slide-in */
+  --motion-exit: 120ms;    /* anything leaving */
+  /* Fast start, long gentle settle: the element is "there" on frame one. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* For things moving on screen (not entering/leaving). */
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
 @keyframes toast-in {
   from { opacity: 0; transform: translateX(-50%) translateY(12px); }
   to   { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+@keyframes toast-out {
+  from { opacity: 1; transform: translateX(-50%) translateY(0); }
+  to   { opacity: 0; transform: translateX(-50%) translateY(6px); }
+}
+
+/* Badges pinned to a corner (not centred with translateX(-50%)). */
+@keyframes badge-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes lp-pop-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to   { opacity: 1; transform: none; }
+}
+
+@keyframes lp-menu-in {
+  from { opacity: 0; transform: scale(0.96); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* Dialog scrim: fades in under the panel. */
+.lp-backdrop {
+  animation: fade-in var(--motion-dialog) var(--ease-out);
+}
+/* Dialog / sheet panel: rises 6 px and settles from 98 %. */
+.lp-dialog {
+  animation: lp-pop-in var(--motion-dialog) var(--ease-out);
+}
+/* Menus grow from the corner they were opened at. */
+.lp-menu {
+  transform-origin: top left;
+  animation: lp-menu-in var(--motion-menu) var(--ease-out);
+}
+
+/* Press feedback: a 3 % squeeze while held, back on release. Only on the
+   app's own push buttons (not list rows, folder rows or toggles that use
+   transform for something else). */
+:where(.btn-primary, .btn-secondary, .btn-tiny, .action-btn, .back-btn,
+       .compose-btn, .first-run-btn, .preview-btn, .quick-btn, .import-btn,
+       .icon-btn, .close-btn, .text-btn, .queue-badge, .load-more,
+       .settings-btn, .att-main) {
+  transition-property: background-color, border-color, color, opacity, box-shadow, transform;
+  transition-duration: var(--motion-press);
+  transition-timing-function: var(--ease-out);
+}
+:where(.btn-primary, .btn-secondary, .btn-tiny, .action-btn, .back-btn,
+       .compose-btn, .first-run-btn, .preview-btn, .quick-btn, .import-btn,
+       .icon-btn, .close-btn, .text-btn, .queue-badge, .load-more,
+       .settings-btn, .att-main):active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Loading placeholders: shapes of the content that is coming, pulsing
+   gently, instead of a "Loading…" line that jumps to content. They only
+   appear after 250 ms, so a fast load never flashes them at all. */
+.lp-skeleton {
+  display: block;
+  border-radius: 4px;
+  background: var(--color-hover);
+  animation: lp-skeleton-pulse 1.4s ease-in-out infinite;
+}
+.lp-delayed {
+  animation: fade-in var(--motion-dialog) var(--ease-out) 250ms both;
+}
+@keyframes lp-skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+/* The message drag preview (src/lib/dragImage.ts). It is in the document only
+   while a drag runs, off screen: the engine snapshots it for setDragImage. */
+.lp-drag-image {
+  position: fixed;
+  top: -1000px;
+  left: -1000px;
+  z-index: -1;
+  pointer-events: none;
+  padding: 0 6px 6px 0; /* room for the stacked card and the shadow */
+  font: 500 13px/1.25 var(--font-sans);
+  color: var(--color-text);
+}
+.lp-drag-image__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  padding: 6px 10px 6px 8px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+}
+.lp-drag-image--stack .lp-drag-image__chip {
+  /* A second card peeking out behind: "more than one". */
+  box-shadow: 3px 3px 0 -1px var(--color-surface), 3px 3px 0 0 var(--color-border), 0 2px 6px rgba(0, 0, 0, 0.16);
+}
+.lp-drag-image__icon { flex: none; color: var(--color-accent); }
+.lp-drag-image__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lp-drag-image__badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 @keyframes fade-in {
