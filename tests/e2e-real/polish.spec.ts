@@ -88,9 +88,13 @@ test.describe('drag & drop', () => {
     expect(imgs[0].cls).toContain('lp-drag-image--stack')
     expect(imgs[0].badge).toBe('2')
 
+    // Which two rows are on top depends on the seeded dates: compare by name.
     const moved = picked.map((s) => s.trim())
+    expect(moved).toHaveLength(2)
+    const all = ['First of two', 'Second of two', 'Not selected']
     await mailbox.waitFor('Clients', (m) => moved.every((s) => m.some((x) => x.subject === s)))
-    expect(await subjects(mailbox, 'INBOX')).toEqual(['Not selected'])
+    await mailbox.waitFor('INBOX', (m) => m.length === 1)
+    expect(await subjects(mailbox, 'INBOX')).toEqual(all.filter((s) => !moved.includes(s)))
     await expect(app.locator('.lp-drag-image')).toHaveCount(0)
   })
 })
