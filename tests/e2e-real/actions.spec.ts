@@ -257,6 +257,10 @@ test.describe('message deleted by another client', () => {
   test.use({ allowApiErrors: [[/-> 404 \{"error":"message_not_found"\}/, /status of 404 \(Not Found\)/], { scope: 'test' }] })
 
   test('acting on it drops it with a notice; opening it does too', async ({ mailbox, app }) => {
+    // No refresh, so the list still shows the stale rows (as in reading.spec).
+    // With IDLE on, the push for the expunge raced the test: the refresh it
+    // triggers removed "Ghost two" before the click about 1 run in 4.
+    await app.evaluate(() => localStorage.setItem('leoposta:refreshInterval', 'off'))
     await mailbox.seed('INBOX', [{ subject: 'Ghost one' }, { subject: 'Ghost two' }, { subject: 'Alive' }])
     await app.reload()
     await expect(row(app, 'Ghost two')).toBeVisible()
