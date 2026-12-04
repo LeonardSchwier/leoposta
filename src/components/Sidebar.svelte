@@ -46,6 +46,17 @@
     if (row.contains(e.relatedTarget as Node | null)) return
     if (dropTargetId === folderId) dropTargetId = null
   }
+  // A drag cancelled with Escape or dropped elsewhere never leaves the
+  // highlight behind.
+  $effect(() => {
+    const clear = () => { dropTargetId = null }
+    window.addEventListener('dragend', clear, true)
+    window.addEventListener('drop', clear, true)
+    return () => {
+      window.removeEventListener('dragend', clear, true)
+      window.removeEventListener('drop', clear, true)
+    }
+  })
   function handleFolderDrop(e: DragEvent, folderId: string) {
     e.preventDefault()
     e.stopPropagation()

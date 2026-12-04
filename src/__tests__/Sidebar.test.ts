@@ -185,3 +185,30 @@ describe('Sidebar folder tree', () => {
     expect(names()).toContain('2026')
   })
 })
+
+describe('Sidebar drop-target highlight', () => {
+  function dragEvent(type: string): Event {
+    const e = new Event(type, { bubbles: true, cancelable: true })
+    Object.defineProperty(e, 'dataTransfer', { value: { types: ['text/plain'], dropEffect: 'none', getData: () => '' } })
+    return e
+  }
+  const projectsRow = () => [...target.querySelectorAll('.folder-tree .folder-row')]
+    .find((e) => e.textContent!.includes('Projects')) as HTMLElement
+
+  it('lights up on dragover and clears when the drag ends elsewhere (Escape, drop outside)', () => {
+    projectsRow().dispatchEvent(dragEvent('dragover'))
+    flushSync()
+    expect(projectsRow().classList.contains('drop-target')).toBe(true)
+    // No dragleave on the folder: the drag simply ends (Escape).
+    window.dispatchEvent(dragEvent('dragend'))
+    flushSync()
+    expect(target.querySelector('.drop-target')).toBeNull()
+
+    projectsRow().dispatchEvent(dragEvent('dragover'))
+    flushSync()
+    expect(projectsRow().classList.contains('drop-target')).toBe(true)
+    document.body.dispatchEvent(dragEvent('drop'))
+    flushSync()
+    expect(target.querySelector('.drop-target')).toBeNull()
+  })
+})

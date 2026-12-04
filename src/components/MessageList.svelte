@@ -144,7 +144,17 @@
     endDragImage = () => {}
     draggingIds = []
   }
-  $effect(() => () => endDragImage())
+  // dragend goes to the source row, which may already be gone (moved, or
+  // scrolled out of the virtual window): the drop on the window ends it too.
+  $effect(() => {
+    window.addEventListener('drop', handleDragEnd, true)
+    window.addEventListener('dragend', handleDragEnd, true)
+    return () => {
+      window.removeEventListener('drop', handleDragEnd, true)
+      window.removeEventListener('dragend', handleDragEnd, true)
+      endDragImage()
+    }
+  })
   
   const formatDate = (dateStr: string) => formatListDate(dateStr)
   
