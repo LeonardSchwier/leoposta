@@ -1,5 +1,6 @@
 <script lang="ts">
   import DamagedFilesNotice from './components/DamagedFilesNotice.svelte'
+  import { toastController } from './lib/toastTimer'
   import ScheduledMail from './components/ScheduledMail.svelte'
   import GnupgConsent from './components/GnupgConsent.svelte'
   import { onMount } from 'svelte'
@@ -128,10 +129,8 @@
     return cmds
   })
 
-  function showToast(msg: string, duration = 3000) {
-    toast = msg
-    setTimeout(() => { toast = '' }, duration)
-  }
+  // One timer for the one toast (lib/toastTimer.ts): a newer message keeps its full time.
+  const showToast = toastController((m) => { toast = m })
 
   function refreshQueueCount() {
     queueCount().then(c => queuedCount = c).catch(() => {})
