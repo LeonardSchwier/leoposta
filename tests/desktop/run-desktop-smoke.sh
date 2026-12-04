@@ -14,6 +14,10 @@
 #      on the stack with one seeded message, and require the smoke to PASS:
 #      app up, folders listed, the message opens in the reading pane, and its
 #      PDF and PGP-encrypted PDF attachments are drawn in the preview
+#   5. on a HiDPI display (GDK_SCALE=2), drag that message onto Archive with
+#      the real pointer (xdotool): it must leave the list, and the drag image
+#      must be the app's own chip with the WebKitGTK 1/dpr compensation (else
+#      GTK shows the drag image twice as large)
 #
 #   tests/desktop/run-desktop-smoke.sh
 #   SKIP_BUNDLE=1 ...      reuse an existing src-tauri/resources/backend
@@ -42,7 +46,10 @@ done
 SMOKE=(python3 -I "$ROOT/tests/desktop/webkit-smoke.py")
 # No GPU on CI / Xvfb, and WebKitGTK's DMA-BUF renderer needs one.
 export WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_GPU=1
+DRAG_SMOKE=()
 if [[ "${SMOKE_DISPLAY:-}" != real ]] && command -v xvfb-run >/dev/null; then
+  # Step 5 needs X11 (xdotool) and room for a 2x window.
+  DRAG_SMOKE=(env -u WAYLAND_DISPLAY GDK_BACKEND=x11 GDK_SCALE=2 xvfb-run -a -s "-screen 0 2600x1800x24" "${SMOKE[@]}")
   SMOKE=(env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a -s "-screen 0 1600x1000x24" "${SMOKE[@]}")
   log "display: xvfb-run"
 elif [[ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]]; then
@@ -145,4 +152,15 @@ log "account: $ACCOUNT"
   --click-text "$SUBJECT" --expect-text "$BODY" \
   --open-pdf square.pdf --open-pdf square.pdf.gpg \
   --screenshot "$OUT/desktop-webkit.png"
+
+# --- 5. drag & drop on a HiDPI display ----------------------------------------
+if [[ ${#DRAG_SMOKE[@]} -gt 0 ]]; then
+  command -v xdotool >/dev/null || { echo "xdotool is needed for the drag step (apt/dnf install xdotool)" >&2; exit 2; }
+  "${DRAG_SMOKE[@]}" "http://127.0.0.1:$PORT/" --token "$TOKEN" \
+    --click-text "$SUBJECT" --expect-text "$BODY" --drag-to-folder Archive \
+    --drag-screenshot "$OUT/desktop-webkit-drag.png"
+  log "drag onto Archive at GDK_SCALE=2: PASS"
+else
+  log "drag step not run: it needs Xvfb (SMOKE_DISPLAY=real uses the session display)"
+fi
 log "PASS"

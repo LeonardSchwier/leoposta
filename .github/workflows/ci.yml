@@ -101,7 +101,7 @@ jobs:
       - name: Install WebKitGTK, PyGObject, Xvfb
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gir1.2-webkit2-4.1 gir1.2-gtk-3.0 python3-gi python3-gi-cairo xvfb rsync
+          sudo apt-get install -y --no-install-recommends gir1.2-webkit2-4.1 gir1.2-gtk-3.0 python3-gi python3-gi-cairo xvfb xdotool imagemagick rsync
 
       - name: Install deps
         run: npm ci

@@ -20,11 +20,20 @@ fails on any of these:
 Optional steps after the app is ready: click the message row that contains
 `--click-text`, then wait for `--expect-text` in the reading pane.
 
+`--drag-to-folder NAME` drags that row onto the sidebar mailbox NAME with the
+real pointer (xdotool on X11: WebKit only runs its drag machinery for real
+input, never for synthetic DragEvents) and requires the message to leave the
+list and the drag image to be the app's own chip. On a HiDPI display
+(GDK_SCALE=2) the chip must carry the 1/dpr compensation, without which GTK
+shows WebKitGTK's drag image twice as large (src/lib/dragImage.ts).
+
 Run with `python3 -I` (system python with PyGObject; needs a display, e.g.
 under `xvfb-run -a`). Exit status 0 = pass, 1 = fail, 2 = usage/setup error.
 """
 import argparse
 import json
+import shutil
+import subprocess
 import sys
 import time
 
@@ -158,6 +167,47 @@ EXPECT_PDF_JS = r"""
 })()
 """
 
+# Install a setDragImage recorder and report where the row and the target
+# mailbox are (CSS px, viewport). Closes an open preview first.
+DRAG_PREP_JS = r"""
+(() => {
+  const subject = %(subject)s, folder = %(folder)s;
+  if (document.querySelector('.preview-modal')) {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    return JSON.stringify({ ready: false, why: 'closing preview' });
+  }
+  if (!window.__dragImages) {
+    window.__dragImages = [];
+    const orig = DataTransfer.prototype.setDragImage;
+    DataTransfer.prototype.setDragImage = function (el, x, y) {
+      window.__dragImages.push({ cls: el.className, text: el.textContent, zoom: el.style.zoom || '', connected: el.isConnected });
+      return orig.call(this, el, x, y);
+    };
+    // Did the target mailbox light up under the pointer (dragover)?
+    window.__dropHighlight = false;
+    new MutationObserver(() => {
+      if (document.querySelector('.sidebar .drop-target')) window.__dropHighlight = true;
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  }
+  const row = [...document.querySelectorAll('.message-row')].find((r) => r.textContent.includes(subject));
+  const target = [...document.querySelectorAll('.sidebar .folder-item')]
+    .find((b) => (b.querySelector('.folder-name') || {}).textContent === folder);
+  if (!row || !target) return JSON.stringify({ ready: false, why: 'row ' + !!row + ' folder ' + !!target });
+  const c = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + Math.min(r.width / 2, 120), y: r.top + r.height / 2 }; };
+  return JSON.stringify({ ready: true, row: c(row), folder: c(target), dpr: window.devicePixelRatio });
+})()
+"""
+
+DRAG_CHECK_JS = r"""
+(() => {
+  const subject = %(subject)s;
+  const rowLeft = [...document.querySelectorAll('.message-row')].some((r) => r.textContent.includes(subject));
+  return JSON.stringify({ done: !rowLeft && (window.__dragImages || []).length > 0, rowLeft,
+    images: window.__dragImages || [], highlighted: !!window.__dropHighlight, leftovers: document.querySelectorAll('.lp-drag-image').length,
+    dpr: window.devicePixelRatio });
+})()
+"""
+
 DOM_JS = r"""
 (() => {
   const html = document.documentElement ? document.documentElement.outerHTML : '';
@@ -191,6 +241,10 @@ class Smoke:
         for name in args.open_pdf or []:
             self.steps.append(("open-attachment", name))
             self.steps.append(("expect-pdf", name))
+        if args.drag_to_folder:
+            self.steps.append(("drag", args.drag_to_folder))
+            self.steps.append(("expect-drag", args.drag_to_folder))
+        self.drag_proc = None
 
         ctx = WebKit2.WebContext.new_ephemeral()
         ctx.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
@@ -297,6 +351,13 @@ class Smoke:
         if self.phase == "expect-pdf":
             self.eval(EXPECT_PDF_JS, self.on_expect)
             return
+        if self.phase == "drag":
+            if self.drag_proc is None:
+                self.eval(DRAG_PREP_JS % {"subject": json.dumps(self.args.click_text), "folder": json.dumps(self.current[1])}, self.on_drag_prep)
+            return
+        if self.phase == "expect-drag":
+            self.eval(DRAG_CHECK_JS % {"subject": json.dumps(self.args.click_text)}, self.on_drag_check)
+            return
         if self.phase == "done":
             # Quiet period: catch errors that show up just after the last step.
             if time.monotonic() >= self.phase_deadline:
@@ -322,6 +383,54 @@ class Smoke:
             self.next_step()
         else:
             self.last_view = r.get("view")
+
+    def on_drag_prep(self, r):
+        if self.phase != "drag" or self.drag_proc is not None:
+            return
+        if not r.get("ready"):
+            self.last_view = r.get("why")
+            return
+        scale = self.win.get_scale_factor()
+        _, ox, oy = self.win.get_window().get_origin()
+        dev = lambda pt: (int(round((ox + pt["x"]) * scale)), int(round((oy + pt["y"]) * scale)))  # noqa: E731
+        (rx, ry), (fx, fy) = dev(r["row"]), dev(r["folder"])
+        # Press on the row, move past the drag threshold, glide to the folder,
+        # hover a moment (dragover), release. Runs beside the GTK main loop,
+        # which has to keep turning for WebKit to see the drag.
+        script = ["xdotool mousemove %d %d" % (rx, ry), "sleep 0.3", "xdotool mousedown 1", "sleep 0.2"]
+        for i in range(1, 13):
+            script += ["xdotool mousemove %d %d" % (rx + (fx - rx) * i // 12, ry + (fy - ry) * i // 12), "sleep 0.06"]
+        script += ["sleep 0.5"]
+        if self.args.drag_screenshot:
+            script += ["import -window root %s || true" % json.dumps(self.args.drag_screenshot)]
+        script += ["xdotool mousemove %d %d" % (fx + 2, fy), "sleep 0.3", "xdotool mouseup 1"]
+        print("[smoke] dragging row (%d,%d) -> %r (%d,%d), scale %d, dpr %s" % (rx, ry, self.current[1], fx, fy, scale, r.get("dpr")), flush=True)
+        self.drag_proc = subprocess.Popen(["sh", "-c", " && ".join(script)])
+        self.next_step()
+
+    def on_drag_check(self, r):
+        if self.phase != "expect-drag" or not r.get("done"):
+            self.last_view = r
+            return
+        if self.drag_proc is not None and self.drag_proc.poll() is None:
+            return  # the pointer script is still running
+        imgs, dpr = r.get("images") or [], r.get("dpr") or 1
+        want_zoom = "" if dpr <= 1 else repr(1 / dpr)
+        problems = []
+        if len(imgs) != 1 or "lp-drag-image" not in imgs[0].get("cls", "") or not imgs[0].get("connected"):
+            problems.append("drag image was not the app's chip: %s" % imgs)
+        elif dpr > 1 and abs(float(imgs[0].get("zoom") or 1) - 1 / dpr) > 1e-6:
+            problems.append("drag image zoom %r on dpr %s; want %s (else GTK shows it %sx too large)" % (imgs[0].get("zoom"), dpr, want_zoom, dpr))
+        if not r.get("highlighted"):
+            problems.append("the target mailbox never showed the drop highlight during dragover")
+        if r.get("leftovers"):
+            problems.append("%d drag chip(s) left in the document after the drop" % r["leftovers"])
+        if problems:
+            self.failures.extend(problems)
+            self.finish(1, "drag")
+            return
+        print("[smoke] drag: message left the list; drop target highlighted: %s; drag image %s" % (r.get("highlighted"), imgs[0]), flush=True)
+        self.next_step()
 
     def snapshot_then_finish(self):
         if self.phase == "snapshot":
@@ -396,11 +505,19 @@ def main():
     ap.add_argument("--expect-text", help="then wait for this text in .message-view")
     ap.add_argument("--open-pdf", action="append", metavar="NAME",
                     help="then open this attachment and require PDF.js to draw its page (repeatable)")
+    ap.add_argument("--drag-to-folder", metavar="NAME",
+                    help="then drag the --click-text row onto sidebar mailbox NAME with the real pointer (needs xdotool, X11)")
+    ap.add_argument("--drag-screenshot", metavar="PNG", help="screen grab during that drag (needs ImageMagick import)")
     ap.add_argument("--screenshot", help="write a PNG of the window on success")
     ap.add_argument("--width", type=int, default=1180)
     ap.add_argument("--height", type=int, default=780)
     args = ap.parse_args()
 
+    if args.drag_to_folder and not args.click_text:
+        ap.error("--drag-to-folder needs --click-text (the row to drag)")
+    if args.drag_to_folder and not shutil.which("xdotool"):
+        print("[smoke] --drag-to-folder needs xdotool", file=sys.stderr)
+        return 2
     if not Gtk.init_check(sys.argv)[0]:
         print("[smoke] cannot open a display (run under xvfb-run -a?)", file=sys.stderr)
         return 2
