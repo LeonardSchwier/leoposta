@@ -19,3 +19,4 @@ jobs:
       - uses: LeonardSchwier/agentic-pdlc/failure-patterns@v1
         with:
           token: ${{ secrets.FACTORY_TOKEN || github.token }}
+          roadmap-section: Factory cleanup

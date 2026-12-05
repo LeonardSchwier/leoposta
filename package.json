@@ -38,7 +38,7 @@
     "@tsconfig/svelte": "^5.0.8",
     "@types/dompurify": "^3.0.5",
     "@types/node": "^22.15.0",
-    "agentic-pdlc": "github:LeonardSchwier/agentic-pdlc#v1.1.0",
+    "agentic-pdlc": "github:LeonardSchwier/agentic-pdlc#v1.2.0",
     "eslint": "10.15.0",
     "eslint-plugin-svelte": "3.24.1",
     "fake-indexeddb": "^6.2.7",
