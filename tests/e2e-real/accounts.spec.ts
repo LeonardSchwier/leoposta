@@ -206,7 +206,11 @@ test.describe('persistence', () => {
   const SID = Number(process.env.E2E_STACK_ID || 0)
   const PORT = 3205 + 10 * SID
 
-  function startServer(dataDir: string, out: string[]): Promise<ChildProcess> {
+  async function startServer(dataDir: string, out: string[]): Promise<ChildProcess> {
+    // A server already answering on this port (one left behind by an earlier
+    // run) would take this test's requests into its own data dir.
+    const busy = await fetch(`http://127.0.0.1:${PORT}/api/health`).then(() => true, () => false)
+    if (busy) throw new Error(`port ${PORT} is already in use by another server; stop it first`)
     const child = spawn(process.execPath, ['server/index.js'], {
       env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', LEOPOSTA_TOKEN: TOKEN, LEOPOSTA_DATA_DIR: dataDir, LEOPOSTA_DIST_DIR: 'dist-e2e', ALLOWED_ORIGINS: `http://127.0.0.1:${PORT}`, LEOPOSTA_GOA: 'off' },
       stdio: ['ignore', 'pipe', 'pipe']
@@ -217,7 +221,11 @@ test.describe('persistence', () => {
       const t0 = Date.now()
       const poll = async () => {
         try { if ((await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok) return resolve(child) } catch { /* not up yet */ }
-        if (Date.now() - t0 > 20_000) return reject(new Error('server did not start: ' + out.join('')))
+        if (Date.now() - t0 > 20_000) {
+          // Never leave it running: once up, it would answer the next run's requests.
+          child.kill('SIGKILL')
+          return reject(new Error('server did not start: ' + out.join('')))
+        }
         setTimeout(poll, 200)
       }
       poll()
