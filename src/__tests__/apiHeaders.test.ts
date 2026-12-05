@@ -1,11 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { apiFetch } from '../api/index'
 
-// Regression: a caller-supplied 'Content-Type' (as Compose and the offline
-// queue pass) used to be merged next to the default 'Content-Type' under a
-// differently-cased key, so fetch sent "application/json, application/json".
-// express.json() doesn't recognise that, req.body stayed undefined, and
-// /api/send failed with "Cannot destructure property 'to' of req.body".
 describe('apiFetch headers', () => {
   afterEach(() => vi.unstubAllGlobals())
 

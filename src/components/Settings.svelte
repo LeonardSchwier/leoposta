@@ -32,7 +32,6 @@
   let password = $state('')
   let isLoading = $state(false)
   let error = $state('')
-  // id of the account being edited; null => adding a new one
   let editingId = $state<string | null>(null)
 
   function resetForm() {
@@ -61,12 +60,10 @@
     setRefreshInterval(el.value as RefreshMode)
   }
 
-  // ---- Signature ----
   let sigEnabled = $state(false)
   let sigText = $state('')
   let sigPosition = $state<'standard' | 'after_quote'>('standard')
   
-  // ---- PGP ----
   let pgpPrivate = $state('')
   let pgpPublic = $state('')
   let pgpPassphrase = $state('')
@@ -76,7 +73,6 @@
 
   let activeTab = $state<'account' | 'rules'>('account')
 
-  // ---- Rules ----
   let rules: Rule[] = $state([])
   let rulesMsg = $state('')
   let rulesErr = $state('')
@@ -87,7 +83,7 @@
       const r = await apiFetch('/api/rules')
       const d = await r.json()
       rules = Array.isArray(d.rules) ? d.rules : []
-    } catch { /* no rules yet */ }
+    } catch { }
   }
 
   function addRule() {
@@ -128,13 +124,10 @@
       const saved = await AccountAPI.list()
       const list = Array.isArray(saved) ? saved : []
       setAccounts(list)
-    } catch { /* backend not running or no accounts */ }
+    } catch { }
   }
   $effect(() => { loadAccounts().catch(() => {}) })
 
-  // ---- Import from GNOME Online Accounts ----
-  // Hidden entirely when unavailable (container build, non-Linux, no GOA
-  // accounts) rather than shown disabled — most installs will never see it.
   let goaAvailable = $state(false)
   let goaAccounts = $state<any[]>([])
   let goaImporting = $state<string | null>(null)
@@ -153,7 +146,6 @@
   async function handleGoaImport(goaId: string) {
     goaImporting = goaId; goaError = ''; goaMsg = ''
     try {
-      // A Calendar/Contacts-only GNOME account is added to the active mail account.
       const active = $store.accounts.find(a => a.id === $store.activeAccountId)
       const r = await GoaAPI.import(goaId, { targetEmail: active?.email })
       const saved = await AccountAPI.list()
@@ -168,8 +160,6 @@
   let pgpState = $state<PgpStatus | null>(null)
   let pgpUnlockPass = $state('')
   let pgpPublics = $state<PgpPublicKey[]>([])
-  // Whose private key the PGP section shows: picked here, else the account
-  // being edited, else the active one. Keys belong to accounts.
   let pgpPicked = $state<string | null>(null)
   const pgpAccount = $derived.by(() => {
     const list = $store.accounts
@@ -184,8 +174,8 @@
     try {
       const st = await pgpStatus(account)
       if (account === pgpAccount) pgpState = st
-    } catch { /* backend unreachable: section shows no status */ }
-    try { pgpPublics = await pgpPublicKeys() } catch { /* as above */ }
+    } catch { }
+    try { pgpPublics = await pgpPublicKeys() } catch { }
   }
 
   async function handlePgpUnlock() {
@@ -246,10 +236,8 @@
     await refreshPgpState()
   }
 
-  // Again whenever the section switches to another account.
   $effect(() => { void pgpAccount; refreshPgpState() })
 
-  // GnuPG on this computer (lib/gnupg.js on the server): shown only when it has keys.
   let gnupg = $state<GnupgState | null>(null)
   async function refreshGnupg() {
     try { gnupg = await gnupgState() } catch { gnupg = null }
@@ -300,7 +288,6 @@
     if (!acc || !confirm(`Remove ${acc.email}?`)) return
     AccountAPI.remove(acc.email)
       .then(async () => {
-        // Its cached mail must not outlive the account on this device.
         clearAccountCache(acc.email).catch(() => {})
         const saved = await AccountAPI.list()
         setAccounts(Array.isArray(saved) ? saved : [])
@@ -316,7 +303,6 @@
 
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); onClose() } }} />
 
-<!-- Backdrop click is a mouse shortcut; Escape closes for keyboard users. -->
 <div class="settings-overlay lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose() }}>
   <div class="settings-modal lp-dialog" role="dialog" aria-modal="true" aria-label="Settings" tabindex="-1">
     <div class="modal-header">

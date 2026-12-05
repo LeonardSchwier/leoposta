@@ -1,7 +1,3 @@
-// The reading pane and Compose parse mail text with linkify, quoteOriginal and
-// recipientAddress. Their old regexes were quadratic (3-4 s on 100 KB, so
-// one hostile mail froze the tab). The new code must give exactly the old
-// results: the old implementations are kept here and compared on random text.
 import { describe, it, expect } from 'vitest'
 import { linkify, type Segment } from '../lib/linkify'
 import { recipientAddress } from '../lib/recipients'
@@ -38,7 +34,6 @@ function oldRecipientAddress(r: string): string {
   return (m ? m[1] : r).trim()
 }
 
-// Deterministic PRNG so a failure is reproducible.
 function rng(seed: number) {
   return () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff }
 }
@@ -87,8 +82,6 @@ describe('recipientAddress', () => {
 })
 
 import { stripTags } from '../lib/stripTags'
-// The old html.replace(/<[^>]*>/g, ''), as the text between its matches (the
-// preview is rendered as text, not HTML: this strips for display only).
 function oldStripTags(html: string): string {
   let out = ''
   let last = 0

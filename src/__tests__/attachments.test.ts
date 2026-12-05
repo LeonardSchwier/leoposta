@@ -13,7 +13,6 @@ describe('encodeBase64', () => {
   })
 
   it('encodes a known byte sequence (hello)', () => {
-    // "hello" = 68 65 6c 6c 6f
     const buf = new Uint8Array([0x68, 0x65, 0x6c, 0x6c, 0x6f])
     expect(encodeBase64(buf)).toBe(Buffer.from('hello').toString('base64'))
   })
@@ -63,14 +62,10 @@ describe('fileToAttachment', () => {
   })
 
   it('accepts files exactly at the boundary', async () => {
-    // Don't allocate MBs in the test; just verify the comparison is inclusive.
-    // Use a stubbed size via subclassing rather than a real 25 MiB blob.
     const fake = {
       name: 'edge.bin',
       type: 'application/octet-stream',
       size: MAX_ATTACHMENT_BYTES,
-      // arrayBuffer returns a small buffer — the helper only cares about size
-      // for the limit check and then calls arrayBuffer() for the bytes.
       arrayBuffer: async () => new Uint8Array([0]).buffer,
     }
     const att = await fileToAttachment(fake as unknown as File)

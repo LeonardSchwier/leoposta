@@ -1,7 +1,3 @@
-// The PGP key files are written like the other state files (lib/jsonFile.js
-// writeFileAtomic: temp file, fsync, rename), and the temp file of a save that
-// a killed process never finished, which holds the whole key, is removed at
-// start, in the data directory and in pgp-keys/.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -12,7 +8,6 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-pgpkeyfiles-'))
 process.env.LEOPOSTA_TOKEN = 'pgp-keyfiles-token-0123456789abcdef'
 process.env.LEOPOSTA_DATA_DIR = DATA_DIR
 
-// A pid that is not running: the leftovers of a killed save.
 const DEAD = 2 ** 22 + 12345
 fs.mkdirSync(path.join(DATA_DIR, 'pgp-keys'), { mode: 0o700 })
 const staleKeyring = path.join(DATA_DIR, `pgp_publics.asc.${DEAD}.tmp`)

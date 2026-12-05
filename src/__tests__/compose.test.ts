@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { mount, unmount } from 'svelte'
 import Compose from '../components/Compose.svelte'
@@ -242,8 +241,6 @@ describe('Compose — sending and seeding', () => {
     await sleep(30)
     expect(target.querySelector('.suggestions')).toBeNull()
     expect(onClose).not.toHaveBeenCalled()
-    // The next Escape reaches the window. "j" was typed, so it asks whether
-    // to keep the text as a draft (qa/actions) instead of closing silently.
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     await sleep(30)
     expect(target.querySelector('.confirm-close')).not.toBeNull()

@@ -1,5 +1,4 @@
 #!/bin/sh
-# The commit message and the author address are published with the commit.
 node scripts/check-pii.mjs --message "$1" || exit 1
 author=$(git var GIT_AUTHOR_IDENT | sed 's/>.*/>/')
 committer=$(git var GIT_COMMITTER_IDENT | sed 's/>.*/>/')

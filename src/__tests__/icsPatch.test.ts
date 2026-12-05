@@ -15,7 +15,6 @@ const series = [
   'END:VCALENDAR', ''
 ].join('\r\n')
 
-// Occurrence of 26 Jan 09:00 Berlin = 08:00Z, as the server lists it.
 const occ = { occurrenceStart: '20260126T080000Z', start: '20260126T080000Z', end: '20260126T083000Z' }
 
 describe('patchEventICS', () => {

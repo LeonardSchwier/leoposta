@@ -5,10 +5,6 @@ import { EventEmitter } from 'node:events'
 import express from 'express'
 import { createIdleRouter } from './routes/idle.js'
 
-// A browser that drops the SSE stream while the server is still connecting to
-// IMAP must not leave a logged-in IMAP session behind: the 'close' event has
-// already fired by the time the awaits resolve, so the handler has to notice.
-
 function deferred() {
   let resolve, reject
   const promise = new Promise((a, b) => { resolve = a; reject = b })
@@ -19,7 +15,6 @@ function makeFakeClient({ closeAborts = true } = {}) {
   const connectD = deferred()
   const lockD = deferred()
   const idleD = deferred()
-  // close() rejects both; the one nobody awaits yet must not be an unhandled rejection.
   connectD.promise.catch(() => {})
   lockD.promise.catch(() => {})
   const calls = { connect: 0, getLock: 0, idle: 0, close: 0, logout: 0, release: 0 }
@@ -27,7 +22,6 @@ function makeFakeClient({ closeAborts = true } = {}) {
   client.connect = () => { calls.connect++; return connectD.promise }
   client.getMailboxLock = () => { calls.getLock++; return lockD.promise }
   client.idle = () => { calls.idle++; return idleD.promise }
-  // Like ImapFlow, close() drops the socket, which fails a pending connect or lock.
   client.close = () => {
     calls.close++
     if (closeAborts) {
@@ -50,9 +44,6 @@ async function waitFor(cond, ms = 600) {
 }
 const settle = (ms = 50) => new Promise((r) => setTimeout(r, ms))
 
-// The route owns a heartbeat interval. If a regression leaks it, it would keep
-// this process alive and hang the run instead of failing it, so every interval
-// created while a test runs is cleared in the cleanup below.
 async function withIdleServer(fake, fn) {
   const realSetInterval = globalThis.setInterval
   const intervals = new Set()
@@ -79,8 +70,6 @@ async function withIdleServer(fake, fn) {
   }
 }
 
-// Opens the SSE stream, resolves once headers arrive, returns the request so
-// the test can drop it.
 function openStream(port) {
   return new Promise((resolve, reject) => {
     const req = http.get({ host: '127.0.0.1', port, path: '/api/idle' }, (res) => {
@@ -204,7 +193,6 @@ test('idle: the IMAP connection closing during IDLE ends the stream so the brows
     fake.connectD.resolve()
     fake.lockD.resolve(fake.lock)
     assert.equal(await waitFor(() => fake.calls.idle === 1), true)
-    // Server restart: the socket closes, idle() stays pending (as ImapFlow may).
     fake.client.emit('close')
     const r = await Promise.race([ended.promise.then(() => 'ended'), settle(1000).then(() => 'still open')])
     assert.equal(r, 'ended')

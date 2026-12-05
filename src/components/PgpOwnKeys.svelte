@@ -1,7 +1,4 @@
 <script lang="ts">
-  // The private keys of an account (Settings → PGP): each with the key IDs
-  // an encrypted mail would name, whether it is protected and unlocked, and
-  // which one signs. Decryption uses every key.
   import { pgpRemoveOwnKey, pgpSetDefaultKey, type PgpOwnKey } from '../lib/pgp'
 
   let { keys, account, onChanged }: { keys: PgpOwnKey[], account: string | null, onChanged?: () => void } = $props()

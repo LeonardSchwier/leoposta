@@ -1,10 +1,4 @@
 <script lang="ts">
-  // A state file the server could not read at start (cut short by a crash,
-  // not JSON) was moved aside and the server started without it
-  // (server/lib/state.js). The desktop app shows no server log, so without
-  // this the user would only see the setup screen or an empty rule list and
-  // not know why, nor that the old file is still there. Dismiss is
-  // remembered per set-aside file.
   import { onMount } from 'svelte'
   import { MailAPI } from '../api'
 
@@ -34,12 +28,12 @@
       const list: Damaged[] = Array.isArray(status?.damagedFiles) ? status.damagedFiles : []
       const hidden = new Set(dismissed())
       notes = list.filter((d) => d && typeof d.movedTo === 'string' && !hidden.has(d.movedTo))
-    } catch { /* offline or no server: nothing to say */ }
+    } catch { }
   })
 
   function dismiss(d: Damaged) {
     const next = [...new Set([...dismissed(), d.movedTo])].slice(-50)
-    try { localStorage.setItem(DISMISSED_KEY, JSON.stringify(next)) } catch { /* private mode: hide for now only */ }
+    try { localStorage.setItem(DISMISSED_KEY, JSON.stringify(next)) } catch { }
     notes = notes.filter((n) => n !== d)
   }
 </script>

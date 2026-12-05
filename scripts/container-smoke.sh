@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Smoke-test a Leoposta container image with docker or podman.
-# Usage: scripts/container-smoke.sh [IMAGE]   (default: ghcr.io/leonardschwier/leoposta:latest)
 set -euo pipefail
 
 IMAGE="${1:-ghcr.io/leonardschwier/leoposta:latest}"
@@ -8,8 +6,14 @@ ENGINE="${CONTAINER_ENGINE:-$(command -v docker || command -v podman)}"
 NAME="leoposta-smoke-$$"
 PORT="${SMOKE_PORT:-13001}"
 TOKEN="smoke-token-0123456789"
-fail() { echo "FAIL: $*" >&2; "$ENGINE" logs "$NAME" >&2 || true; exit 1; }
-trap '"$ENGINE" rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
+container_exists() { "$ENGINE" ps -a --format '{{.Names}}' | grep -x "$NAME" >/dev/null; }
+fail() {
+  echo "FAIL: $*" >&2
+  if container_exists; then "$ENGINE" logs "$NAME" >&2; fi
+  exit 1
+}
+remove_container() { if container_exists; then "$ENGINE" rm -f "$NAME" >/dev/null; fi; }
+trap remove_container EXIT
 
 "$ENGINE" run -d --name "$NAME" -p "127.0.0.1:$PORT:3001" -e LEOPOSTA_TOKEN="$TOKEN" "$IMAGE" >/dev/null
 
@@ -39,7 +43,7 @@ uid="$("$ENGINE" exec "$NAME" id -u)"
 echo "ok: runs as non-root (uid $uid)"
 
 for _ in $(seq 1 20); do
-  status="$("$ENGINE" inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$NAME" 2>/dev/null || true)"
+  status="$("$ENGINE" inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$NAME")"
   [ "$status" = healthy ] && { echo "ok: healthcheck reports healthy"; exit 0; }
   [ -z "$status" ] && { echo "skip: engine does not report health status"; exit 0; }
   sleep 3

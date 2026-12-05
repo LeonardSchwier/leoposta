@@ -2,8 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { makePool, isUsable, getPoolFor } from './imap.js'
 
-// A fake ImapFlow 1.7.8 connection: after connect() it is `usable` and
-// `authenticated` (the user name); it has no `user` property.
 function factory({ failFirst = 0 } = {}) {
   const made = []
   let failures = failFirst
@@ -46,7 +44,7 @@ test('a connection that went away is replaced (and the old one logged out)', asy
   const f = factory()
   const pool = makePool(acct, f.make)
   await pool.run(async () => {})
-  f.made[0].usable = false // e.g. the socket closed
+  f.made[0].usable = false
   await pool.run(async () => {})
   assert.equal(f.made.length, 2)
   assert.equal(f.made[0].loggedOut, true)
@@ -61,8 +59,6 @@ test('after a failed connect the next request connects again', async () => {
   assert.equal(f.made.length, 2)
 })
 
-// A fake shaped like ImapFlow 1.7.8: `usable` is true once connected and
-// authenticated; there is no `user` property.
 function fakeClient() {
   const calls = []
   return { usable: true, authenticated: 'tester', calls, async noop() {}, logout() { calls.push('logout'); this.usable = false; return Promise.resolve() } }
@@ -97,7 +93,6 @@ test('a reused session with a selected mailbox is synced (NOOP) before each requ
   const c = f.made[0]
   const calls = []
   c.mailbox = { path: 'INBOX', exists: 0 }
-  // Stand-in for the untagged EXISTS that NOOP brings in.
   c.noop = async () => { calls.push('noop'); c.mailbox.exists++ }
   const exists = await pool.run(async (client) => { calls.push('fn'); return client.mailbox.exists }, 1)
   assert.deepEqual(calls, ['noop', 'fn'])

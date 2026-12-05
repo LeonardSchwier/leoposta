@@ -1,5 +1,3 @@
-// leoposta.pgp.decompression-bomb (audit run-2): a tiny compressed PGP
-// message must not expand into hundreds of MB inside the backend.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -17,7 +15,6 @@ state.accounts.push(acct)
 const processPgp = (input) => processFor(input, acct)
 
 const { privateKey, publicKey } = await openpgp.generateKey({ type: 'ecc', curve: 'curve25519', userIDs: [{ email: 'v@example.test' }], format: 'armored' })
-// The pre-per-account file: migrated to the account on first use.
 fs.writeFileSync(path.join(DATA_DIR, 'pgp_private.asc'), privateKey)
 const encryptionKeys = await openpgp.readKey({ armoredKey: publicKey })
 const encrypt = async (text) => openpgp.encrypt({

@@ -1,10 +1,3 @@
-// Validation for PUT /api/rules. The Rules tab sends
-//   { id?, enabled, conditions: [{ field, operator, value }], action: { type, value? } }
-// and the rule engine runs those on every message list. Anything else used to be
-// stored as is and could make the next list request throw, so it is refused here
-// with a message the Rules tab shows, and the stored copy is rebuilt from the
-// known properties only.
-
 import { isValidPattern, MAX_PATTERN_LENGTH } from './safeRegex.js'
 
 export const FIELDS = ['from', 'to', 'cc', 'subject', 'body', 'folder']
@@ -24,7 +17,6 @@ function validateCondition(c, where) {
   if (!isObject(c)) return fail(`${where} must be an object`)
   if (!FIELDS.includes(c.field)) return fail(`${where}: field must be one of ${FIELDS.join(', ')}`)
   if (!OPERATORS.includes(c.operator)) return fail(`${where}: operator must be one of ${OPERATORS.join(', ')}`)
-  // A missing value reads as empty, as the Rules tab shows it.
   const value = c.value === undefined || c.value === null ? '' : c.value
   if (typeof value !== 'string') return fail(`${where}: value must be text`)
   if (c.operator === 'regex') {
@@ -40,9 +32,6 @@ function validateCondition(c, where) {
 function validateRule(rule, index) {
   const at = `Rule ${index + 1}`
   if (!isObject(rule)) return fail(`${at} must be an object`)
-  // Rules saved before this check may carry an odd id or a missing flag; neither
-  // is worth refusing the whole list for, so the id is kept only when it is short
-  // text and `enabled` is read as a truth value (the engine does the same).
   const id = typeof rule.id === 'string' && rule.id.length <= MAX_ID_LENGTH ? rule.id : undefined
   if (!Array.isArray(rule.conditions)) return fail(`${at}: conditions must be a list`)
   if (rule.conditions.length > MAX_CONDITIONS) return fail(`${at}: at most ${MAX_CONDITIONS} conditions`)
@@ -64,7 +53,6 @@ function validateRule(rule, index) {
   return { ok: true, rule: id === undefined ? clean : { id, ...clean } }
 }
 
-/** { ok: true, rules } with clean copies, or { ok: false, error } with a message. */
 export function validateRules(rules) {
   if (!Array.isArray(rules)) return fail('rules must be an array')
   if (rules.length > MAX_RULES) return fail(`at most ${MAX_RULES} rules`)

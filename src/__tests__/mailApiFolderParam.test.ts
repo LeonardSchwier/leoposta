@@ -1,11 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { MailAPI } from '../api'
 
-// Folder paths are free text on IMAP. A name like "# Archive" or "R&D" used to
-// be spliced raw into the query string: "#" started a URL fragment, so the
-// server saw folder="" and sent SELECT "" ("Invalid mailbox name: Name is
-// empty"); "&" and "+" corrupted the name the same way.
-
 let urls: string[] = []
 beforeEach(() => {
   urls = []

@@ -1,7 +1,3 @@
-// The per-account pool must reuse a live ImapFlow connection. It used to test
-// `client.user`, a property ImapFlow never sets, so every request opened a new
-// IMAP session and dropped the previous one without LOGOUT: a few clicks later
-// Dovecot refused logins (mail_max_userip_connections) and the app showed 500s.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ImapFlow } from 'imapflow'
@@ -13,8 +9,6 @@ const flow = () => new ImapFlow({ host: '127.0.0.1', port: 1, secure: false, log
 test('pool.run reuses a connected (usable) ImapFlow client instead of reconnecting', async () => {
   const pool = getPoolFor(acct)
   const live = flow()
-  // What ImapFlow itself sets once connected and logged in (`authenticated`
-  // holds the user name; lib/imap.js isUsable checks both).
   live.usable = true
   live.authenticated = 'x'
   pool.client = live
@@ -36,7 +30,6 @@ test('a reused client with a selected mailbox is synced (NOOP) before each reque
   live.authenticated = 'x'
   live.mailbox = { path: 'INBOX', exists: 0 }
   const calls = []
-  // Stand-in for the server's untagged EXISTS that NOOP brings in.
   live.noop = async () => { calls.push('noop'); live.mailbox.exists++ }
   pool.client = live
   try {
@@ -55,7 +48,6 @@ test('pool.run reconnects when the client is no longer usable', async () => {
   dead.usable = false
   pool.client = dead
   try {
-    // Port 1 refuses: the reconnect attempt is what fails.
     await assert.rejects(pool.run(async () => {}, 1))
   } finally {
     pool.client = null

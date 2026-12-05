@@ -1,19 +1,13 @@
 let _now = () => Date.now()
 
-// Test seam: inject a controllable clock without timers.
 export function setNow(fn) { _now = fn }
 export function resetClock() { _now = () => Date.now() }
 
 export const TTL_SHORT = 60_000
 export const TTL_LONG = 10 * 60 * 1000
 
-// Generic in-memory TTL map, no timers. FIFO-ish eviction once over maxEntries
-// (Map preserves insertion order; a refresh re-inserts the key so it moves to
-// the back). Lazy expiry happens on read.
 export function createCache(maxEntries = 500) {
   const store = new Map()
-  // Bumped by every invalidation: a load that started before one must not
-  // put its (now outdated) result into the cache.
   let epoch = 0
   function evictToLimit() {
     while (store.size > maxEntries) {
@@ -33,7 +27,6 @@ export function createCache(maxEntries = 500) {
       store.set(key, { value, expiresAt: _now() + ttlMs })
       evictToLimit()
     },
-    /** { value, stale } even after expiry (until evicted or invalidated), or undefined. */
     peek(key) {
       const entry = store.get(key)
       if (!entry) return undefined

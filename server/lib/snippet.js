@@ -1,21 +1,9 @@
-// Preview text ("snippet") for the message list.
-//
-// The list fetch only has envelopes and body structures, so the preview line
-// under each subject was always empty. For each message we pick the part a
-// reader would see first (text/plain, else text/html, never an attachment or
-// the inside of an attached message), fetch only its first bytes, and decode
-// them with mailparser so transfer encodings and charsets are handled exactly
-// as when the message is opened.
-
 import { simpleParser } from 'mailparser'
 import { trimEndChar } from './trim.js'
 
-/** Bytes fetched per message: enough for a line of preview text. */
 export const SNIPPET_BYTES = 2048
 const SNIPPET_CHARS = 200
 
-/** The body part to preview, or null when the message has no readable text.
- * `part` is the IMAP section ("1" for a single-part message). */
 export function previewPart(root) {
   let html = null
   const walk = (node) => {
@@ -43,7 +31,6 @@ export function previewPart(root) {
   return walk(root) || html
 }
 
-/** A base64 or quoted-printable prefix cut at a point where it still decodes. */
 function trimEncoded(buf, encoding) {
   let s = buf.toString('latin1')
   if (encoding === 'base64') {
@@ -55,7 +42,6 @@ function trimEncoded(buf, encoding) {
   return Buffer.from(s, 'latin1')
 }
 
-/** Preview text from the first bytes of a part described by `previewPart`. */
 export async function snippetFromPart(bytes, info) {
   if (!bytes || !info) return ''
   const charset = info.charset ? `; charset="${info.charset.replace(/["\\\r\n]/g, '')}"` : ''
@@ -67,7 +53,6 @@ export async function snippetFromPart(bytes, info) {
   return cleanSnippet(parsed.text || '')
 }
 
-/** One line of preview: no quoted lines, no PGP armor, collapsed whitespace. */
 export function cleanSnippet(text) {
   if (/-----BEGIN PGP MESSAGE-----/.test(text)) return ''
   const lines = String(text)
@@ -78,9 +63,6 @@ export function cleanSnippet(text) {
     .join('')
 }
 
-/** Fill `snippet` on list entries. `items` is [{ entry, uid, bodyStructure }].
- * One FETCH per distinct section keeps it to a handful of round trips. A
- * failure only leaves previews empty; it never fails the list. */
 export async function addSnippets(client, items) {
   const groups = new Map()
   for (const it of items) {

@@ -1,8 +1,3 @@
-// Encrypted attachments (docs/design/pgp-encrypted-attachments.md):
-// decrypting a file with the account's key, naming and typing the result,
-// an `encrypted.asc` wrapper mail opening decrypted (case A), and
-// GET /api/message/:id/attachment/:attachmentId/decrypted (case B) against a
-// fake ImapFlow client.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -42,14 +37,11 @@ after(async () => {
   fs.rmSync(DATA_DIR, { recursive: true, force: true })
 })
 
-/** My key stored; unlocked unless `locked`. */
 async function useKey({ locked = false } = {}) {
   await pgp.deletePgp(acct)
   await pgp.pgpLock()
   await pgp.savePgp(acct, { privateAsc: me.privateKey, passphrase: locked ? undefined : PASS })
 }
-
-// ---- decryptFile ---------------------------------------------------------
 
 test('decryptFile: a binary .gpg file comes back with its exact bytes and literal file name', async () => {
   await useKey()
@@ -84,8 +76,6 @@ test('decryptFile: locked key, no key, and a file for someone else are errors, n
   assert.equal(damaged.error, 'pgp_decrypt_failed')
 })
 
-// ---- decryptedFileInfo ---------------------------------------------------
-
 test('decryptedFileInfo: name without .asc/.gpg/.pgp, type from its extension', async () => {
   const f = await pgp.decryptedFileInfo('Report.PDF.gpg', '', PDF)
   assert.deepEqual([f.filename, f.contentType], ['Report.PDF', 'application/pdf'])
@@ -109,8 +99,6 @@ test('decryptedFileInfo: a PGP/MIME entity becomes its readable text', async () 
 })
 
 const pick = (f) => [f.filename, f.contentType]
-
-// ---- case A: the encrypted.asc wrapper -----------------------------------
 
 test('a mail that only wraps encrypted.asc (empty or boilerplate text) is decrypted as the message', async () => {
   await useKey()
@@ -151,8 +139,6 @@ test('a mangled PGP/MIME mail (control part kept, multipart/mixed) still decrypt
   assert.equal(payload.hide.length, 2)
   assert.equal((await pgp.processPgp(payload, acct)).text.trim(), 'mangled ok')
 })
-
-// ---- routes against a fake ImapFlow client -------------------------------
 
 function useMessages(messages) {
   const client = {
@@ -276,8 +262,6 @@ test('an inline-encrypted body is unchanged by the new rules', async () => {
   assert.equal(m.body.trim(), 'inline bleibt')
 })
 
-// ---- signature status and inner parts (GET …/decrypted/info, ?part=) -------
-
 async function info(uid, attId) {
   const res = await fetch(`${base}/api/message/${uid}/attachment/${encodeURIComponent(attId)}/decrypted/info?folder=INBOX`, { headers: authed })
   return { status: res.status, body: await res.json() }
@@ -303,7 +287,6 @@ test('GET …/decrypted/info: name, type, size, signature and the inner parts of
   const signer = await makeKey({ email: 'max@example.test' })
   await pgp.savePgp(acct, { publicAsc: signer.publicKey })
   const plan = Buffer.concat([Buffer.from('Plan ✓ '), crypto.randomBytes(64)])
-  // encrypted.asc next to a real text: not taken as the message, decrypted on click.
   const raw = await encryptedAscWrapper({
     from: 'max@example.test', to: EMAIL, subject: 'w', text: 'Innen-Text', publicKey: me.publicKey, signWith: signer.privateKey,
     outerText: 'Hallo Erika, die verschlüsselte Nachricht hängt an. Viele Grüße, Max',
@@ -332,10 +315,8 @@ test('GET …/decrypted/info: name, type, size, signature and the inner parts of
     assert.equal(r.status, 404, `part=${bad}`)
   }
 
-  // A plain encrypted file: no parts, not signed.
   const pdfInfo = await info(1, '0')
   assert.deepEqual([pdfInfo.body.filename, pdfInfo.body.contentType, pdfInfo.body.size, pdfInfo.body.signed, pdfInfo.body.parts], ['report.pdf', 'application/pdf', PDF.length, false, []])
-  // Errors as on the bytes route.
   await useKey({ locked: true })
   assert.deepEqual([(await info(1, '0')).status, (await info(1, '0')).body.error], [423, 'pgp_locked'])
   await pgp.deletePublicKeys()

@@ -1,7 +1,3 @@
-// Contacts (CardDAV) against the stack's Radicale: discovery, list, create /
-// edit / delete (checked on the server), .vcf import (3.0 + 4.0, unicode,
-// several cards), search, recipient autocomplete in Compose, and the
-// not-configured / unreachable states.
 import { test, expect, TOKEN, accountBody } from './fixtures'
 import { Dav } from './dav'
 import type { Page } from '@playwright/test'
@@ -29,7 +25,6 @@ test.describe('contacts', () => {
     await app.locator('.c-item', { hasText: 'People' }).click()
     await expect(app.locator('.row .nm', { hasText: 'Seeded Person' })).toBeVisible()
 
-    // Create
     await app.getByRole('button', { name: '+ New contact' }).click()
     await app.getByLabel('Create in').selectOption({ label: 'People' })
     await app.getByLabel('Name').fill('Zoë Example')
@@ -49,7 +44,6 @@ test.describe('contacts', () => {
     expect(unfolded).toContain('NOTE:first line\\nsecond line\\, with comma\\; and semicolon')
     expect(unfolded).toMatch(/ADR[^:]*:;;Hauptstraße 5;Köln;/)
 
-    // Edit the seeded card: shown fields change, BDAY (not in the editor) survives.
     await app.locator('.row', { hasText: 'Seeded Person' }).click()
     await expect(app.getByLabel('Name')).toHaveValue('Seeded Person')
     await app.getByLabel('Name').fill('Seeded Renamed')
@@ -57,13 +51,12 @@ test.describe('contacts', () => {
     await app.getByRole('button', { name: 'Save changes' }).click()
     await expect(app.locator('.row .nm', { hasText: 'Seeded Renamed' })).toBeVisible()
     cards = Object.values(await dav.list(book))
-    expect(cards).toHaveLength(2) // edited in place, not duplicated
+    expect(cards).toHaveLength(2)
     const edited = cards.find((c) => c.includes('UID:seed-1'))!
     expect(edited).toContain('FN:Seeded Renamed')
     expect(edited).toContain('ORG:ACME')
     expect(edited).toContain('BDAY:19800101')
 
-    // Delete
     app.once('dialog', (d) => d.accept())
     await app.getByRole('button', { name: 'Delete contact Zoë Example' }).click()
     await expect(app.locator('.row .nm', { hasText: 'Zoë Example' })).toHaveCount(0)
@@ -121,7 +114,6 @@ test.describe('contacts', () => {
     await page.goto('/')
     await openContacts(page)
     await expect(page.getByTestId('dav-not-configured')).toContainText('Contacts are not set up')
-    // Compose autocomplete stays quiet too.
     await page.locator('.compose-btn').click()
     await page.locator('#compose-to').fill('someone')
   })

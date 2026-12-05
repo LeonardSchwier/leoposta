@@ -55,10 +55,8 @@ export function describeRule(rule: Rule): string {
   return `When ${conds}`
 }
 
-/** An IMAP keyword: what the server stores for a label (server/lib/rules.js). */
 export const LABEL_KEYWORD = /^[A-Za-z0-9$_.-]{1,64}$/
 
-/** Why a rule cannot be saved as it is, or null when it can. */
 export function ruleProblem(rule: Rule, index: number): string | null {
   const n = `Rule ${index + 1}`
   if (rule.action.type === 'move' && !rule.action.value) return `${n}: choose the folder to move to`

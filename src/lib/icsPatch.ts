@@ -1,32 +1,13 @@
-// Editing an existing event: change only what the editor shows in the event's
-// own iCalendar object, so everything else survives — VTIMEZONE and TZID
-// wall-clock times, RRULE / EXDATE, overridden occurrences (RECURRENCE-ID),
-// alarms, categories, organizer. Rebuilding the object from the editor fields
-// (eventToICS) dropped all of that, and editing one occurrence of a series
-// moved the whole series to that occurrence's date.
-
 export interface EventEdit {
   summary: string
   location: string
   description: string
   attendees?: string[]
   allDay: boolean
-  /** The occurrence that was opened, as the server listed it ("YYYYMMDD" / "...THHMMSSZ"). */
   occurrenceStart: string
-  /** New start/end for that occurrence, in the same formats (end exclusive for all-day). */
   start: string
   end: string
-  /**
-   * The repeat rule: undefined keeps the event's RRULE as it is, a string
-   * replaces it, null removes it — with its EXDATE/RDATE and the overridden
-   * occurrences (RECURRENCE-ID), which only make sense inside a series.
-   */
   rrule?: string | null
-  /**
-   * The browser's zone. A timed event that becomes a series while its start
-   * is a UTC instant is rewritten to DTSTART;TZID=<zone> (plus VTIMEZONE), so
-   * it repeats at the same local time across DST and BYDAY means local weekdays.
-   */
   zone?: string
 }
 
@@ -69,7 +50,6 @@ function splitProp(line: string): { name: string, params: string, value: string 
 
 interface TimeVal { kind: 'date' | 'utc' | 'local', ms: number }
 
-/** Value -> ms. 'local' (TZID or floating) is wall-clock time counted as if UTC. */
 function parseTime(value: string, params: string): TimeVal | null {
   const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/.exec(value.trim())
   if (!m) return null
@@ -86,7 +66,6 @@ function formatTime(t: TimeVal): string {
   return `${date}T${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}${t.kind === 'utc' ? 'Z' : ''}`
 }
 
-/** Absolute ms of a value the server sent (all-day: local midnight). */
 function serverValueMs(v: string): number | null {
   const t = parseTime(v, '')
   if (!t) return null
@@ -100,7 +79,6 @@ function unfold(ics: string): string[] {
   return ics.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n[ \t]/g, '').split('\n')
 }
 
-/** Line ranges [begin, end] (BEGIN:VEVENT .. END:VEVENT) of each top-level VEVENT of `uid`. */
 function eventBlocks(lines: string[], uid: string): { begin: number, end: number, override: boolean }[] {
   const out: { begin: number, end: number, override: boolean }[] = []
   for (let i = 0; i < lines.length; i++) {
@@ -123,12 +101,10 @@ function eventBlocks(lines: string[], uid: string): { begin: number, end: number
   return out
 }
 
-/** The master VEVENT (no RECURRENCE-ID) of `uid`. */
 function findMaster(lines: string[], uid: string): { begin: number, end: number } | null {
   return eventBlocks(lines, uid).find(b => !b.override) ?? null
 }
 
-/** Top-level properties of a VEVENT body (nested VALARM skipped). */
 function topProps(body: string[]): { name: string, params: string, value: string }[] {
   const out = []
   let depth = 0
@@ -145,10 +121,6 @@ function tzidOf(params: string): string | null {
   return m ? m[2].replace(/^\//, '') : null
 }
 
-/**
- * How the master's DTSTART is written: all-day (DATE), UTC, TZID or floating.
- * `zone` is where its dates are read (TZID; UTC -> the browser's zone).
- */
 export function masterStartInfo(ics: string, uid: string): { kind: 'date' | 'utc' | 'local', tzid: string | null } | null {
   const lines = unfold(ics)
   const m = findMaster(lines, uid)
@@ -159,11 +131,6 @@ export function masterStartInfo(ics: string, uid: string): { kind: 'date' | 'utc
   return { kind: t.kind, tzid: t.kind === 'local' ? tzidOf(p.params) : null }
 }
 
-/**
- * Local date ("YYYY-MM-DD", browser zone) of the master's DTSTART: the day a
- * monthly/yearly series is anchored to, which differs from the day of the
- * occurrence the editor was opened on.
- */
 export function masterStartLocalDate(ics: string, uid: string): string | null {
   const lines = unfold(ics)
   const m = findMaster(lines, uid)
@@ -185,11 +152,6 @@ export function masterStartLocalDate(ics: string, uid: string): string | null {
 
 const WD = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
 
-/**
- * A weekly series whose DTSTART falls on a day its BYDAY does not list is
- * ambiguous (RFC 5545 counts DTSTART as an occurrence, most servers do not).
- * Returns that DTSTART weekday ("MO") then, else null.
- */
 export function weeklyStartMismatch(ics: string, uid: string): string | null {
   const lines = unfold(ics)
   const m = findMaster(lines, uid)
@@ -205,10 +167,6 @@ export function weeklyStartMismatch(ics: string, uid: string): string | null {
   return by[1].split(',').some(d => d.trim().replace(/^[+-]?\d+/, '') === wd) ? null : wd
 }
 
-/**
- * Apply `edit` to the master VEVENT of `uid` in `ics`. Returns null when the
- * object has no such VEVENT (the caller then builds a fresh one).
- */
 export function patchEventICS(ics: string, uid: string, edit: EventEdit): string | null {
   const lines = unfold(ics)
   const found = findMaster(lines, uid)
@@ -245,20 +203,14 @@ export function patchEventICS(ics: string, uid: string, edit: EventEdit): string
   const willHaveRule = edit.rrule === undefined ? hadRule : !!edit.rrule
   const zone = isKnownZone(edit.zone) ? edit.zone : null
   const wasAllDay = dtstart?.t.kind === 'date'
-  // A timed series must repeat in local time: a UTC (or all-day) start that
-  // becomes a timed series is written in the browser's zone. An existing
-  // series keeps its form (its EXDATEs and overrides are written in it).
   const toZone = !!zone && willHaveRule && !edit.allDay &&
     ((!hadRule && (!dtstart || dtstart.t.kind === 'utc' || wasAllDay)) || (hadRule && wasAllDay))
 
-  // New DTSTART/DTEND lines.
   let timeLines: string[]
   const dur = newEndMs - newStartMs
   if (toZone && zone) {
     timeLines = [`DTSTART;TZID=${zone}:${wallToIcs(utcToWall(newStartMs, zone))}`, `DTEND;TZID=${zone}:${wallToIcs(utcToWall(newEndMs, zone))}`]
   } else if (removeRule && hadRule && dtstart && wasAllDay === edit.allDay) {
-    // A series turned into a single event: it is the occurrence the editor
-    // shows, at the time the editor shows, in the start's own form.
     const ds = dtstart
     const at = (abs: number, server: string): TimeVal => {
       if (ds.t.kind === 'date') return parseTime(server, '') ?? { kind: 'date', ms: abs }
@@ -271,8 +223,6 @@ export function patchEventICS(ics: string, uid: string, edit: EventEdit): string
     timeLines = [`DTSTART${ds.params}:${formatTime(at(newStartMs, edit.start))}`]
     if (dtend || duration || dur > 0 || edit.allDay) timeLines.push(`DTEND${ds.params}:${formatTime(at(newEndMs, edit.end))}`)
   } else if (dtstart && occMs !== null && wasAllDay === edit.allDay) {
-    // Same kind: shift the series start by how far this occurrence moved,
-    // keep the value type and its TZID.
     const delta = newStartMs - occMs
     const shift = (t: TimeVal, by: number): TimeVal => ({ kind: t.kind, ms: t.kind === 'date' ? t.ms + Math.round(by / DAY) * DAY : t.ms + by })
     const s = shift(dtstart.t, delta)
@@ -282,7 +232,6 @@ export function patchEventICS(ics: string, uid: string, edit: EventEdit): string
     timeLines = [`DTSTART${params}:${formatTime(s)}`]
     if (dtend || duration || dur > 0 || edit.allDay) timeLines.push(`DTEND${params}:${formatTime(e)}`)
   } else {
-    // All-day <-> timed: write the editor's values.
     timeLines = edit.allDay
       ? [`DTSTART;VALUE=DATE:${edit.start}`, `DTEND;VALUE=DATE:${edit.end}`]
       : [`DTSTART:${edit.start}`, `DTEND:${edit.end}`]
@@ -300,7 +249,6 @@ export function patchEventICS(ics: string, uid: string, edit: EventEdit): string
     if (depth === 0 && replaced.has(splitProp(l).name)) continue
     kept.push(l)
   }
-  // Attendee lines of the original are kept as written (PARTSTAT, CN) when the address stays.
   const origAttendees = new Map<string, string>()
   for (const l of body) {
     const p = splitProp(l)
@@ -321,13 +269,11 @@ export function patchEventICS(ics: string, uid: string, edit: EventEdit): string
     })
   ].filter((x): x is string => !!x)
 
-  // Insert the edited properties before the first nested component (VALARM).
   const firstNested = kept.findIndex((l) => /^BEGIN:/i.test(l))
   const at = firstNested === -1 ? kept.length : firstNested
   const newBody = [...kept.slice(0, at), ...props, ...kept.slice(at)]
   let out = [...lines.slice(0, begin + 1), ...newBody, ...lines.slice(end)]
   if (removeRule) {
-    // Overridden occurrences of a series that no longer exists go with it.
     const drop = eventBlocks(out, uid).filter(b => b.override)
     for (const b of drop.reverse()) out.splice(b.begin, b.end - b.begin + 1)
   }

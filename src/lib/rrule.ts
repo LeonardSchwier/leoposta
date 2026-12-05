@@ -1,11 +1,3 @@
-// The event editor's "Repeat" control <-> an RFC 5545 RRULE value.
-//
-// The control expresses: never / daily / weekly on some weekdays / monthly on
-// the start's day of month / yearly on the start's date, every N periods,
-// ending never / after N occurrences (COUNT) / on a date (UNTIL). A rule it
-// cannot express (BYSETPOS, ordinal BYDAY, several BY* parts, ...) parses as
-// "custom": the editor shows it read-only and leaves it untouched.
-
 import { utcToWall, wallToUtc, utcToIcs, browserZone, isKnownZone } from './tz'
 
 export type Freq = 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'
@@ -16,11 +8,9 @@ export type RepeatEnd = 'never' | 'count' | 'until'
 export interface Repeat {
   freq: Freq
   interval: number
-  /** WEEKLY only. */
   byDay: Weekday[]
   end: RepeatEnd
   count: number
-  /** "YYYY-MM-DD", the last day an occurrence may start on. */
   until: string
 }
 
@@ -29,14 +19,8 @@ export type ParsedRule =
   | { kind: 'simple', repeat: Repeat }
   | { kind: 'custom', rrule: string }
 
-/**
- * How dates of the rule are read and written: all-day (DATE), or the zone of
- * the event's DTSTART (TZID or UTC: an IANA name; UNTIL is then written in
- * UTC) or null for a floating DTSTART (UNTIL floating too, RFC 5545 §3.3.10).
- */
 export interface RuleContext { allDay: boolean, zone: string | null }
 
-/** Weekday of a "YYYY-MM-DD" date. */
 export function weekdayOf(date: string): Weekday {
   const [y, m, d] = date.split('-').map(Number)
   return WEEKDAYS[(new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7]
@@ -48,7 +32,6 @@ function addMonths(date: string, months: number): string {
   return t.toISOString().slice(0, 10)
 }
 
-/** The control's state for a non-repeating event starting on `startDate`. */
 export function defaultRepeat(startDate: string): Repeat {
   return { freq: 'NONE', interval: 1, byDay: startDate ? [weekdayOf(startDate)] : ['MO'], end: 'never', count: 10, until: startDate ? addMonths(startDate, 3) : '' }
 }
@@ -69,7 +52,6 @@ function untilToDate(v: string, ctx: RuleContext): string | null {
   return `${m[1]}-${m[2]}-${m[3]}`
 }
 
-/** Read an RRULE value into the control's state (`startDate`: the event's start, "YYYY-MM-DD"). */
 export function parseRRule(rrule: string | null | undefined, startDate: string, ctx: RuleContext): ParsedRule {
   const raw = String(rrule || '').trim().replace(/^RRULE:/i, '')
   if (!raw) return { kind: 'none' }
@@ -105,7 +87,6 @@ export function parseRRule(rrule: string | null | undefined, startDate: string, 
     repeat.end = 'until'
     repeat.until = d
   }
-  // WKST only changes the meaning of a weekly rule with an interval > 1.
   if (parts.has('WKST') && parts.get('WKST') !== 'MO' && freq === 'WEEKLY' && repeat.interval > 1) return custom
   const [, sm, sd] = (startDate || '0-0-0').split('-').map(Number)
   if (parts.has('BYDAY')) {
@@ -123,7 +104,6 @@ export function parseRRule(rrule: string | null | undefined, startDate: string, 
   return { kind: 'simple', repeat }
 }
 
-/** The RRULE value for the control's state; null for "Never". */
 export function buildRRule(r: Repeat, ctx: RuleContext): string | null {
   if (r.freq === 'NONE') return null
   const parts = [`FREQ=${r.freq}`]
@@ -135,13 +115,11 @@ export function buildRRule(r: Repeat, ctx: RuleContext): string | null {
     const date = r.until.replace(/-/g, '')
     if (ctx.allDay) parts.push(`UNTIL=${date}`)
     else if (ctx.zone === null) parts.push(`UNTIL=${date}T235959`)
-    // The end of that day in the event's zone, as UTC (required with TZID / UTC DTSTART).
     else parts.push(`UNTIL=${utcToIcs(wallToUtc({ y, mo, d, h: 23, mi: 59, s: 59 }, zoneOf(ctx)))}`)
   }
   return parts.join(';')
 }
 
-/** A message when the control's state cannot be saved, else null. */
 export function repeatProblem(r: Repeat, startDate: string): string | null {
   if (r.freq === 'NONE') return null
   if (!Number.isInteger(r.interval) || r.interval < 1 || r.interval > 999) return 'Repeat every: enter a number from 1 to 999'

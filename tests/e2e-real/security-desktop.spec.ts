@@ -1,9 +1,5 @@
 import { test, expect } from './fixtures'
 
-// Audit run-2: untrusted mail content must stay inside the message pane of
-// the app window (desktop shell and PWA). No external host is contacted:
-// every request to the *.e2e.test names below is answered by page.route.
-
 test('remote-image blocking cannot be bypassed by spelling the URL with a tab or control char', async ({ app, mailbox }) => {
   const hits: string[] = []
   await app.context().route(/tracker\.e2e\.test/, (route) => { hits.push(route.request().url()); return route.fulfill({ status: 204 }) })
@@ -17,7 +13,6 @@ test('remote-image blocking cannot be bypassed by spelling the URL with a tab or
   await expect(app.locator('.remote-images-banner')).toBeVisible()
   await app.waitForTimeout(1000)
   expect(hits).toEqual([])
-  // Opting in loads them.
   await app.locator('.remote-images-banner button').click()
   await expect.poll(() => hits.length).toBeGreaterThan(0)
 })
@@ -49,7 +44,6 @@ test('position:fixed sender content cannot overlay the app', async ({ app, mailb
   const box = (await overlay.boundingBox())!
   expect(box.y).toBeGreaterThanOrEqual(pane.y - 1)
   expect(box.x).toBeGreaterThanOrEqual(pane.x - 1)
-  // The sidebar stays on top and usable.
   const sidebar = (await app.locator('.sidebar').boundingBox())!
   const hit = await app.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.sidebar'), [sidebar.x + sidebar.width / 2, sidebar.y + sidebar.height / 2])
   expect(hit).toBe(true)

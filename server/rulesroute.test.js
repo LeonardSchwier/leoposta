@@ -4,7 +4,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-// State isolation, same pattern as server.test.js: env first, then import.
 const TOKEN = 'rules-test-token-0123456789abcdef'
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-rules-'))
 process.env.LEOPOSTA_TOKEN = TOKEN

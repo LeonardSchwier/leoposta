@@ -13,9 +13,7 @@ const CONTACTS_BY_BOOK: Record<string, Contact[]> = {
   'dav://host/b2': [
     { uid: 'u2', name: 'Bob', email: 'bob@corp.test' },
     { uid: 'u3', name: 'Jani', email: 'jani@example.com' },
-    // same uid as u1 -> dedupe by uid
     { uid: 'u1', name: 'Jane Do (dup)', email: 'jane-dup@corp.test' },
-    // same email as u1 -> dedupe by email
     { uid: 'u4', name: 'Jane Other', email: 'jane@doe.test' },
   ],
 }
@@ -70,7 +68,7 @@ describe('createContactsCache', () => {
     await cache.loadBooks()
     await Promise.all(BOOKS.map((b) => cache.loadContacts(b.uri)))
     const all = cache.allContacts()
-    expect(all).toHaveLength(3) // b1+raw = [u1, u2, u3, u1dup, u4]; u1dup deduped by uid, u4 deduped by email(u1)
+    expect(all).toHaveLength(3)
     expect(all.filter((c) => c.email === 'jane@doe.test')).toHaveLength(1)
     expect(all.filter((c) => c.uid === 'u1')).toHaveLength(1)
   })
@@ -81,23 +79,16 @@ describe('createContactsCache', () => {
     await cache.loadBooks()
     await Promise.all(BOOKS.map((b) => cache.loadContacts(b.uri)))
 
-    // 'jane': name starts with 'jane' -> Jane Do; email contains 'jane' -> Jane Do (dup) but deduped
     const m = cache.matches('jane')
     expect(m).toHaveLength(1)
     expect(m[0].uid).toBe('u1')
     expect(m[0].name).toBe('Jane Do')
 
-    // case-insensitive: 'JANE' matches the same
     expect(cache.matches('JANE').map((c) => c.uid)).toEqual(['u1'])
 
-    // org-contains: 'corp' matches Jane Do (org=Corp) and Bob (email corp, not name/org; org undefined)
-    // only Jane Do has org 'Corp'
     const byOrg = cache.matches('corp')
     expect(byOrg.map((c) => c.uid)).toContain('u1')
 
-    // name-contains for a non-prefix: 'ani' matches Jani (name starts with 'jani' — not 'ani')
-    // but 'ani' is contained in 'jani' email; spec says name starts with or email contains or org contains
-    // so 'ani' also matches via 'jani@example.com'
     const byEmailContain = cache.matches('ani')
     expect(byEmailContain.map((c) => c.uid)).toContain('u3')
   })

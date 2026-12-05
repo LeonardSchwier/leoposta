@@ -1,7 +1,3 @@
-// @vitest-environment jsdom
-// The toast slides in, and on dismissal fades out quickly instead of
-// vanishing. While it fades it is no longer the status message: no role, no
-// test id, hidden from assistive tech, and never blocks the pointer.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import ToastHarness from './ToastHarness.svelte'
@@ -47,9 +43,7 @@ describe('Toast', () => {
     flushSync()
     app.setMessage('')
     flushSync()
-    // The status is gone at once…
     expect(live()).toBeNull()
-    // …while the text fades out, hidden from assistive tech.
     const leaving = any()
     expect(leaving?.classList.contains('leaving')).toBe(true)
     expect(leaving?.getAttribute('aria-hidden')).toBe('true')

@@ -1,35 +1,4 @@
 #!/usr/bin/env python3
-"""WebKitGTK smoke test for the Leoposta desktop app.
-
-Playwright's chromium does not run the engine the Tauri shell ships on Linux
-(WebKitGTK), so engine-specific failures slip through it. One such failure
-left the desktop window blank white: the backend's CORS check answered 403 to
-the `crossorigin` module script and stylesheet on the random port. This
-script loads the app in a real WebKitGTK WebView, the way the shell does, and
-fails on any of these:
-
-  * an `error` event (uncaught exceptions, and resource-load errors on
-    <script>/<link>/<img>, caught in the capture phase)
-  * an `unhandledrejection`
-  * console.error()
-  * an /api/ fetch that fails or answers >= 400
-  * a stylesheet <link> that never got a sheet (CSS not applied)
-  * a web process crash, a failed main-frame load
-  * the app not becoming ready (`--wait` selector) within `--timeout`
-
-Optional steps after the app is ready: click the message row that contains
-`--click-text`, then wait for `--expect-text` in the reading pane.
-
-`--drag-to-folder NAME` drags that row onto the sidebar mailbox NAME with the
-real pointer (xdotool on X11: WebKit only runs its drag machinery for real
-input, never for synthetic DragEvents) and requires the message to leave the
-list and the drag image to be the app's own chip. On a HiDPI display
-(GDK_SCALE=2) the chip must carry the 1/dpr compensation, without which GTK
-shows WebKitGTK's drag image twice as large (src/lib/dragImage.ts).
-
-Run with `python3 -I` (system python with PyGObject; needs a display, e.g.
-under `xvfb-run -a`). Exit status 0 = pass, 1 = fail, 2 = usage/setup error.
-"""
 import argparse
 import json
 import shutil
@@ -41,12 +10,8 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import GLib, Gtk, WebKit2  # noqa: E402
+from gi.repository import GLib, Gtk, WebKit2
 
-# Runs before any page script in every document of the main frame. It keeps
-# its findings in window.__smoke (polled from Python) and also posts each one
-# to the "smoke" message handler as it happens, so a later crash cannot lose
-# them.
 CAPTURE_JS = r"""
 (() => {
   if (window.__smoke) return;
@@ -96,7 +61,6 @@ CAPTURE_JS = r"""
 })();
 """
 
-# Polled from Python: one JSON snapshot of the page.
 PROBE_JS = r"""
 (() => {
   const q = (sel) => { try { return document.querySelector(sel); } catch (_) { return null; } };
@@ -134,8 +98,6 @@ FIND_TEXT_JS = r"""
 })()
 """
 
-# Open an attachment of the shown message in the preview (closing an open one
-# first, like Escape does).
 OPEN_ATTACHMENT_JS = r"""
 (() => {
   const want = %(text)s;
@@ -151,8 +113,6 @@ OPEN_ATTACHMENT_JS = r"""
 })()
 """
 
-# The preview shows a PDF page drawn by PDF.js: the middle of the black
-# square (server/fixtures/pdf.js) is dark, a corner white, and no <iframe>.
 EXPECT_PDF_JS = r"""
 (() => {
   const modal = document.querySelector('.preview-modal');
@@ -167,8 +127,6 @@ EXPECT_PDF_JS = r"""
 })()
 """
 
-# Install a setDragImage recorder and report where the row and the target
-# mailbox are (CSS px, viewport). Closes an open preview first.
 DRAG_PREP_JS = r"""
 (() => {
   const subject = %(subject)s, folder = %(folder)s;
@@ -217,7 +175,6 @@ DOM_JS = r"""
 
 
 def token_script(origin, token):
-    # Same shape as the init script src-tauri/src/lib.rs hands the webview.
     return "if (location.origin === %s) { window.__LEOPOSTA_DESKTOP_TOKEN__ = %s; }" % (
         json.dumps(origin), json.dumps(token))
 
@@ -225,8 +182,8 @@ def token_script(origin, token):
 class Smoke:
     def __init__(self, args):
         self.args = args
-        self.errors = []          # from the message handler (push)
-        self.failures = []        # smoke-level failures (not page errors)
+        self.errors = []
+        self.failures = []
         self.status = None
         self.phase = "load"
         self.phase_deadline = None
@@ -273,16 +230,14 @@ class Smoke:
         self.win.connect("destroy", lambda *_: self.finish(1, "window destroyed"))
         self.win.show_all()
 
-    # -- signal handlers --------------------------------------------------
     def on_message(self, _ucm, result):
         try:
             value = result.get_js_value().to_string()
             self.errors.append(json.loads(value))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.errors.append({"kind": "smoke", "detail": "bad message: %s" % exc})
 
     def on_load_failed(self, _view, _event, uri, error):
-        # A cancelled load (navigation superseded) is not a failure.
         if error.matches(WebKit2.NetworkError.quark(), WebKit2.NetworkError.CANCELLED):
             return False
         self.failures.append("main-frame load failed: %s (%s)" % (uri, error.message))
@@ -293,7 +248,6 @@ class Smoke:
         self.failures.append("web process terminated: %s" % reason.value_nick)
         self.finish(1, "web process crashed")
 
-    # -- driving ------------------------------------------------------------
     def eval(self, js, cb):
         def done(view, res):
             try:
@@ -317,11 +271,10 @@ class Smoke:
         if self.status is not None:
             return
         if "__error" in p:
-            return  # page between documents; try again next tick
+            return
         self.last_probe = p
         page_errors = p.get("errors") or []
         if page_errors and self.phase != "settle":
-            # Give late errors a moment to arrive, then fail with all of them.
             self.phase = "settle"
             self.phase_deadline = time.monotonic() + 0.75
             return
@@ -359,7 +312,6 @@ class Smoke:
             self.eval(DRAG_CHECK_JS % {"subject": json.dumps(self.args.click_text)}, self.on_drag_check)
             return
         if self.phase == "done":
-            # Quiet period: catch errors that show up just after the last step.
             if time.monotonic() >= self.phase_deadline:
                 self.snapshot_then_finish()
 
@@ -392,11 +344,8 @@ class Smoke:
             return
         scale = self.win.get_scale_factor()
         _, ox, oy = self.win.get_window().get_origin()
-        dev = lambda pt: (int(round((ox + pt["x"]) * scale)), int(round((oy + pt["y"]) * scale)))  # noqa: E731
+        dev = lambda pt: (int(round((ox + pt["x"]) * scale)), int(round((oy + pt["y"]) * scale)))
         (rx, ry), (fx, fy) = dev(r["row"]), dev(r["folder"])
-        # Press on the row, move past the drag threshold, glide to the folder,
-        # hover a moment (dragover), release. Runs beside the GTK main loop,
-        # which has to keep turning for WebKit to see the drag.
         script = ["xdotool mousemove %d %d" % (rx, ry), "sleep 0.3", "xdotool mousedown 1", "sleep 0.2"]
         for i in range(1, 13):
             script += ["xdotool mousemove %d %d" % (rx + (fx - rx) * i // 12, ry + (fy - ry) * i // 12), "sleep 0.06"]
@@ -413,7 +362,7 @@ class Smoke:
             self.last_view = r
             return
         if self.drag_proc is not None and self.drag_proc.poll() is None:
-            return  # the pointer script is still running
+            return
         imgs, dpr = r.get("images") or [], r.get("dpr") or 1
         want_zoom = "" if dpr <= 1 else repr(1 / dpr)
         problems = []
@@ -445,7 +394,7 @@ class Smoke:
                 surface = view.get_snapshot_finish(res)
                 surface.write_to_png(self.args.screenshot)
                 print("[smoke] screenshot: %s" % self.args.screenshot, flush=True)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 print("[smoke] screenshot failed: %s" % exc, file=sys.stderr, flush=True)
             self.finish(0, "ok")
         self.view.get_snapshot(WebKit2.SnapshotRegion.VISIBLE, WebKit2.SnapshotOptions.NONE, None, done)
@@ -456,7 +405,6 @@ class Smoke:
         self.status = status
         self.why = why
         if status != 0:
-            # Grab the DOM for the report before quitting.
             self.eval(DOM_JS, self.on_dom)
             GLib.timeout_add(1500, Gtk.main_quit)
         else:
@@ -469,7 +417,7 @@ class Smoke:
     def report(self):
         page_errors = (self.last_probe or {}).get("errors") or []
         seen = {json.dumps(e, sort_keys=True) for e in page_errors}
-        for e in self.errors:  # pushed ones a crash may have kept from the probe
+        for e in self.errors:
             if json.dumps(e, sort_keys=True) not in seen:
                 page_errors.append(e)
         if self.status == 0 and not page_errors and not self.failures:

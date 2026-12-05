@@ -1,8 +1,3 @@
-/**
- * Showing the app's toast: each message stays its full time. A new message
- * cancels the timer of the one before (else that timer cleared the new
- * message early, e.g. a 6 s notice cut to the rest of a 3 s one).
- */
 export function toastController(
   set: (message: string) => void,
   schedule: (fn: () => void, ms: number) => ReturnType<typeof setTimeout> = setTimeout,

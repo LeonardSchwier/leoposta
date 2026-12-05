@@ -1,0 +1,2 @@
+[lint.per-file-ignores]
+"tests/desktop/webkit-smoke.py" = ["E402", "BLE001", "E731"]

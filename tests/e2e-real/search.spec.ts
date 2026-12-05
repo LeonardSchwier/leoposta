@@ -1,9 +1,6 @@
 import { test, expect, mbox } from './fixtures'
 import { folderButton, expectList, listSubjects, specialItem } from './helpers-folders'
 
-// Search box (server /api/search) and the command palette, against a real
-// Dovecot. Every result set is checked against what was seeded over IMAP.
-
 const T0 = Date.now() - 3600_000
 const at = (i: number) => new Date(T0 + i * 60_000)
 
@@ -45,7 +42,6 @@ test.describe('search box', () => {
     await expectList(app, ['Lunch?'])
     await app.locator('.message-row', { hasText: 'Lunch?' }).click()
     await expect(app.getByText('The secret word is pineapple.').last()).toBeVisible()
-    // Opening marked it read on the server.
     await mailbox.waitFor('INBOX', (m) => m.find((x) => x.subject === 'Lunch?')?.flags.includes('\\Seen'))
 
     await searchBox(app).fill('nothing-matches-this-xyz')
@@ -75,11 +71,9 @@ test.describe('search box', () => {
     const res = await req
     expect(new URL(res.url()).searchParams.get('folder')).toBe(mbox('# Archive'))
     await expectList(app, ['Old invoice 2020', 'Old invoice 2019'])
-    // A result opens from that folder.
     await app.locator('.message-row', { hasText: 'Old invoice 2019' }).click()
     await expect(app.locator('.message-view')).toContainText('Old invoice 2019')
 
-    // Switching folders drops the search.
     await specialItem(app, 'Sent').click()
     await expect(searchBox(app)).toHaveValue('')
     await expectList(app, ['Sent invoice'])
@@ -90,7 +84,6 @@ test.describe('search box', () => {
   test('typing fast does not let an older search overwrite the newer one', async ({ mailbox, app }) => {
     await seedInbox(mailbox)
     await app.reload()
-    // Hold the first search's answer back until after the second one returned.
     let release!: () => void
     const held = new Promise<void>((r) => { release = r })
     let first = true
@@ -144,7 +137,6 @@ test.describe('command palette', () => {
     await expect(toast).toContainText('Ctrl+K palette')
     await expect(app.locator('.palette')).toHaveCount(0)
 
-    // Ctrl+K still opens the palette; '?' typed there stays in the input.
     await app.locator('body').press('Control+k')
     const input = app.locator('.palette .palette-input')
     await expect(input).toBeFocused()
@@ -153,7 +145,6 @@ test.describe('command palette', () => {
     await input.press('Escape')
     await expect(app.locator('.palette')).toHaveCount(0)
 
-    // The search box takes '?' as text and opens neither.
     await expect(toast).toHaveCount(0, { timeout: 10_000 })
     const search = app.locator('[data-search-input]')
     await search.click()

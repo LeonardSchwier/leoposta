@@ -1,7 +1,3 @@
-// Direct access to the stack's Radicale (CalDAV/CardDAV) for the e2e suite:
-// create collections, seed and read back resources, independent of the app.
-// Radicale accepts any user/password; each test user has its own principal
-// collection /<user>/ (the account's davUrl, see fixtures.ts accountBody).
 import { DAV_PORT, PASSWORD } from './fixtures'
 
 const ROOT = `http://127.0.0.1:${DAV_PORT}`
@@ -26,7 +22,6 @@ export class Dav {
     return r
   }
 
-  /** Make sure the principal collection exists (Radicale creates it on first PROPFIND). */
   async init() {
     await this.ok('PROPFIND', this.base, undefined, { Depth: '0' })
   }
@@ -57,14 +52,13 @@ export class Dav {
     await this.ok('PUT', path, body, { 'Content-Type': `${type}; charset=utf-8` })
   }
 
-  /** Bodies of every resource in a collection, keyed by href. */
   async list(collection: string): Promise<Record<string, string>> {
     const r = await this.ok('PROPFIND', collection, `<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/></d:prop></d:propfind>`, { Depth: '1', 'Content-Type': 'application/xml' })
     const hrefs = [...r.text.matchAll(/<(?:\w+:)?href>([^<]+)<\/(?:\w+:)?href>/g)].map(m => m[1]).filter(h => h.replace(/\/$/, '') !== collection.replace(/\/$/, ''))
     const out: Record<string, string> = {}
     for (const h of hrefs) {
       const r = await this.req('GET', h)
-      if (r.status === 404) continue // removed between PROPFIND and GET (the app is still writing)
+      if (r.status === 404) continue
       if (r.status >= 300) throw new Error(`GET ${h} -> ${r.status}`)
       out[h] = r.text
     }
@@ -72,12 +66,10 @@ export class Dav {
   }
 }
 
-/** One VEVENT calendar object. */
 export function ics(uid: string, props: string[]): string {
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//e2e//EN', 'BEGIN:VEVENT', `UID:${uid}`, 'DTSTAMP:20260101T000000Z', ...props, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n')
 }
 
-/** YYYYMMDD of a local date. */
 export function ymd(d: Date): string {
   return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
 }

@@ -1,15 +1,3 @@
-// Pure math for the list/preview split-handle drag in App.svelte, pulled out
-// so the offset/clamp logic is testable without a real DOM layout.
-//
-// The handle used to sit on a `margin: 0 -3px` straddling the list/preview
-// boundary, which let its hit area bleed 3px into the message list — right
-// where that list's own vertical scrollbar renders, since both sit flush
-// against the same right edge. A click meant for the scrollbar thumb could
-// land on the handle instead and resize the column rather than scroll.
-// The handle no longer overlaps (see the `.split-handle` CSS: no negative
-// margin), so computeStartWidth no longer needs the `-3` bias that used to
-// compensate for it.
-
 export function computeStartWidth(handleLeft: number, contentLeft: number): number {
   return handleLeft - contentLeft
 }
@@ -18,12 +6,6 @@ export function clampWidth(w: number, contentWidth: number, min: number, maxFrac
   return Math.round(Math.min(contentWidth * maxFraction, Math.max(min, w)))
 }
 
-/**
- * True when (clientX, clientY) lands in `el`'s native scrollbar gutter rather
- * than its content box. Native scrollbars aren't DOM nodes, so the only way to
- * tell is geometry: the gutter is the strip between the padding box
- * (clientWidth/clientHeight) and the border box (offsetWidth/offsetHeight).
- */
 export function isOnNativeScrollbar(el: Element, clientX: number, clientY: number): boolean {
   if (!(el instanceof HTMLElement)) return false
   const rect = el.getBoundingClientRect()
@@ -37,29 +19,15 @@ export function isOnNativeScrollbar(el: Element, clientX: number, clientY: numbe
 }
 
 export interface SplitDragOptions {
-  /** The separator element the press started on. */
   handle: HTMLElement
-  /** The flex row whose first column is being resized. */
   container: HTMLElement
   min: number
   maxFraction: number
   onResize: (width: number) => void
-  /** Called exactly once when the drag ends, however it ends. */
   onEnd: () => void
   win?: Window
 }
 
-/**
- * Start a column-resize drag from a pointerdown on the split handle.
- * Returns a function that force-ends the drag, or null if no drag was started
- * (non-primary button, or the press landed on anything but the handle itself,
- * e.g. a native scrollbar).
- *
- * The drag is guaranteed to end on any of: pointerup, pointercancel,
- * lostpointercapture, window blur, or a pointermove that reports no button
- * held (`buttons === 0` — the release happened somewhere we never got the
- * pointerup, such as over a native scrollbar or outside the webview).
- */
 export function beginSplitDrag(e: PointerEvent, opts: SplitDragOptions): (() => void) | null {
   const { handle, container, min, maxFraction, onResize, onEnd } = opts
   const win = opts.win ?? window
@@ -85,7 +53,7 @@ export function beginSplitDrag(e: PointerEvent, opts: SplitDragOptions): (() => 
     handle.removeEventListener('lostpointercapture', end)
     try {
       if (pointerId !== undefined && handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture(pointerId)
-    } catch { /* pointer already gone */ }
+    } catch { }
     body.style.cursor = ''
     body.style.userSelect = ''
     onEnd()
@@ -102,7 +70,7 @@ export function beginSplitDrag(e: PointerEvent, opts: SplitDragOptions): (() => 
   handle.addEventListener('lostpointercapture', end)
   try {
     if (pointerId !== undefined) handle.setPointerCapture?.(pointerId)
-  } catch { /* synthetic / unknown pointer id */ }
+  } catch { }
   body.style.cursor = 'col-resize'
   body.style.userSelect = 'none'
   return end

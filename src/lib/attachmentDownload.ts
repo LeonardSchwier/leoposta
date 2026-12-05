@@ -1,13 +1,3 @@
-/**
- * Downloading a received attachment.
- *
- * The bytes are fetched with the authenticated request helper (token and
- * x-account headers), so the token never appears in a URL, then handed to the
- * browser as a Blob through a temporary <a download>. A plain link could carry
- * neither header, so it always pointed at the first account and, with a token in
- * the URL, put the token into logs and history.
- */
-
 export class AttachmentDownloadError extends Error {
   constructor(message: string) {
     super(message)
@@ -15,7 +5,6 @@ export class AttachmentDownloadError extends Error {
   }
 }
 
-/** Path of the download route; the server's attachment ids are opaque strings. */
 export function attachmentPath(messageId: string, attachmentId: string, folder: string): string {
   return (
     `/api/message/${encodeURIComponent(messageId)}` +
@@ -24,9 +13,6 @@ export function attachmentPath(messageId: string, attachmentId: string, folder: 
   )
 }
 
-/** Path of the route that serves an encrypted attachment decrypted; `info`
- * names its description (/decrypted/info), `part` one attachment of the MIME
- * message it holds. */
 export function decryptedAttachmentPath(
   messageId: string,
   attachmentId: string,
@@ -55,7 +41,6 @@ interface BrowserDeps {
   schedule: (fn: () => void, ms: number) => unknown
 }
 
-// Revoking at once can cancel the download in some browsers, so wait.
 const REVOKE_AFTER_MS = 30_000
 
 export function saveBlob(
@@ -74,7 +59,6 @@ export function saveBlob(
   schedule(() => urlApi.revokeObjectURL(url), REVOKE_AFTER_MS)
 }
 
-/** Fetch an attachment and save it. `fetchBytes` is the authenticated request. */
 export async function downloadAttachment(
   fetchBytes: () => Promise<Response>,
   filename: string,
@@ -90,9 +74,6 @@ export async function downloadAttachment(
     const detail = await res.json().catch(() => null)
     throw new AttachmentDownloadError(explain(res.status, detail?.error))
   }
-  // Not res.blob(): that keeps the server's Content-Type, and a blob: URL has this
-  // app's origin, so a browser that ignored `download` and opened an HTML or SVG
-  // attachment would run it here. The server's CSP sandbox does not follow the bytes.
   const bytes = await res.arrayBuffer()
   save(new Blob([bytes], { type: 'application/octet-stream' }), filename || 'attachment')
 }

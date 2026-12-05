@@ -1,12 +1,5 @@
-// @vitest-environment jsdom
-// MessageView: an encrypted attachment opens decrypted in the preview; a
-// locked key is unlocked in the preview (wrong passphrase first); the
-// preview's Download saves the decrypted bytes; errors are shown; a double
-// click decrypts once; switching messages drops a late answer.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
-// PDF.js needs a real canvas: the renderer is replaced here and runs for real
-// in tests/e2e-real (Chromium) and tests/desktop (WebKitGTK).
 const pdf = vi.hoisted(() => ({ calls: [] as Uint8Array[], fail: false }))
 vi.mock('../lib/pdfRender', () => ({
   MAX_PDF_PAGES: 50,

@@ -1,8 +1,3 @@
-// OpenPGP on send (RFC 3156): sign only (multipart/signed), encrypt + sign
-// (multipart/encrypted), encrypted to the sender too so the Sent copy is
-// readable; a missing recipient key or a locked key sends nothing; Bcc
-// recipients get their own ciphertext. Also through POST /api/send against
-// a local SMTP server.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -51,9 +46,6 @@ before(async () => {
     makeKey({ email: 'bob@example.test' }),
     makeKey({ email: 'carol@example.test', type: 'rsa' })
   ])
-  // Our account (IMAP on a closed port: the Sent copy fails quietly, which
-  // the route never waits for) and bob as a second account (his own key
-  // decrypts what he receives).
   for (const email of ['me@example.test', 'bob@example.test']) {
     const r = await fetch(`${base}/api/accounts`, { method: 'POST', headers: H, body: JSON.stringify({
       email, name: email === 'me@example.test' ? 'Me Myself' : 'Bob',
@@ -76,7 +68,6 @@ const meAcct = () => getAccount('me@example.test')
 const unlockMe = () => fetch(`${base}/api/pgp/unlock`, { method: 'POST', headers: as('me@example.test'), body: JSON.stringify({ passphrase: PASS }) })
 const lockMe = () => fetch(`${base}/api/pgp/lock`, { method: 'POST', headers: as('me@example.test') })
 
-/** What the app shows for `raw` when read in `account`. */
 async function readAs(account, raw) {
   const parsed = await parseMessageSource(raw)
   const payload = pgp.findPgpPayload(parsed, raw)
@@ -115,7 +106,6 @@ test('sign only: RFC 3156 multipart/signed whose signature verifies, attachments
   const att = parsed.attachments.find(a => a.filename === 'Übersicht.bin')
   assert.deepEqual([...att.content], [0, 1, 2, 255])
 
-  // A changed body no longer verifies.
   const tampered = Buffer.from(raw.toString().replace('trailing spaces', 'trailing spacez'))
   assert.equal((await readAs('bob@example.test', tampered)).r.verified, false)
 })
@@ -141,7 +131,6 @@ test('sign + encrypt: the recipient decrypts and verifies; the Sent copy decrypt
   assert.deepEqual(bobReads.r.attachments.map(a => a.filename), ['plan.txt'])
   assert.equal(bobReads.r.parts[0].toString(), 'der Plan')
 
-  // Carol (keyring only) can decrypt too: encrypted to her key.
   const msg = await openpgp.readMessage({ armoredMessage: bobReads.payload.armored })
   const carolKey = await openpgp.readPrivateKey({ armoredKey: carol.privateKey })
   const { data: plain } = await openpgp.decrypt({ message: msg, decryptionKeys: carolKey })
@@ -179,7 +168,6 @@ test('a recipient without a key, a locked key, or no own key: PgpSendError, noth
   await assert.rejects(buildPgpMail(meAcct(), data, { encrypt: true }), (e) => e instanceof PgpSendError && e.code === 'pgp_missing_keys' && e.missing.join() === 'nokey@example.test,none2@example.test' && /nokey@example\.test, none2@example\.test/.test(e.message))
   await lockMe()
   await assert.rejects(buildPgpMail(meAcct(), buildMessageData(meAcct(), { to: ['bob@example.test'], body: 'x' }), { sign: true }), (e) => e.code === 'pgp_locked' && e.status === 423)
-  // Encrypt without signing needs no unlock (own key is used as public key).
   const out = await buildPgpMail(meAcct(), buildMessageData(meAcct(), { to: ['bob@example.test'], body: 'x' }), { encrypt: true })
   assert.equal(out.sends.length, 1)
   const noKey = { id: 'acct-none', email: 'none@example.test' }
@@ -218,7 +206,6 @@ test('POST /api/send with pgp: errors send nothing; signed+encrypted mail reache
   assert.equal(shown.text.trim(), 'geheimer Text')
   assert.equal(shown.verified, true)
 
-  // Without pgp nothing changes: a normal mail.
   received.length = 0
   r = await send({ to: ['bob@example.test'], subject: 'plain', body: 'plain text' })
   assert.equal(r.status, 200)

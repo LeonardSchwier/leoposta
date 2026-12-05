@@ -1,12 +1,3 @@
-// @vitest-environment jsdom
-// Several PGP keys and GnuPG, as the user meets them:
-// - mail for a key that is not set up names the key and says what to do;
-// - mail only GnuPG can read asks once ("Use GnuPG keys"); the answer is
-//   saved and the message is read again; "No" is saved too;
-// - a GnuPG dialog that was cancelled can be tried again;
-// - the setup screen asks once when GnuPG has keys and nothing was decided;
-// - Settings lists every own key with its state, makes one the default,
-//   removes one.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import PgpUnlock from '../components/PgpUnlock.svelte'

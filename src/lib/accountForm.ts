@@ -17,14 +17,6 @@ export interface AccountFormValues {
   signature: Signature
 }
 
-/**
- * The body Settings sends to POST/PUT /api/accounts.
- * - verify: the server logs in to IMAP and SMTP first and saves nothing when
- *   that fails (wrong password, wrong host).
- * - DAV URL/user are always sent, '' included, so clearing the field clears
- *   the setting (undefined used to be dropped by JSON and kept the old value).
- * - Passwords are only sent when typed: an empty field on edit keeps them.
- */
 export function accountSavePayload(v: AccountFormValues): Record<string, unknown> {
   const payload: Record<string, unknown> = {
     verify: true,

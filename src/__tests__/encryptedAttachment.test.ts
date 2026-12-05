@@ -1,5 +1,3 @@
-// Encrypted attachments (docs/design/pgp-encrypted-attachments.md): the
-// decrypted file's name, the route path, and what each server answer means.
 import { describe, it, expect } from 'vitest'
 import { decryptedFilename } from '../lib/attachments'
 import { decryptedAttachmentPath } from '../lib/attachmentDownload'

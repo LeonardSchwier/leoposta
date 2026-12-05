@@ -1,11 +1,4 @@
 <script lang="ts">
-  // "Use the keys of GnuPG on this computer?" asked once; the answer is kept
-  // (server setting `useGnupg`) and changeable in Settings → PGP.
-  //  - mode "message": a mail only a GnuPG key can open (pgp_gnupg_available)
-  //  - mode "setup":   the setup screen / Settings, shown only while GnuPG has
-  //    secret keys and nothing was decided yet
-  // Yes means: GnuPG decrypts such mail itself; the key stays in GnuPG and
-  // GnuPG's own dialog asks for its passphrase. Leoposta never copies it.
   import { onMount } from 'svelte'
   import { gnupgState, setGnupg, type GnupgState } from '../lib/pgp'
 

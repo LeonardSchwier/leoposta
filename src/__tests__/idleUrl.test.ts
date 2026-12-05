@@ -1,8 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
-// The IDLE stream cannot send headers, so its URL carries the token and the
-// account as query parameters. The account was appended with `&`, which is only
-// right when the token already started the query string.
 describe('MailAPI.idle() URL', () => {
   afterEach(() => { vi.unstubAllEnvs(); vi.resetModules() })
 

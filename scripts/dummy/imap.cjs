@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-/**
- * Dummy IMAP4rev1 server — local test/screenshot target for leoposta.
- *
- * Serves:
- *   INBOX (8 mails), Sent (1 mail), Drafts (1), Archive (3), Trash (1)
- *   All credentials ignored; any user/pass pair is accepted.
- *
- * Protocol support: NOOP, LOGOUT, LOGIN, CAPABILITY, LIST, SELECT, EXAMINE,
- * FETCH (ENVELOPE|FLAGS|UID|INTERNALDATE|BODYSTRUCTURE|RFC822|RFC822.SIZE|BODY.PEEK),
- * STORE (\\Seen), SEARCH (SUBJECT|ALL), STATUS, IDLE, UID +
- *
- * Listeners:
- *   - IMAP  : 127.0.0.1:1143  (cleartext, imapTls=false in account.json)
- *
- * Logs protocol to stderr (INFO: / DEBUG:).
- */
 'use strict'
 
 const net = require('net')
@@ -26,7 +10,6 @@ const LISTEN_HOST = '127.0.0.1'
 const LISTEN_PORT = Number(process.env.IMAP_PORT || 1143)
 const SEED_FILE = process.env.LEO_IMAP_SEED || path.join(__dirname, 'seed.json')
 
-// ---------------------------------------------------------------- seed -----
 let seed
 try {
   seed = JSON.parse(fs.readFileSync(SEED_FILE, 'utf-8'))
@@ -38,7 +21,6 @@ for (const f of Object.values(FOLDERS)) {
   f.mails = (seed.messages || []).filter(
     m => m.folder === f.path
   )
-    // uid ascending
     .sort((a, b) => a.uid - b.uid)
     .map(m => ({
       uid: m.uid,
@@ -61,7 +43,6 @@ for (const f of Object.values(FOLDERS)) {
   f.unseen = f.recent
 }
 
-// IMAP INTERNALDATE format: "01-Nov-2026 09:00:00 +0000"
 function internalDate (d) {
   const x = new Date(d)
   const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][x.getUTCMonth()]
@@ -102,7 +83,6 @@ function buildRFC822 (m) {
     return `${head}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary="${boundary}"\r\n\r\n${b}`
   }
 
-  // Single-part message
   const ctype = m.html ? 'text/html' : 'text/plain'
   return (
     `${head}\r\nContent-Type: ${ctype}; charset="utf-8"\r\n\r\n` +
@@ -113,7 +93,6 @@ function esc (s) {
   return String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')
 }
 
-// ---------------------------------------------------------------- utils ----
 const CAPABILITY =
   'IMAP4rev1 LOGIN-REFERRALS ID ' +
   'CHILDREN LITERAL+ SORT THROTTLED'
@@ -133,7 +112,6 @@ function q (s) {
 }
 const nil = 'NIL'
 
-// ---------------------------------------------------------------- socket ---
 function readLine (socket, buf, cb) {
   const idx = buf.indexOf(CRLF)
   if (idx !== -1) {
@@ -161,7 +139,6 @@ function startServer () {
   srv.listen(LISTEN_PORT, LISTEN_HOST, () =>
     log('', 'INFO', `dummy IMAP listening on ${LISTEN_HOST}:${LISTEN_PORT}`)
   )
-  // eslint-disable-next-line no-console
   console.log(`DUMMY-IMAP on ${LISTEN_HOST}:${LISTEN_PORT}`)
   return srv
 }
@@ -169,7 +146,7 @@ function startServer () {
 function onConn (socket) {
   let buf = Buffer.alloc(0)
   let tag = 'conn-' + (Math.floor(Math.random() * 1e6).toString(36))
-  let currentFolder = null // FOLDER object after SELECT
+  let currentFolder = null
   log(tag, 'INFO', 'client connected')
 
   socket.write(toBuf(`* OK dummy-IMAP ready\r\n`))
@@ -182,7 +159,6 @@ function onConn (socket) {
   }
 
   function parseCommand (buf, onResult) {
-    // Returns { tag, command, args: [{value, isLiteral}] } | null if more data needed.
     const idx = buf.indexOf(CRLF)
     if (idx === -1) return null
     let i = 0
@@ -192,18 +168,16 @@ function onConn (socket) {
       const out = []
       let i2 = 0
       while (i2 < line.length) {
-        // skip space
         while (i2 < line.length && line[i2] === ' ') i2++
         if (i2 >= line.length) break
         if (line[i2] === '{') {
-          // literal
           let j = i2 + 1
           let n = 0
           while (j < line.length && line[j] >= '0' && line[j] <= '9') {
             n = n * 10 + (line.charCodeAt(j) - 48)
             j += 1
           }
-          if (line[j] !== '}') return null // syntax error
+          if (line[j] !== '}') return null
           return { literal: { size: n, pos: i2 }, rest: '', out }
         }
         let token = ''
@@ -219,7 +193,6 @@ function onConn (socket) {
     if (!result) return null
     const rest = buf.slice(idx + 2)
     if (result.literal) {
-      // need literal body in the buffer (after the closing \r\n)
       if (rest.length < result.literal.size + 2) return null
       const literalValue = rest.slice(0, result.literal.size).toString('utf-8')
       const newRest = rest.slice(result.literal.size + 2)
@@ -318,12 +291,8 @@ function onConn (socket) {
         break
       case 'TAGGED':
       case 'IDLE': {
-        // Don't really hold — just respond OK (leoposta's /api/idle is for long polling)
         const idle = first === 'IDLE'
         if (idle) {
-          // imapflow waits for untagged * BYE or the end-of-idle OK.
-          // We respond after ~3 seconds with * OK and tag OK; imapflow will then
-          // reissue IDLE.
           setTimeout(() => {
             if (socket.destroyed) return
             send(`* RECENT 1`)
@@ -363,15 +332,12 @@ function onConn (socket) {
       case 'UID': {
         const sub = (cmd.parts[2] || '').toUpperCase()
         if (sub === 'FETCH' || sub === 'SEARCH' || sub === 'STORE') {
-          // "tag UID FETCH ..." -> "tag FETCH ..." (was re-dispatched as
-          // "tag UID <range>", which answered "BAD UID <range> not supported").
           cmd.parts = [
             cmd.parts[0],
             sub,
             ...cmd.parts.slice(3)
           ]
           cmd.byUid = true
-          // Re-dispatch
           return handle(cmd)
         }
         send(`${cmd.tag} BAD UID ${sub} not supported`)
@@ -382,10 +348,8 @@ function onConn (socket) {
         break
       }
       case 'OK':
-        // Some servers send unsolicited OK; we don't.
         break
       case 'BYE':
-        // Client-initiated disconnect (leoposta sends this after LOGOUT? rare)
         socket.end()
         break
       default:
@@ -398,16 +362,13 @@ function onConn (socket) {
       send(`${cmd.tag} BAD not SELECTed`)
       return
     }
-    // parts: [tag, FETCH, range, '(' attrs ')', ...]
     const range = cmd.parts[2] || '*'
     const attrsStr = cmd.parts.slice(3).join(' ').toUpperCase()
     const attrs = new Set(attrsStr.replace(/[()]/g, '').split(/\s+/).filter(Boolean))
-    // A UID FETCH always returns the UID (RFC 3501 6.4.8).
     if (cmd.byUid) attrs.add('UID')
     const rangeUids = parseRange(range, currentFolder, !!cmd.byUid)
     for (const mail of currentFolder.mails) {
       if (!rangeUids.includes(mail.uid)) continue
-      // The FETCH response number is always the sequence number.
       const id = currentFolder.mails.indexOf(mail) + 1
       const seg = [`* ${id} FETCH (`]
       if (attrs.has('UID')) seg.push(`UID ${mail.uid}`)
@@ -463,7 +424,6 @@ function onConn (socket) {
   function bodyStructure (mail) {
     const isMultipart = !!(mail.html && mail.text) || (mail.attachments || []).some(a => a.filename)
     if (isMultipart) {
-      // multipart/alternative
       const parts = []
       if (mail.text) {
         parts.push(
@@ -485,12 +445,9 @@ function onConn (socket) {
       }
       return `BODYSTRUCTURE (${parts.join(' ')} "ALTERNATIVE" ("BOUNDARY" "leoposta-${mail.uid}"))`
     }
-    // Single text part
     const ctype = mail.html ? 'text/html' : 'text/plain'
     return `BODYSTRUCTURE ("TEXT" ${ctype.toUpperCase().split('/')[1]} ("CHARSET" "utf-8") NIL NIL "7BIT" ${(mail.text || mail.html || '').length} ${Math.ceil((mail.text || mail.html || '').length / 80)})`
   }
-  // RFC 3501 sequence set ("1", "2:4", "3:*", "1,3:5"). In UID mode the
-  // numbers are UIDs, otherwise 1-based message sequence numbers.
   function parseRange (range, folder, byUid = false) {
     const mails = folder.mails
     const keys = byUid ? mails.map(m => m.uid) : mails.map((_, i) => i + 1)

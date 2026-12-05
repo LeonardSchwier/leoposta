@@ -1,7 +1,3 @@
-/**
- * `html` without its tags, exactly as html.replace(/<[^>]*>/g, '') did, by
- * index: that regex was quadratic on a mail full of "<" without ">".
- */
 export function stripTags(html: string): string {
   let out = ''
   let i = 0

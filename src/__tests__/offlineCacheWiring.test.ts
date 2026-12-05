@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -7,10 +6,6 @@ import { indexedDB as fakeIndexedDB } from 'fake-indexeddb'
 import { cacheFolderList, cachedMessagesForFolder } from '../lib/offlineQueue'
 import { getState, setAccounts, setMessages } from '../store'
 import { setActiveAccountEmail } from '../api'
-
-// The offline cache is shared by every account on the device. The app has to ask
-// it for the account on screen, or one account's mail shows under another's name
-// when the backend cannot be reached.
 
 class FakeEventSource {
   addEventListener() {}
@@ -31,7 +26,6 @@ afterEach(() => { vi.unstubAllGlobals(); localStorage.clear() })
 
 describe('offline start with two cached accounts', () => {
   it('shows the cached mail of the remembered account only', async () => {
-    // Erika's list was cached first, then Max's: a cache that is not scoped keeps the last one.
     await cacheFolderList('INBOX', [{ id: 'e1', subject: 'For Erika', flags: [] }], ERIKA)
     await cacheFolderList('INBOX', [{ id: 'm1', subject: 'For Max', flags: [] }], MAX)
     localStorage.setItem('leoposta:activeAccount', JSON.stringify({ id: 'a1', email: ERIKA }))
@@ -40,7 +34,7 @@ describe('offline start with two cached accounts', () => {
     vi.stubGlobal('EventSource', FakeEventSource)
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
       calls.push(String(input))
-      throw new TypeError('Failed to fetch') // backend unreachable
+      throw new TypeError('Failed to fetch')
     }))
     if (!('ResizeObserver' in globalThis)) vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
     const { default: App } = await import('../App.svelte')
@@ -58,9 +52,6 @@ describe('offline start with two cached accounts', () => {
   })
 
   it('does not cache a list under the remembered account when the account list could not be fetched', async () => {
-    // The accounts request fails but the list request succeeds: nothing is active, so
-    // the request carried no account header and the server answered for its first
-    // account. That list must not be cached as the remembered account's.
     localStorage.setItem('leoposta:activeAccount', JSON.stringify({ id: 'a1', email: ERIKA }))
     const calls: string[] = []
     vi.stubGlobal('EventSource', FakeEventSource)
@@ -74,7 +65,7 @@ describe('offline start with two cached accounts', () => {
       if (String(input).includes('/api/folders')) {
         return new Response(JSON.stringify({ folders: [] }), { status: 200, headers: { 'content-type': 'application/json' } })
       }
-      throw new TypeError('Failed to fetch') // the account list
+      throw new TypeError('Failed to fetch')
     }))
     if (!('ResizeObserver' in globalThis)) vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
     const { default: App } = await import('../App.svelte')
@@ -120,8 +111,6 @@ describe('offline start with two cached accounts', () => {
   })
 })
 
-// The component wiring that needs a browser to exercise (a confirm() dialog, an
-// account switch) is pinned at the source level, like the other wiring guards.
 describe('cache wiring in the components', () => {
   const read = (rel: string) => readFileSync(join(__dirname, '..', rel), 'utf8')
 

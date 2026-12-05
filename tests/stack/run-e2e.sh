@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Full real-stack e2e run: build both frontends, then for each IMAP layout
-# bring the stack up, run Playwright, and tear it down.
-#
-#   npm run test:e2e:real                 # both layouts
-#   E2E_LAYOUTS=slash npm run test:e2e:real -- tests/e2e-real/folders.spec.ts
-#   KEEP_STACK=1 ...                      # leave the stack running afterwards
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

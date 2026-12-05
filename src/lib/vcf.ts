@@ -1,25 +1,21 @@
-// Minimal iCalendar (ICS) + vCard (VCF) helpers shared by Calendar/Contacts views.
-
 import { buildVTimezone } from './tz'
 
 export interface CalEvent {
   uid: string
   summary: string
-  start: string // raw DTSTART value, e.g. 20261020T100000 / 20260101
+  start: string
   end?: string
   location: string
   description: string
   allDay?: boolean
   href?: string
   ics?: string
-  attendees?: string[] // email addresses; emitted as ATTENDEE;CN=... mailto:addr
-  rrule?: string // RRULE value of a series
-  /** Timed only: start/end are wall-clock "YYYYMMDDTHHMMSS" in this zone (written with TZID + VTIMEZONE). */
+  attendees?: string[]
+  rrule?: string
   tzid?: string
 }
 
 function foldLine(line: string): string {
-  // RFC5545 line folding at 75 octets (approx using chars)
   if (line.length <= 75) return line
   const out: string[] = []
   let cur = line.slice(0, 73)
@@ -89,12 +85,10 @@ export function contactToVCF(name: string, email: string, phone: string, org: st
   return contactToVCFObj({ name, email, phone, org, uid })
 }
 
-/** vCard TEXT escaping (RFC 6350 §3.4): backslash, newline, comma, semicolon. */
 function escVcf(v: string): string {
   return (v || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;')
 }
 
-/** Fold at 75 octets without splitting a UTF-8 character. */
 function foldOctets(line: string): string {
   const enc = new TextEncoder()
   const out: string[] = []
@@ -102,7 +96,7 @@ function foldOctets(line: string): string {
   let curBytes = 0
   for (const ch of line) {
     const b = enc.encode(ch).length
-    const limit = out.length ? 74 : 75 // continuation lines start with a space
+    const limit = out.length ? 74 : 75
     if (curBytes + b > limit) { out.push(cur); cur = ''; curBytes = 0 }
     cur += ch
     curBytes += b
@@ -111,19 +105,11 @@ function foldOctets(line: string): string {
   return out.join('\r\n ')
 }
 
-/** Property name of an unfolded content line ("item1.EMAIL;TYPE=x:..." -> "EMAIL"). */
 function propName(line: string): string {
   const m = /^(?:[A-Za-z0-9-]+\.)?([A-Za-z0-9-]+)[;:]/.exec(line)
   return m ? m[1].toUpperCase() : ''
 }
 
-/**
- * Build the vCard for the contact editor. With `base` (the card as stored on
- * the server) every property the editor does not show is kept: further
- * e-mail addresses and phone numbers, photos, birthdays, categories, the
- * vCard version. Only FN/N/ORG/NOTE/URL and the first EMAIL/TEL/ADR are
- * replaced by the edited values.
- */
 export function contactToVCFObj(c: ContactInput, base?: string): string {
   const id = c.uid || 'leoposta-' + (globalThis.crypto?.randomUUID?.() ?? Date.now())
   const kept: string[] = []
@@ -153,7 +139,6 @@ export function contactToVCFObj(c: ContactInput, base?: string): string {
   if (c.website) lines.push(`URL:${c.website.trim()}`)
   const ac = c.addressComponents
   if (ac && (ac.street || ac.locality || ac.region || ac.postalCode || ac.country)) {
-    // pobox;extended;street;locality;region;postalCode;country
     const parts = ['', '', ac.street, ac.locality, ac.region, ac.postalCode, ac.country].map(x => escVcf(x || ''))
     lines.push(`ADR;TYPE=HOME:${parts.join(';')}`)
   }
@@ -161,7 +146,6 @@ export function contactToVCFObj(c: ContactInput, base?: string): string {
   return lines.map(foldOctets).join('\r\n') + '\r\n'
 }
 
-// Parse a naive ICS (single VEVENT or many) into raw parts.
 export function parseICSBlocks(ics: string): string[] {
   const norm = ics.replace(/\r\n/g, '\n').replace(/\\n/g, '\n')
   const blocks: string[] = []

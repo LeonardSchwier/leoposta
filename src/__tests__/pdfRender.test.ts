@@ -1,7 +1,3 @@
-// @vitest-environment jsdom
-// lib/pdfRender: the PDF.js document is freed when the preview closes (the
-// signal aborts), also after it was drawn, exactly once; a PDF that cannot be
-// read rejects and is freed; WebAssembly and XFA stay off.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const pdfjs = vi.hoisted(() => ({ destroyed: 0, options: null as Record<string, unknown> | null, fail: false, pages: 2 }))

@@ -10,8 +10,6 @@
   --color-accent: var(--ds-color-accent);
   --color-accent-hover: var(--ds-color-accent-hover);
   --color-accent-soft: var(--ds-color-accent-soft);
-  /* Text on an accent / danger fill: light in the light theme, dark in the
-     dark theme (the dark accent is a light gold; white on it is ~1.9:1). */
   --color-on-accent: var(--ds-color-on-accent);
   --color-on-danger: var(--ds-color-on-danger);
   --accent-soft: var(--ds-color-accent-soft);
@@ -57,24 +55,14 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* ── Motion ────────────────────────────────────────────────────────────────
-   One small system for every animation in the app; see docs/design/ux-polish.md.
-   Rules: transform and opacity only (compositor-only, 60 fps in WebKitGTK
-   too); 100–200 ms; a strong ease-out for things that arrive; leaving is
-   faster or instant; nothing ever waits for an animation (no input is
-   blocked, no action is delayed, keyboard list navigation is never animated).
-   prefers-reduced-motion: the global rule further down turns all of it off.
-   The JS twins of these numbers live in src/lib/motion.ts. */
 :root {
-  --motion-press: 100ms;   /* button press feedback */
-  --motion-hover: 120ms;   /* hover / selection fading OUT (in is instant) */
-  --motion-menu: 120ms;    /* context menus, popovers */
-  --motion-dialog: 160ms;  /* dialogs, sheets, command palette */
-  --motion-toast: 200ms;   /* toast slide-in */
-  --motion-exit: 120ms;    /* anything leaving */
-  /* Fast start, long gentle settle: the element is "there" on frame one. */
+  --motion-press: 100ms;
+  --motion-hover: 120ms;
+  --motion-menu: 120ms;
+  --motion-dialog: 160ms;
+  --motion-toast: 200ms;
+  --motion-exit: 120ms;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  /* For things moving on screen (not entering/leaving). */
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 }
 
@@ -88,7 +76,6 @@ body {
   to   { opacity: 0; transform: translateX(-50%) translateY(6px); }
 }
 
-/* Badges pinned to a corner (not centred with translateX(-50%)). */
 @keyframes badge-in {
   from { opacity: 0; transform: translateY(8px); }
   to   { opacity: 1; transform: translateY(0); }
@@ -104,23 +91,17 @@ body {
   to   { opacity: 1; transform: none; }
 }
 
-/* Dialog scrim: fades in under the panel. */
 .lp-backdrop {
   animation: fade-in var(--motion-dialog) var(--ease-out);
 }
-/* Dialog / sheet panel: rises 6 px and settles from 98 %. */
 .lp-dialog {
   animation: lp-pop-in var(--motion-dialog) var(--ease-out);
 }
-/* Menus grow from the corner they were opened at. */
 .lp-menu {
   transform-origin: top left;
   animation: lp-menu-in var(--motion-menu) var(--ease-out);
 }
 
-/* Press feedback: a 3 % squeeze while held, back on release. Only on the
-   app's own push buttons (not list rows, folder rows or toggles that use
-   transform for something else). */
 :where(.btn-primary, .btn-secondary, .btn-tiny, .action-btn, .back-btn,
        .compose-btn, .first-run-btn, .preview-btn, .quick-btn, .import-btn,
        .icon-btn, .close-btn, .text-btn, .queue-badge, .load-more,
@@ -136,9 +117,6 @@ body {
   transform: scale(0.97);
 }
 
-/* Loading placeholders: shapes of the content that is coming, pulsing
-   gently, instead of a "Loading…" line that jumps to content. They only
-   appear after 250 ms, so a fast load never flashes them at all. */
 .lp-skeleton {
   display: block;
   border-radius: 4px;
@@ -153,15 +131,13 @@ body {
   50% { opacity: 0.55; }
 }
 
-/* The message drag preview (src/lib/dragImage.ts). It is in the document only
-   while a drag runs, off screen: the engine snapshots it for setDragImage. */
 .lp-drag-image {
   position: fixed;
   top: -1000px;
   left: -1000px;
   z-index: -1;
   pointer-events: none;
-  padding: 0 6px 6px 0; /* room for the stacked card and the shadow */
+  padding: 0 6px 6px 0;
   font: 500 13px/1.25 var(--font-sans);
   color: var(--color-text);
 }
@@ -177,7 +153,6 @@ body {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
 }
 .lp-drag-image--stack .lp-drag-image__chip {
-  /* A second card peeking out behind: "more than one". */
   box-shadow: 3px 3px 0 -1px var(--color-surface), 3px 3px 0 0 var(--color-border), 0 2px 6px rgba(0, 0, 0, 0.16);
 }
 .lp-drag-image__icon { flex: none; color: var(--color-accent); }
@@ -221,13 +196,6 @@ body {
   }
 }
 
-/* Themed scrollbars, built from the same design-system tokens as everything
-   else (--color-border / --color-text-secondary) rather than the OS
-   default — so no change to the shared @leonardschwier/leoforma tokens
-   was needed, this just consumes the ones already mapped above.
-   scrollbar-color/-width is the current standard (Firefox, Chromium, and
-   WebKitGTK — the Tauri desktop build's webview — all support it); the
-   ::-webkit-scrollbar rules are a pre-standard fallback for older WebKit. */
 :root {
   scrollbar-color: var(--color-border) transparent;
   scrollbar-width: thin;
@@ -249,8 +217,6 @@ body {
   background-color: var(--color-text-secondary);
 }
 
-/* Global keyboard focus indicator — applies to any focusable element that
-   the user can Tab to, regardless of framework-specific focus rings. */
 :where(button, a, input, select, textarea, [role="menuitem"], [role="option"],
        [role="tab"], [role="dialog"], [contenteditable="true"]):focus-visible {
   outline: 2px solid var(--color-accent);
@@ -260,4 +226,3 @@ body {
 :where(button, a, [role="menuitem"], [role="option"]):focus:not(:focus-visible) {
   outline: none;
 }
-

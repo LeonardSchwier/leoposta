@@ -1,9 +1,6 @@
 import http from 'node:http'
 import { test, expect, TOKEN } from './fixtures'
 
-// Audit run-2 (~/security-audit-skill/leoposta/run-2): the local server's
-// browser-facing boundary, against the real single-port server.
-
 function raw(baseURL: string, path: string, headers: Record<string, string>, method = 'GET', body?: string) {
   const u = new URL(baseURL)
   return new Promise<{ status: number; headers: http.IncomingHttpHeaders; text: string }>((resolve, reject) => {
@@ -25,7 +22,6 @@ test('DNS rebinding: a foreign Host header reaches neither the bundle nor the AP
   const api = await raw(baseURL!, '/api/accounts', { ...host, 'x-leoposta-token': TOKEN })
   expect(api.status).toBe(403)
   expect(JSON.parse(api.text)).toEqual({ error: 'host_not_allowed' })
-  // The app's own host still works.
   expect((await raw(baseURL!, '/api/accounts', { 'x-leoposta-token': TOKEN })).status).toBe(200)
 })
 
@@ -44,7 +40,6 @@ test('the app is served with a strict CSP and still works under it', async ({ ap
   expect(csp).toContain("script-src 'self'")
   expect(csp).toContain("object-src 'none'")
   expect(csp).toContain("frame-ancestors 'none'")
-  // The fixture fails the test on any console error, CSP violations included.
   await mailbox.seed('INBOX', [{ subject: 'CSP check', html: '<p>Rendered <b>under</b> the CSP</p>' }])
   await app.reload()
   await app.getByText('CSP check').first().click({ position: { x: 2, y: 2 } })

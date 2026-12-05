@@ -1,11 +1,3 @@
-// Several private keys per account and GnuPG's keys, against the real stack.
-// - Settings: a GnuPG export with two protected keys is pasted once; both are
-//   listed; each opens its own mail after its own passphrase; one is made the
-//   default; one is removed (asserted on the server's key list).
-// - Mail for a key that is set up nowhere names that key.
-// - GnuPG on this computer (the test server's own GNUPGHOME, never the
-//   developer's): mail only GnuPG can open asks once; "Use GnuPG keys"
-//   decrypts it by GnuPG and the next such mail opens without asking.
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import * as openpgp from 'openpgp'
@@ -53,10 +45,8 @@ test.describe('several private keys', () => {
     expect((await keysOnServer(request, baseURL!)).map((k) => k.fingerprint)).toEqual([await fpOf(a.publicKey), await fpOf(b.publicKey)])
     await app.getByRole('button', { name: 'Close settings' }).click()
 
-    // Key B was unlocked by its passphrase while saving: its mail opens.
     await openMail(app, 'For key B')
     await expect(app.locator('.message-content').getByText('Inhalt für B ✓')).toBeVisible()
-    // Key A is still locked: the banner asks; a wrong passphrase first.
     await openMail(app, 'For key A')
     await expect(app.locator('.pgp-banner')).toContainText('cannot decrypt')
     await app.getByPlaceholder('Key passphrase').fill('falsch')
@@ -66,7 +56,6 @@ test.describe('several private keys', () => {
     await app.getByRole('button', { name: 'Unlock', exact: true }).click()
     await expect(app.locator('.message-content').getByText('Inhalt für A ✓')).toBeVisible()
 
-    // Make B the default, then remove A.
     await app.locator('.settings-btn').click()
     const rowB = app.getByTestId('pgp-own-key').nth(1)
     await rowB.getByRole('button', { name: 'Make default' }).click()
@@ -95,18 +84,16 @@ test.describe('several private keys', () => {
 test.describe('GnuPG keys of this computer', () => {
   let home = ''
   const gpg = (...args: string[]) => execFileSync('gpg', ['--homedir', home, '--batch', '--yes', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-  test.afterEach(() => { if (home) { try { execFileSync('gpgconf', ['--homedir', home, '--kill', 'all']) } catch { /* not started */ } } })
+  test.afterEach(() => { if (home) { try { execFileSync('gpgconf', ['--homedir', home, '--kill', 'all']) } catch { } } })
 
   test('mail only GnuPG can open asks once, then GnuPG decrypts it and the next one without asking', async ({ app, mailbox, request, baseURL, user }, info) => {
     test.setTimeout(90_000)
-    // The test server's own keyring (playwright.real.config.ts: GNUPGHOME of its data dir).
     home = path.resolve(info.project.name === 'desktop' ? '.e2e-real/data-desktop/gnupg' : '.e2e-real/data-pwa/gnupg')
     gpg('--passphrase', '', '--quick-gen-key', `Erika Muster <${user}>`, 'ed25519', 'cert,sign', 'never')
     const fpr = /^fpr:+([0-9A-F]{40}):/m.exec(gpg('--list-secret-keys', '--with-colons'))![1]
     gpg('--passphrase', '', '--quick-add-key', fpr, 'cv25519', 'encr', 'never')
     const publicKey = gpg('--armor', '--export', fpr)
     await resetPgp(request, baseURL!)
-    // Undecided at first (a fresh data dir).
     expect((await (await request.get(`${baseURL}/api/pgp/gnupg`, { headers: H })).json()).enabled).toBeNull()
 
     await appendRaw(mailbox, await inlineEncrypted({ from: 'Max <max@example.test>', to: user, subject: 'GnuPG only one', text: 'Von GnuPG entschlüsselt ✓', publicKey }))
@@ -125,7 +112,6 @@ test.describe('GnuPG keys of this computer', () => {
     await expect(app.locator('.message-content').getByText('Zweite ohne Rückfrage ✓')).toBeVisible()
     await expect(app.getByTestId('gnupg-consent')).toHaveCount(0)
 
-    // Settings shows the choice and can turn it off.
     await app.locator('.settings-btn').click()
     const toggle = app.getByTestId('pgp-gnupg').getByRole('checkbox')
     await expect(toggle).toBeChecked()

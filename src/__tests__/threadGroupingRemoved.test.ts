@@ -1,7 +1,3 @@
-// "Group messages by thread" was a setting without any effect (there is no
-// conversation view). It is gone from the store and the Settings UI. It was
-// never written to storage, but a profile that still carries a stray key
-// from an old build must load the persisted settings without errors.
 import { describe, it, expect } from 'vitest'
 import { get } from 'svelte/store'
 import * as storeModule from '../store'

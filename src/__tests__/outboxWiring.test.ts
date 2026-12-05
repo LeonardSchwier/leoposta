@@ -1,15 +1,9 @@
-// @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import { indexedDB as fakeIndexedDB } from 'fake-indexeddb'
 import { addQueuedMessage, getQueuedMessages } from '../lib/offlineQueue'
 import { getState, setAccounts, setMessages } from '../store'
 import { setActiveAccountEmail } from '../api'
-
-// Mail written offline is queued in IndexedDB. These tests mount the whole app
-// and check what the user gets of that queue: it is sent when the app opens
-// online (no `online` event fires then), a stuck message is visible and can be
-// discarded, and the offline badge reads as before.
 
 class FakeEventSource {
   addEventListener() {}
@@ -22,9 +16,6 @@ const json = (body: unknown, status = 200) =>
 
 let sends: Array<{ account: string | null; subject: string }>
 let sendAnswer: () => Response
-// App adds window listeners it never removes (it is mounted once in the real
-// app). Each test mounts its own App, so take the previous ones off again or
-// their handlers answer the keys of the next test.
 const windowListeners: Array<[string, EventListenerOrEventListenerObject]> = []
 
 beforeEach(() => {
@@ -88,7 +79,7 @@ describe('the outbox when the app opens online', () => {
     await addQueuedMessage(draft('written on the train'))
     const { target, dispose } = await mountApp()
     await until(() => sends.length > 0)
-    await until(() => false, 150) // give a second, wrong send time to happen
+    await until(() => false, 150)
     expect(sends).toEqual([{ account: ERIKA, subject: 'written on the train' }])
     expect(await getQueuedMessages()).toEqual([])
     expect(target.querySelector('[data-testid="toast"]')?.textContent).toContain('1 queued message sent')
@@ -138,7 +129,7 @@ describe('the outbox when the app opens online', () => {
     await until(() => badge(target) === null)
     expect(badge(target)).toBeNull()
     expect(await getQueuedMessages()).toEqual([])
-    expect(sends).toHaveLength(1) // never retried by the discard
+    expect(sends).toHaveLength(1)
     dispose()
   })
 

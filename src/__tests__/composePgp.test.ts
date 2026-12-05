@@ -1,7 +1,3 @@
-// @vitest-environment jsdom
-// Compose → Sign / Encrypt: the send carries pgp: { sign, encrypt }; a
-// missing recipient key or no own key stops it before /api/send with a clear
-// message; a locked key asks for the passphrase, unlocks, then sends.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import Compose from '../components/Compose.svelte'

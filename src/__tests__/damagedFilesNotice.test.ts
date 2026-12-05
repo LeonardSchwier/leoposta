@@ -1,9 +1,3 @@
-// @vitest-environment jsdom
-// The server set a damaged state file aside at start (GET /api/status
-// damagedFiles). The desktop app shows no server log, so the app says what
-// happened and where the file was kept; Dismiss hides it for good (per
-// set-aside file); nothing is shown on a clean start or when the status
-// cannot be read.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import DamagedFilesNotice from '../components/DamagedFilesNotice.svelte'
@@ -51,7 +45,6 @@ describe('DamagedFilesNotice', () => {
     c = await show()
     expect(target.querySelectorAll('[role="alert"]')).toHaveLength(0)
     unmount(c)
-    // A file set aside later (another start) is shown again.
     stubStatus([ACCOUNTS, { ...ACCOUNTS, movedTo: ACCOUNTS.movedTo + '-2' }])
     c = await show()
     expect(target.querySelectorAll('[role="alert"]')).toHaveLength(1)

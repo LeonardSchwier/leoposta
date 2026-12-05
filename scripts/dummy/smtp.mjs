@@ -1,6 +1,3 @@
-// Accept-all SMTP sink for the mock e2e (playwright.config.ts): Settings
-// verifies the SMTP login before it saves an account, so the mock suite
-// needs a server to log in to. Mail is accepted and dropped.
 import { SMTPServer } from 'smtp-server'
 
 const PORT = Number(process.env.SMTP_PORT || 2525)

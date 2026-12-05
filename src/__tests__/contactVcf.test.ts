@@ -29,7 +29,7 @@ describe('contactToVCFObj', () => {
     expect(v).toContain('EMAIL:changed@x.test\r\n')
     expect(v).toContain('EMAIL:second@x.test\r\n')
     expect(v).not.toContain('first@x.test')
-    expect(v).not.toContain('tel:+1') // phone field was cleared
+    expect(v).not.toContain('tel:+1')
     expect(v).toContain('BDAY:19900101')
     expect(v).toContain('PHOTO:data:image/png;base64,AAAA')
     expect(v).not.toContain('NOTE:old')

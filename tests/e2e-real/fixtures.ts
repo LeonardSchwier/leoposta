@@ -1,14 +1,3 @@
-// Shared fixtures for the real-stack e2e suite (see playwright.real.config.ts).
-//
-// Every test gets:
-//   user     a fresh, unique mailbox on the real Dovecot (password "pass")
-//   mailbox  direct IMAP access to it: seed messages, inspect folders/flags
-//   account  that mailbox configured as the app's only account (via the API)
-//   page     the app, opened with the right token for the project (pwa or
-//            desktop), with a guard that FAILS the test on any console error,
-//            uncaught page error, or failed /api/ response (>= 400, network
-//            failure) — unless the test declares it with `allowApiErrors`.
-//   smtp     the SMTP sink's envelope log (what the app actually handed off)
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { test as base, expect, type Page } from '@playwright/test'
@@ -23,7 +12,6 @@ export const DAV_PORT = 5233 + 10 * SID
 export const PASSWORD = 'pass'
 export const LAYOUT = (process.env.E2E_LAYOUT || 'slash') as 'slash' | 'dot'
 
-/** Server-side mailbox path for a logical name ("Projects/2026" → layout path). */
 export function mbox(name: string): string {
   if (name.toUpperCase() === 'INBOX') return 'INBOX'
   return LAYOUT === 'dot' ? `INBOX.${name.split('/').join('.')}` : name
@@ -61,7 +49,6 @@ export class Mailbox {
     try { return await fn(c) } finally { await c.logout().catch(() => {}) }
   }
 
-  /** Create a mailbox by logical name (e.g. "Projects/2026/Q1"), parents included. */
   async createFolder(name: string) {
     await this.with(async (c) => {
       const parts = name.split('/')
@@ -88,7 +75,6 @@ export class Mailbox {
     return mail.compile().build()
   }
 
-  /** APPEND messages into a folder (logical name). Returns nothing; read back with `messages`. */
   async seed(folder: string, msgs: SeedMessage[]) {
     await this.with(async (c) => {
       for (const m of msgs) {
@@ -101,7 +87,6 @@ export class Mailbox {
     return this.with(async (c) => (await c.list()).map((f) => ({ path: f.path, specialUse: f.specialUse, flags: [...f.flags] })))
   }
 
-  /** Envelopes + flags of every message in a folder (logical name). */
   async messages(folder: string) {
     return this.with(async (c) => {
       const lock = await c.getMailboxLock(mbox(folder))
@@ -123,7 +108,6 @@ export class Mailbox {
     })
   }
 
-  /** Poll until a folder satisfies `pred` (IMAP is the source of truth). */
   async waitFor<T>(folder: string, pred: (msgs: Awaited<ReturnType<Mailbox['messages']>>) => T, timeout = 15_000): Promise<T> {
     const end = Date.now() + timeout
     let last: unknown
@@ -166,7 +150,6 @@ type Fixtures = {
   user: string
   mailbox: Mailbox
   account: string
-  /** The app, already loaded with the test account configured. */
   app: Page
 }
 
@@ -178,7 +161,7 @@ export const test = base.extend<Fixtures>({
 
   mailbox: async ({ user }, use) => {
     const mb = new Mailbox(user)
-    await mb.with(async () => {}) // first login creates the mailbox + special folders
+    await mb.with(async () => {})
     await use(mb)
   },
 

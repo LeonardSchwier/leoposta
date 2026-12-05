@@ -1,12 +1,60 @@
 import { defineConfig } from 'vitest/config'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
+
+const domTests = [
+  'src/__tests__/Calendar.test.ts',
+  'src/__tests__/Sidebar.test.ts',
+  'src/__tests__/a11yKeyboard.test.ts',
+  'src/__tests__/appStartRefresh.test.ts',
+  'src/__tests__/compose.test.ts',
+  'src/__tests__/composePgp.test.ts',
+  'src/__tests__/contextMenuKeyboard.test.ts',
+  'src/__tests__/damagedFilesNotice.test.ts',
+  'src/__tests__/destructiveRepeat.test.ts',
+  'src/__tests__/dragImage.test.ts',
+  'src/__tests__/editUnsent.test.ts',
+  'src/__tests__/encryptedAttachmentView.test.ts',
+  'src/__tests__/focusGuard.test.ts',
+  'src/__tests__/offlineCacheWiring.test.ts',
+  'src/__tests__/outbox.test.ts',
+  'src/__tests__/outboxWiring.test.ts',
+  'src/__tests__/pdfRender.test.ts',
+  'src/__tests__/pgpKeysUi.test.ts',
+  'src/__tests__/recipientAutocomplete.test.ts',
+  'src/__tests__/refreshController.test.ts',
+  'src/__tests__/refreshStore.test.ts',
+  'src/__tests__/reply.test.ts',
+  'src/__tests__/sanitizeHtml.test.ts',
+  'src/__tests__/saveDraft.test.ts',
+  'src/__tests__/splitHandle.test.ts',
+  'src/__tests__/svelteCheckFixes.test.ts',
+  'src/__tests__/toast.test.ts'
+]
+
 export default defineConfig({
   plugins: [svelte({ hot: false })],
   resolve: {
     conditions: ['browser']
   },
   test: {
-    include: ['src/**/*.{test,spec}.{ts,js}'],
-    environment: 'node'
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'node',
+          include: ['src/**/*.{test,spec}.{ts,js}'],
+          exclude: domTests,
+          environment: 'node'
+        }
+      },
+      {
+        extends: true,
+        test: {
+          name: 'dom',
+          include: domTests,
+          environment: 'jsdom'
+        }
+      }
+    ]
   }
 })

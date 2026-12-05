@@ -1,8 +1,4 @@
 <script lang="ts">
-  // The offline outbox, as the user sees it: mail written without a connection
-  // that has not left yet. Without this panel a message the server refuses
-  // (its account was removed, a bad recipient) stayed in IndexedDB forever, was
-  // retried on every reconnect and could be neither read nor discarded.
   import { onMount, tick } from 'svelte'
   import {
     getQueuedMessages, discardQueuedMessage, holdQueuedMessage, flushQueue, QUEUE_CHANGED,
@@ -23,15 +19,9 @@
     return e instanceof Error && e.message ? e.message : String(e)
   }
 
-  /** Removing the focused row (Discard, a send that went through) drops focus
-   * to the page, and then Escape and the Tab trap, which listen on the panel,
-   * no longer fire. Take focus back, but only from the page itself: focus that
-   * went to another dialog opened on top of this one is left alone. */
   async function keepFocus() {
     await tick()
     const a = document.activeElement as HTMLButtonElement | null
-    // Lost: on the page, or on a button of the panel that is disabled now (a
-    // browser moves focus off it on its own; jsdom does not).
     const lost = !a || a === document.body || (!!panel?.contains(a) && a.disabled === true)
     if (!panel || !lost) return
     ;(panel.querySelector<HTMLElement>('button:not([disabled])') ?? panel).focus()
@@ -76,12 +66,9 @@
     await load()
   }
 
-  /** Open the message in Compose to fix it (a refused recipient, a typo).
-   * It stays in the outbox until Compose sent, queued or saved the new version. */
   async function edit(m: QueuedMessage) {
     error = ''
     try {
-      // Held first: a flush (back online) must not send the old version while it is edited.
       await holdQueuedMessage(m.id!, true)
     } catch (e) {
       error = `The message could not be opened: ${describe(e)}`
@@ -105,8 +92,6 @@
 
   function onKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
-      // The dialog owns Escape: the app's own handler would also deselect the
-      // open message.
       e.preventDefault()
       e.stopPropagation()
       onClose()

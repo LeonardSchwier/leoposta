@@ -3,11 +3,6 @@ import { runMessageAction, isBusy } from '../lib/messageActions'
 import { moveTargets } from '../lib/moveTargets'
 import { getState, setActiveFolder, setFolders, setMessages, selectMessage, type MailMessage } from '../store'
 
-// Message actions name the message they act on, update the list at once,
-// roll back when the server refuses, drop a message that is gone (404), never
-// run twice at once, and archive / junk through the server's special-use
-// mailbox instead of a hard-coded "Archive".
-
 type Call = { url: string, method: string, body: any }
 let calls: Call[]
 let respond: (c: Call) => { status: number, body: any }
@@ -84,8 +79,6 @@ describe('runMessageAction', () => {
     const h = hooks()
     await runMessageAction('1', 'delete', h)
     expect(calls[0].method).toBe('DELETE')
-    // Auto-select-next: the reading pane moves to the message that took the
-    // deleted row's place, so Entf can walk the whole list.
     expect(getState().selectedMessageId).toBe('2')
     expect(h.notify).toHaveBeenCalledWith('Moved to Trash')
   })

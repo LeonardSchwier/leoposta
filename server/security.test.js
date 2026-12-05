@@ -1,4 +1,3 @@
-// Regression tests for the run-2 security audit (~/security-audit-skill/leoposta/run-2).
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -48,7 +47,6 @@ function request(method, urlPath, headers = {}, body) {
 }
 const authed = { 'x-leoposta-token': TOKEN }
 
-// leoposta.api.host-header-unchecked.dns-rebinding
 test('DNS rebinding: a foreign Host gets neither the token-bearing bundle nor the API', async () => {
   const host = { host: `rebind.attacker.example:${port}` }
   for (const p of ['/', '/assets/index.js', '/api/health']) {
@@ -81,7 +79,6 @@ test('host names of ALLOWED_ORIGINS and ALLOWED_HOSTS are allowed, others are no
   assert.equal(hostnameOf('[::1]:3001'), '::1')
 })
 
-// leoposta.api.cors-default-allows-port-3000
 test('by default a page on localhost:3000 is not a trusted origin', async () => {
   for (const origin of ['http://localhost:3000', 'http://127.0.0.1:3000']) {
     const bundle = await request('GET', '/assets/index.js', { origin })
@@ -94,7 +91,6 @@ test('by default a page on localhost:3000 is not a trusted origin', async () => 
   assert.equal(own.status, 200)
 })
 
-// leoposta.desktop.csp-not-applied
 test('the app document and assets carry a strict CSP; API responses are untouched', async () => {
   const doc = await request('GET', '/', { host: `127.0.0.1:${port}` })
   assert.equal(doc.status, 200)

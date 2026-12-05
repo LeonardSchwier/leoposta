@@ -1,20 +1,5 @@
-// The drag preview for message rows (MessageList → sidebar folder).
-//
-// Without this the browser snapshots the whole row (≈ 500×76 px). WebKitGTK,
-// the desktop app's engine, renders that snapshot at 1× and scales it, so the
-// preview was huge and blurry. Instead we hand `setDragImage` a small DOM chip:
-// a vector envelope, the subject and, for a multi-selection, a count badge.
-// DOM + SVG is rasterised by the engine at the screen's device pixel ratio, so
-// it stays crisp on HiDPI screens in Chromium and WebKitGTK alike.
-//
-// The chip lives in the document only for the length of the drag (engines
-// snapshot it after `dragstart` returns, WebKit possibly later), positioned off
-// screen by the `.lp-drag-image` rule in app.css.
-
 export const DRAG_IMAGE_CLASS = 'lp-drag-image'
 const MAX_TITLE = 56
-// Pointer position inside the chip: on its top-left corner, so the chip
-// trails the pointer like a native file drag and never hides the drop target.
 const OFFSET_X = 10
 const OFFSET_Y = 10
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -22,18 +7,9 @@ const SVG_NS = 'http://www.w3.org/2000/svg'
 export interface DragImageInput {
   subject?: string | null
   count: number
-  /** CSS zoom for the chip, from dragImageScale(). Default 1. */
   scale?: number
 }
 
-/**
- * WebKitGTK (the desktop app's engine, GTK3 port) rasterises the drag image at
- * the device pixel ratio but hands GTK the bitmap without its scale, so on a
- * HiDPI (or fractionally scaled) screen every drag image shows `dpr` times too
- * large. Measured under GDK_SCALE=2: the default row snapshot came out 1000 px
- * wide. Shrinking the chip by 1/dpr there makes it show at its real size.
- * Chromium, Firefox and Safari scale drag images correctly: 1.
- */
 export function dragImageScale(userAgent: string, devicePixelRatio: number): number {
   if (!Number.isFinite(devicePixelRatio) || devicePixelRatio <= 1) return 1
   const webkitGtk = /AppleWebKit/.test(userAgent) && /(Linux|X11)/.test(userAgent) &&
@@ -71,7 +47,6 @@ function envelopeIcon(doc: Document): SVGSVGElement {
   return svg
 }
 
-/** The chip element (not yet in the document). Subject is set as text, never HTML. */
 export function buildDragImage(doc: Document, input: DragImageInput): HTMLElement {
   const { title, badge } = dragImageLabel(input.subject, input.count)
   const root = doc.createElement('div')
@@ -96,12 +71,6 @@ export function buildDragImage(doc: Document, input: DragImageInput): HTMLElemen
 
 type DragImageTarget = Pick<DataTransfer, 'setDragImage'>
 
-/**
- * Mount the chip and use it as the drag image. Returns the cleanup to call on
- * `dragend`. Any earlier chip (a drag whose `dragend` never came) is removed
- * first. When the engine has no `setDragImage` or refuses the element, the
- * browser's default image is used and nothing is left in the document.
- */
 export function attachMessageDragImage(dt: DragImageTarget | null | undefined, doc: Document, input: DragImageInput): () => void {
   for (const stale of doc.querySelectorAll('.' + DRAG_IMAGE_CLASS)) stale.remove()
   if (!dt || typeof dt.setDragImage !== 'function') return () => {}

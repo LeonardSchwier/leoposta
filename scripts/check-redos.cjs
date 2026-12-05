@@ -1,9 +1,3 @@
-// ReDoS guard: times every regex literal in the app (server, frontend,
-// scripts; not tests) against long runs of each printable character and a few
-// multi-character units. A linear regex takes ~1 ms on 20 000 characters; the
-// quadratic ones this caught took 100-250 ms there (seconds at 100 KB, on text
-// that mail senders control). Exits 1 when one takes more than 50 ms.
-//   node scripts/check-redos.cjs
 const fs = require('fs'), path = require('path')
 const ts = require('typescript')
 const root = path.resolve(__dirname, '..')
@@ -25,7 +19,6 @@ for (const f of files) {
   visit(sf)
 }
 const N = 20_000
-// Pieces: every printable ASCII char plus common multi-char units.
 const units = []
 for (let c = 32; c < 127; c++) units.push(String.fromCharCode(c))
 units.push('\n', '\r\n', '\t', '�', 'a.', 'a-', 'a@', 'a ', '<a', '</', '-----', '\\n', 'ab', '=?', '%2', '&#')
@@ -40,7 +33,6 @@ for (const { f, line, re } of regs) {
     if (ms > worst) { worst = ms; how = JSON.stringify(u) + '*N+' + JSON.stringify(t) }
     if (ms > 1500) break
   }
-  // also 'prefix + repeated unit' for regexes needing a literal start
   if (worst > 50) slow.push({ f, line, re: String(re).slice(0, 90), ms: Math.round(worst), how })
 }
 console.log(`${regs.length} regexes in ${files.length} files`)

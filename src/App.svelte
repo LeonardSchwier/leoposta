@@ -40,9 +40,7 @@
   let queuedCount = $state(0)
   let showOutbox = $state(false)
   let showScheduled = $state(false)
-  // `navigator.onLine` is not reactive: track it so the badge follows it.
   let online = $state(typeof navigator === 'undefined' ? true : navigator.onLine)
-  // True while the outbox is being sent: the badge then says "sending", not "unsent".
   let draining = $state(false)
   let showPalette = $state(false)
 
@@ -54,11 +52,6 @@
     const handle = e.currentTarget as HTMLElement
     const container = handle.closest('.content') as HTMLElement | null
     if (!container) return
-    // All drag bookkeeping lives in beginSplitDrag (src/lib/splitHandle.ts),
-    // which ends the drag on pointerup / pointercancel / lostpointercapture /
-    // window blur / a buttonless pointermove, so a release we never see
-    // (e.g. over a native scrollbar) can't leave the column stuck to the
-    // pointer.
     beginSplitDrag(e, {
       handle,
       container,
@@ -73,7 +66,6 @@
   const SIDEBAR_MAX_FRAC = 0.4
   let sidebarWidth = $state(localStorage.getItem('leoposta.sidebarW') || '')
 
-  // Same drag mechanics as the list/preview split, for the folder sidebar.
   function startSidebarDrag(e: PointerEvent) {
     const handle = e.currentTarget as HTMLElement
     const container = handle.closest('.app') as HTMLElement | null
@@ -129,23 +121,16 @@
     return cmds
   })
 
-  // One timer for the one toast (lib/toastTimer.ts): a newer message keeps its full time.
   const showToast = toastController((m) => { toast = m })
 
   function refreshQueueCount() {
     queueCount().then(c => queuedCount = c).catch(() => {})
   }
 
-  /** Sends what was queued while offline. Run when the connection returns and
-   * once when the app opens online (no `online` event fires then, so mail
-   * written offline and left unsent stayed in the outbox until the next
-   * reconnect). Single-flight: the two triggers can overlap. */
   async function drainOutbox() {
     if (draining) return
     draining = true
     try {
-      // Ask the outbox itself: the cached count may predate a message queued
-      // while offline.
       queuedCount = await queueCount().catch(() => queuedCount)
       if (queuedCount > 0) {
         const { sent, failed } = await flushQueue()
@@ -160,14 +145,11 @@
 
   async function handleOnline() {
     online = true
-    // Started offline: learn the accounts now (the refresh controller and
-    // x-account need them; adopting one reloads the folder like a switch).
     if (!accountsReachable) {
       const { reachable } = await loadAccounts()
       accountsReachable = reachable
     }
     await drainOutbox()
-    // Re-sync the current folder from the server now that we're back.
     if (offlineServing) {
       offlineServing = false
       setError(null)
@@ -175,10 +157,6 @@
     }
   }
 
-  // The sidebar opens a special mailbox by a fallback path ('Drafts', 'Sent',
-  // ...) while the folder list is not there yet (cold start, slow LIST). Once
-  // it is, a view still on such a path that does not exist moves to the
-  // server's real one (e.g. INBOX.Drafts), instead of staying empty.
   const SPECIAL_FALLBACKS: Record<string, string> = {
     Sent: '\\Sent', Drafts: '\\Drafts', Archive: '\\Archive', Junk: '\\Junk', Trash: '\\Trash'
   }
@@ -200,38 +178,23 @@
         followRealSpecialFolder(data.folders)
       }
     } catch (e) {
-      // Offline (PWA served from the SW cache) is an expected state with its
-      // own banner in the list, not an error: keep the folders we have.
       if (navigator.onLine) console.error('Failed to load folders:', e)
     }
   }
 
   let offlineServing = $state(false)
 
-  // Folder loads, searches and refreshes all write the message list; only the
-  // newest may apply (see lib/listSync), so a slow answer for a folder the user
-  // already left never replaces the folder on screen.
   const listLoads = createLatest()
 
   const PAGE = 50
-  /** Messages in the folder on screen (server EXISTS); more than shown → "load more". */
   let listTotal = $state(0)
   let loadingMore = $state(false)
 
-  /** `background`: a refresh of the folder on screen (no spinner, keep loaded bodies). */
-  // Bumped when a message action starts and when it ends: a background
-  // refresh that overlapped an action may carry the server state from before
-  // it (the request reached the IMAP queue first) and would undo the
-  // optimistic change on screen (a star, a removed row). Such an answer is
-  // dropped; the IDLE push for the action's own change refreshes again.
   let actionEpoch = 0
 
   async function loadMessages(folder: string, { background = false } = {}) {
     const current = listLoads.begin()
     const epoch = actionEpoch
-    // The cache is per account: the one this list is asked for, whatever account
-    // is active when the answer arrives. '' (none active, the account list could
-    // not be fetched) writes nothing, and reads fall back to the remembered account.
     const cacheAccount = cacheScope()
     if (!background) setIsLoading(true)
     try {
@@ -239,11 +202,9 @@
       if (!current() || getState().activeFolder !== folder) return
       if (background && epoch !== actionEpoch) return
       if (data.messages) {
-        // Rules moved or flagged new mail on the server: other folders' counts changed.
         if (data.ruleActions > 0) loadFolders()
         const total = typeof data.total === 'number' ? data.total : data.messages.length
         const prev = getState().messages
-        // Bodies already opened are kept either way: the list response has none.
         setMessages(background ? mergeRefreshed(prev, keepOlderPages(prev, data.messages, total)) : keepLoadedBodies(prev, data.messages))
         listTotal = total
         setUnreadCount(data.messages.filter((m: any) =>
@@ -255,7 +216,6 @@
       setError(null)
     } catch (e: any) {
       if (!current()) return
-      // Offline / server down: fall back to the local cache for this folder.
       const cached = await cachedMessagesForFolder(folder, cacheAccount || undefined).catch(() => [] as any[])
       if (!current()) return
       listTotal = 0
@@ -273,7 +233,6 @@
     }
   }
 
-  /** "Load more": append the next older page of the folder on screen. */
   async function loadMore() {
     if (loadingMore || searchQuery) return
     const folder = getState().activeFolder
@@ -283,7 +242,6 @@
       const data = await MailAPI.messages(folder, PAGE, getState().messages.length)
       if (!current() || !data.messages) return
       setMessages(appendPage(getState().messages, data.messages))
-      // An empty page means everything is shown (e.g. messages were removed meanwhile).
       listTotal = data.messages.length === 0 ? getState().messages.length
         : typeof data.total === 'number' ? data.total : listTotal
     } catch (e) {
@@ -298,7 +256,6 @@
   function handleSearch(query: string) {
     clearTimeout(searchTimer)
     if (!query.trim()) {
-      // Clearing the search goes back to the folder's own list.
       if (searchQuery) {
         searchQuery = ''
         loadMessages(getState().activeFolder)
@@ -306,7 +263,6 @@
       return
     }
     searchQuery = query
-    // One request once the user pauses typing, not one per keystroke.
     searchTimer = setTimeout(() => runSearch(query), 250)
   }
 
@@ -325,7 +281,6 @@
     }
   }
 
-  /** New mail / periodic tick: refresh what is on screen and the unread counts. */
   function refreshNow() {
     loadFolders()
     if (searchQuery) runSearch(searchQuery)
@@ -347,14 +302,12 @@
     }
   }
 
-  /** Resolves to the folder's new path, or null when cancelled or refused. */
   async function handleRenameFolder(folder: Folder): Promise<string | null> {
     const current = folder.name || folder.id
     const name = prompt(`Rename folder "${current}" to:`, current)
     if (!name?.trim() || name.trim() === current) return null
     try {
       const { path } = await MailAPI.renameFolder(folder.id, name.trim())
-      // The open folder (or one inside the renamed one) moved with it.
       const active = getState().activeFolder
       if (isSameOrBelow(active, folder.id, folder.delimiter)) {
         handleFolderSelect(movedPath(active, folder.id, path, folder.delimiter))
@@ -372,14 +325,12 @@
     const what = hasChildren ? 'its subfolders and all their messages' : 'all its messages'
     if (!confirm(`Delete folder "${folder.name || folder.id}" with ${what}? This cannot be undone.`)) return
     MailAPI.deleteFolder(folder.id).then(() => {
-      // The open folder no longer exists: go back to the Inbox.
       if (isSameOrBelow(getState().activeFolder, folder.id, folder.delimiter)) handleFolderSelect('inbox')
       return loadFolders()
     }).catch(e => setError(e.message))
   }
 
   function handleFolderSelect(folder: string) {
-    // A dialog over the current view, not a view of its own.
     if (folder === 'scheduled') { showScheduled = true; return }
     activeView = folder
     clearTimeout(searchTimer)
@@ -401,22 +352,13 @@
     loadMessages(imapFolder)
   }
 
-  // The draft is now in `folder` on the server: confirm it, refresh the folder
-  // counts, and reload the list when that Drafts folder is the one on screen.
-  // The draft is now in `folder` on the server: confirm it, refresh the folder
-  // counts (which also moves a Drafts view off a fallback path, see
-  // followRealSpecialFolder), and reload the list when that folder is on screen.
   async function handleDraftSaved(folder: string) {
     showToast('Draft saved')
     await loadFolders()
     if (getState().activeFolder === folder) loadMessages(folder)
   }
 
-  // A mail was sent; if it was a reopened draft, Compose removed that draft:
-  // refresh the Drafts list when it is on screen.
   function handleSent(info?: { rejected?: string[] }) {
-    // nodemailer counts a send as done when the server accepted at least one
-    // recipient; the ones it refused must not go unnoticed.
     if (info?.rejected?.length) showToast(`Sent, but the server refused: ${info.rejected.join(', ')}`, 8000)
     loadFolders()
     if (isDraftsFolder(getState().activeFolder)) loadMessages(getState().activeFolder)
@@ -426,16 +368,12 @@
     return folder === specialFolderPath(getState().folders, '\\Drafts', 'Drafts')
   }
 
-  /** The user opened a message whose server copy is gone (another client deleted it). */
   function messageGone(id: string) {
     deleteMessages([id], { selectNext: false })
     showToast('That message no longer exists on the server')
     loadFolders()
   }
 
-  // Reopen a draft from the Drafts mailbox in Compose with everything restored
-  // (recipients incl. Bcc, subject, body, attachment bytes). Saving it again
-  // replaces that server copy; sending it removes it (Compose, composeDraft).
   async function openDraft(id: string, folder: string) {
     selectMessage(null)
     try {
@@ -465,50 +403,36 @@
     }
   }
 
-  // `open`: the user clicked the message (vs. moving through the list with
-  // the keyboard). A clicked draft opens in Compose.
   function handleSelectMessage(id: string, open = false, extend = false) {
     const folder = getState().activeFolder
     if (open && isDraftsFolder(folder)) { void openDraft(id, folder); return }
-    // Shift+Arrow: keep the anchor and grow/shrink the multi-selection.
     if (extend) extendSelectionTo(id)
     else selectMessage(id)
-    // Opening a message marks it read on the server (GET /message/:id), so
-    // show it read right away, however it was opened (click, j/k, palette).
     const opened = getState().messages.find((m) => m.id === id)
     const wasUnread = !!opened && !hasFlag(opened, '\\Seen')
     if (opened && wasUnread) {
       updateMessage(id, { flags: [...(opened.flags || []), '\\Seen'] })
       adjustUnseen(folder, -1)
     }
-    // Cached under the account the message is fetched for, not the one that is
-    // active when a slow answer arrives.
     const cacheAccount = cacheScope()
     loadMessageBody(id, {
       fetchMessage: (mid, f) => MailAPI.message(mid, f),
       context: () => getState(),
       update: updateMessage,
-      // Decrypted PGP plaintext must not outlive the unlocked key: it is never
-      // written to the offline cache.
       cachePut: (f, mid, message) => message?.pgp?.decrypted
         ? Promise.resolve()
         : putMessageCache({ folder: f, id: mid, message, full: true }, cacheAccount),
       cacheGet: (f, mid) => getMessageCache(f, mid, cacheAccount || undefined),
-      // Deleted on the server (another client): drop the row and say so.
       onGone: messageGone
     }).then(() => {
-      // Opening marked it \Seen on the server: the folder's unread count changed.
       if (wasUnread) loadFolders()
     })
   }
 
-  // Message actions name the message they act on (lib/messageActions.ts); the
-  // keyboard shortcuts act on the open message.
   function act(id: string, action: MessageAction) {
     actionEpoch++
     void runMessageAction(id, action, { notify: (t) => showToast(t), changed: () => { loadFolders() } }).then(() => {
       actionEpoch++
-      // Moved/deleted (and not rolled back): one message fewer in this folder.
       if (!getState().messages.some((m) => m.id === id)) listTotal = Math.max(0, listTotal - 1)
     })
   }
@@ -516,8 +440,6 @@
     const id = getState().selectedMessageId
     if (id) act(id, action)
   }
-  // All messages an action applies to: the multi-selection if any, otherwise
-  // the single open message.
   function selectedIdsForAction(): string[] {
     const s = getState()
     if (s.selectedIds.length > 0) return s.selectedIds
@@ -554,8 +476,6 @@
 
   function handleKeydown(e: KeyboardEvent) {
     const key = e.key.toLowerCase()
-    // Ctrl/Cmd+K: the command palette (even while typing). '?': the keyboard
-    // help (not while typing: there '?' is a character).
     const global = globalShortcut(e, isTyping(e))
     if (global === 'palette') {
       e.preventDefault()
@@ -576,10 +496,7 @@
       return
     }
 
-    // Compose handles its own Escape (it asks before discarding unsaved text).
     if (isTyping(e)) return
-    // Let browser/OS shortcuts (Ctrl+C copy, Ctrl+V paste, Ctrl+A, ...) pass
-    // through untouched — the single-letter shortcuts below are plain-key only.
     if (e.ctrlKey || e.metaKey) return
     if (moveFor) return
 
@@ -588,7 +505,6 @@
     if ((e.key === 'j' || e.key === 'k' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       if (msgs.length === 0) return
     }
-    // While the palette is focused, keep the list-navigation keys for it.
     if (showPalette) return
     const idx = msgs.findIndex(m => m.id === s.selectedMessageId)
 
@@ -617,7 +533,6 @@
         break
       case 'a':
         e.preventDefault()
-        // A held key would archive one message after the other.
         if (!isKeyRepeat(e)) actOnAllSelected('archive')
         break
       case 'd':
@@ -654,28 +569,16 @@
     }
   }
 
-  // Reactive: when the user switches the active account in Settings, reset
-  // to that account's INBOX and refetch. The tracker is a plain closure
-  // variable (not $state) so writes inside this block don't re-trigger it —
-  // the block only re-runs when $store.activeAccountId itself changes.
-  // Skips the initial mount (tracker seeded from the same initial null),
-  // so the onMount load below isn't double-fired.
   let prevAccountId = $store.activeAccountId
   let stopRememberingAccount: () => void = () => {}
-  // false until the account list arrived: avoids flashing the first-run
-  // screen while it loads.
   let accountsLoaded = $state(false)
-  // false while the start-up account list could not be fetched (offline).
   let accountsReachable = $state(true)
   $effect(() => {
     const current = $store.activeAccountId
-    // The start-up account load adopts an account; that is not a switch (the
-    // onMount load below fetches INBOX once).
     if (!accountsLoaded) { prevAccountId = current; return }
     if (current === prevAccountId) return
     prevAccountId = current
     if (current == null) {
-      // Last account removed: nothing of it may stay on screen.
       setFolders([])
       setMessages([])
       selectMessage(null)
@@ -690,24 +593,14 @@
 
   onMount(() => {
     bootstrapRefreshMode()
-    // No Compose window is open at start: nothing in the outbox can be held
-    // for editing any more (lib/offlineQueue.ts `held`).
     const released = releaseHeldMessages().catch(() => {})
     loadAccounts().then(async ({ accounts, reachable }) => {
       await released
-      // Seed the switch tracker first so the effect above does not load twice.
       prevAccountId = getState().activeAccountId
-      // Only now: the start-up fallback to the first account must not
-      // overwrite the remembered choice before it was restored.
       stopRememberingAccount = rememberActiveAccount()
       accountsReachable = reachable
       accountsLoaded = true
-      // Opened online with mail still queued from an offline session: send it
-      // now. The accounts are loaded, so a message queued without an account
-      // goes out under the active one.
       if (reachable && navigator.onLine) drainOutbox()
-      // Unreachable (offline PWA): load anyway, the list falls back to the
-      // offline cache; the accounts are asked again once back online.
       if (accounts.length || !reachable) {
         loadFolders()
         loadMessages('INBOX')
@@ -721,14 +614,6 @@
     return () => { stopRefresh(); stopRememberingAccount() }
   })
 
-  // Refresh controller: react only to the three values that change the
-  // controller's identity (mode, active account, app view). Reading
-  // $store.* registers the whole store as a dep, so guard against unrelated
-  // writes (selectMessage, setIsLoading, ...) re-running the effect and
-  // churning the SSE/timer teardown+recreate. startRefresh is idempotent
-  // per-mode (tears down any previous stream first), so no cleanup return
-  // is needed here — a returned cleanup would be invoked by Svelte on every
-  // unrelated re-run, killing the stream.
   let prevRefreshKey = ''
   $effect(() => {
     const mode = $store.refreshInterval
@@ -876,17 +761,9 @@
   }
 
   .split-handle {
-    /* No negative margin: it used to straddle the list/preview boundary
-       (`margin: 0 -3px`), which put its hit area right on top of the list's
-       own vertical scrollbar (both sit flush against the same edge) — a
-       click meant for the scrollbar thumb could resize the column instead
-       of scrolling. It now sits entirely in its own flex slot, after the
-       list, never overlapping the list's scrollable content. */
     width: 6px;
     min-width: 6px;
     cursor: col-resize;
-    /* Without this, touch/pen presses get a pointercancel as soon as the
-       browser decides to pan. */
     touch-action: none;
     background: var(--color-border);
     z-index: 10;
@@ -898,7 +775,6 @@
     opacity: 0.55;
   }
 
-  /* Below 768px the sidebar collapses to a fixed 56px icon rail. */
   @media (max-width: 768px) {
     .sidebar-handle { display: none; }
   }
@@ -922,10 +798,6 @@
     cursor: pointer;
   }
 
-  /* Phone widths: there is no room for list + preview side by side (the
-     list keeps its 280px minimum and the preview was squeezed to a sliver,
-     wrapping the body one letter per line). Show one pane at a time: the
-     list, or the open message with its back button. */
   @media (max-width: 640px) {
     .content > .split-handle { display: none; }
     .content :global(.message-list-container) { width: 100%; min-width: 0; }
@@ -943,8 +815,6 @@
     font-size: 12px;
     font-weight: 600;
     box-shadow: 0 4px 16px rgba(0,0,0,0.2);
-    /* Not toast-in: that keyframe carries the toast's translateX(-50%) and
-       made this corner badge jump sideways while it slid in. */
     animation: badge-in var(--motion-toast) var(--ease-out);
     z-index: 200;
     border: none;

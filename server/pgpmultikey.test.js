@@ -1,9 +1,3 @@
-// Several private keys per account (a user with an old and a new key, or a
-// GnuPG export of both): every key is kept, mail encrypted to any of them
-// decrypts with the matching one, a locked key is unlocked with its own
-// passphrase, the first key is the default for signing and can be changed,
-// one key can be removed, and mail for a key that is not set up says which
-// key it was encrypted to.
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -34,7 +28,6 @@ const put = (body) => api('/pgp', { method: 'PUT', body: JSON.stringify(body) })
 const status = async () => (await api('/pgp/status')).json()
 const fp = async (armored) => (await openpgp.readKey({ armoredKey: armored })).getFingerprint().toUpperCase()
 const encSubkeyId = async (armored) => (await (await openpgp.readKey({ armoredKey: armored })).getEncryptionKey()).getKeyID().toHex().toUpperCase()
-/** One armored block holding both keys, as `gpg --export-secret-keys --armor` makes it. */
 async function bothInOneBlock(a, b) {
   const [ka, kb] = await Promise.all([openpgp.readPrivateKey({ armoredKey: a }), openpgp.readPrivateKey({ armoredKey: b })])
   const bytes = new Uint8Array([...ka.write(), ...kb.write()])
@@ -80,7 +73,7 @@ test('a GnuPG export with two keys in one block keeps both; the first is the def
 
 test('mail to either key decrypts with the matching one; each is unlocked with its own passphrase', async () => {
   await put({ privateAsc: oldKey.privateKey })
-  await put({ privateAsc: newKey.privateKey }) // a second key is added, not swapped in
+  await put({ privateAsc: newKey.privateKey })
   assert.equal((await status()).keys.length, 2)
 
   const toNew = await inlineTo(newKey.publicKey, 'an den neuen Schlüssel')
@@ -120,7 +113,6 @@ test('saving: a wrong passphrase for every key stores nothing; the same key twic
   const bad = await put({ privateAsc: await bothInOneBlock(oldKey.privateKey, newKey.privateKey), passphrase: 'passt zu keinem' })
   assert.equal(bad.status, 400)
   assert.equal((await status()).hasPrivateKey, false)
-  // The passphrase of one of them is fine: both are stored, that one is unlocked.
   assert.equal((await put({ privateAsc: await bothInOneBlock(oldKey.privateKey, newKey.privateKey), passphrase: NEW_PASS })).status, 200)
   await put({ privateAsc: newKey.privateKey })
   const st = await status()

@@ -35,10 +35,6 @@
     if (all.length) all[(i + all.length) % all.length].focus()
   }
 
-  // While open the menu owns the keyboard (capture phase, before App's
-  // shortcuts): arrows/Home/End move, Escape and Tab close, Enter/Space act
-  // through the focused button. Nothing reaches the app behind it (a "d"
-  // would delete the message, Escape would deselect it).
   function handleKey(e: KeyboardEvent) {
     const all = menuItems()
     const at = all.indexOf(document.activeElement as HTMLButtonElement)
@@ -50,13 +46,12 @@
       case 'End': e.preventDefault(); focusItem(-1); break
       case 'Escape': e.preventDefault(); onClose?.(); break
       case 'Tab': e.preventDefault(); onClose?.(); break
-      case 'Enter': case ' ': break // the focused button's own click
+      case 'Enter': case ' ': break
       default: if (e.key.length === 1) e.preventDefault()
     }
   }
 
   $effect(() => {
-    // Back to where the user was (the row, the folder) when the menu goes.
     const opener = document.activeElement as HTMLElement | null
     focusItem(0)
     window.addEventListener('click', handleGlobalClick)
@@ -64,8 +59,6 @@
     return () => {
       window.removeEventListener('click', handleGlobalClick)
       window.removeEventListener('keydown', handleKey, true)
-      // Only if focus is still ours: an item that opened a dialog ("Move to…")
-      // gave the focus to that dialog, and it must keep it.
       const a = document.activeElement
       const ours = !a || a === document.body || !!menu?.contains(a)
       if (ours && opener && opener.isConnected && opener !== document.body) opener.focus()

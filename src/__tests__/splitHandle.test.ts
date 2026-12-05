@@ -1,11 +1,8 @@
-// @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from 'vitest'
 import { computeStartWidth, clampWidth, beginSplitDrag, isOnNativeScrollbar } from '../lib/splitHandle'
 
 describe('computeStartWidth', () => {
   it('is the handle-to-content offset with no bias (the handle no longer overlaps the list via negative margin)', () => {
-    // content starts at x=0, handle (a 6px-wide, non-overlapping flex item)
-    // sits right after a 320px-wide list column, so its left edge is at 320.
     expect(computeStartWidth(320, 0)).toBe(320)
   })
 
@@ -36,13 +33,6 @@ describe('clampWidth', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Drag lifecycle. Regression for "I click the scrollbar / handle, release,
-// and the column keeps following the pointer": the old inline onUp handler in
-// App.svelte threw (it assigned an undeclared `splitActive`) before it could
-// remove its window listeners, so the drag never ended. These tests pin down
-// that every way a press can end really does end the drag.
-// ---------------------------------------------------------------------------
 describe('beginSplitDrag', () => {
   type Opts = Parameters<typeof beginSplitDrag>[1]
   let handle: HTMLElement

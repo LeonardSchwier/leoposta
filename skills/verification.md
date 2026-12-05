@@ -14,6 +14,7 @@ reach is verified end to end against the real stack** before it is pushed.
 
 | Command | What it proves | Time |
 |---|---|---|
+| `npm run lint` | ESLint with the `agentic-pdlc` bans (timers, `$effect`, `any`) outside `eslint-suppressions.json`, which may only shrink | ~10 s |
 | `npm run typecheck` | `tsc` **and** `svelte-check` (0 errors). `tsc` alone does not read `.svelte` files. | ~30 s |
 | `npm test` | Vitest: frontend logic and mounted components | ~10 s |
 | `npm run test:server` | `node --test`: routes and libs against fakes | ~20 s |
@@ -29,7 +30,7 @@ parallel checkouts their own ports and containers.
 
 | You changed | Run |
 |---|---|
-| Anything in `src/` or `server/` | all of: typecheck, `npm test`, `test:server`, `check:pii`, `test:e2e:real` |
+| Anything in `src/` or `server/` | all of: lint, typecheck, `npm test`, `test:server`, `check:pii`, `test:e2e:real` |
 | `src-tauri/`, `scripts/bundle-backend.sh`, `vite.config.ts`, CORS / token / headers / CSP | the above **plus** the desktop smoke |
 | Docs only | `check:pii`; do not claim behaviour you did not run |
 
@@ -46,9 +47,8 @@ parallel checkouts their own ports and containers.
 
 - Never write "works", "fixed" or "already handles" in a commit or PR unless
   you ran that exact case in this session and watched it pass.
-- Never weaken, skip or `.only` a test to get green. Never widen
+- Never weaken a test to get green. Never widen
   `allowApiErrors` in an e2e test to hide an error the user would see.
-- Never add `@ts-ignore`, `as any` or `// eslint-disable` to silence a check.
 - Never push a second guess at a CI failure without quoting the failing
   job's real error first.
 

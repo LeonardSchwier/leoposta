@@ -24,9 +24,6 @@ describe('computeVirtualRange', () => {
     expect(r.startIndex).toBeGreaterThanOrEqual(0)
   })
 
-  // A scroll position left over from a longer list (a folder switch or a
-  // search that replaced it) is past the end of this one: the window used to be
-  // empty, a blank list under a tall spacer until the browser clamped the scroll.
   it('still renders the last rows when scrollTop is past the end of the list', () => {
     const r = computeVirtualRange({ totalItems: 10, viewportHeight: 400, scrollTop: 1000 })
     expect(r.endIndex).toBe(10)
@@ -60,7 +57,6 @@ describe('computeVirtualRange', () => {
 
   it('honors a caller-provided itemHeight instead of the default', () => {
     const r = computeVirtualRange({ totalItems: 100, viewportHeight: 400, scrollTop: 320, itemHeight: 80 })
-    // firstVisible=4, startIndex=0 (clamped by overscan), paddingTop=0
     expect(r.paddingTop).toBe(0)
     const r2 = computeVirtualRange({ totalItems: 100, viewportHeight: 400, scrollTop: 800, itemHeight: 80 })
     expect(r2.paddingTop).toBe(r2.startIndex * 80)

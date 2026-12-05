@@ -4,14 +4,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-// "Save Draft" must store the message on the IMAP server, in the account's
-// Drafts mailbox, so it shows in the Drafts folder (and in every other client).
-// The route is exercised through createApp() with a fake ImapFlow client seeded
-// into the account's pool. The fake follows ImapFlow 1.7.8: list() entries carry
-// `specialUse` (also derived from localized names), append(path, content, flags,
-// idate) resolves { destination, uid? } and throws when the server says NO, and
-// mailboxCreate resolves { path, created }. No real server is contacted.
-
 const TOKEN = 'drafts-token-0123456789abcdef'
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-drafts-'))
 process.env.LEOPOSTA_TOKEN = TOKEN
@@ -75,7 +67,6 @@ function makeFakeClient({ mailboxes = DEFAULT_MAILBOXES, appendError, appendResu
       return appendResult || { destination: p, uid: 42 }
     },
     async getMailboxLock(p) { calls.push(['lock', p]); return { path: p, release() { calls.push(['release']) } } },
-    // ImapFlow: fetchOne resolves false for an unknown UID; flags are a Set.
     async fetchOne(range, query, opts) {
       calls.push(['fetchOne', range, opts])
       return stored[range] ? { uid: Number(range), flags: new Set(stored[range]) } : false
@@ -178,7 +169,6 @@ test('a draft larger than the default 1 MB JSON limit (attachments) is accepted'
   const content = Buffer.alloc(1536 * 1024, 7).toString('base64')
   const res = await saveDraft({
     subject: 'big', body: 'see attachment',
-    // The shape Compose sends (src/lib/attachments.ts OutboundAttachment): base64, no encoding field.
     attachments: [{ filename: 'a.bin', content, contentType: 'application/octet-stream' }]
   })
   assert.equal(res.status, 200)
@@ -201,8 +191,6 @@ test('without an account the route answers 400 and touches no mailbox', async ()
     state.accounts = saved
   }
 })
-
-// ── reopening a draft: saving again replaces it, sending removes it ─────────
 
 test('saving a reopened draft appends the new one first, then removes the old UID from Drafts', async () => {
   const c = useClient()

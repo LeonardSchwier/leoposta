@@ -1,13 +1,3 @@
-// Seeds a fresh mailbox on the real-stack Dovecot with one message and
-// configures it as the only account of a running Leoposta backend.
-//
-//   node tests/desktop/seed-account.mjs <backend-url> <token> <subject> <body> [pdf]
-//
-// With "pdf" the message carries square.pdf (server/fixtures/pdf.js) and the
-// same PDF encrypted to a new key, square.pdf.gpg; the key is stored as the
-// account's PGP key, so the preview can decrypt it.
-//
-// Ports follow tests/stack/stack.sh (+10 * E2E_STACK_ID). Prints the address.
 import { ImapFlow } from 'imapflow'
 import MailComposer from 'nodemailer/lib/mail-composer/index.js'
 import { squarePdf } from '../../server/fixtures/pdf.js'

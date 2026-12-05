@@ -1,6 +1,3 @@
-// PGP decryption with unprotected and passphrase-protected keys (curve25519
-// and RSA 3072): inline and RFC 3156 PGP/MIME, signed+encrypted, encrypted
-// attachments; save/unlock never persists the passphrase.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -15,7 +12,6 @@ process.env.LEOPOSTA_DATA_DIR = DATA_DIR
 const { createApp } = await import('./index.js')
 const { processPgp: processFor, findPgpPayload, pgpLock } = await import('./lib/pgp.js')
 const { getAccount } = await import('./lib/state.js')
-// Keys belong to accounts: these tests use the one account they create.
 const processPgp = (input) => processFor(input, getAccount('me@example.test'))
 const { parseMessageSource } = await import('./lib/attachments.js')
 const { makeKey, inlineEncrypted, pgpMimeEncrypted } = await import('./fixtures/pgpMail.js')

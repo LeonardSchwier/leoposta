@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { indexedDB as fakeIndexedDB, IDBDatabase as FDBDatabase } from 'fake-indexeddb'
 import { setActiveAccountEmail } from '../api'
@@ -14,7 +13,6 @@ describe('offline outbox', () => {
     to: ['a@x.test'], subject: 's', body: 'b', createdAt: new Date().toISOString(), ...extra
   })
 
-  /** A fetch that records the account header and body of every send. */
   function recordSends(answer: () => { ok: boolean; status: number; json: () => Promise<unknown> } = () => ({ ok: true, status: 200, json: async () => ({ success: true }) })) {
     const sends: Array<{ account: string | undefined; subject: string }> = []
     globalThis.fetch = vi.fn(async (_u: any, init?: any) => {
@@ -33,7 +31,6 @@ describe('offline outbox', () => {
     expect(await flushQueue()).toEqual({ sent: 1, failed: 0 })
     expect(sends.map((x) => x.subject)).toEqual(['free'])
     expect((await getQueuedMessages()).map((m) => [m.subject, m.held])).toEqual([['held', true]])
-    // Compose did not survive (a reload): every hold is released at start.
     await releaseHeldMessages()
     expect(await flushQueue()).toEqual({ sent: 1, failed: 0 })
     expect(sends.map((x) => x.subject)).toEqual(['free', 'held'])
@@ -64,10 +61,6 @@ describe('offline outbox', () => {
     expect(await queueCount()).toBe(0)
   })
 
-  // A message queued offline belongs to the account it was written under. The
-  // outbox is flushed later, when the active account may be another one, and
-  // apiFetch scopes every request to the *active* account: without a recorded
-  // account the mail left from the wrong address.
   it('remembers the account a message was queued under', async () => {
     setActiveAccountEmail('erika@example.test')
     await addQueuedMessage(draft())
@@ -80,8 +73,6 @@ describe('offline outbox', () => {
     await addQueuedMessage(draft({ subject: 'from erika' }))
     setActiveAccountEmail('max@example.test')
     await addQueuedMessage(draft({ subject: 'from max' }))
-    // The user switches account while offline, then the network returns: the
-    // active account now matches neither queued message's own account order.
     setActiveAccountEmail('lena@example.test')
     const sends = recordSends()
     expect(await flushQueue()).toEqual({ sent: 2, failed: 0 })
@@ -101,7 +92,7 @@ describe('offline outbox', () => {
   })
 
   it('a message queued before accounts were recorded still goes out under the active account', async () => {
-    await addQueuedMessage(draft()) // no account known: single-account setup
+    await addQueuedMessage(draft())
     setActiveAccountEmail('max@example.test')
     const sends = recordSends()
     expect(await flushQueue()).toEqual({ sent: 1, failed: 0 })
@@ -114,14 +105,11 @@ describe('offline outbox', () => {
     setActiveAccountEmail('max@example.test')
     const sends = recordSends(() => ({ ok: false, status: 400, json: async () => ({ error: 'No account configured' }) }))
     expect(await flushQueue()).toEqual({ sent: 0, failed: 1 })
-    expect(sends.map((s) => s.account)).toEqual(['erika@example.test']) // never retried as max
+    expect(sends.map((s) => s.account)).toEqual(['erika@example.test'])
     expect(await queueCount()).toBe(1)
   })
 })
 
-// A message the server refuses stays queued. The user has to be able to see why
-// and to get rid of it; before, it was retried and reported as "failed" in a
-// 3 s toast on every reconnect and could never be removed.
 describe('a queued message that fails', () => {
   beforeEach(() => {
     ;(globalThis as any).indexedDB = new (fakeIndexedDB.constructor as any)()
@@ -184,7 +172,6 @@ describe('a queued message that fails', () => {
     fetchReturns(answer(200, { success: true }))
     const realTransaction = FDBDatabase.prototype.transaction
     let refused = false
-    // The first readwrite transaction after the send is the removal: refuse it.
     vi.spyOn(FDBDatabase.prototype, 'transaction').mockImplementation(function (this: any, store: any, mode?: any) {
       if (mode === 'readwrite' && !refused) {
         refused = true
@@ -202,8 +189,6 @@ describe('a queued message that fails', () => {
     expect(Number.isNaN(Date.parse(stuck!.sentAt!))).toBe(false)
   })
 
-  // The server has that mail. Sending it again at every start-up or reconnect
-  // would deliver it again and again; the flush only tries to clean up.
   it('is never sent a second time once the server accepted it, and is cleaned up on the next flush', async () => {
     await addQueuedMessage(draft())
     fetchReturns(answer(200, { success: true }))
@@ -270,8 +255,6 @@ describe('discarding a queued message', () => {
     expect(await queueCount()).toBe(0)
   })
 
-  // The flush reads the whole outbox first and then sends one message at a time,
-  // so a message discarded while an earlier one is in flight would still go out.
   it('is not sent by a flush that is already running', async () => {
     await addQueuedMessage(draft('first'))
     await addQueuedMessage(draft('second'))

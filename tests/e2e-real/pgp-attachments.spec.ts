@@ -1,13 +1,3 @@
-// Encrypted attachments against the real stack
-// (docs/design/pgp-encrypted-attachments.md): a mail that only wraps an
-// encrypted.asc opens decrypted; an encrypted .asc / .gpg file opens decrypted
-// in the preview with the account's key: unlock in the preview (wrong
-// passphrase first), the preview's Download saves the plaintext, the list's ⬇
-// still saves the original, and the mail on the IMAP server is unchanged; a
-// file for another key or an account without a key is explained; an
-// encrypted.asc next to a real text decrypts on click with its signature
-// status and its own attachments. PDFs are
-// drawn by PDF.js (the CSP allows no frames): the canvas must show the page.
 import { test, expect, TOKEN } from './fixtures'
 import { makeKey, encryptFile, withAttachments, encryptedAscWrapper } from '../../server/fixtures/pgpMail.js'
 import { squarePdf } from '../../server/fixtures/pdf.js'
@@ -47,7 +37,6 @@ const bytesOf = async (dl: Download) => fs.readFileSync((await dl.path())!)
 const openMail = (app: Page, subject: string) => app.getByText(subject).first().click({ position: { x: 2, y: 2 } })
 const modal = (app: Page) => app.locator('.preview-modal')
 
-/** The first PDF page canvas: drawn (dark middle of the square), with a white corner. */
 async function expectSquareDrawn(app: Page) {
   const canvas = modal(app).locator('canvas.pdf-page').first()
   await expect(canvas).toBeVisible()
@@ -98,7 +87,6 @@ test.describe('pgp encrypted attachments', () => {
       test.setTimeout(90_000)
       await resetPgp(request, baseURL!)
       const me = await makeKey({ email: user, passphrase: PASS })
-      // Stored locked: no passphrase given.
       expect((await request.put(`${baseURL}/api/pgp`, { headers: H, data: { privateAsc: me.privateKey } })).status()).toBe(200)
       const gpg = await encryptFile(PDF, me.publicKey, { filename: 'report.pdf' })
       const asc = await encryptFile(Buffer.from(NOTE), me.publicKey, { armor: true })
@@ -115,7 +103,6 @@ test.describe('pgp encrypted attachments', () => {
       const ascItem = app.locator('.attachment-item', { hasText: 'notes.txt.asc' })
       await expect(ascItem.locator('.att-main')).toHaveAttribute('title', 'Decrypt and preview notes.txt.asc')
 
-      // Locked: the preview asks; a wrong passphrase first.
       await ascItem.locator('.att-main').click()
       await expect(modal(app)).toContainText('Your private key is locked')
       await modal(app).getByPlaceholder('Key passphrase').fill('falsch')
@@ -131,7 +118,6 @@ test.describe('pgp encrypted attachments', () => {
       await app.keyboard.press('Escape')
       await expect(modal(app)).toHaveCount(0)
 
-      // Now unlocked: the binary .gpg PDF opens in the PDF frame.
       await app.locator('.attachment-item', { hasText: 'report.pdf.gpg' }).locator('.att-main').click()
       await expect(modal(app).locator('.preview-title')).toHaveText('report.pdf')
       await expectSquareDrawn(app)
@@ -140,12 +126,10 @@ test.describe('pgp encrypted attachments', () => {
       expect((await bytesOf(dlPdf)).equals(PDF)).toBe(true)
       await modal(app).getByRole('button', { name: 'Close preview' }).click()
 
-      // The list's ⬇ still saves the original, encrypted file.
       const [dlOrig] = await Promise.all([app.waitForEvent('download'), app.locator('.attachment-item', { hasText: 'report.pdf.gpg' }).locator('.att-download').click()])
       expect(dlOrig.suggestedFilename()).toBe('report.pdf.gpg')
       expect((await bytesOf(dlOrig)).equals(gpg)).toBe(true)
 
-      // Server side: the mail is unchanged, the attachments are still ciphertext.
       const parsed = await simpleParser(await sourceOf(mailbox, 'Encrypted files'))
       expect(parsed.attachments.map((a) => a.filename)).toEqual(['report.pdf.gpg', 'notes.txt.asc'])
       expect(parsed.attachments[0].content.equals(gpg)).toBe(true)
@@ -167,7 +151,6 @@ test.describe('pgp encrypted attachments', () => {
     }))
     await app.reload()
     await openMail(app, 'Forwarded secret')
-    // The sender's own text stays the message; the file is offered for decryption.
     await expect(app.locator('.message-content').getByText('die verschlüsselte Nachricht hängt an')).toBeVisible()
     await app.locator('.attachment-item', { hasText: 'encrypted.asc' }).locator('.att-main').click()
     await expect(modal(app).locator('.preview-title')).toHaveText('encrypted.txt')

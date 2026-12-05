@@ -47,7 +47,6 @@ test('refused attempts do not extend the lockout', () => {
 
 test('concurrent callers that all attempt before any result arrives are still capped', async () => {
   const limiter = createAttemptLimiter({ max: 5, windowMs: 60_000 })
-  // Mimics the route: attempt first, then await slow work, never reset.
   const results = await Promise.all(
     Array.from({ length: 20 }, async () => {
       const gate = limiter.attempt()

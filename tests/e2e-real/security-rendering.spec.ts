@@ -1,7 +1,3 @@
-// HTML mail is untrusted input. Each payload below tries to run script, leave
-// the message area, navigate the app, or phone home. None may succeed, the
-// app UI must stay intact, and the page guard (fixtures.ts) fails the test on
-// any console error, e.g. a CSP violation.
 import { test, expect } from './fixtures'
 import { appendRaw, openMessage, pwned, rawMessage } from './helpers-reading'
 
@@ -25,12 +21,6 @@ const PAYLOADS: Record<string, string> = {
 }
 
 test.describe('XSS payloads in HTML mail', () => {
-  // With the app's CSP (qa/security 8378ceb), Chromium reports the payload's
-  // inline handlers and <base> as CSP violations already while DOMPurify
-  // parses the mail into its inert document (that document inherits the
-  // page's policy; verified for DOMParser, createHTMLDocument and <template>).
-  // Those reports are the CSP refusing the payload, not app errors; the
-  // tests below still require that nothing ran and nothing reached the page.
   test.use({ allowApiErrors: [[/Executing inline event handler violates the following Content Security Policy/, /Setting the document's base URI to '[^']*' violates the following Content Security Policy directive: "base-uri 'none'"/], { scope: 'test' }] })
   for (const [name, html] of Object.entries(PAYLOADS)) {
     test(`does not execute: ${name}`, async ({ mailbox, app }) => {
@@ -40,7 +30,6 @@ test.describe('XSS payloads in HTML mail', () => {
       await mailbox.seed('INBOX', [{ subject, html: `<div>Payload ${name}</div>${html}<p>after payload</p>` }])
       const content = await openMessage(app, subject)
       await expect(content).toContainText(`Payload ${name}`)
-      // Try to trigger interaction-based payloads.
       await content.hover().catch(() => {})
       const hover = content.getByText('hover target')
       if (await hover.count()) { await hover.hover(); await hover.click() }
@@ -49,7 +38,6 @@ test.describe('XSS payloads in HTML mail', () => {
       await expect(app).toHaveTitle('Leoposta')
       expect(app.url()).not.toContain('evil.example.test')
       expect(external, 'no request to a remote host before "Load images"').toEqual([])
-      // Nothing dangerous survived into the DOM.
       const dangerous = await content.evaluate((el) => {
         const bad: string[] = []
         el.querySelectorAll('script,iframe,object,embed,form,input,meta,base,link,style,svg,math').forEach((n) => bad.push(n.tagName))
@@ -63,7 +51,6 @@ test.describe('XSS payloads in HTML mail', () => {
         return bad
       })
       expect(dangerous).toEqual([])
-      // The app chrome still works.
       await expect(app.locator('.sidebar')).toBeVisible()
       await expect(app.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
     })
@@ -96,7 +83,6 @@ test.describe('XSS payloads in HTML mail', () => {
     }])
     await openMessage(app, 'Overlay attack')
     await expect(app.locator('.sidebar')).toBeVisible()
-    // The sidebar and the Reply button are still the topmost elements at their position.
     for (const loc of [app.locator('.sidebar'), app.getByRole('button', { name: 'Reply', exact: true })]) {
       const top = await loc.evaluate((el) => {
         const r = el.getBoundingClientRect()

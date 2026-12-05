@@ -1,7 +1,3 @@
-// @vitest-environment jsdom
-// The drag preview for message rows: a small, crisp chip (vector envelope +
-// subject + count badge) instead of the browser's default snapshot of the
-// whole 76px row, which WebKitGTK scales up and blurs.
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { dragImageLabel, buildDragImage, attachMessageDragImage, dragImageScale, DRAG_IMAGE_CLASS } from '../lib/dragImage'
 
@@ -44,7 +40,6 @@ describe('buildDragImage', () => {
     const el = buildDragImage(document, { subject: 'Hello <b>there</b>', count: 2 })
     expect(el.classList.contains(DRAG_IMAGE_CLASS)).toBe(true)
     expect(el.querySelector('svg')).not.toBeNull()
-    // Text, never HTML: a subject is untrusted input.
     expect(el.querySelector('.lp-drag-image__title')?.textContent).toBe('Hello <b>there</b>')
     expect(el.querySelector('b')).toBeNull()
     expect(el.querySelector('.lp-drag-image__badge')?.textContent).toBe('2')
@@ -70,9 +65,6 @@ describe('dragImageScale', () => {
   const FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0'
   const ANDROID = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36'
 
-  // WebKitGTK (the desktop app) renders the drag image at the device pixel
-  // ratio but GTK shows that bitmap without its scale: at 2× it came out
-  // twice as large. Shrink the chip by 1/dpr there so it shows at its size.
   it('compensates WebKitGTK on HiDPI screens', () => {
     expect(dragImageScale(WEBKITGTK, 2)).toBe(0.5)
     expect(dragImageScale(WEBKITGTK, 1.5)).toBeCloseTo(1 / 1.5)
@@ -141,7 +133,6 @@ describe('attachMessageDragImage', () => {
     expect(document.querySelector('.' + DRAG_IMAGE_CLASS)).toBeNull()
     const throwing = { setDragImage: vi.fn(() => { throw new Error('nope') }) }
     const cleanup = attachMessageDragImage(throwing, document, { subject: 'A', count: 1 })
-    // Nothing left behind when the browser refused the image.
     expect(document.querySelector('.' + DRAG_IMAGE_CLASS)).toBeNull()
     expect(() => cleanup()).not.toThrow()
   })

@@ -7,8 +7,6 @@ import {
 
 beforeEach(() => resetSafeRegexForTests())
 
-// `(a+)+$` needs about 2^n steps on n 'a's followed by anything else. A distinct
-// suffix makes each text a different message.
 const evil = (suffix = '!') => 'a'.repeat(30) + suffix
 
 test('safeRegexTest: matches case-insensitively, like the old inline RegExp(value, "i")', () => {
@@ -32,7 +30,6 @@ test('safeRegexTest: a catastrophic pattern is cut off instead of blocking the e
   t.mock.method(console, 'warn', () => {})
   const started = Date.now()
   assert.equal(safeRegexTest('(a+)+$', evil()), false)
-  // About 10 to 65 s on the old inline RegExp, doubling with every extra character.
   assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`)
 })
 
@@ -44,8 +41,6 @@ test('safeRegexTest: a message that ran out of budget is skipped on repeat, othe
   for (let i = 0; i < 50; i += 1) assert.equal(safeRegexTest('(a+)+$', evil()), false)
   assert.ok(Date.now() - started < 200, `50 repeats took ${Date.now() - started} ms`)
   assert.equal(warn.mock.callCount(), 1)
-  // The same rule still works on ordinary mail: one crafted message must not
-  // switch it off for everyone.
   assert.equal(safeRegexTest('(a+)+$', 'aaa'), true)
   assert.equal(safeRegexTest('(a+)+$', 'aaa!'), false)
 })
@@ -68,14 +63,11 @@ test('safeRegexTest: many slow-but-not-fatal matches share one CPU budget per wi
   const warn = t.mock.method(console, 'warn', () => {})
   let now = 5_000_000
   resetSafeRegexForTests({ now: () => now })
-  // 40 different catastrophic messages: each would burn its whole 25 ms budget.
   const started = Date.now()
   for (let i = 0; i < 40; i += 1) assert.equal(safeRegexTest('(a+)+$', evil(String.fromCharCode(33 + i))), false)
   const took = Date.now() - started
-  // Unbounded this is 40 x 25 ms = 1000 ms; the 250 ms window cap stops it near a quarter.
   assert.ok(took < 700, `took ${took} ms`)
   assert.ok(warn.mock.calls.some((c) => /skipping the rest of that window/.test(String(c.arguments[0]))))
-  // The cap only lasts for its window: the next one starts fresh.
   now += WINDOW_MS
   assert.equal(safeRegexTest('invoice', 'an invoice'), true)
 })

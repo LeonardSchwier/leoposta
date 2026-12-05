@@ -1,9 +1,3 @@
-// @vitest-environment jsdom
-// The right-click menu is a real menu for keyboard and screen-reader users:
-// role="menu" with menuitems, focus moves into it, arrows/Home/End move
-// (skipping dividers, wrapping), Enter acts, Escape and Tab close it and give
-// focus back to where it was. While open it owns the keyboard: the app's
-// shortcuts (d = delete, Escape = deselect) do not fire behind it.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import ContextMenu from '../components/ContextMenu.svelte'
@@ -69,7 +63,7 @@ describe('ContextMenu keyboard', () => {
     const archive = vi.fn()
     const { c, onClose } = open({ Archive: archive })
     press('ArrowDown')
-    ;(document.activeElement as HTMLButtonElement).click() // what Enter does on a button
+    ;(document.activeElement as HTMLButtonElement).click()
     expect(archive).toHaveBeenCalledTimes(1)
     expect(onClose).toHaveBeenCalled()
     unmount(c)

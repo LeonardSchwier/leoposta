@@ -1,13 +1,3 @@
-// Pure helpers for the sidebar's custom-folder tree.
-//
-// The server returns a flat IMAP folder list ({ id: path, name, parentId,
-// delimiter }). Servers differ in their hierarchy delimiter ("/" on most,
-// "." on Courier/Dovecot-with-namespace, e.g. INBOX.Projects.2026), so the
-// tree is built from parentId when present and otherwise derived from the
-// path and delimiter. Folders whose parent is not part of the list (typically
-// children of INBOX, which is rendered as a special mailbox) become roots so
-// they never silently disappear.
-
 export interface FolderLike {
   id: string
   name: string
@@ -55,7 +45,6 @@ export function buildFolderTree<F extends FolderLike>(folders: F[]): FolderNode<
   return roots
 }
 
-/** Returns a new Set so `$state` reassignment triggers Svelte reactivity. */
 export function toggleExpanded(expanded: ReadonlySet<string>, id: string): Set<string> {
   const next = new Set(expanded)
   if (next.has(id)) next.delete(id)
@@ -63,19 +52,16 @@ export function toggleExpanded(expanded: ReadonlySet<string>, id: string): Set<s
   return next
 }
 
-/** True when `path` is `ancestor` itself or lies below it. */
 export function isSameOrBelow(path: string, ancestor: string, delimiter?: string | null): boolean {
   if (path === ancestor) return true
   return path.startsWith(ancestor + (delimiter || '/'))
 }
 
-/** `path` with its `from` prefix replaced by `to` (a folder rename moves its children too). */
 export function movedPath(path: string, from: string, to: string, delimiter?: string | null): string {
   if (path === from) return to
   return path.startsWith(from + (delimiter || '/')) ? to + path.slice(from.length) : path
 }
 
-/** Expansion state after renaming `from` to `to`: the folder and its children stay expanded. */
 export function renameExpanded(expanded: ReadonlySet<string>, from: string, to: string, delimiter?: string | null): Set<string> {
   return new Set([...expanded].map((p) => movedPath(p, from, to, delimiter)))
 }
@@ -110,6 +96,5 @@ export function saveExpanded(
   try {
     storage?.setItem(EXPANDED_STORAGE_KEY, JSON.stringify([...expanded]))
   } catch {
-    // Quota or private mode: expansion state is a nicety, not critical.
   }
 }

@@ -1,11 +1,7 @@
-// Builds OpenPGP test mail (used by server/pgp.test.js and the real-stack
-// e2e suite): inline-armored text/plain and RFC 3156 PGP/MIME messages,
-// optionally signed and with an encrypted attachment.
 import crypto from 'node:crypto'
 import * as openpgp from 'openpgp'
 import MailComposer from 'nodemailer/lib/mail-composer/index.js'
 
-/** Generate a key pair. type: 'ecc' (curve25519) | 'rsa' (3072). */
 export async function makeKey({ type = 'ecc', email = 'me@example.test', passphrase } = {}) {
   const opts = type === 'rsa'
     ? { type: 'rsa', rsaBits: 3072 }
@@ -28,20 +24,13 @@ async function build(mail) {
   return new MailComposer(mail).compile().build()
 }
 
-/** text/plain mail whose body is an armored PGP MESSAGE of `text`. */
 export async function inlineEncrypted({ from, to, subject, text, publicKey, signWith, signPassphrase }) {
   const armored = await encryptText(text, publicKey, { signWith, signPassphrase })
   return build({ from, to, subject, text: armored })
 }
 
-/**
- * RFC 3156 multipart/encrypted mail. The encrypted entity is a MIME part
- * (text/plain, plus `attachments` → multipart/mixed).
- */
 export async function pgpMimeEncrypted({ from, to, subject, text, attachments = [], publicKey, signWith, signPassphrase }) {
   const inner = (await build({ text, attachments })).toString('utf-8')
-  // MailComposer adds top-level headers (Message-ID, Date, MIME-Version…);
-  // keep only the entity headers RFC 3156 encrypts.
   const sep = inner.indexOf('\r\n\r\n')
   const headers = inner.slice(0, sep).split(/\r\n(?![ \t])/).filter(h => /^content-/i.test(h)).join('\r\n')
   const entity = headers + '\r\n\r\n' + inner.slice(sep + 4)
@@ -73,8 +62,6 @@ export async function pgpMimeEncrypted({ from, to, subject, text, attachments = 
   ].join('\r\n'), 'utf-8')
 }
 
-/** An encrypted file as `gpg -e` (binary) or `gpg -e --armor` (armored) makes
- * it: `bytes` in a literal packet named `filename`. Returns a Buffer. */
 export async function encryptFile(bytes, publicKey, { armor = false, filename = '', signWith } = {}) {
   const encryptionKeys = await openpgp.readKey({ armoredKey: publicKey })
   const message = await openpgp.createMessage({ binary: new Uint8Array(bytes), filename })
@@ -83,18 +70,10 @@ export async function encryptFile(bytes, publicKey, { armor = false, filename = 
   return Buffer.from(out)
 }
 
-/** A plain multipart/mixed mail with ordinary attachments
- * ({ filename, content, contentType }). */
 export async function withAttachments({ from, to, subject, text, attachments = [] }) {
   return build({ from, to, subject, text, attachments })
 }
 
-/**
- * A PGP/MIME entity sent as an ordinary `encrypted.asc` attachment of a
- * multipart/mixed mail, without the application/pgp-encrypted control part
- * (what a gateway that rewrites multipart/encrypted leaves). `outerText` is
- * the visible text part next to it.
- */
 export async function encryptedAscWrapper({ from, to, subject, text, attachments = [], publicKey, outerText = '', signWith }) {
   const inner = (await build({ text, attachments })).toString('utf-8')
   const sep = inner.indexOf('\r\n\r\n')

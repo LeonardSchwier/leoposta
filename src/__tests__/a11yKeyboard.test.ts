@@ -1,16 +1,11 @@
-// @vitest-environment jsdom
-// Keyboard reachability of controls that used to be mouse-only (the
-// svelte-check a11y warnings pointed at them).
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import Sidebar from '../components/Sidebar.svelte'
 import MessageList from '../components/MessageList.svelte'
 import { setMessages, selectMessage, getState } from '../store'
 
-// jsdom has no ResizeObserver (MessageList measures its viewport with one).
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
 
-// ...and no layout: give the virtual list a viewport so it renders rows.
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 800 })
 
 let target: HTMLDivElement
@@ -64,7 +59,6 @@ describe('MessageList rows', () => {
     flushSync()
     expect(opened).toEqual(['b'])
     expect(getState().selectedMessageId).toBe('b')
-    // The selected row is now the one Tab lands on.
     expect(rows().map((r) => r.tabIndex)).toEqual([-1, 0, -1])
 
     const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })

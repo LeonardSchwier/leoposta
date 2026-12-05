@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
 import { prefixSubject, replyRecipients, quoteOriginal, threadHeaders, formatAddress, htmlToText, type Original } from '../lib/reply'
 

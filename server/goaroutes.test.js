@@ -130,7 +130,6 @@ test('POST /api/goa/import: 503 when GOA is not reachable', async () => {
   assert.equal(res.status, 503)
 })
 
-// ── WebDAV import, the owner's case ─────────────────────────────────────────
 import http from 'node:http'
 
 function webdavObjects(identity, davPort) {
@@ -152,8 +151,6 @@ function webdavObjects(identity, davPort) {
   }
 }
 
-// A DAV server root that only answers discovery + a calendar listing, and
-// records the Authorization it saw.
 async function fakeDavRoot() {
   const seen = []
   const s = http.createServer((req, res) => {

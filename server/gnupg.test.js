@@ -1,8 +1,3 @@
-// GnuPG keys of this computer (lib/gnupg.js): with the owner's consent,
-// mail encrypted to a key that only GnuPG holds is decrypted by gpg itself;
-// the private key never leaves GnuPG. Without a decision the app is told to
-// ask once; after "no" nothing is asked or run. Runs against a throwaway
-// GNUPGHOME with generated test keys, never the developer's keyring.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

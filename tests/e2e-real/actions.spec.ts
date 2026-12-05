@@ -1,10 +1,6 @@
 import { test, expect, mbox, TOKEN } from './fixtures'
 import { badge, contextAction, flagsOf, openMailbox, openRow, row, subjects, toast } from './helpers-actions'
 
-// Message actions through every UI entry point (list row star, context menu,
-// reading-pane toolbar, keyboard), asserted on the real IMAP server and in the
-// UI. Both layouts: "/" and "INBOX." + "." (special-use paths differ).
-
 const SEEN = '\\Seen'
 const FLAGGED = '\\Flagged'
 
@@ -17,7 +13,6 @@ test.describe('flags', () => {
     await expect(row(app, 'Star me').getByRole('button', { name: 'Unstar' })).toBeVisible()
     await expect.poll(() => flagsOf(mailbox, 'INBOX', 'Star me')).toContain(FLAGGED)
     expect(await flagsOf(mailbox, 'INBOX', 'Open me')).not.toContain(FLAGGED)
-    // And off again.
     await row(app, 'Star me').getByRole('button', { name: 'Unstar' }).click()
     await expect.poll(() => flagsOf(mailbox, 'INBOX', 'Star me')).not.toContain(FLAGGED)
     await expect(row(app, 'Star me').getByRole('button', { name: 'Star' })).toBeVisible()
@@ -63,7 +58,7 @@ test.describe('flags', () => {
     await mailbox.seed('INBOX', [{ subject: 'Keys' }])
     await app.reload()
     await openRow(app, 'Keys')
-    await app.locator('.message-view .message-subject').click() // focus off any input
+    await app.locator('.message-view .message-subject').click()
     await app.keyboard.press('s')
     await expect.poll(() => flagsOf(mailbox, 'INBOX', 'Keys')).toContain(FLAGGED)
     await expect(app.locator('.message-view').getByRole('button', { name: 'Unstar' })).toBeVisible()
@@ -88,15 +83,12 @@ test.describe('moves', () => {
     await openRow(app, 'Archive me')
     await app.locator('.message-view').getByRole('button', { name: 'Archive' }).click()
     await expect(row(app, 'Archive me')).toHaveCount(0)
-    // Archive walks the list: the message that takes its place opens.
     await expect(app.locator('.message-view .message-subject')).toHaveText('Stay')
     await expect(toast(app)).toContainText('Archived')
     await mailbox.waitFor('Archive', (m) => m.some((x) => x.subject === 'Archive me'))
     expect(await subjects(mailbox, 'INBOX')).toEqual(['Stay'])
-    // The archived message is in the app's Archive view.
     await openMailbox(app, 'Archive')
     await expect(row(app, 'Archive me')).toBeVisible()
-    // There is no Archive action inside Archive.
     await openRow(app, 'Archive me')
     await expect(app.locator('.message-view').getByRole('button', { name: 'Archive' })).toHaveCount(0)
   })
@@ -122,7 +114,6 @@ test.describe('moves', () => {
     await contextAction(app, 'Row delete', 'Delete')
     await mailbox.waitFor('Trash', (m) => m.some((x) => x.subject === 'Row delete'))
     expect(await subjects(mailbox, 'INBOX')).toEqual(['Opened'])
-    // The open message is still open.
     await expect(app.locator('.message-view .message-subject')).toHaveText('Opened')
   })
 
@@ -133,7 +124,6 @@ test.describe('moves', () => {
     await app.locator('.message-view').getByRole('button', { name: 'Delete' }).click()
     await expect(toast(app)).toContainText('Moved to Trash')
     await mailbox.waitFor('Trash', (m) => m.some((x) => x.subject === 'Doomed'))
-    // Acting on the last message leaves the empty state.
     await expect(app.locator('.empty-state')).toContainText('No messages')
 
     await openMailbox(app, 'Trash')
@@ -167,7 +157,7 @@ test.describe('moves', () => {
     await contextAction(app, 'Via menu', 'Move to…')
     const picker = app.getByRole('dialog', { name: 'Move to folder' })
     await expect(picker).toBeVisible()
-    await expect(picker.getByRole('button', { name: 'Inbox', exact: true })).toHaveCount(0) // already there
+    await expect(picker.getByRole('button', { name: 'Inbox', exact: true })).toHaveCount(0)
     await picker.getByRole('button', { name: '2026', exact: true }).click()
     await expect(picker).toHaveCount(0)
     await expect(toast(app)).toContainText('Moved to 2026')
@@ -186,7 +176,6 @@ test.describe('moves', () => {
     await mailbox.waitFor('Projects', (m) => m.some((x) => x.subject === 'Via key'))
 
     expect(await subjects(mailbox, 'INBOX')).toEqual([])
-    // Escape closes the picker without moving anything.
     await mailbox.seed('INBOX', [{ subject: 'Not moved' }])
     await openMailbox(app, 'Inbox')
     await contextAction(app, 'Not moved', 'Move to…')
@@ -216,14 +205,12 @@ test.describe('moves', () => {
     const shown = app.locator('.message-view .message-subject')
     const trash = (n: number) => mailbox.waitFor('Trash', (m) => m.length >= n)
 
-    // A double click on the toolbar button: the second click would hit the next message.
     await app.locator('.message-view').getByRole('button', { name: 'Delete' }).dblclick()
     await trash(1)
     await expect(row(app, 'Click storm')).toHaveCount(0)
     const second = (await shown.textContent())!.trim()
     expect(['Walk one', 'Walk two', 'Bystander']).toContain(second)
 
-    // A held key: the auto-repeated keydowns do nothing.
     await app.keyboard.down('d')
     await app.keyboard.down('d')
     await app.keyboard.down('d')
@@ -232,18 +219,14 @@ test.describe('moves', () => {
     await expect(row(app, second)).toHaveCount(0)
     const third = (await shown.textContent())!.trim()
 
-    // A deliberate second press walks on.
     await app.keyboard.press('d')
     await trash(3)
     await expect(row(app, third)).toHaveCount(0)
-    await app.waitForTimeout(500)
-    const trashed = await subjects(mailbox, 'Trash')
-    expect(trashed).toEqual(['Click storm', second, third].sort())
+    await expect.poll(() => subjects(mailbox, 'Trash')).toEqual(['Click storm', second, third].sort())
     const [left] = await subjects(mailbox, 'INBOX')
     expect(await subjects(mailbox, 'INBOX')).toHaveLength(1)
     await expect(shown).toHaveText(left)
 
-    // The row star, hammered: ends in a consistent state on screen and server.
     for (let i = 0; i < 5; i++) await row(app, left).locator('.star-btn').click()
     await app.waitForTimeout(800)
     const starred = (await flagsOf(mailbox, 'INBOX', left)).includes(FLAGGED)
@@ -252,23 +235,16 @@ test.describe('moves', () => {
 })
 
 test.describe('message deleted by another client', () => {
-  // Deliberately provoked: the API answers 404 for the expunged messages, and
-  // the browser logs every 4xx response as a console error.
   test.use({ allowApiErrors: [[/-> 404 \{"error":"message_not_found"\}/, /status of 404 \(Not Found\)/], { scope: 'test' }] })
 
   test('acting on it drops it with a notice; opening it does too', async ({ mailbox, app }) => {
-    // No refresh, so the list still shows the stale rows (as in reading.spec).
-    // With IDLE on, the push for the expunge raced the test: the refresh it
-    // triggers removed "Ghost two" before the click about 1 run in 4.
     await app.evaluate(() => localStorage.setItem('leoposta:refreshInterval', 'off'))
     await mailbox.seed('INBOX', [{ subject: 'Ghost one' }, { subject: 'Ghost two' }, { subject: 'Alive' }])
     await app.reload()
     await expect(row(app, 'Ghost two')).toBeVisible()
-    // Another client expunges both.
     await mailbox.with(async (c) => {
       const lock = await c.getMailboxLock('INBOX')
       try {
-        // Collect first: issuing a command inside a fetch iterator deadlocks ImapFlow.
         const ghosts: number[] = []
         for await (const m of c.fetch('1:*', { uid: true, envelope: true })) {
           if (m.envelope?.subject?.startsWith('Ghost')) ghosts.push(m.uid)
@@ -285,7 +261,6 @@ test.describe('message deleted by another client', () => {
     await row(app, 'Ghost two').locator('.message-subject').click()
     await expect(row(app, 'Ghost two')).toHaveCount(0)
     await expect(app.locator('.message-view')).toHaveCount(0)
-    // The app still works: the pooled connection was not dropped.
     await openRow(app, 'Alive')
     await contextAction(app, 'Alive', 'Star')
     await expect.poll(() => flagsOf(mailbox, 'INBOX', 'Alive')).toContain(FLAGGED)
@@ -293,7 +268,6 @@ test.describe('message deleted by another client', () => {
 })
 
 test.describe('rules', () => {
-  // Rules are server-wide state: every test starts from none.
   test.beforeEach(async ({ request, baseURL }) => {
     const res = await request.put(`${baseURL}/api/rules`, { headers: { 'x-leoposta-token': TOKEN }, data: { rules: [] } })
     expect(res.status()).toBe(200)
@@ -317,7 +291,6 @@ test.describe('rules', () => {
     await app.getByRole('button', { name: 'Save rules' }).click()
     await expect(app.getByText('Saved 1 rule')).toBeVisible()
 
-    // Persists across a reload.
     await app.reload()
     await app.locator('.settings-btn').click()
     await app.getByRole('button', { name: 'Rules', exact: true }).click()
@@ -326,17 +299,15 @@ test.describe('rules', () => {
     await app.getByRole('button', { name: 'Close settings' }).click()
     await app.reload()
 
-    // New mail arrives.
     await mailbox.seed('INBOX', [
       { subject: 'Invoice 42', from: 'Acme <billing@acme.test>' },
       { subject: 'Hello friend', from: 'Friend <friend@example.test>' }
     ])
-    await openMailbox(app, 'Inbox') // a fetch; IDLE would trigger the same
+    await openMailbox(app, 'Inbox')
     await mailbox.waitFor('Receipts', (m) => m.some((x) => x.subject === 'Invoice 42'))
     expect(await subjects(mailbox, 'INBOX')).toEqual(['Hello friend', 'Old acme mail'])
     await expect(row(app, 'Hello friend')).toBeVisible()
     await expect(row(app, 'Invoice 42')).toHaveCount(0)
-    // A message the user keeps in the Inbox is not moved again later.
     await openMailbox(app, 'Inbox')
     expect(await subjects(mailbox, 'INBOX')).toContain('Old acme mail')
   })

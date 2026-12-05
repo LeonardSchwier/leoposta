@@ -15,8 +15,6 @@ after(() => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: t
 const names = (dir) => fs.readdirSync(dir).sort()
 const isArrayOfObjects = (v) => Array.isArray(v) && v.every((x) => x && typeof x === 'object' && !Array.isArray(x))
 
-// ── writeFileAtomic ──────────────────────────────────────────────────────────
-
 test('writeFileAtomic: creates the file with the requested mode and leaves no temp file', () => {
   const dir = tmpDir()
   const file = path.join(dir, 'a.json')
@@ -47,7 +45,6 @@ test('writeFileAtomic: a write that fails half way leaves the old file whole and
   const dir = tmpDir()
   const file = path.join(dir, 'a.json')
   fs.writeFileSync(file, '{"old":true}')
-  // The real fs, except that the data write dies after a few bytes, like a full disk.
   const failing = {
     ...fs,
     writeSync(fd, data, ...rest) {
@@ -115,9 +112,6 @@ test('writeFileAtomic: the temp file is named after the process, so two writers 
   assert.ok(temps[0].includes(String(process.pid)), temps[0])
 })
 
-// Where a temp file cannot be renamed into place the old way of writing still works, and a save
-// that worked before must not start to fail (a single file bind-mounted into a container, a
-// read-only directory around a writable file).
 for (const code of ['EBUSY', 'EXDEV', 'EACCES', 'EPERM', 'EROFS']) {
   test(`writeFileAtomic: ${code} on the rename falls back to writing the file in place`, () => {
     const dir = tmpDir()
@@ -194,7 +188,7 @@ test('writeFileAtomic: a link that points nowhere is followed and its target cre
   const real = path.join(dir, 'dotfiles', 'accounts.json')
   fs.mkdirSync(path.dirname(real))
   const link = path.join(dir, 'accounts.json')
-  fs.symlinkSync(path.join('dotfiles', 'accounts.json'), link) // relative, and the target is missing
+  fs.symlinkSync(path.join('dotfiles', 'accounts.json'), link)
   writeFileAtomic(link, '[1]', { mode: 0o600 })
   assert.ok(fs.lstatSync(link).isSymbolicLink())
   assert.equal(fs.readFileSync(real, 'utf8'), '[1]')
@@ -214,8 +208,6 @@ test('resolveLink: follows a chain, stops at a plain file and gives up on a loop
   assert.equal(resolveLink(path.join(dir, 'a')), path.join(dir, 'a'))
 })
 
-// ── removeStaleTempFiles ─────────────────────────────────────────────────────
-
 test('removeStaleTempFiles: removes the temp file of a dead process, keeps a live one and everything else', () => {
   const dir = tmpDir()
   const write = (n) => fs.writeFileSync(path.join(dir, n), 'x')
@@ -234,8 +226,6 @@ test('removeStaleTempFiles: this very process counts as alive', () => {
   fs.writeFileSync(path.join(dir, `accounts.json.${process.pid}.tmp`), 'x')
   assert.equal(removeStaleTempFiles(dir, ['accounts.json']), 0)
 })
-
-// ── readJsonFile ─────────────────────────────────────────────────────────────
 
 test('readJsonFile: no file gives the fallback and creates nothing', () => {
   const dir = tmpDir()
@@ -319,9 +309,6 @@ test('readJsonFile: two damaged files in the same second get two names, none ove
 })
 
 test('readJsonFile: an error other than "not there" or "not JSON" is thrown, and the file stays', () => {
-  // A directory where the file should be: readFileSync fails with EISDIR. Moving it aside would
-  // hide a real problem (and, for a file that is only unreadable right now, replace its data with
-  // the fallback at the next save).
   const dir = tmpDir()
   const file = path.join(dir, 'accounts.json')
   fs.mkdirSync(file)

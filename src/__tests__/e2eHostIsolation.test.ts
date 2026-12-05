@@ -1,6 +1,3 @@
-// Every e2e server must run with LEOPOSTA_GOA=off. Otherwise it asks the
-// host's session D-Bus and Settings lists the developer's own GNOME Online
-// Accounts: the result of the run depends on the machine.
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'

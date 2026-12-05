@@ -3,9 +3,6 @@
   import type { Folder } from '../store'
   import { moveTargets } from '../lib/moveTargets'
 
-  // "Move to…" folder chooser. Lists every mailbox that can hold mail (not
-  // \Noselect parents) except the one the message is in, nested folders with
-  // their full path. onPick(path) receives the real IMAP path.
   let { folders, current, onPick, onClose }: {
     folders: Folder[]
     current: string
@@ -36,7 +33,6 @@
   onMount(() => { input?.focus() })
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events -->
 <div class="picker-back lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose() }}>
   <div class="picker lp-dialog" role="dialog" aria-modal="true" aria-label="Move to folder" tabindex="-1" onkeydown={onKey}>
     <h3>Move to folder</h3>
