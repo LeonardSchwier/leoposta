@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { resolveAccount, state, invalidateAccountDavCache } from '../lib/state.js'
 import {
-  davRequest, resolveDavBase, extractResponseSet, extractDataBlocks, isCalendarResource, joinDavPath, toDavTime,
+  davRequest, resolveDavBase, extractResponseSet, extractDataBlocks, isCalendarResource, joinDavPath, calDavTimeRange,
   isDavConfigured, davErrorResponse, sameHref, DavNotConfiguredError
 } from '../lib/dav.js'
 import { expandForRange, boundToMs, splitIcsByUid, parseEvents } from '../lib/ics.js'
@@ -74,11 +74,7 @@ router.get('/calendar/events', async (req, res) => {
     const cached = state.davCache.get(cacheKey)
     if (cached) return res.json(cached)
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath
-    const startDav = toDavTime(req.query.start)
-    const endDav = toDavTime(req.query.end, true)
-    const timeRange = (startDav || endDav)
-      ? `<c:time-range${startDav ? ` start="${startDav}"` : ''}${endDav ? ` end="${endDav}"` : ''}/>`
-      : ''
+    const timeRange = calDavTimeRange(req.query.start, req.query.end)
     const report = `<?xml version="1.0" encoding="utf-8"?>
 <c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
   <d:prop>

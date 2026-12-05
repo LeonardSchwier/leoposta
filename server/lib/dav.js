@@ -225,6 +225,13 @@ export function toDavTime(s, endOfDay = false) {
   return ''
 }
 
+export function calDavTimeRange(start, end) {
+  const startDav = toDavTime(start)
+  const endDav = toDavTime(end, true)
+  if (!startDav && !endDav) return ''
+  return `<c:time-range${startDav ? ` start="${startDav}"` : ''}${endDav ? ` end="${endDav}"` : ''}/>`
+}
+
 export async function multigetWithRetry(urlPath, allHrefs, fetchBatch, acct, { maxBatch = 500, minBatch = 50, concurrency = 1 } = {}) {
   if (allHrefs.length > maxBatch) {
     const chunks = []
