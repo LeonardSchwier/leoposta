@@ -16,8 +16,6 @@ const msg = {
   labels: []
 }
 
-// --- matchRule ---
-
 test('matchRule: contains from', () => {
   const rule = { conditions: [{ field: 'from', operator: 'contains', value: 'alice' }] }
   assert.equal(matchRule(msg, rule), true)
@@ -80,11 +78,6 @@ test('matchRule: multiple conditions (AND)', () => {
   assert.equal(matchRule(msg, bad), false)
 })
 
-// --- runRulesOnNewMail: rules act on the server, on new Inbox mail ---
-
-/** A fake ImapFlow client with INBOX selected. Follows ImapFlow 1.7.8: fetch by
- * UID range "n:*" also yields the last message when none is newer, and the
- * flag calls resolve false when the server refuses. */
 function inbox(messages, { uidValidity = 7n, capabilities = ['MOVE'], refuseMove = false } = {}) {
   const calls = []
   const all = messages.map((m) => ({

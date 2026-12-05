@@ -24,7 +24,6 @@ import { processPgp } from './lib/pgp.js'
 
 const app = express()
 
-// First: a foreign Host is a DNS-rebinding page (see lib/hostcheck.js).
 app.use(requireAllowedHost({ allowedOrigins: ALLOWED_ORIGINS, allowedHostsEnv: process.env.ALLOWED_HOSTS }))
 
 app.use(cors({
@@ -37,21 +36,18 @@ app.use(cors({
 app.get('/api/health', (req, res) => res.json({ ok: true }))
 app.use('/api', requireToken(API_TOKEN))
 
-// Behind the token: it lists the configured mailbox addresses. Only /api/health is open.
 app.get('/api/status', (req, res) => {
   const accounts = state.accounts || []
   res.json({
     connected: accounts.length > 0,
     account: accounts.length > 0 ? accounts[0].email : null,
     accounts: accounts.map(a => a.email),
-    // State files that were damaged and set aside at start (lib/state.js).
     damagedFiles,
     version: '0.1.0'
   })
 })
 
 const defaultJson = express.json({ limit: '1mb' })
-// /api/send and /api/drafts carry attachments (25 MB is ~33.4 MB as base64): they get their own parser inline.
 const OWN_JSON_PARSER = new Set(['/api/send', '/api/drafts'])
 app.use((req, res, next) => (OWN_JSON_PARSER.has(req.path) ? next() : defaultJson(req, res, next)))
 
@@ -65,9 +61,6 @@ app.use('/api', sendRoutes)
 app.use('/api', idleRoutes)
 app.use('/api', goaRoutes)
 
-// Serve the pre-built PWA (dist/) when present — single-port deploy.
-// LEOPOSTA_DIST_DIR lets the real-stack e2e suite serve the desktop build
-// (dist-desktop/) through the exact same single-port path production uses.
 const DIST_DIR = process.env.LEOPOSTA_DIST_DIR
   ? path.resolve(process.env.LEOPOSTA_DIST_DIR)
   : path.resolve(new URL('..', import.meta.url).pathname, 'dist')
@@ -78,8 +71,6 @@ if (fs.existsSync(DIST_DIR)) {
   console.log(`Serving PWA from ${DIST_DIR}`)
 }
 
-// Every error becomes JSON: 413 for an oversized body, 400 for malformed JSON,
-// 403 for a rejected origin, a generic 500 otherwise (never a stack trace).
 app.use(apiErrorHandler)
 
 export { processPgp }

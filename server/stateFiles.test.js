@@ -1,5 +1,3 @@
-// What the server does with damaged or half-written state files: it must start (the damaged file is
-// set aside, never deleted), and a failed save must leave the previous file whole.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -21,7 +19,6 @@ function dataDir(files = {}) {
   return dir
 }
 
-/** Import state.js in a fresh process, as the server does on start. */
 function boot(dir) {
   const code = `
     const m = await import(${JSON.stringify(STATE_URL)})
@@ -64,7 +61,6 @@ for (const [file, key] of [
   })
 
   test(`${file}: valid JSON of the wrong shape is set aside`, () => {
-    // rules.json only has to be a list: the engine skips an entry that is not a rule.
     for (const text of file === 'rules.json' ? ['null', '{"a":1}', '42'] : ['null', '{"a":1}', '[null]', '[[]]']) {
       const dir = dataDir({ [file]: text })
       const run = boot(dir)
@@ -151,18 +147,15 @@ test('rule-cursors.json that is valid JSON but not an object is ignored, so the 
 })
 
 test('a temp file that a killed process left behind is removed at start, one of a live process is not', () => {
-  // The pid of a process that has exited.
   const dead = spawnSync(process.execPath, ['-e', '0']).pid
   const dir = dataDir({
     [`accounts.json.${dead}.tmp`]: `[{"imapPass": "${SECRET}"}]`,
-    [`scheduled.json.${process.pid}.tmp`]: '[]' // this test process is alive
+    [`scheduled.json.${process.pid}.tmp`]: '[]'
   })
   const run = boot(dir)
   assert.equal(run.status, 0, run.stderr.slice(0, 300))
   assert.deepEqual(fs.readdirSync(dir), [`scheduled.json.${process.pid}.tmp`])
 })
-
-// ── saves ────────────────────────────────────────────────────────────────────
 
 const DIR = dataDir()
 process.env.LEOPOSTA_DATA_DIR = DIR
@@ -205,8 +198,6 @@ for (const [file, save, change, oldText] of SAVERS) {
   })
 }
 
-// The desktop app shows no server log: what was set aside is kept for
-// GET /api/status, which the app turns into a notice.
 test('the files set aside at start are listed for the app (name and where they went), without their content', () => {
   const dir = dataDir({ 'accounts.json': `[{"imapPass":"${SECRET}"`, 'rules.json': '{oops' })
   const code = `
@@ -225,7 +216,6 @@ test('the files set aside at start are listed for the app (name and where they w
     assert.ok(Date.parse(d.at) > 0)
   }
   assert.ok(!run.stdout.includes(SECRET))
-  // A clean start lists nothing.
   const clean = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
     env: { ...process.env, LEOPOSTA_DATA_DIR: dataDir(), LEOPOSTA_TOKEN: 'test-token' }, encoding: 'utf8', timeout: 30000
   })

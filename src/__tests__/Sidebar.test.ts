@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import Sidebar from '../components/Sidebar.svelte'
@@ -199,7 +198,6 @@ describe('Sidebar drop-target highlight', () => {
     projectsRow().dispatchEvent(dragEvent('dragover'))
     flushSync()
     expect(projectsRow().classList.contains('drop-target')).toBe(true)
-    // No dragleave on the folder: the drag simply ends (Escape).
     window.dispatchEvent(dragEvent('dragend'))
     flushSync()
     expect(target.querySelector('.drop-target')).toBeNull()

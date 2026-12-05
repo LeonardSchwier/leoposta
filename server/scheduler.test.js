@@ -4,7 +4,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-// Isolate state before the server modules read their env at load.
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-sched-'))
 process.env.LEOPOSTA_TOKEN = 'sched-test-token-0123456789abcdef'
 process.env.LEOPOSTA_DATA_DIR = DATA_DIR
@@ -30,7 +29,7 @@ test('a send that outlives the 30 s tick is not sent a second time', async () =>
 
   processScheduledMessages(slowSend)
   await tick()
-  processScheduledMessages(slowSend) // next scheduler tick, first send still in flight
+  processScheduledMessages(slowSend)
   await tick()
   assert.deepEqual(calls, ['slow'], 'the in-flight message must not be dispatched again')
   assert.equal(msg.status, 'pending', 'on disk it stays pending until the send resolves')
@@ -89,9 +88,6 @@ test('only due pending messages are dispatched', async () => {
   assert.deepEqual(calls, ['due'])
 })
 
-// ── Retry of transient failures, and persistence kept out of the outcome ────────────
-// Design: docs/design/review-2026-11-20-scheduled-retry.md
-
 const MIN = 60_000
 const transientError = () => Object.assign(new Error('getaddrinfo EAI_AGAIN smtp.example.test'), { code: 'EDNS' })
 const permanentError = () => Object.assign(new Error('550 5.1.1 no such user'), { responseCode: 550 })
@@ -142,7 +138,7 @@ test('the retry delay counts from when the attempt failed, not from when the tic
   state.scheduledMessages = [msg]
   let now = 1_000_000_000_000
   msg.scheduled = new Date(now - MIN).toISOString()
-  const send = async () => { now += 90_000; throw transientError() } // fails 90 s after the tick began
+  const send = async () => { now += 90_000; throw transientError() }
   await quiet(async () => {
     processScheduledMessages(send, () => now)
     await tick()
@@ -177,12 +173,12 @@ test('a mail that keeps failing for 24 hours is given up, and its retry time is 
   const calls = []
   const send = async (m) => { calls.push(m.id); throw transientError() }
   await quiet(async () => {
-    processScheduledMessages(send, () => now) // attempt 1, next in 1 minute
+    processScheduledMessages(send, () => now)
     await tick()
     assert.equal(msg.status, 'pending')
     assert.ok(msg.nextAttemptAt)
-    now += 24 * 60 * MIN - MIN // the machine slept; its next due attempt is the last minute of the day
-    processScheduledMessages(send, () => now) // attempt 2: the next one, in 5 minutes, would pass the limit
+    now += 24 * 60 * MIN - MIN
+    processScheduledMessages(send, () => now)
     await tick()
   })
   assert.equal(calls.length, 2)
@@ -204,7 +200,7 @@ test('a mail that was overdue at start-up (the server was off) gets its 24 hours
   const calls = []
   const send = async (m) => { calls.push(m.id); if (failing) throw transientError() }
   await quiet(async () => {
-    processScheduledMessages(send, () => now) // the network is not back yet at start-up
+    processScheduledMessages(send, () => now)
     await tick()
   })
   assert.equal(msg.status, 'pending', 'one blip at start-up must not lose a mail that is already days late')
@@ -227,7 +223,7 @@ test('after a failure that may have come after the server got the mail there are
     for (let i = 0; i < 6; i += 1) {
       processScheduledMessages(send, () => now)
       await tick()
-      now += 2 * 60 * MIN // later than any retry delay
+      now += 2 * 60 * MIN
     }
   })
   assert.equal(calls.length, 3, 'three attempts, not twenty-six')
@@ -247,7 +243,7 @@ test('a mail deleted while it waits for its next attempt is not sent', async () 
     await tick()
   })
   assert.equal(msg.status, 'pending')
-  state.scheduledMessages.splice(0, 1) // DELETE /api/scheduled/:id
+  state.scheduledMessages.splice(0, 1)
   now += 5 * MIN
   processScheduledMessages(send, () => now)
   await tick()
@@ -268,7 +264,6 @@ test('attempts and the next try are saved, and a restarted server waits for them
   assert.equal(onDisk.nextAttemptAt, new Date(now + MIN).toISOString())
   assert.match(onDisk.lastError, /EDNS/)
 
-  // a restart: the list comes back from the file, with the scheduled time long past
   state.scheduledMessages = readSaved()
   const calls = []
   processScheduledMessages(async (m) => { calls.push(m.id) }, () => now + MIN - 1)
@@ -323,8 +318,6 @@ test('a Message-ID the mail already has is kept', async () => {
   assert.deepEqual(seen, ['<fixed@example.test>'])
 })
 
-// A scheduled.json that cannot be written (disk full, no permission, data directory gone)
-// is simulated by making the path a directory, so writeFileSync fails with EISDIR.
 const breakStateFile = () => {
   fs.rmSync(SCHEDULED_FILE, { recursive: true, force: true })
   fs.mkdirSync(SCHEDULED_FILE)
@@ -388,7 +381,7 @@ test('a message deleted while its send is failing does not come back', async () 
   const msg = withFrom('deleted')
   state.scheduledMessages = [msg]
   const send = async () => {
-    state.scheduledMessages.splice(0, 1) // DELETE /api/scheduled/:id while the send is in flight
+    state.scheduledMessages.splice(0, 1)
     throw transientError()
   }
   await quiet(async () => {

@@ -1,6 +1,4 @@
 <script lang="ts">
-  // The pages of a PDF in the attachment preview, drawn by PDF.js
-  // (lib/pdfRender.ts). Closing the preview stops the rendering.
   import { renderPdfInto, MAX_PDF_PAGES } from '../lib/pdfRender'
 
   let { data, title }: { data: Blob, title: string } = $props()

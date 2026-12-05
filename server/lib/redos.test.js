@@ -1,7 +1,3 @@
-// Text from mail senders and servers must not make the single-process
-// server spin: every parser below used an end-anchored or line-spanning
-// regex that was quadratic (2-4 s on 100 000 characters). Each case checks
-// the result still matches the old behaviour and stays fast on worst input.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { trimEndChar, trimStartChar } from './trim.js'

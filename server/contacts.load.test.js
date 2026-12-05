@@ -1,6 +1,3 @@
-// Loading a large address book: concurrent requests share one download, card
-// batches run in parallel (bounded), an expired list is served at once while
-// it refreshes, and a write during a load keeps the old result out of the cache.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -13,7 +10,7 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-contacts-load-'
 process.env.LEOPOSTA_TOKEN = TOKEN
 process.env.LEOPOSTA_DATA_DIR = DATA_DIR
 
-const N = 250 // -> 3 multiget batches of <= 100
+const N = 250
 const REPORT_DELAY_MS = 300
 let version = 1
 const calls = { bookPropfind: 0, report: 0, inFlight: 0, maxInFlight: 0 }
@@ -41,8 +38,6 @@ const fakeDav = http.createServer((req, res) => {
       calls.report++
       calls.inFlight++
       calls.maxInFlight = Math.max(calls.maxInFlight, calls.inFlight)
-      // Only the card numbers are taken from the request; the response is
-      // built from them, nothing of the request is echoed.
       const ids = [...body.matchAll(/<d:href>\/carddav\/big\/c(\d{1,4})\.vcf<\/d:href>/g)].map((m) => Number(m[1])).filter((i) => i < N)
       setTimeout(() => {
         calls.inFlight--
@@ -117,7 +112,6 @@ test('an expired list is served at once and refreshed in the background', async 
     const stale = await getContacts()
     assert.ok(Date.now() - t < REPORT_DELAY_MS, 'answered without waiting for the server')
     assert.ok(stale.contacts[0].name.endsWith('v1'), 'the last list, as it was')
-    // The background refresh lands; then the new list is served.
     const end = Date.now() + 5000
     let fresh
     do { await new Promise((r) => setTimeout(r, 100)); fresh = await getContacts() } while (!fresh.contacts[0].name.endsWith('v2') && Date.now() < end)
@@ -132,8 +126,8 @@ test('a write during a load keeps the outdated result out of the cache', async (
   reset()
   version = 1
   const loading = getContacts()
-  await new Promise((r) => setTimeout(r, 50)) // the load is in flight
-  state.davCache.invalidatePrefix('contacts|') // what a contact write does
+  await new Promise((r) => setTimeout(r, 50))
+  state.davCache.invalidatePrefix('contacts|')
   await loading
   const before = calls.bookPropfind
   await getContacts()

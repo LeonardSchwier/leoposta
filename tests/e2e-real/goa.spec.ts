@@ -1,9 +1,5 @@
 import { test, expect, TOKEN } from './fixtures'
 
-// The e2e servers run with LEOPOSTA_GOA=off (playwright.real.config.ts): they
-// must never ask the host's session D-Bus, or Settings would offer the
-// developer's real GNOME Online Accounts for import.
-
 test('the e2e server reports GNOME Online Accounts as unavailable, with no accounts', async ({ request, baseURL }) => {
   const res = await request.get(`${baseURL}/api/goa/accounts`, { headers: { 'x-leoposta-token': TOKEN } })
   expect(res.status()).toBe(200)

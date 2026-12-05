@@ -1,6 +1,3 @@
-// Reading and rendering messages against the real Dovecot: the list rows, the
-// reading pane for every common MIME shape, attachments, \Seen on open, and
-// the races of switching messages quickly.
 import { test, expect, mbox, type Mailbox } from './fixtures'
 import { appendRaw, openMessage, rawMessage, row } from './helpers-reading'
 
@@ -46,7 +43,6 @@ test.describe('message list rows', () => {
     const noSubject = row(app, 'Dora')
     await expect(noSubject.locator('.message-subject')).toHaveText(/no subject/i)
     const longRow = row(app, 'Long subject')
-    // The row keeps its fixed height (the list is virtualised) and truncates.
     const box = await longRow.boundingBox()
     expect(box?.height).toBeLessThanOrEqual(80)
     const content = await openMessage(app, 'Long subject', { reload: false })
@@ -94,7 +90,6 @@ test.describe('message list rows', () => {
   })
 
   test('a date in another timezone is shown in local time', async ({ mailbox, user, app }) => {
-    // 23:30 at -0800 is 07:30 UTC the next day.
     await appendRaw(mailbox, 'INBOX', [
       rawMessage({ self: user, subject: 'Pacific time', body: 'tz', headers: [] })
         .toString('utf8')
@@ -169,13 +164,11 @@ test.describe('reading pane', () => {
     const content = await openMessage(app, 'Big HTML')
     await expect(content.getByText('END OF BIG')).toBeAttached({ timeout: 20_000 })
     expect(Date.now() - t0).toBeLessThan(20_000)
-    // The app stays responsive afterwards.
     await app.getByRole('button', { name: 'Back to message list' }).click()
     await expect(app.locator('.message-view')).toHaveCount(0)
   })
 
   test('inline CID images display and are not listed as downloads', async ({ mailbox, app }) => {
-    // 1x1 red PNG
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64')
     await mailbox.seed('INBOX', [{
       subject: 'Inline image',
@@ -207,7 +200,6 @@ test.describe('attachments', () => {
   test('list names and sizes; download returns the exact bytes and name', async ({ mailbox, user, app }) => {
     const bin = Buffer.alloc(3000)
     for (let i = 0; i < bin.length; i++) bin[i] = (i * 7) & 0xff
-    // RFC 2231 encoded unicode filename, hand-written.
     const boundary = 'b1'
     const src = rawMessage({
       self: user, subject: 'Files',
@@ -239,7 +231,6 @@ test.describe('attachments', () => {
     })
     expect(got.equals(bin)).toBe(true)
 
-    // A text file opens in the preview on click; its ⬇ button downloads it.
     await items.nth(1).locator('.att-main').click()
     await expect(app.locator('.preview-modal .preview-title')).toHaveText('empty.txt')
     await expect(app.locator('.preview-modal pre.preview-text')).toHaveText('')
@@ -286,7 +277,6 @@ test.describe('state on the server', () => {
     const content = await openMessage(app, 'Mark me read')
     await expect(content).toContainText('Body that must stay visible.')
     await mailbox.waitFor('INBOX', (m) => m.find((x) => x.subject === 'Mark me read')?.flags.includes('\\Seen'))
-    // The IDLE refresh that follows the flag change must not wipe the open body.
     await app.waitForTimeout(2500)
     await expect(content).toContainText('Body that must stay visible.')
     await expect(row(app, 'Mark me read')).not.toHaveClass(/unread/)
@@ -294,8 +284,6 @@ test.describe('state on the server', () => {
 })
 
 test.describe('a message deleted elsewhere', () => {
-  // The 404 for the vanished message is the expected answer, not a failure
-  // (Chromium also logs every 4xx response as a console error).
   test.use({ allowApiErrors: [[/GET \/api\/message\/\d+\?folder=INBOX -> 404 .*message_not_found/, /Failed to load resource: .*status of 404/], { scope: 'test' }] })
 
   async function deleteOnServer(mailbox: Mailbox, subject: string) {
@@ -309,21 +297,17 @@ test.describe('a message deleted elsewhere', () => {
   }
 
   test('clicking a row whose message was deleted on the server says so', async ({ mailbox, app }) => {
-    // No refresh, so the list still shows the stale row.
     await app.evaluate(() => localStorage.setItem('leoposta:refreshInterval', 'off'))
     await mailbox.seed('INBOX', [{ subject: 'Vanishing', text: 'here now' }, { subject: 'Gone already', text: 'gone' }])
     await app.reload()
     await expect(row(app, 'Gone already')).toBeVisible()
     await deleteOnServer(mailbox, 'Gone already')
     await row(app, 'Gone already').click({ position: { x: 60, y: 30 } })
-    // Product decision for a 404 on open: the stale row goes away and a toast
-    // says why; the reading pane shows no "gone" notice of its own.
     await expect(app.locator('.toast')).toContainText(/no longer exists on the server/i)
     await expect(row(app, 'Gone already')).toHaveCount(0)
     await expect(app.locator('.load-error')).toHaveCount(0)
     await expect(app.getByText(/no longer on the server/i)).toHaveCount(0)
     await expect(app.getByText(/no longer in this folder/i)).toHaveCount(0)
-    // Another message still opens fine afterwards (the IMAP connection survived).
     const content = await openMessage(app, 'Vanishing', { reload: false })
     await expect(content).toContainText('here now')
   })
@@ -333,7 +317,6 @@ test.describe('a message deleted elsewhere', () => {
     const content = await openMessage(app, 'Open then gone')
     await expect(content).toContainText('about to vanish')
     await deleteOnServer(mailbox, 'Open then gone')
-    // IDLE refreshes the list: the row goes away and the pane says why.
     await expect(row(app, 'Open then gone')).toHaveCount(0)
     await expect(app.getByText(/no longer in this folder/i)).toBeVisible()
     await expect(row(app, 'Stays')).toBeVisible()
@@ -361,7 +344,6 @@ test.describe('switching messages', () => {
     await mailbox.createFolder('Archive')
     await mailbox.seed('Archive', [{ subject: 'Archive uid one', text: 'ARCHIVE BODY' }])
     await app.reload()
-    // Hold the INBOX body until the Archive message is open.
     let release: () => void = () => {}
     const held = new Promise<void>((r) => { release = r })
     await app.route(/\/api\/message\/1\?folder=INBOX(&|$)/, async (route) => { await held; await route.continue() })

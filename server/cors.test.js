@@ -6,7 +6,6 @@ import path from 'node:path'
 import http from 'node:http'
 import express from 'express'
 
-// State isolation, same pattern as server.test.js: env first, then import.
 const TOKEN = 'cors-test-token-0123456789abcdef'
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-cors-'))
 process.env.LEOPOSTA_TOKEN = TOKEN
@@ -28,7 +27,6 @@ after(async () => {
   fs.rmSync(DATA_DIR, { recursive: true, force: true })
 })
 
-// node:http rather than fetch: an Origin header is something fetch may drop.
 function request(method, urlPath, headers = {}, body) {
   return new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers }, (res) => {
@@ -44,12 +42,10 @@ function request(method, urlPath, headers = {}, body) {
 }
 
 const authed = { 'x-leoposta-token': TOKEN }
-// A leaked Express stack trace names a source file and line.
 const STACK_RE = /\bat .*\(.*:\d+:\d+\)|node_modules|\/server\/.*\.js:\d+/
 
 test('GET /api/idle answers for the requesting origin, never with a wildcard', async () => {
   const origin = 'http://127.0.0.1:3001'
-  // No account is configured in the empty data dir, so the stream ends at once.
   const res = await request('GET', '/api/idle', { ...authed, origin })
   assert.equal(res.status, 200)
   assert.equal(res.headers['access-control-allow-origin'], origin)

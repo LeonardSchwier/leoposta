@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { davRequest, resolveDavTarget, resolveDavBase, extractResponseSet, clearDavBaseCache, extractAddressData, extractDataBlocks, toDavTime, timeoutForMethod, multigetWithRetry, DAV_READ_TIMEOUT_MS, DAV_WRITE_TIMEOUT_MS, isCalendarResource } from './dav.js'
+import { davRequest, resolveDavTarget, resolveDavBase, extractResponseSet, clearDavBaseCache, extractAddressData, extractDataBlocks, toDavTime, calDavTimeRange, timeoutForMethod, multigetWithRetry, DAV_READ_TIMEOUT_MS, DAV_WRITE_TIMEOUT_MS, isCalendarResource } from './dav.js'
 import { accountPayloadFrom } from './state.js'
 
 test('resolveDavTarget: davUrl with explicit port and path', () => {
@@ -90,8 +90,6 @@ test('resolveDavBase: Radicale-style discovery (default namespace, encoded hrefs
   } finally { await new Promise(r => server.close(r)) }
 })
 
-// ---- accountPayloadFrom threads davUrl/davUser/davPass through ----
-
 test('accountPayloadFrom: passes through davUrl, davUser, davPass when present', () => {
   const p = accountPayloadFrom({
     email: 'j@x.test', imapHost: 'imap.x.test', imapPort: 993, imapTls: true,
@@ -114,8 +112,6 @@ test('accountPayloadFrom: omits dav fields when not in body', () => {
   assert.equal(p.davUser, undefined)
   assert.equal(p.davPass, undefined)
 })
-
-// ---- resolveDavBase: home-set discovery (RFC 4791 / 6352) ----
 
 function startFakeDavServer({ counts } = {}) {
   const server = http.createServer((req, res) => {
@@ -164,9 +160,6 @@ function startFakeDavServer({ counts } = {}) {
 
 test('resolveDavBase: explicit davUrl sub-path is returned verbatim, no discovery request', async () => {
   clearDavBaseCache()
-  // Bind a real local server that 404s everything. If resolveDavBase tried
-  // discovery it would hit this server and throw; an explicit sub-path must
-  // short-circuit before any network call.
   const counts = { root: 0, principal: 0, other: 0 }
   const server = http.createServer((req, res) => {
     req.resume()
@@ -228,7 +221,7 @@ test('resolveDavBase: caches per account+kind — second call does not re-propfi
     const r1 = await resolveDavBase(acct, 'calendar')
     const r2 = await resolveDavBase(acct, 'calendar')
     assert.equal(r1.basePath, r2.basePath)
-    assert.equal(counts.root, 1)   // cached → no extra network
+    assert.equal(counts.root, 1)
     assert.equal(counts.principal, 1)
   } finally { await s.close() }
 })
@@ -266,8 +259,6 @@ test('resolveDavBase: throws when server has no current-user-principal', async (
     )
   } finally { await new Promise(r => server.close(r)) }
 })
-
-// ---- extractResponseSet: namespace-agnostic parsing ----
 
 test('extractResponseSet: handles bare (unqualified) DAV tags', () => {
   const xml = `<?xml version="1.0"?>
@@ -323,8 +314,6 @@ test('extractResponseSet: handles lowercase d: namespace (Radical / davserver)',
   assert.equal(r[0].displayname, 'j')
 })
 
-// ---- isCalendarResource ----
-
 test('isCalendarResource: allows entry with no resourcetype (legacy servers)', () => {
   assert.equal(isCalendarResource({ href: '/x', displayname: 'X', etag: '', resourcetype: [] }), true)
 })
@@ -344,8 +333,6 @@ test('isCalendarResource: rejects schedule-outbox', () => {
 test('isCalendarResource: rejects non-calendar collection (e.g. CardDAV addressbook)', () => {
   assert.equal(isCalendarResource({ href: '/x', displayname: 'X', etag: '', resourcetype: ['collection', 'addressbook'] }), false)
 })
-
-// ---- toDavTime: CalDAV time-range conversion (RFC 4791 §5.9.1) ----
 
 test('toDavTime: ISO date (YYYY-MM-DD) → UTC start of day', () => {
   assert.equal(toDavTime('2025-01-15'), '20250115T000000Z')
@@ -374,8 +361,6 @@ test('toDavTime: empty/null returns empty string', () => {
   assert.equal(toDavTime(null), '')
   assert.equal(toDavTime(undefined), '')
 })
-
-// ---- extractAddressData / extractDataBlocks ----
 
 function multigetXml(dataTag, ns) {
   const p = ns || ''
@@ -441,8 +426,6 @@ END:VCALENDAR
   assert.equal(r[0].etag, 'e1')
 })
 
-// ---- timeoutForMethod: read vs write ceiling ----
-
 test('timeoutForMethod: reads are 120s, writes are 30s', () => {
   const reads = ['GET', 'PROPFIND', 'REPORT', 'OPTIONS']
   const writes = ['PUT', 'DELETE', 'MKCOL', 'PATCH']
@@ -456,8 +439,6 @@ test('timeoutForMethod is case-insensitive and safe on empty', () => {
   assert.equal(timeoutForMethod(''), DAV_WRITE_TIMEOUT_MS)
   assert.equal(timeoutForMethod(undefined), DAV_WRITE_TIMEOUT_MS)
 })
-
-// ---- multigetWithRetry: halving on timeout, no halving on other errors ----
 
 function timeoutErr() { return new Error('DAV REPORT times out after 120s') }
 function plainErr() { return new Error('DAV REPORT 500: boom') }
@@ -495,7 +476,6 @@ test('multigetWithRetry: halves the slice on timeout until it fits, union comple
   }
   const out = await multigetWithRetry('/p', hrefs, fetchBatch, null, { maxBatch: 8, minBatch: 1 })
   assert.equal(out.length, 8)
-  // 8 times out → halves to 4/4 (both succeed).
   assert.deepEqual(sizes, [8, 4, 4])
 })
 
@@ -539,4 +519,11 @@ test('davRequest sends a body with a fixed Content-Length, never chunked (Radica
     assert.equal(seen[1].te, undefined)
     assert.equal(seen[1].cl, '0')
   } finally { await new Promise(r => server.close(r)) }
+})
+
+test('calDavTimeRange: only validated DAV times reach the REPORT XML', () => {
+  assert.equal(calDavTimeRange('2025-01-15', '2025-01-31'), '<c:time-range start="20250115T000000Z" end="20250131T235959Z"/>')
+  assert.equal(calDavTimeRange('2025-01-15', undefined), '<c:time-range start="20250115T000000Z"/>')
+  assert.equal(calDavTimeRange(undefined, undefined), '')
+  assert.equal(calDavTimeRange('"/><x a="', ['2025-01-01']), '')
 })

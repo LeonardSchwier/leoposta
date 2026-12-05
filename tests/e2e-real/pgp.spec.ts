@@ -1,8 +1,3 @@
-// OpenPGP against the real stack: store a passphrase-protected key through
-// Settings (a wrong passphrase stores nothing), decrypt inline and PGP/MIME
-// mail seeded encrypted to that key (with a verified signature and an
-// encrypted attachment), lock / unlock from the message view, and the key
-// files living in LEOPOSTA_DATA_DIR.
 import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, TOKEN } from './fixtures'
@@ -31,9 +26,6 @@ test.describe('pgp', () => {
     test.use({ allowApiErrors: [['PUT /api/pgp -> 400', /status of 400/], { scope: 'test' }] })
     test('wrong passphrase is a clear error and stores nothing; the right one stores the key in LEOPOSTA_DATA_DIR', async ({ app, request, baseURL, user }, info) => {
       await resetPgp(request, baseURL!)
-      // The source tree's server/ may be a real data dir (the deploy checkout
-      // runs this suite before an update): note its legacy key file by size
-      // and mtime only, so the check below is "this test wrote nothing there".
       const legacy = path.resolve('server/pgp_private.asc')
       const legacyStat = () => (fs.existsSync(legacy) ? (({ size, mtimeMs }) => ({ size, mtimeMs }))(fs.statSync(legacy)) : null)
       const legacyBefore = legacyStat()
@@ -50,9 +42,7 @@ test.describe('pgp', () => {
       await app.getByRole('button', { name: /Save PGP|Save key/i }).click()
       await expect(app.locator('.pgp-ok')).toContainText('PGP key saved and unlocked')
       await expect(app.getByTestId('pgp-state')).toContainText('unlocked')
-      // Not passphrase in any file; files in the data dir, mode 0600.
       const dataDir = path.resolve(info.project.name === 'desktop' ? '.e2e-real/data-desktop' : '.e2e-real/data-pwa')
-      // The key belongs to the account: pgp-keys/<account id>.asc
       const id = (await (await request.get(`${baseURL}/api/accounts`, { headers: H })).json()).find((a: { email: string }) => a.email === user).id
       const priv = path.join(dataDir, 'pgp-keys', `${id}.asc`)
       expect(fs.existsSync(path.join(dataDir, 'pgp_private.asc'))).toBe(false)
@@ -62,11 +52,9 @@ test.describe('pgp', () => {
         const p = path.join(dataDir, f)
         if (fs.statSync(p).isFile()) expect(fs.readFileSync(p, 'utf8')).not.toContain(PASS)
       }
-      // Nothing written to the source tree's server/ (only to LEOPOSTA_DATA_DIR).
       expect(legacyStat(), 'server/pgp_private.asc untouched').toEqual(legacyBefore)
       expect(fs.existsSync(path.resolve('server/pgp-keys', `${id}.asc`)), 'no key in server/pgp-keys').toBe(false)
 
-      // Lock / unlock from Settings
       await app.getByTestId('pgp-state').getByRole('button', { name: 'Lock key' }).click()
       await expect(app.getByTestId('pgp-state')).toContainText('locked')
       await app.getByLabel('PGP key passphrase').fill(PASS)
@@ -82,7 +70,6 @@ test.describe('pgp', () => {
       await resetPgp(request, baseURL!)
       const me = await makeKey({ email: user, passphrase: PASS })
       const sender = await makeKey({ email: 'alice@example.test' })
-      // Recipient key + the sender's public key (to verify her signature).
       expect((await request.put(`${baseURL}/api/pgp`, { headers: H, data: { privateAsc: me.privateKey, publicAsc: sender.publicKey, passphrase: PASS } })).status()).toBe(200)
 
       await appendRaw(mailbox, await inlineEncrypted({ from: 'Alice <alice@example.test>', to: user, subject: 'Inline secret', text: 'The inline plaintext — ünïcode ✓', publicKey: me.publicKey, signWith: sender.privateKey }))
@@ -103,14 +90,12 @@ test.describe('pgp', () => {
       await expect(app.getByText('plan.txt').first()).toBeVisible()
       await expect(app.getByText('encrypted.asc')).toHaveCount(0)
 
-      // Lock: the plaintext disappears.
       await app.getByRole('button', { name: /Lock key/ }).click()
       await expect(app.locator('.message-content').getByText('The PGP/MIME plaintext')).toHaveCount(0)
       await app.getByText('Inline secret').first().click({ position: { x: 2, y: 2 } })
       await expect(app.locator('.pgp-banner')).toContainText('cannot decrypt')
       await expect(app.locator('.message-content').getByText('The inline plaintext — ünïcode ✓')).toHaveCount(0)
 
-      // Unlock from the banner: wrong, then right.
       const pass = app.getByPlaceholder('Key passphrase')
       await pass.fill('wrong')
       await app.getByRole('button', { name: 'Unlock', exact: true }).click()

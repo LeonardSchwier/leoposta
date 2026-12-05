@@ -6,9 +6,6 @@ import {
   waitParsed, sentPath, envelopesFor, addrs, names, unique, sha256, openMessage, waitSeeded
 } from './helpers-sending'
 
-// Sending & composing, end to end: everything is typed in the UI, and the
-// truth is read back from the server (recipients' INBOX, Sent, SMTP log).
-
 test('To/Cc/Bcc with display names: everyone gets it, Bcc stays hidden, unicode and lines intact', async ({ app, user }) => {
   const [to1, to2, cc1, bcc1] = await Promise.all([newRecipient('to'), newRecipient('to'), newRecipient('cc'), newRecipient('bcc')])
   const subject = unique('Grüße 🚀 Über')
@@ -25,7 +22,6 @@ test('To/Cc/Bcc with display names: everyone gets it, Bcc stays hidden, unicode 
     const [m] = await waitParsed(r, 'INBOX')
     expect(m.subject).toBe(subject)
     expect(m.text?.replace(/\r\n/g, '\n').trimEnd()).toBe(body)
-    // The editor is plain text: no invented HTML part.
     expect(m.html).toBe(false)
     expect(addrs(m.to).sort()).toEqual([to1.email, to2.email].sort())
     expect(names(m.to)).toContain('Anna Älter')
@@ -61,7 +57,6 @@ test('a copy lands in the \\Sent mailbox, seen, with the same Message-ID (Bcc ke
   expect(addrs(parsed.bcc)).toEqual([hidden.email])
   expect((await mailbox.messages('INBOX')).filter((m) => m.subject === subject)).toHaveLength(0)
 
-  // ... and the app shows it in Sent.
   await app.locator('.sidebar').getByText('Sent', { exact: true }).first().click()
   await expect(app.locator('.message-list').getByText(subject)).toBeVisible()
 })
@@ -219,7 +214,6 @@ test('scheduled send: not sent before its time, delivered by the server schedule
   await typeRecipients(app, 'to', rcpt.email)
   await fillMessage(app, subject, 'From the future.')
   await app.getByRole('button', { name: 'Schedule send' }).click()
-  // The next whole minute at least 20 s away (the picker has minute precision).
   const at = new Date(Date.now() + 20_000)
   at.setSeconds(0, 0)
   at.setMinutes(at.getMinutes() + 1)
@@ -236,11 +230,9 @@ test('scheduled send: not sent before its time, delivered by the server schedule
   expect(pending[0].status).toBe('pending')
   expect(new Date(pending[0].scheduled).getTime()).toBe(at.getTime())
 
-  // Nothing yet ...
   await new Promise((r) => setTimeout(r, 3000))
   expect(await envelopesFor(subject)).toHaveLength(0)
   expect(await rcpt.messages('INBOX')).toHaveLength(0)
-  // ... then delivered once its time has come, and copied to Sent.
   const [m] = await waitParsed(rcpt, 'INBOX', 1, at.getTime() - Date.now() + 40_000)
   expect(Date.now()).toBeGreaterThanOrEqual(at.getTime())
   expect(m.subject).toBe(subject)
@@ -259,7 +251,6 @@ test('send with no recipient: a clear message, nothing sent, the text stays', as
   const compose = app.locator('.modal.compose')
   await compose.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(compose.getByRole('alert')).toHaveText('Please add at least one recipient')
-  // A typo in an address is caught before anything is sent, too.
   await typeRecipients(app, 'to', 'not-an-address')
   await compose.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(compose.getByRole('alert')).toHaveText('Not a valid email address: not-an-address')
@@ -268,13 +259,11 @@ test('send with no recipient: a clear message, nothing sent, the text stays', as
 })
 
 test.describe('SMTP failure', () => {
-  // The 500 is provoked on purpose (dead SMTP port); the browser logs it too.
   test.use({ allowApiErrors: [['POST /api/send -> 500', /status of 500 \(Internal Server Error\)/], { scope: 'test' }] })
   test('shows the error, keeps the message, and sends once SMTP works again', async ({ app, user, request }) => {
     const rcpt = await newRecipient()
     const subject = unique('Retry')
     const h = { 'x-leoposta-token': TOKEN }
-    // A dead SMTP port for this account.
     expect((await request.put(`/api/accounts/${encodeURIComponent(user)}`, { headers: h, data: accountBody(user, { smtpPort: 1 }) })).status()).toBe(200)
 
     await openCompose(app)
@@ -313,7 +302,6 @@ test('double-clicking Send sends exactly once', async ({ app, mailbox }) => {
 })
 
 test.describe('offline', () => {
-  // Requests the test makes fail on purpose while the browser is offline.
   test.use({ allowApiErrors: [[/ERR_INTERNET_DISCONNECTED/, /Failed to fetch/, /Failed to load/], { scope: 'test' }] })
   test('compose offline: queued, then sent exactly once when back online', async ({ app, context }) => {
     const rcpt = await newRecipient()
@@ -334,7 +322,6 @@ test.describe('offline', () => {
     const [m] = await waitParsed(rcpt, 'INBOX')
     expect(m.subject).toBe(subject)
     expect(m.text?.trim()).toBe('Written on a train.')
-    // A second "online" (flaky network) does not send it again.
     await context.setOffline(true)
     await context.setOffline(false)
     await new Promise((r) => setTimeout(r, 2000))

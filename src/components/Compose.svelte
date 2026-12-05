@@ -12,18 +12,10 @@
   import type { MailMessage } from '../store'
   import { pgpStatus, pgpLookup, pgpUnlock, pgpSendProblem, type PgpStatus } from '../lib/pgp'
 
-  // onDraftSaved(folder): the draft is stored on the server in `folder` (the
-  // real IMAP path of the Drafts mailbox), so the app can refresh that view.
-  // onSent: the mail was handed to the server (and a reopened draft removed).
-  // onSent({ rejected }): the server refused these recipients and accepted the others.
   let { onClose, onDraftSaved, onSent }: { onClose: () => void, onDraftSaved?: (folder: string) => void, onSent?: (info?: { rejected?: string[] }) => void } = $props()
 
-  // A draft reopened from the Drafts mailbox (App.openDraft): its fields are
-  // already in the store; saving replaces that server copy, sending removes it.
   const draft = getState().composeDraft
 
-  // Local flat-string state driven by RecipientAutocomplete (same pattern as Calendar).
-  // Seed once from the store; the store is written back on send.
   let toValue   = $state(getState().composeTo.join(', '))
   let ccValue   = $state(getState().composeCc.join(', '))
   let bccValue  = $state(getState().composeBcc.join(', '))
@@ -31,9 +23,6 @@
   let subjectInput = $state(getState().composeSubject || '')
   let bodyInput    = $state(getState().composeBody || '')
 
-  // ---- Reply / forward: the full original ----
-  // The list row (or the store copy) may lack the body, Message-ID and
-  // attachment ids, so fetch the message itself; fall back to what we have.
   const original = getState().composeOriginalMessage
   const mode: ReplyMode | null = original ? (getState().composeForward ? 'forward' : 'reply') : null
   let fullOriginal: MailMessage | null = original
@@ -42,11 +31,10 @@
     try {
       const full = await MailAPI.message(original.id, original.folder || getState().activeFolder)
       if (full) fullOriginal = { ...original, ...full }
-    } catch { /* offline: quote what the list had */ }
+    } catch { }
     return fullOriginal
   }
 
-  // ---- Signature seeding ----
   function applySignature(sig: Signature, quoted: string | null): string {
     if (!sig || !sig.enabled || !sig.text.trim()) return quoted ? '\n--\n' + quoted : ''
     return buildMessageBody(sig, '', quoted)
@@ -61,16 +49,12 @@
       const raw = await res.json()
       if (!raw || raw.connected === false || !raw.signature) return null
       return normalizeAccount(raw as Record<string, unknown>).signature
-    } catch { return null /* offline / no backend: seed with nothing */ }
+    } catch { return null }
   }
-  // Signature and quote are filled in once loaded; text typed meanwhile is
-  // kept in front of them instead of being overwritten.
   let seeded = $state(false)
   const initialBody = bodyInput
   async function seedBody() {
     const [sig, orig] = await Promise.all([loadSignature(), loadOriginal()])
-    // Only the seeding (signature, quote, forwarded files) changed the
-    // window: there is still nothing to lose on close.
     const untouched = snapshot() === pristine
     const quoted = orig && mode ? quoteOriginal(orig, mode) : null
     const extra = sig ? applySignature(sig, quoted) : (quoted ? '\n--\n' + quoted : '')
@@ -84,9 +68,6 @@
     seeded = true
   }
 
-  // ---- Unsaved changes ----
-  // What the window held when it opened (after the signature was seeded):
-  // closing with anything else asks whether to keep it as a draft.
   function snapshot(): string {
     return JSON.stringify([toValue, ccValue, bccValue, subjectInput, bodyInput, attachments.map(a => a.filename + ':' + a.content.length)])
   }
@@ -98,7 +79,6 @@
     confirmClose = true
   }
 
-  // A forward carries the original's attachments (removable like any other).
   async function attachForwarded(orig: MailMessage) {
     for (const att of orig.attachments ?? []) {
       if (!att.id) continue
@@ -130,14 +110,11 @@
     return `${(bytes / 1024 / 1024).toFixed(1)} MB`
   }
 
-  // "Anna Älter <a@x.y>, b@x.y": split on "," / ";" only, so display names survive.
   function parseRecipients(value: string): string[] {
     return splitRecipients(value)
   }
 
   function handleKeyDown(e: KeyboardEvent) {
-    // Escape already used (e.g. to close the recipient suggestions) must not
-    // also close the window and lose the message.
     if (e.key === 'Escape' && !e.defaultPrevented) {
       e.preventDefault()
       if (confirmClose) confirmClose = false
@@ -149,7 +126,6 @@
       handleSend()
       return
     }
-    // Focus trap within the compose dialog: cycle Tab/Shift-Tab.
     if (e.key === 'Tab') {
       const root = document.querySelector<HTMLElement>('.modal.compose')
       if (!root) return
@@ -177,29 +153,22 @@
     }
   }
 
-  // Set synchronously on the first click, so a double click (or Ctrl+Enter
-  // while the request is in flight) cannot send the message twice.
   let sending = $state(false)
 
-  // Why the last send did not go out, shown in the window (which stays open
-  // with everything typed) instead of a blocking alert().
   let sendError = $state<string | null>(null)
 
-  // ---- OpenPGP: sign with the account's key / encrypt to the recipients ----
   let pgpSign = $state(false)
   let pgpEncrypt = $state(false)
   let ownPgp = $state<PgpStatus | null>(null)
-  // The key is locked: the window asks for its passphrase, then sends.
   let pgpAskPass = $state(false)
   let pgpPassphrase = $state('')
   let pgpPassError = $state<string | null>(null)
   let pgpUnlocking = $state(false)
-  // Recipients without a public key while Encrypt is on (checked as you type).
   let pgpMissing = $state<string[]>([])
   const accountEmail = $derived($store.accounts.find(a => a.id === $store.activeAccountId)?.email || '')
 
   onMount(() => {
-    pgpStatus().then(s => { ownPgp = s }).catch(() => { /* offline: checked again on send */ })
+    pgpStatus().then(s => { ownPgp = s }).catch(() => { })
   })
 
   $effect(() => {
@@ -208,7 +177,7 @@
       .map(r => recipientAddress(r)).filter(a => /^[^\s@<>]+@[^\s@<>]+$/.test(a))
     if (!all.length) { pgpMissing = []; return }
     const t = setTimeout(() => {
-      pgpLookup(all).then(r => { pgpMissing = r.missing }).catch(() => { /* checked again on send */ })
+      pgpLookup(all).then(r => { pgpMissing = r.missing }).catch(() => { })
     }, 300)
     return () => clearTimeout(t)
   })
@@ -237,7 +206,6 @@
     const cc   = parseRecipients(ccValue)
     const bcc  = parseRecipients(bccValue)
 
-    // Sync parsed recipients back to the store so downstream state is consistent.
     if (to.length)  setComposeTo(to)
     if (cc.length)  setComposeCc(cc)
     if (bcc.length) setComposeBcc(bcc)
@@ -258,9 +226,6 @@
     const pgp = { sign: pgpSign, encrypt: pgpEncrypt }
     const usePgp = pgp.sign || pgp.encrypt
     if (usePgp) {
-      // Checked here first (fresh: the key may have been locked meanwhile),
-      // so a missing key or passphrase is explained before anything is sent.
-      // The server checks again and never sends unencrypted.
       try {
         const status = await pgpStatus()
         ownPgp = status
@@ -306,15 +271,11 @@
       try {
         res = await apiFetch('/api/send', {
           method: 'POST',
-          // An outbox message goes out from the account it was written under.
           headers: { 'Content-Type': 'application/json', ...(draft?.account ? accountHeaders(draft.account) : {}) },
           body: JSON.stringify(message)
         })
       } catch (err) {
-        // Signed/encrypted mail is not queued: the outbox sends it later in
-        // plain form, and it would sit unencrypted in the browser meanwhile.
         if (navigator.onLine || usePgp) throw err
-        // Offline: keep it in the outbox; App sends it when back online.
         const queued: Parameters<typeof addQueuedMessage>[0] = {
           to, cc, bcc,
           subject: subjectInput,
@@ -335,10 +296,8 @@
         done()
         return
       }
-      // Not every failure has a JSON body (a proxy error page, a 413).
       const data = await res.json().catch(() => ({ error: `${res.status} ${res.statusText}`.trim() }))
       if (res.ok && data.success) {
-        // The reopened draft has been sent: remove it from Drafts.
         if (draft?.uid) {
           try { await MailAPI.discardDraft(draft.uid) } catch (err) {
             alert('The message was sent, but its draft could not be removed from Drafts: ' + (err instanceof Error ? err.message : String(err)))
@@ -352,7 +311,6 @@
         onSent?.(rejected.length ? { rejected } : undefined)
         done()
       } else if (res.status === 423 && data.code === 'pgp_locked') {
-        // The key was locked between the check and the send.
         pgpAskPass = true
       } else sendError = 'Could not send: ' + (data.error || `server answered ${res.status}`)
     } catch (err) {
@@ -362,12 +320,7 @@
     }
   }
 
-  /** Unsent mail reopened for editing (lib/reopenInCompose.ts): its new
-   * version was sent, queued or saved, so the original goes. A failure here
-   * leaves a duplicate the user can still discard, never a loss. */
   let settled = false
-  // Closed without sending, queueing or saving: the outbox message being
-  // edited goes back to the outbox as it was (and is sent by the next flush).
   onMount(() => () => {
     if (!settled && draft?.outboxId !== undefined) void holdQueuedMessage(draft.outboxId, false).catch(() => {})
   })
@@ -386,10 +339,6 @@
 
   let savingDraft = $state(false)
 
-  // Save Draft stores the message on the server (IMAP APPEND to the account's
-  // Drafts mailbox, see server/lib/drafts.js), so it shows in the Drafts folder.
-  // The window only closes once the server confirms; on failure it stays open
-  // so nothing typed is lost.
   async function handleSaveDraft() {
     if (savingDraft) return
     savingDraft = true
@@ -401,7 +350,6 @@
       body: bodyInput
     }
     if (attachments.length) payload.attachments = attachments
-    // Saving a reopened draft replaces it on the server instead of adding a copy.
     if (draft?.uid) payload.replaceUid = draft.uid
     try {
       const data = await MailAPI.saveDraft(payload)
@@ -485,8 +433,6 @@
 
   onMount(() => {
     pristine = snapshot()
-    // A reopened draft or unsent message already carries its body (and
-    // signature): do not seed again. It is ready as it is.
     if (!draft) void seedBody()
     else seeded = true
     window.addEventListener('keydown', handleKeyDown)
@@ -498,7 +444,6 @@
   })
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events -->
 <div class="modal-back lp-backdrop" onclick={onCloseBack} role="dialog" aria-modal="true" aria-label="Compose message" tabindex="-1">
 <div class="modal compose lp-dialog">
   <div class="compose-header">
@@ -608,7 +553,6 @@
     <form class="pgp-pass" onsubmit={unlockAndSend}>
       <label for="compose-pgp-pass">Your PGP key for {accountEmail || 'this account'} is locked. Enter its passphrase to sign this message.</label>
       <div class="pgp-pass-row">
-        <!-- svelte-ignore a11y_autofocus -->
         <input id="compose-pgp-pass" type="password" autocomplete="off" autofocus bind:value={pgpPassphrase} placeholder="Key passphrase" disabled={pgpUnlocking} />
         <button type="submit" class="btn-primary" disabled={pgpUnlocking || !pgpPassphrase}>{pgpUnlocking ? 'Unlocking…' : 'Unlock and send'}</button>
         <button type="button" class="btn-secondary" onclick={() => { pgpAskPass = false; pgpPassphrase = ''; pgpPassError = null }}>Cancel</button>
@@ -706,8 +650,6 @@
 
   .modal.compose {
     width: min(560px, calc(100vw - 32px));
-    /* Fill most of the viewport (capped at 720px) so the body textarea gets
-       the leftover space; short windows use nearly the full height. */
     height: min(720px, calc(100vh - 48px));
     height: min(720px, calc(100dvh - 48px));
     display: flex;
@@ -756,10 +698,6 @@
     background: var(--color-hover);
   }
 
-  /* Header and footer keep their natural height; the body is a flex column
-     whose last child (the editor) takes all remaining height. When the
-     window is too short for the editor's min-height, the body scrolls
-     instead of pushing the footer out of view. */
   .compose-body {
     flex: 1 1 auto;
     min-height: 0;
@@ -769,12 +707,6 @@
     padding: 16px 20px;
   }
 
-  /* Header rows (To / Cc / Bcc / Subject). The recipient inputs are rendered
-     inside the child RecipientAutocomplete component, so Svelte's scoped
-     `.field-control input` rule never reached them and they fell back to the
-     browser default font size and padding. `:global(.ra-input)` below
-     (scoped under .field-control, so Calendar's use is unaffected) gives
-     them exactly the same box and type as the Subject field. */
   .field-row {
     flex-shrink: 0;
     display: flex;
@@ -829,7 +761,6 @@
     flex: 1;
     display: flex;
     gap: var(--ds-space-1);
-    /* +1px = input border, so "Add Cc" lines up with the typed input text */
     margin-left: 1px;
   }
 
@@ -852,7 +783,6 @@
     flex: 1 1 0;
     display: flex;
     flex-direction: column;
-    /* ~8 lines of 14px / 1.6 text + 24px padding + 2px border */
     min-height: calc(8 * 1.6 * 14px + 26px);
     margin-top: 12px;
   }

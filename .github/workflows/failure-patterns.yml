@@ -1,0 +1,22 @@
+name: Failure patterns
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  patterns:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: LeonardSchwier/agentic-pdlc/failure-patterns@v1
+        with:
+          token: ${{ secrets.FACTORY_TOKEN || github.token }}
+          roadmap-section: Factory cleanup

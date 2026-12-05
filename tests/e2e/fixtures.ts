@@ -1,6 +1,5 @@
 import { test as base, expect } from '@playwright/test'
 
-// Fails any test that logs a console error or throws an uncaught page error.
 export const test = base.extend<{ _guard: void }>({
   _guard: [
     async ({ page }, use) => {

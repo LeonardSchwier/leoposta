@@ -41,7 +41,6 @@
     } catch (e: any) { err = e.message; books = []; currentBook = null; contacts = [] }
   }
 
-  // Retry: address books first (they failed too when the server was down).
   async function reload() {
     await loadBooks()
     if (!err) await loadContacts(q)
@@ -91,8 +90,6 @@
     if (!targetUri) { showToast('No address book available'); return }
     try {
       busy = true
-      // New contacts get a fresh UID: deriving it from the name/e-mail made a
-      // second "John" overwrite the first one.
       const orig = editingUid ? editingContact : null
       const uid = editingUid || ('leoposta-' + crypto.randomUUID())
       const vcf = contactToVCFObj({
@@ -101,7 +98,6 @@
         addressComponents: { street: fStreet, locality: fCity, region: fRegion, postalCode: fZip, country: orig?.adr?.country || '' },
         uid,
       }, orig?.vcf)
-      // An edit is written back to the resource it was listed under.
       await ContactsAPI.saveContact(targetUri, vcf, orig?.href)
       showEditor = false
       await loadContacts(q)
@@ -162,8 +158,6 @@
   }
 </script>
 
-<!-- Escape closes the editor dialog (unless an inner control, e.g. the
-     autocomplete list, already used that Escape). -->
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape' && showEditor && !e.defaultPrevented) { e.preventDefault(); showEditor = false } }} />
 
 <section class="contacts">
@@ -233,7 +227,6 @@
   </div>
 
   {#if showEditor}
-    <!-- Backdrop click is a mouse shortcut; Escape closes for keyboard users (svelte:window below). -->
     <div class="modal-back lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) showEditor = false }}>
       <div class="modal lp-dialog" role="dialog" aria-modal="true" aria-label={editingUid ? 'Edit contact' : 'New contact'} tabindex="-1">
         <h4>{editingUid ? 'Edit contact' : 'New contact'}</h4>

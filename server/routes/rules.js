@@ -4,12 +4,10 @@ import { validateRules } from '../lib/ruleSchema.js'
 
 const router = Router()
 
-// GET /api/rules
 router.get('/rules', (req, res) => {
   res.json({ rules: state.rules })
 })
 
-// PUT /api/rules — replace the full list
 router.put('/rules', (req, res) => {
   const checked = validateRules((req.body || {}).rules)
   if (!checked.ok) {

@@ -26,7 +26,6 @@
     activeView: activeViewProp = ''
   } = $props()
 
-  // Drag & drop of message rows from the list onto a folder moves them there.
   let dropTargetId = $state<string | null>(null)
 
   function acceptsMessageDrag(e: DragEvent): boolean {
@@ -35,7 +34,7 @@
   }
   function handleFolderDragOver(e: DragEvent, folderId: string) {
     if (!acceptsMessageDrag(e)) return
-    if (folderId === $store.activeFolder) return // dropping onto the current folder is a no-op
+    if (folderId === $store.activeFolder) return
     e.preventDefault()
     e.stopPropagation()
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
@@ -46,8 +45,6 @@
     if (row.contains(e.relatedTarget as Node | null)) return
     if (dropTargetId === folderId) dropTargetId = null
   }
-  // A drag cancelled with Escape or dropped elsewhere never leaves the
-  // highlight behind.
   $effect(() => {
     const clear = () => { dropTargetId = null }
     window.addEventListener('dragend', clear, true)
@@ -89,14 +86,11 @@
     ]
   }
 
-  // The parent is expanded so the new subfolder is visible once the list reloads.
   function newSubFolder(folder: any) {
     if (!expandedFolders.has(folder.id)) toggleFolder(folder.id)
     onNewSubFolder?.(folder.id)
   }
 
-  // onRenameFolder resolves to the folder's new path (or null when cancelled);
-  // the folder and its children keep their expanded state under the new path.
   async function renameFolder(folder: any) {
     const to = await onRenameFolder?.(folder)
     if (typeof to === 'string' && to && to !== folder.id) {
@@ -106,17 +100,12 @@
   }
   
   const activeFolder = $derived($store.activeFolder)
-  // Each mailbox's unread count from the server (STATUS UNSEEN via
-  // /api/folders), not a count of whatever list happens to be open.
   function unseenOf(path: string): number {
     const f = (apiFolders || []).find((x: any) => x.id === path)
     return typeof f?.unseen === 'number' ? f.unseen : 0
   }
   
-  // Build folder tree
   const specialFolders = $derived([
-    // Special-use mailboxes open the server's real path (e.g. INBOX.Drafts,
-    // [Gmail]/Drafts, a localized name); they are hidden from the custom list.
     { id: 'INBOX', name: 'Inbox', icon: '📥' },
     { id: specialFolderPath(apiFolders, '\\Sent', 'Sent'), name: 'Sent', icon: '📤' },
     { id: specialFolderPath(apiFolders, '\\Drafts', 'Drafts'), name: 'Drafts', icon: '📝' },
@@ -133,14 +122,9 @@
   const activeId = $derived((activeViewProp as string) || '')
   function isAppActive(id: string) { return activeId === id }
   
-  // Custom folders with hierarchy (lib/folderTree handles "/" and "." delimiters
-  // and lifts children of INBOX, which is listed above as a mailbox, to roots).
   const customFolders = $derived((apiFolders || []).filter((f: any) => !f.specialUse))
   const folderTree = $derived(buildFolderTree<any>(customFolders))
 
-  // Expand/collapse state. A Set inside $state is not deeply reactive in
-  // Svelte 5 (only plain objects and arrays are proxied), so mutating it in
-  // place never re-rendered the tree. Reassign a fresh Set, and persist it.
   let expandedFolders = $state<Set<string>>(loadExpanded())
 
   function toggleFolder(folderId: string) {
@@ -158,8 +142,6 @@
   }
 
   function openFolder(node: FolderNode<any>) {
-    // \Noselect parents hold no messages and cannot be SELECTed: they only
-    // expand/collapse.
     if (node.folder.noselect) {
       if (node.children.length > 0) toggleFolder(node.id)
       return
@@ -270,10 +252,6 @@
       </button>
     {/each}
     
-    <!-- Always shown, with a real button: "New folder" used to be only a
-         right-click on this label, which keyboard users could not reach and
-         which did not exist at all until the account had a custom folder.
-         The right-click menu stays as a shortcut. -->
     <div class="section-label section-label-row" role="presentation" oncontextmenu={(e) => showMenu(e, [newFolderItem])}>
       <span>Folders</span>
       <button type="button" class="section-add" title="New folder" aria-label="New folder" onclick={() => onNewFolder?.()}>+</button>
@@ -306,7 +284,6 @@
 
 <style>
   .sidebar {
-    /* --sidebar-w is set by App.svelte's resize handle. */
     width: var(--sidebar-w, 240px);
     flex-shrink: 0;
     background: var(--color-sidebar);
@@ -410,9 +387,6 @@
     transition-duration: 0s;
   }
 
-  /* Drop target while dragging messages: a soft accent fill and ring that
-     appear at once (no lag under the pointer) and fade out as the pointer
-     moves on; the folder icon lifts a little to say "here". */
   .folder-item.drop-target,
   .folder-row.drop-target {
     background: var(--color-accent-soft);
@@ -459,7 +433,6 @@
     flex-shrink: 0;
   }
   
-  /* Custom folder tree */
   .folder-tree,
   .folder-children {
     list-style: none;
@@ -604,7 +577,6 @@
     }
     .folder-row {
       justify-content: center;
-      /* beats the inline per-depth indent */
       padding: 4px !important;
     }
     .folder-open {

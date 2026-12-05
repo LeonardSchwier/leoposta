@@ -11,14 +11,9 @@ import { removeAccountKey } from '../lib/pgp.js'
 
 const router = Router()
 
-// Adding or changing an account can make the server log in to IMAP and SMTP
-// (verify: true). Cap it so a stolen token can't use the server to try
-// passwords against a mail provider at full speed.
 const accountWriteLimit = rateLimit({
   windowMs: 60_000,
   limit: 20,
-  // Only verify:true makes outbound logins; plain stores (API clients,
-  // scripts, the e2e suites) are not limited.
   skip: (req) => !(req.body && req.body.verify === true),
   standardHeaders: 'draft-8',
   legacyHeaders: false,
@@ -31,15 +26,10 @@ function sanitize(acct) {
   return safe
 }
 
-// ── Multi-account API ────────────────────────────────────────────────────────
-
 router.get('/accounts', (req, res) => {
   res.json(state.accounts.map(sanitize))
 })
 
-// The account last chosen in the UI, so a reload (or the next desktop launch,
-// which has a fresh origin and so an empty localStorage) opens it again.
-// `email` is null when none was chosen or it has been removed since.
 router.get('/active-account', (req, res) => {
   const acct = getAccount(getRememberedAccount())
   res.json({ email: acct ? acct.email : null })
@@ -52,7 +42,6 @@ router.put('/active-account', (req, res) => {
   res.json({ email: acct.email })
 })
 
-// A DAV URL, when given, must be an http(s) URL ('' clears it).
 function badDavUrl(body) {
   const v = body && body.davUrl
   if (v === undefined || v === null || v === '') return null
@@ -63,9 +52,6 @@ function badDavUrl(body) {
   return 'CalDAV/CardDAV URL must start with https:// (or http://)'
 }
 
-// `verify: true` (what Settings sends): log in to IMAP and SMTP with the
-// new settings first and save nothing if that fails. API clients that only
-// want to store settings (tests, scripts) leave it out.
 async function verifyOr400(res, candidate) {
   try {
     await verifyAccount(candidate)
@@ -86,7 +72,7 @@ router.post('/accounts', accountWriteLimit, async (req, res) => {
     if (req.body.verify === true && !await verifyOr400(res, accountPayloadFrom(req.body))) return
     if (getAccount(email)) return res.status(409).json({ error: 'account already exists' })
     const acct = addAccount(req.body)
-    dropPool(email) // start with a fresh pool
+    dropPool(email)
     res.json({ success: true, id: acct.id })
   } catch (err) {
     res.status(500).json({ error: err.message })
@@ -116,12 +102,9 @@ router.delete('/accounts/:email', async (req, res) => {
   dropPool(req.params.email)
   clearDavBaseCache()
   if (!removed) return res.status(404).json({ error: 'account not found' })
-  // The account's PGP private key goes with it.
   await removeAccountKey(acct).catch(() => {})
   res.json({ success: true })
 })
-
-// ── Compat (single-account API — reads/writes accounts[0]) ──────────────────
 
 router.get('/account', (req, res) => {
   const acct = getActiveAccount()
@@ -133,7 +116,6 @@ router.post('/account', (req, res) => {
   try {
     const { email } = req.body || {}
     if (email && getAccount(email)) {
-      // Update existing
       const merged = updateAccount(email, req.body)
       dropPool(email)
       return res.json({ success: true, id: merged.id })

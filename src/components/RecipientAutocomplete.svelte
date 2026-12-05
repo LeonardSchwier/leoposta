@@ -33,11 +33,9 @@
   onMount(() => {
     void (async () => {
       try {
-        // Every address book, not just the first one.
         const b = await fetcher.fetchBooks()
         await Promise.allSettled(b.map((book: { uri: string }) => cache.loadContacts(book.uri)))
       } catch {
-        /* ignore */
       }
       cacheReady = true
     })()
@@ -52,14 +50,11 @@
     }, 120)
   })
 
-  // The recipient being typed: the text after the last top-level "," or ";"
-  // (a display name may contain spaces, so whitespace does not split).
   function activeToken(v: string): string {
     const { parts } = segments(v)
     return (parts[parts.length - 1] ?? '').trim()
   }
 
-  // What to match contacts against: the address part once "<" was typed.
   function searchText(token: string): string {
     const lt = token.lastIndexOf('<')
     return (lt === -1 ? token : token.slice(lt + 1)).replace(/>$/, '').trim()
@@ -79,8 +74,6 @@
     suggestionIndex = -1
   }
 
-  // Replace the recipient being typed with `text`, keeping the earlier ones
-  // exactly as typed (display names included) and dropping a duplicate address.
   function commit(text: string): void {
     const email = text.trim()
     const key = recipientAddress(email).toLowerCase()
@@ -124,7 +117,6 @@
       return
     }
     if (e.key === ',') {
-      // A "," inside quotes or <...> belongs to the name being typed.
       if (segments(value).open) return
       if (open) {
         commit(suggestions[Math.max(suggestionIndex, 0)].email)

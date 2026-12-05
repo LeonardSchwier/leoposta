@@ -14,7 +14,6 @@
 
   import { hasFlag as messageHasFlag, isSpecialFolder, type MessageAction } from '../lib/messageActions'
 
-  // Every toolbar action names the message shown here (lib/messageActions.ts).
   let {
     onAction,
     onMoveRequest,
@@ -24,25 +23,19 @@
   }: {
     onAction?: (id: string, action: MessageAction) => void
     onMoveRequest?: (id: string) => void
-    /** Set while the Drafts mailbox is open: reopen this draft in Compose. */
     onEditDraft?: (id: string) => void
     onReply?: () => void
-    /** The message was deleted on the server (a 404): drop the row + toast. */
     onGone?: (id: string) => void
   } = $props()
 
-  // Per-message opt-in; not persisted.
   let imagesLoadedFor = $state<string | null>(null)
 
-  // Sanitizing a large mail is costly: do it once per body, not on every store
-  // update (the template re-runs whenever anything in the store changes).
   const current = $derived($store.messages.find(m => m.id === $store.selectedMessageId))
   const currentHtml = $derived(current?.bodyHtml || '')
   const allowRemote = $derived(!!current && imagesLoadedFor === current.id)
   const safeHtml = $derived(currentHtml ? sanitizeHtml(currentHtml, { allowRemoteImages: allowRemote }) : '')
   const remoteBlocked = $derived(!!currentHtml && !allowRemote && hasRemoteImages(currentHtml))
   const plainSegments = $derived(current && !currentHtml && current.body ? linkify(current.body) : [])
-  // An S/MIME message body is one application/pkcs7-mime part; it cannot be shown.
   const smime = $derived((current?.attachments || []).some(a => /^application\/(x-)?pkcs7-mime$/i.test(a.contentType) || /\.p7m$/i.test(a.filename)))
   const files = $derived((current?.attachments || []).filter(a => !a.inline))
 
@@ -82,15 +75,11 @@
     if (msg) onAction?.(msg.id, action)
   }
 
-  // Delete, Archive and Junk open the next message; the second click of a
-  // double click would then act on that one. Only a new single click acts.
   function actOnce(e: MouseEvent, action: MessageAction) {
     if (e.detail > 1) return
     act(action)
   }
 
-  // The last failed download, keyed by message so it does not follow the user
-  // to the next message.
   let attachmentError = $state<{ messageId: string; text: string } | null>(null)
   let downloadingId = $state<string | null>(null)
 
@@ -111,30 +100,18 @@
     }
   }
 
-  // Inline preview: PDFs drawn by PDF.js (PdfPreview; the CSP has no frames),
-  // images in an <img> from a blob: URL, text in a <pre>. Bytes are fetched
-  // with the authenticated request helper, so the token never appears in a URL. Anything not previewable
-  // falls back to a download. An encrypted attachment (.asc/.gpg/.pgp) is
-  // decrypted by the server with the account's key and previewed the same
-  // way; while that key is locked the preview asks for its passphrase.
   interface PreviewState {
     att: { id?: string; filename?: string; size?: number; contentType?: string; encrypted?: boolean }
-    /** The message the preview belongs to; another selection closes it. */
     messageId: string
-    /** Shown name: the decrypted file's name for an encrypted attachment. */
     title: string
     kind: 'pdf' | 'image' | 'text' | null
     url: string
     text: string | null
     error: string | null
-    /** The bytes shown (decrypted for an encrypted attachment); the preview's
-     * Download saves them for an encrypted attachment. */
     blob: Blob | null
     loading: boolean
     locked: boolean
-    /** Only GnuPG on this computer can open it, and the owner was not asked yet: its key IDs. */
     gnupgAsk: string[] | null
-    /** A decrypted file: its signature and the attachments of the message it holds. */
     info: DecryptedInfo | null
   }
   let preview = $state<PreviewState | null>(null)
@@ -156,8 +133,6 @@
     const msg = getCurrentMessage()
     if (!msg || preview) return
     attachmentError = null
-    // The preview exists from the first click on, so a second click while the
-    // bytes load does nothing (one fetch, one blob URL).
     preview = { att, messageId: msg.id, title: att.filename, kind, url: '', text: null, error: null, blob: null, loading: true, locked: false, gnupgAsk: null, info: null }
     const p = preview
     try {
@@ -194,9 +169,6 @@
     await decryptIntoPreview()
   }
 
-  /** Fetch the open encrypted attachment decrypted and show it: first what
-   * it is (name, type, signature, inner attachments), then its bytes. A
-   * preview that was closed or replaced meanwhile is left alone. */
   async function decryptIntoPreview() {
     const p = preview
     if (!p || !p.att.id) return
@@ -234,7 +206,6 @@
     }
   }
 
-  // An attachment of the message inside a decrypted file: saved decrypted.
   let partBusy = $state<string | null>(null)
   let partError = $state('')
   async function downloadPart(part: DecryptedPart) {
@@ -293,7 +264,6 @@
     }
   }
 
-  // The preview belongs to one message: selecting another one closes it.
   $effect(() => {
     if (preview && $store.selectedMessageId !== preview.messageId) closePreview()
   })
@@ -307,8 +277,6 @@
     return '📎'
   }
 
-  // Close the preview on Escape without also clearing the message selection
-  // (capture phase runs before App's window keydown listener).
   $effect(() => {
     if (!preview) return
     const onKey = (e: KeyboardEvent) => {
@@ -328,9 +296,6 @@
     return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
   }
 
-  // A link in a message must never replace the app itself: in the desktop
-  // window there is no address bar or back button, so the linked page could
-  // pose as Leoposta. Web and mail links open outside the app instead.
   function handleContentClick(e: MouseEvent) {
     const link = (e.target as Element | null)?.closest?.('a[href]')
     if (!link || !(e.currentTarget as Element).contains(link)) return
@@ -388,8 +353,6 @@
       </div>
     </div>
 
-      <!-- Clicks are delegated from links inside sender HTML; keyboard activation of a link also fires click. -->
-      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div class="message-content" onclick={handleContentClick}>
         {#if msg.pgp && msg.pgp.encrypted}
           <div class="pgp-banner" class:pgp-banner-decrypted={!!msg.pgp.decrypted}>
@@ -419,7 +382,6 @@
             {/if}
           </div>
         {:else if msg.pgp && msg.pgp.signed}
-          <!-- Signed, not encrypted (RFC 3156 multipart/signed or clearsigned). -->
           <div class="pgp-banner" class:pgp-banner-decrypted={msg.pgp.verified === true} data-testid="pgp-signed">
             <div class="pgp-banner-row">
               <span class="pgp-ico">🔏</span>
@@ -447,12 +409,12 @@
           <div class="plain-body">{#each plainSegments as seg, i (i)}{#if seg.href}<a href={seg.href} target="_blank" rel="noopener noreferrer">{seg.text}</a>{:else}{seg.text}{/if}{/each}</div>
         {:else if smime}
           <p class="empty-body">This message is S/MIME encrypted or signed in a form Leoposta cannot open. The protected part is attached below as {(msg.attachments || []).find(a => /p7m$/i.test(a.filename))?.filename || 'smime.p7m'}.</p>
-        {:else if msg.pgp?.encrypted && !msg.pgp?.decrypted}
-          <!-- Locked or undecryptable PGP: the banner above says why; no "empty" notice. -->
-        {:else if !msg.bodyLoaded}
-          <p class="loading-body" aria-busy="true">Loading…</p>
-        {:else}
-          <p class="empty-body">This message has no visible content.</p>
+        {:else if !msg.pgp?.encrypted || msg.pgp?.decrypted}
+          {#if !msg.bodyLoaded}
+            <p class="loading-body" aria-busy="true">Loading…</p>
+          {:else}
+            <p class="empty-body">This message has no visible content.</p>
+          {/if}
         {/if}
       </div>
 
@@ -530,7 +492,6 @@
           <form class="preview-unlock" onsubmit={unlockAndDecrypt}>
             <label for="preview-pass">Your private key is locked. Enter its passphrase to open this file.</label>
             <div class="preview-unlock-row">
-              <!-- svelte-ignore a11y_autofocus -->
               <input id="preview-pass" type="password" autocomplete="off" autofocus bind:value={unlockPassphrase} placeholder="Key passphrase" disabled={unlockBusy} />
               <button type="submit" class="preview-btn" disabled={unlockBusy || !unlockPassphrase}>{unlockBusy ? 'Unlocking…' : 'Unlock'}</button>
             </div>
@@ -586,24 +547,16 @@
   .action-btn:hover { background: var(--color-hover); }
   .action-btn.starred { background: var(--color-selected); border-color: var(--color-star); }
   .action-btn.danger:hover { background: var(--danger-bg); border-color: var(--color-danger); color: var(--color-danger); }
-  /* contain: paint makes this pane the containing block of position:fixed/absolute
-     sender content and clips it, so a message cannot overlay the app (UI redress). */
   .message-content { flex: 1; overflow-y: auto; padding: 24px; font-size: 14px; line-height: 1.7; color: var(--color-text); contain: paint; isolation: isolate; }
-  /* The mail's HTML is a guest: its own box is clipped as well (layout +
-     paint containment), so a mail cannot overlay the headers or toolbar. */
   .html-body { position: relative; contain: layout paint; isolation: isolate; overflow-wrap: anywhere; }
-  /* The mail body is {@html}: its elements carry no Svelte scope class, so
-     these must be :global (scoped, they matched nothing). */
   .message-content :global(img) { max-width: 100%; height: auto; }
   .message-content :global(a) { color: var(--color-accent); text-decoration: underline; }
   .message-content :global(pre) { background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 12px; overflow-x: auto; font-size: 13px; }
   .plain-body { white-space: pre-wrap; word-wrap: break-word; }
   .load-error { color: var(--color-danger); padding: 24px; text-align: center; }
-  /* Shown only if the body takes longer than 250 ms: a fast open never flashes "Loading…". */
   .loading-body { color: var(--color-text-secondary); padding: 40px; text-align: center; animation: fade-in var(--motion-dialog) var(--ease-out) 250ms both; }
   .empty-body { color: var(--color-text-secondary); font-style: italic; padding: 40px; text-align: center; }
 
-  /* ---- PGP banner ---- */
   .pgp-banner {
     margin-bottom: 16px;
     padding: 12px 14px;

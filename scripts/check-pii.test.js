@@ -1,5 +1,3 @@
-// scripts/check-pii.mjs: personal data and credentials must never be
-// committed (AGENTS.md quality gate 8). Fictional sample values are fine.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { findProblems, isFictionalEmail, parseDenylist } from './check-pii.mjs'

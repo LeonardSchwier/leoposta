@@ -17,8 +17,6 @@ function getField(msg, field) {
 }
 
 export function matchRule(msg, rule) {
-  // Not a rule object: matches nothing (a hand-edited rules.json must not take
-  // the message list down).
   if (!rule || typeof rule !== 'object') return false
   const conditions = rule.conditions === undefined ? [] : rule.conditions
   if (!Array.isArray(conditions)) return false
@@ -34,7 +32,6 @@ export function matchRule(msg, rule) {
       case 'starts_with': if (!actual.startsWith(value)) return false; break
       case 'ends_with': if (!actual.endsWith(value)) return false; break
       case 'regex':
-        // Bounded: a backtracking pattern must not freeze the server.
         if (!safeRegexTest(String(c.value ?? ''), getField(msg, c.field))) return false
         break
       default: return false
@@ -43,23 +40,12 @@ export function matchRule(msg, rule) {
   return true
 }
 
-// ── Running rules on new mail ───────────────────────────────────────────────
-//
-// Rules act on the server, so the result is the same in every mail client:
-// "move" is an IMAP MOVE, "flag" adds \Flagged, "label" adds an IMAP keyword.
-// They run on mail that is new in INBOX: each account keeps a cursor (the
-// highest INBOX UID the rules have seen, with the mailbox's UIDVALIDITY), so a
-// message the user moves back to INBOX is not moved again, and creating a rule
-// does not reshuffle mail that was already there.
-
-// An IMAP keyword: an atom without the characters that would end it.
 export const KEYWORD = /^[A-Za-z0-9$_.-]{1,64}$/
 
 function addresses(list) {
   return (list || []).map((a) => a && a.address).filter(Boolean)
 }
 
-/** The fields a rule condition can look at, from an ImapFlow FETCH result. */
 function ruleView(msg, body) {
   const from = msg.envelope?.from?.[0] || {}
   return {
@@ -73,7 +59,6 @@ function ruleView(msg, body) {
   }
 }
 
-/** Perform one rule's action on a message by UID in the selected mailbox. */
 async function act(client, uid, action) {
   if (action.type === 'move') {
     if (!action.value) return null
@@ -96,13 +81,6 @@ async function act(client, uid, action) {
   return null
 }
 
-/**
- * Apply the enabled rules to the mail that arrived in the selected INBOX since
- * the last run. `cursors` maps account key → { uidValidity, lastUid } and is
- * updated in place; `save` persists it. The first matching rule wins. A rule
- * that fails (unknown target folder, refused MOVE) is logged and skipped: it
- * must not keep the user from reading the Inbox. Returns what was done.
- */
 export async function runRulesOnNewMail(client, { key, rules, cursors, save }) {
   const mailbox = client.mailbox || {}
   const uidValidity = String(mailbox.uidValidity ?? '')
@@ -110,7 +88,6 @@ export async function runRulesOnNewMail(client, { key, rules, cursors, save }) {
   const cur = cursors[key]
 
   if (!cur || cur.uidValidity !== uidValidity) {
-    // First run for this mailbox (or it was recreated): only mail from now on is new.
     let top = 0
     if (exists > 0) {
       for await (const m of client.fetch('*', { uid: true })) top = Math.max(top, m.uid || 0)
@@ -124,7 +101,6 @@ export async function runRulesOnNewMail(client, { key, rules, cursors, save }) {
   const enabled = (rules || []).filter((r) => r && r.enabled && r.action)
   const needBody = enabled.some((r) => (r.conditions || []).some((c) => c.field === 'body'))
   const fresh = []
-  // "n:*" also returns the last message when nothing is newer than n.
   for await (const m of client.fetch(`${cur.lastUid + 1}:*`, { uid: true, envelope: true, source: needBody }, { uid: true })) {
     if (m.uid > cur.lastUid) fresh.push(m)
   }
@@ -145,7 +121,6 @@ export async function runRulesOnNewMail(client, { key, rules, cursors, save }) {
           if (r) done.push(r)
         } catch (err) {
           if (!(err instanceof MailActionError)) {
-            // The connection broke: keep this message for the next run.
             cur.lastUid = Math.max(cur.lastUid, m.uid - 1)
             save()
             throw err

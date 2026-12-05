@@ -1,7 +1,3 @@
-// Saving a draft: build the MIME message and APPEND it to the account's Drafts
-// mailbox, flagged \Draft and \Seen, so it shows in the Drafts folder here and
-// in every other mail client.
-
 import MailComposer from 'nodemailer/lib/mail-composer'
 import { MailActionError } from './removal.js'
 
@@ -10,10 +6,6 @@ export const DRAFT_FLAGS = ['\\Draft', '\\Seen']
 
 const selectable = (m) => !(m.flags && m.flags.has && m.flags.has('\\Noselect'))
 
-/** The mailbox drafts go to: the one the server flags \Drafts (ImapFlow also
- * derives that from well-known and localized names), else a mailbox called
- * Drafts in any case. Null when there is none. The path is the full one that
- * list() reports, namespace prefix included (e.g. "INBOX.Drafts"). */
 export async function findDraftsPath(client) {
   const mailboxes = (await client.list()).filter(selectable)
   const flagged = mailboxes.find((m) => m.specialUse === '\\Drafts')
@@ -22,8 +14,6 @@ export async function findDraftsPath(client) {
   return named ? named.path : null
 }
 
-/** The raw RFC 5322 source of a draft. Bcc is kept: the draft is not sent, and
- * finishing it later must not lose the blind recipients. */
 export async function buildDraftSource(acct, { to, cc, bcc, subject, body, attachments } = {}) {
   const list = (v) => (Array.isArray(v) ? v.join(', ') : v) || undefined
   const mail = {
@@ -35,7 +25,6 @@ export async function buildDraftSource(acct, { to, cc, bcc, subject, body, attac
     text: body || ''
   }
   if (Array.isArray(attachments) && attachments.length > 0) {
-    // Compose sends attachment bytes as base64 strings (OutboundAttachment).
     mail.attachments = attachments.map((a) => ({
       filename: a.filename,
       content: a.content,
@@ -48,8 +37,6 @@ export async function buildDraftSource(acct, { to, cc, bcc, subject, body, attac
   return node.build()
 }
 
-/** The Drafts mailbox path, creating Drafts when the server has none (the path
- * the server reports for the new mailbox is used: it may add a namespace prefix). */
 export async function ensureDraftsPath(client) {
   const found = await findDraftsPath(client)
   if (found !== null) return found
@@ -63,10 +50,6 @@ export async function ensureDraftsPath(client) {
   }
 }
 
-/** APPEND a draft to `target`, flagged \Draft and \Seen. Returns { folder, uid }
- * (uid only when the server reports it, i.e. with UIDPLUS). A refusal by the
- * server (NO/BAD, which ImapFlow throws as "Command failed" with a responseText)
- * becomes a MailActionError. */
 export async function appendDraft(client, target, source) {
   let result
   try {
@@ -81,10 +64,6 @@ export async function appendDraft(client, target, source) {
   return { folder: result.destination || target, uid: result.uid }
 }
 
-/** Remove the draft `uid` from the Drafts mailbox for good (it was replaced by
- * a newer save, or sent). Only a message flagged \Draft is removed, so a wrong
- * UID cannot destroy real mail. A draft that is already gone (deleted in
- * another client) is not an error: { discarded: false }. */
 export async function discardDraft(client, draftsPath, uid) {
   const lock = await client.getMailboxLock(draftsPath)
   try {

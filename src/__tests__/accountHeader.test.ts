@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -8,10 +7,6 @@ import { apiFetch, setActiveAccountEmail } from '../api'
 import { addQueuedMessage, flushQueue } from '../lib/offlineQueue'
 import { pgpStatus } from '../lib/pgp'
 
-// Every API call names its account in the `x-account` header. A header value is a
-// ByteString: a character above U+00FF (Cyrillic, CJK, Polish ł, ...) made
-// `new Headers().set(...)` throw, so with such an account active no request could
-// be made at all, not even the one that removes the account.
 const CYRILLIC = 'erika@пример.test'
 const POLISH = 'łukasz@example.test'
 const LATIN1 = 'jörg@example.test'
@@ -116,8 +111,6 @@ describe('the account header on the wire', () => {
   })
 })
 
-// A caller that sets the header itself brings the bug back, so only the helper may
-// name it (the comments that explain it are fine).
 describe('no raw x-account header outside the helper', () => {
   const root = join(__dirname, '..')
   function sources(dir: string): string[] {

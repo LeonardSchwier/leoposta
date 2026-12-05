@@ -1,13 +1,7 @@
-// iCalendar (RFC 5545) reading for the CalDAV routes: unfolding, property
-// parsing, VEVENT extraction (never VTIMEZONE's DTSTART), TZID → UTC and
-// recurrence expansion for the visible range. Pure functions, no I/O.
-
-/** Unfold RFC 5545 §3.1 content lines (CRLF + space/tab continues a line). */
 export function unfoldLines(text) {
   return String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n[ \t]/g, '').split('\n')
 }
 
-/** Split one content line into { name, params, value }; params keys are upper-case. */
 export function parseProperty(line) {
   let i = 0
   let inQuote = false
@@ -29,7 +23,6 @@ export function parseProperty(line) {
     cur += ch
   }
   parts.push(cur)
-  // A group prefix ("item1.EMAIL" in vCard) is not part of the name.
   const rawName = parts[0].trim()
   const dot = rawName.lastIndexOf('.')
   const name = (dot >= 0 ? rawName.slice(dot + 1) : rawName).toUpperCase()
@@ -42,20 +35,14 @@ export function parseProperty(line) {
   return { name, params, value }
 }
 
-/** Unescape a TEXT value (RFC 5545 §3.3.11 / RFC 6350 §3.4). */
 export function unescapeText(v) {
   return String(v || '').replace(/\\([\\;,nN])/g, (_, c) => (c === 'n' || c === 'N' ? '\n' : c))
 }
 
-/** Escape a TEXT value. */
 export function escapeText(v) {
   return String(v || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,')
 }
 
-/**
- * Collect every component of a given name, outermost-level only within its
- * parent: returns arrays of content lines (already unfolded) per block.
- */
 function blocks(lines, comp) {
   const out = []
   let depth = 0
@@ -77,7 +64,6 @@ function blocks(lines, comp) {
   return out
 }
 
-/** The raw text (folded lines kept) of every VTIMEZONE block in an ICS blob. */
 export function rawBlocks(text, comp) {
   const lines = String(text || '').replace(/\r\n/g, '\n').split('\n')
   const out = []
@@ -101,9 +87,6 @@ export function rawBlocks(text, comp) {
   return out
 }
 
-// ── Date-time values ─────────────────────────────────────────────────────────
-
-/** Parse a DATE or DATE-TIME value into wall-clock parts. */
 export function parseDateValue(value, params = {}) {
   const v = String(value || '').trim()
   const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/.exec(v)
@@ -129,7 +112,6 @@ function tzFormatter(tz) {
   return tzFormatters.get(tz)
 }
 
-/** Offset (ms) of a named zone at a UTC instant, or null for an unknown zone. */
 function tzOffset(tz, utcMs) {
   let f
   try { f = tzFormatter(tz) } catch { return null }
@@ -138,7 +120,6 @@ function tzOffset(tz, utcMs) {
   return asUtc - utcMs
 }
 
-/** Wall-clock time in zone `tz` → UTC ms; null when the zone is unknown. */
 export function zonedToUtc(parts, tz) {
   const naive = Date.UTC(parts.y, parts.mo - 1, parts.d, parts.h, parts.mi, parts.s)
   const o1 = tzOffset(tz, naive)
@@ -149,11 +130,6 @@ export function zonedToUtc(parts, tz) {
 
 function pad(n, w = 2) { return String(n).padStart(w, '0') }
 
-/**
- * The value the frontend gets for a start/end: "YYYYMMDD" (all-day),
- * "YYYYMMDDTHHMMSSZ" (an instant: UTC, or a TZID converted to UTC) or
- * "YYYYMMDDTHHMMSS" (floating local time, or a zone we do not know).
- */
 export function formatForClient(parts) {
   if (!parts) return ''
   const date = `${pad(parts.y, 4)}${pad(parts.mo)}${pad(parts.d)}`
@@ -169,7 +145,6 @@ export function formatForClient(parts) {
   return `${date}T${pad(parts.h)}${pad(parts.mi)}${pad(parts.s)}`
 }
 
-/** Absolute UTC ms of a value, for range checks (floating = treated as UTC). */
 function toUtcMs(parts) {
   if (parts.tzid && !parts.utc && !parts.allDay) {
     const ms = zonedToUtc(parts, parts.tzid)
@@ -178,8 +153,6 @@ function toUtcMs(parts) {
   return Date.UTC(parts.y, parts.mo - 1, parts.d, parts.h, parts.mi, parts.s)
 }
 
-// ── VEVENT parsing ───────────────────────────────────────────────────────────
-
 function parseDuration(v) {
   const m = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(String(v || '').trim())
   if (!m) return null
@@ -187,7 +160,6 @@ function parseDuration(v) {
   return sign * ((+(m[2] || 0) * 7 + +(m[3] || 0)) * 86400 + +(m[4] || 0) * 3600 + +(m[5] || 0) * 60 + +(m[6] || 0)) * 1000
 }
 
-/** Every VEVENT in an ICS blob, as plain objects. VTIMEZONE etc. are skipped. */
 export function parseEvents(ics) {
   const lines = unfoldLines(ics)
   const out = []
@@ -195,7 +167,7 @@ export function parseEvents(ics) {
     const ev = { uid: '', summary: '', location: '', description: '', attendees: [], exdates: [], rrule: null, dtstart: null, dtend: null, duration: null, recurrenceId: null, status: '' }
     let depth = 0
     for (const line of b.slice(1, -1)) {
-      if (/^BEGIN:/i.test(line)) { depth++; continue } // VALARM etc.
+      if (/^BEGIN:/i.test(line)) { depth++; continue }
       if (/^END:/i.test(line)) { depth--; continue }
       if (depth > 0) continue
       const p = parseProperty(line)
@@ -229,8 +201,6 @@ export function parseEvents(ics) {
   return out
 }
 
-// ── Recurrence (RFC 5545 §3.3.10, the common subset) ─────────────────────────
-
 const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
 
 function parseRrule(s) {
@@ -251,13 +221,11 @@ function parseRrule(s) {
   }
 }
 
-function daysInMonth(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate() } // m: 1-12
+function daysInMonth(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate() }
 function withDate(parts, y, mo, d) { return { ...parts, y, mo, d } }
 function keyOf(p) { return `${p.y}-${p.mo}-${p.d}T${p.h}:${p.mi}:${p.s}` }
 function dateKey(p) { return `${p.y}-${p.mo}-${p.d}` }
 
-/** Candidate dates of one period (week/month/year) in chronological order,
- * after BYSETPOS (RFC 5545 §3.3.10: it selects from the period's set). */
 function periodDates(rule, start, py, pmo, pd) {
   const set = periodSet(rule, start, py, pmo, pd)
   if (!rule.bysetpos || rule.freq === 'DAILY' || set.length === 0) return set
@@ -271,7 +239,6 @@ function periodDates(rule, start, py, pmo, pd) {
 
 const weekday = (y, mo, d) => new Date(Date.UTC(y, mo - 1, d)).getUTCDay()
 
-/** Days 1..n of the month that BYMONTHDAY names (negative counts from the end). */
 function monthDaysOf(rule, n) {
   const out = new Set()
   for (const md of rule.bymonthday) {
@@ -281,12 +248,6 @@ function monthDaysOf(rule, n) {
   return out
 }
 
-/**
- * BYDAY within a span of days (a month, or a whole year): every listed
- * weekday, or only the n-th (counted from the start, or from the end when
- * negative) occurrence of that weekday inside the span.
- * `days`: the span's dates as [y, mo, d] in order.
- */
 function bydayIn(rule, days) {
   const byWd = new Map()
   days.forEach((t, i) => {
@@ -309,7 +270,6 @@ function monthSpan(y, mo) {
   return Array.from({ length: n }, (_, i) => [y, mo, i + 1])
 }
 
-/** The dates of one month as MONTHLY (or YEARLY with BYMONTH) expands them. */
 function monthDates(rule, start, y, mo) {
   const n = daysInMonth(y, mo)
   let days
@@ -329,7 +289,6 @@ function periodSet(rule, start, py, pmo, pd) {
   const out = []
   if (rule.freq === 'DAILY') return [withDate(start, py, pmo, pd)]
   if (rule.freq === 'WEEKLY') {
-    // period = the week (starting Monday, WKST default) containing py-pmo-pd
     const base = new Date(Date.UTC(py, pmo - 1, pd))
     const dow = (base.getUTCDay() + 6) % 7
     const monday = new Date(base.getTime() - dow * 86400000)
@@ -354,8 +313,6 @@ function periodSet(rule, start, py, pmo, pd) {
       return out
     }
     if (rule.byday) {
-      // No BYMONTH: an ordinal BYDAY counts within the whole year (20MO = the
-      // 20th Monday of the year); BYMONTHDAY then filters.
       const year = []
       for (let mo = 1; mo <= 12; mo++) year.push(...monthSpan(py, mo))
       let days = bydayIn(rule, year)
@@ -385,10 +342,6 @@ function advance(rule, y, mo, d) {
 
 const MAX_ITERATIONS = 20000
 
-/**
- * Start times (wall-clock parts in the event's own zone) of every occurrence
- * that starts before `rangeEndMs`, skipping EXDATEs. Non-recurring → [dtstart].
- */
 export function occurrenceStarts(ev, rangeEndMs) {
   if (!ev.rrule) return [ev.dtstart]
   const rule = parseRrule(ev.rrule)
@@ -416,11 +369,6 @@ export function occurrenceStarts(ev, rangeEndMs) {
   return out
 }
 
-/**
- * Events of one calendar object resource, expanded to the occurrences that
- * overlap [rangeStartMs, rangeEndMs). A RECURRENCE-ID override replaces the
- * occurrence it names. Each result has client-format `start`/`end`.
- */
 export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infinity) {
   const evs = parseEvents(ics)
   const masters = evs.filter(e => !e.recurrenceId)
@@ -436,7 +384,6 @@ export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infin
       const t = new Date(Date.UTC(startParts.y, startParts.mo - 1, startParts.d) + durMs)
       return { ...startParts, y: t.getUTCFullYear(), mo: t.getUTCMonth() + 1, d: t.getUTCDate() }
     }
-    // Add in UTC, then express in the same form as the start.
     const ms = toUtcMs(startParts) + durMs
     if (startParts.tzid || startParts.utc) {
       const d = new Date(ms)
@@ -476,7 +423,6 @@ export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infin
       emit(o, o.dtstart, { recurring: true, rrule: m.rrule, recurrenceId: formatForClient(o.recurrenceId) })
     }
   }
-  // Orphan overrides (master outside this resource) still show.
   for (const o of overrides) {
     if (masters.some(m => m.uid === o.uid) || o.status === 'CANCELLED') continue
     emit(o, o.dtstart, { recurring: true, recurrenceId: formatForClient(o.recurrenceId) })
@@ -484,7 +430,6 @@ export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infin
   return out
 }
 
-/** "YYYY-MM-DD" / "YYYYMMDDTHHMMSSZ" query bound → UTC ms. */
 export function boundToMs(s, endOfDay = false) {
   if (!s) return endOfDay ? Infinity : -Infinity
   const m = /^(\d{4})-?(\d{2})-?(\d{2})(?:T(\d{2}):?(\d{2}):?(\d{2}))?/.exec(String(s))
@@ -493,12 +438,6 @@ export function boundToMs(s, endOfDay = false) {
   return Date.UTC(+m[1], +m[2] - 1, +m[3]) + (endOfDay ? 86400000 : 0)
 }
 
-/**
- * Split an imported ICS file into one calendar object per UID (RFC 4791
- * §4.1: all components of a resource share one UID; a recurring event and
- * its RECURRENCE-ID overrides travel together), each carrying the
- * VTIMEZONEs it needs. Text is kept byte-for-byte (folding and escapes intact).
- */
 export function splitIcsByUid(ics) {
   const text = String(ics || '')
   const tzs = rawBlocks(text, 'VTIMEZONE')

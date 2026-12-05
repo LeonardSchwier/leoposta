@@ -1,13 +1,3 @@
-// Message actions (read/unread, star, delete, archive, junk, move) shared by
-// every entry point: list row, context menu, reading-pane toolbar, keyboard.
-//
-// Each action names the message it acts on by id: an action on a row must act
-// on that row, not on whichever message happens to be open. The list updates
-// at once (optimistic) and is rolled back if the server refuses. A message
-// that is gone on the server (deleted by another client, 404) is dropped from
-// the list with a notice. An action that is already running on a message is
-// not started a second time, so a double click cannot move it twice.
-
 import { ApiError, MailAPI } from '../api'
 import { deleteMessage, getState, restoreMessage, selectMessage, updateMessage, type Folder, type MailMessage } from '../store'
 import { specialFolderPath } from './specialFolders'
@@ -19,9 +9,7 @@ export type MessageAction =
   | { moveTo: string }
 
 export interface ActionHooks {
-  /** Short confirmation or error for the user. */
   notify: (text: string) => void
-  /** The action changed the server: refresh folder counts. */
   changed: () => void
 }
 
@@ -33,7 +21,6 @@ export function hasFlag(m: Pick<MailMessage, 'flags'> | undefined, flag: string)
   return f.includes(flag) || f.includes(flag.replace(/^\\/, ''))
 }
 
-/** The display name of a mailbox path, for "Moved to …". */
 export function folderLabel(folders: ReadonlyArray<Folder>, path: string): string {
   if (path.toUpperCase() === 'INBOX') return 'Inbox'
   return folders.find((f) => f.id === path)?.name || path
@@ -45,7 +32,6 @@ export function isSpecialFolder(folders: ReadonlyArray<Folder>, path: string, us
 
 const running = new Set<string>()
 
-/** True while an action on this message (in this folder) is in flight. */
 export function isBusy(id: string, folder = getState().activeFolder): boolean {
   return running.has(`${folder}\u0000${id}`)
 }
@@ -71,8 +57,6 @@ function withFlags(flags: string[], { add, remove }: FlagChange): string[] {
   return [...flags.filter((f) => !removed.has(bare(f))), ...add]
 }
 
-/** Run `action` on message `id` of the open folder. Resolves true when the
- * server confirmed it, false when it was refused, skipped or the message is gone. */
 export async function runMessageAction(id: string, action: MessageAction, hooks: ActionHooks): Promise<boolean> {
   const s = getState()
   const folder = s.activeFolder
@@ -83,7 +67,6 @@ export async function runMessageAction(id: string, action: MessageAction, hooks:
   if (running.has(key)) return false
 
   const change = flagChange(msg, action)
-  // Already in that state: nothing to send.
   if (change && change.add.every((f) => hasFlag(msg, f)) && change.remove.every((f) => !hasFlag(msg, f))) return true
 
   running.add(key)
@@ -125,7 +108,6 @@ export async function runMessageAction(id: string, action: MessageAction, hooks:
     return true
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) {
-      // Gone on the server (another client deleted or moved it): drop it here too.
       deleteMessage(id)
       hooks.notify('That message no longer exists on the server')
       hooks.changed()
@@ -136,8 +118,6 @@ export async function runMessageAction(id: string, action: MessageAction, hooks:
       else {
         restoreMessage(msg, index)
         if (wasSelected) {
-          // Put the reading pane back on the message the action failed for
-          // (deleteMessage had auto-selected the next one optimistically).
           selectMessage(id)
         }
       }

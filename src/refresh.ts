@@ -33,8 +33,6 @@ export function isTypingFocused(): boolean {
   return inner !== null
 }
 
-// --- Controller -------------------------------------------------------
-
 export function runRefreshTick(onTick: () => void): void {
   if (!isTypingFocused()) onTick()
 }
@@ -69,10 +67,6 @@ export function startRefresh(
   if (mode === 'instant') {
     const es = new EventSource(idleUrl)
     es.addEventListener('mailbox-update', () => runRefreshTick(onTick))
-    // 'ready' arrives each time the server is watching the Inbox again. The
-    // first one is the initial connect (the app just loaded); a later one is
-    // EventSource's automatic reconnect after the stream or the IMAP server
-    // dropped, and mail may have arrived meanwhile without an event.
     let connectedBefore = false
     es.addEventListener('ready', () => {
       if (connectedBefore) runRefreshTick(onTick)
@@ -92,14 +86,11 @@ export function stopRefresh(): void {
   current = 'off'
 }
 
-// --- Persistence ------------------------------------------------------
-
 export function loadPersistedRefreshMode(storage: Storage = globalThis.localStorage): RefreshMode {
   try {
     const raw = storage.getItem(STORAGE_KEY)
     if (raw && (MODES as readonly string[]).includes(raw)) return raw as RefreshMode
   } catch {
-    // ignore — return default below
   }
   return 'instant'
 }
@@ -108,6 +99,5 @@ export function saveRefreshMode(mode: RefreshMode, storage: Storage = globalThis
   try {
     storage.setItem(STORAGE_KEY, mode)
   } catch {
-    // ignore — storage unavailable (private mode, jsdom without implementation)
   }
 }

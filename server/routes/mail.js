@@ -33,9 +33,6 @@ import {
 
 const router = Router()
 
-// A refusal by the server is returned as a value, not thrown: an error thrown
-// inside pool.run makes the pool log the shared IMAP client out. A message that
-// is gone (deleted by another client) is a 404.
 function asOutcome(err) {
   if (err instanceof MessageNotFoundError) return { status: 404, error: 'message_not_found' }
   if (err instanceof MailActionError) return { status: 500, error: err.message }
@@ -44,7 +41,6 @@ function asOutcome(err) {
 const answer = (res, outcome, ok) =>
   outcome.error ? res.status(outcome.status || 500).json({ error: outcome.error }) : res.json(ok)
 
-// GET /api/messages
 router.get('/messages', async (req, res) => {
   try {
     const { limit = 100, offset = 0 } = req.query
@@ -62,7 +58,6 @@ router.get('/messages', async (req, res) => {
     await pool.run(async (client) => {
       const lock = await client.getMailboxLock(folder)
       try {
-        // Rules act on new Inbox mail on the server (lib/rules.js) before it is listed.
         let ruleActions = 0
         if (String(lock.path || folder).toUpperCase() === 'INBOX') {
           const done = await runRulesOnNewMail(client, {
@@ -128,7 +123,6 @@ router.get('/messages', async (req, res) => {
         await addSnippets(client, previews)
 
         messages.sort((a, b) => new Date(b.date) - new Date(a.date))
-        // `total` lets the client offer "load more" for the older messages.
         res.json({ messages, unreadCount, ruleActions, total: exists })
       } finally {
         lock.release()
@@ -140,11 +134,6 @@ router.get('/messages', async (req, res) => {
   }
 })
 
-// GET /api/message/:id
-// Only the fetch (and marking the message read) runs under the mailbox lock and
-// inside pool.run; parsing a large message there would block the account's other
-// IMAP work. A message that is gone is a 404 returned as a value: an error thrown
-// inside pool.run makes the pool log the shared IMAP client out.
 router.get('/message/:id', async (req, res) => {
   try {
     const uid = parseUid(req.params.id)
@@ -168,10 +157,9 @@ router.get('/message/:id', async (req, res) => {
         if (!msg) return { status: 404, error: 'message_not_found' }
         const flags = normalizeFlags(msg.flags)
         if (!flags.includes('\\Seen') && !flags.includes('Seen')) {
-          // Best effort: the message is shown either way (a read-only mailbox refuses).
           try {
             if (await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true })) flags.push('\\Seen')
-          } catch (e) { /* see above */ }
+          } catch (e) { }
         }
         return { msg, flags }
       } finally {
@@ -184,14 +172,12 @@ router.get('/message/:id', async (req, res) => {
     const from = parseFromAddr(msg.from?.[0] || msg.envelope?.from?.[0])
     const to = (msg.to || msg.envelope?.to || []).map(t => t.address)
     const cc = (msg.cc || msg.envelope?.cc || []).map(c => c.address)
-    // IMAP envelopes carry Bcc only for messages that kept the header (drafts, sent copies).
     const bcc = (msg.bcc || msg.envelope?.bcc || []).map(b => b.address)
 
     let body = ''
     let bodyHtml = ''
     let attachments = []
     let pgpPayload = null
-    // Threading ids, for replies (In-Reply-To / References).
     let messageId = msg.envelope?.messageId || ''
     let references = []
     let replyTo = []
@@ -206,22 +192,15 @@ router.get('/message/:id', async (req, res) => {
         if (parsed.text) body = parsed.text
         attachments.push(...listAttachments(parsed.attachments))
         pgpPayload = findPgpPayload(parsed, msg.source)
-        // RFC 3156's "Version: 1" control part and the encrypted blob are
-        // not attachments the user sent.
         if (pgpPayload && pgpPayload.hide.length) attachments = attachments.filter((_, i) => !pgpPayload.hide.includes(i))
       } catch (parseErr) {
-        // Unparseable MIME: show the raw source as text (never as HTML).
         body = msg.source.toString('utf-8')
       }
     }
 
     const pgpResult = pgpPayload ? await processPgp(pgpPayload, acct) : await processPgp(body, acct)
-    // Decrypted attachment bytes stay on the server (served by the
-    // attachment route as id "pgp-<n>").
     const { parts: _parts, ...pgp } = pgpResult || {}
     const locked = !!(pgpResult && pgpResult.encrypted && !pgpResult.decrypted)
-    // Undecryptable: show no ciphertext as the body (the banner asks for
-    // the key or passphrase; the armor is under "show encrypted data").
     const finalBody = pgpResult?.decrypted ? pgp.text : (locked ? '' : body)
     const finalHtml = pgpResult?.decrypted ? (pgp.html || '') : (locked ? '' : bodyHtml)
     const finalAttachments = pgpResult?.decrypted && pgp.attachments?.length
@@ -247,7 +226,6 @@ router.get('/message/:id', async (req, res) => {
   }
 })
 
-// GET /api/folders
 router.get('/folders', async (req, res) => {
   try {
     const acct = resolveAccount(req)
@@ -257,8 +235,6 @@ router.get('/folders', async (req, res) => {
     const pool = getPoolFor(acct)
 
     const folders = await pool.run(async (client) => {
-      // STATUS per mailbox (LIST-STATUS where the server has it): the sidebar
-      // shows each folder's real unread count, not the count of the open list.
       const mailboxes = await client.list({ statusQuery: { messages: true, unseen: true } })
       return mailboxes.map(toFolderEntry)
     })
@@ -269,12 +245,10 @@ router.get('/folders', async (req, res) => {
   }
 })
 
-/** IMAP SEARCH for `q` in the subject, sender, recipients or body. */
 export function searchCriteria(q) {
   return { or: [{ subject: q }, { from: q }, { to: q }, { body: q }] }
 }
 
-// GET /api/search
 router.get('/search', async (req, res) => {
   try {
     const { q, limit = 50 } = req.query
@@ -290,7 +264,6 @@ router.get('/search', async (req, res) => {
     await pool.run(async (client) => {
       const lock = await client.getMailboxLock(folder)
       try {
-        // Subject, sender, recipients or body text, not only the subject.
         const found = await client.search(searchCriteria(String(q)), { uid: true })
         const searchUids = Array.isArray(found) ? found : []
 
@@ -298,7 +271,6 @@ router.get('/search', async (req, res) => {
           return res.json({ messages: [], total: 0 })
         }
 
-        // The newest matches (highest UIDs), not the oldest ones.
         const limitN = Math.min(Math.max(1, Number(limit) || 50), 200)
         const resultUids = [...searchUids].sort((a, b) => a - b).slice(-limitN)
         const result = client.fetch(resultUids, {
@@ -337,7 +309,6 @@ router.get('/search', async (req, res) => {
   }
 })
 
-// POST /api/message/:id/flags
 router.post('/message/:id/flags', async (req, res) => {
   try {
     const uid = parseUid(req.params.id)
@@ -372,9 +343,6 @@ router.post('/message/:id/flags', async (req, res) => {
   }
 })
 
-// DELETE /api/message/:id
-// Moves the message to the server's Trash (creating it if there is none); only a
-// message that is already in Trash is removed for good. See lib/removal.js.
 router.delete('/message/:id', async (req, res) => {
   try {
     const uid = parseUid(req.params.id)
@@ -389,8 +357,6 @@ router.delete('/message/:id', async (req, res) => {
       const lock = await client.getMailboxLock(folder)
       try {
         await requireMessage(client, uid)
-        // lock.path is the mailbox the server selected (namespace prefix applied);
-        // `folder` is only what the client called it.
         return await removeMessage(client, lock.path || folder, uid)
       } catch (err) {
         return asOutcome(err)
@@ -405,11 +371,6 @@ router.delete('/message/:id', async (req, res) => {
   }
 })
 
-// POST /api/message/:id/move  { from, to }  or  { from, toSpecialUse: "\\Archive" }
-// `toSpecialUse` (\Archive, \Junk, \Trash, \Inbox) moves to the server's
-// mailbox with that RFC 6154 flag, whatever it is called ("Archive",
-// "INBOX.Archive", "[Gmail]/All Mail"), creating it when there is none.
-// Answers { success, folder } with the real destination path.
 router.post('/message/:id/move', async (req, res) => {
   try {
     const uid = parseUid(req.params.id)
@@ -451,10 +412,6 @@ router.post('/message/:id/move', async (req, res) => {
   }
 })
 
-// Folder management. A NO/BAD from the server (name taken, not allowed, ...) is
-// returned as a value with the server's own text: thrown inside pool.run, the
-// bare "Command failed" counts as transient, so the pool would log the shared
-// client out and resend the command four times.
 async function folderOp(pool, fn) {
   return pool.run(async (client) => {
     try {
@@ -468,7 +425,6 @@ async function folderOp(pool, fn) {
 
 const nonBlank = (v) => typeof v === 'string' && v.trim() !== ''
 
-// POST /api/folder { name, parentId? }
 router.post('/folder', async (req, res) => {
   try {
     const { name, parentId } = req.body || {}
@@ -482,7 +438,6 @@ router.post('/folder', async (req, res) => {
     const out = await folderOp(pool, async (client) => {
       let p = name.trim()
       if (parentId) {
-        // Join with the server's hierarchy delimiter ("." on many servers).
         const parent = (await client.list()).find((mb) => mb.path === parentId)
         p = childPath(parentId, parent?.delimiter, p)
       }
@@ -497,8 +452,6 @@ router.post('/folder', async (req, res) => {
   }
 })
 
-// POST /api/folder/rename { from, name } renames in place (same parent);
-// { from, to } moves to a full mailbox path. Children move with their parent.
 router.post('/folder/rename', async (req, res) => {
   try {
     const { from, to, name } = req.body || {}
@@ -526,7 +479,6 @@ router.post('/folder/rename', async (req, res) => {
   }
 })
 
-// DELETE /api/folder?path=P deletes P and everything below it.
 router.delete('/folder', async (req, res) => {
   try {
     const folderPath = folderParam(req.query.path, null)
@@ -538,12 +490,10 @@ router.delete('/folder', async (req, res) => {
 
     const out = await folderOp(pool, async (client) => {
       const list = await client.list()
-      // Children first: a plain DELETE of a parent leaves its subfolders behind.
       for (const p of descendantsDeepestFirst(list, folderPath)) await client.mailboxDelete(p)
       try {
         await client.mailboxDelete(folderPath)
       } catch (err) {
-        // A \Noselect parent disappears by itself once its last child is gone.
         const still = (await client.list()).some((m) => m.path === folderPath)
         if (still) throw err
       }
@@ -557,12 +507,6 @@ router.delete('/folder', async (req, res) => {
   }
 })
 
-// The parsed source of one message for the attachment routes. Returns
-// { acct, parsed } or { status, error }. "Not found" is returned as a value,
-// not thrown: an error thrown inside pool.run makes the pool log the shared
-// IMAP client out. Only the fetch runs under the mailbox lock; parsing a large
-// message there would block the account's other IMAP work, and a parser
-// failure must not drop the connection.
 async function attachmentSource(req) {
   const uid = parseUid(req.params.id)
   const folder = req.query.folder === undefined ? 'INBOX' : req.query.folder
@@ -585,9 +529,6 @@ async function attachmentSource(req) {
   return { acct, parsed: await parseMessageSource(fetched.source) }
 }
 
-// One attachment by the id the message view showed: an index into the parsed
-// attachments, or "pgp-<n>" for one inside a PGP-encrypted message (decrypted
-// again; the plaintext is never stored). Returns { att } or { status, error }.
 async function findAttachment(parsed, attachmentId, acct) {
   const pgpMatch = /^pgp-(\d{1,4})$/.exec(String(attachmentId))
   let att
@@ -603,8 +544,6 @@ async function findAttachment(parsed, attachmentId, acct) {
   return att ? { att } : { status: 404, error: 'attachment_not_found' }
 }
 
-// The bytes come from whoever sent the mail: always a download, never
-// sniffed, and sandboxed if someone opens the URL directly.
 function sendAttachment(res, { filename, contentType, content }) {
   res.set({
     'Content-Type': safeContentType(contentType),
@@ -622,10 +561,6 @@ function attachmentError(res, label, err) {
   if (!res.headersSent) res.status(500).json({ error: err.message })
 }
 
-// GET /api/message/:id/attachment/:attachmentId?folder=F
-// The attachment id is its index among the parsed message's attachments (see
-// lib/attachments.js). The message source is fetched by UID and parsed with the
-// same helper the message view uses, so the ids match what the user was shown.
 router.get('/message/:id/attachment/:attachmentId', async (req, res) => {
   try {
     const src = await attachmentSource(req)
@@ -638,13 +573,8 @@ router.get('/message/:id/attachment/:attachmentId', async (req, res) => {
   }
 })
 
-// Statuses of a file that cannot be decrypted (see decryptFile).
 const DECRYPT_FILE_STATUS = { pgp_locked: 423, pgp_no_key: 409, pgp_gnupg_available: 409, pgp_wrong_key: 422, pgp_decrypt_failed: 422 }
 
-// An attachment that is an OpenPGP encrypted file (marked `encrypted` in the
-// message), decrypted with the key of the message's account. Returns
-// { r, file } (decryptFile's result, decryptedFileInfo's file) or
-// { status, error }. The plaintext is never stored.
 async function decryptedAttachment(req) {
   const src = await attachmentSource(req)
   if (src.error) return src
@@ -656,13 +586,8 @@ async function decryptedAttachment(req) {
   return { r, file: await decryptedFileInfo(found.att.filename, r.filename, r.data) }
 }
 
-/** The error body of a file that could not be decrypted: the key IDs it is
- * encrypted to (and the GnuPG key that holds one), so the app can say which. */
 const decryptError = (d) => ({ error: d.error, ...(d.keyIds ? { keyIds: d.keyIds } : {}), ...(d.gnupgKey ? { gnupgKey: d.gnupgKey } : {}) })
 
-// GET /api/message/:id/attachment/:attachmentId/decrypted?folder=F[&part=N]
-// The decrypted file with its own name and type; with `part`, attachment N of
-// the MIME entity it holds (listed by …/decrypted/info).
 router.get('/message/:id/attachment/:attachmentId/decrypted', async (req, res) => {
   try {
     const d = await decryptedAttachment(req)
@@ -678,9 +603,6 @@ router.get('/message/:id/attachment/:attachmentId/decrypted', async (req, res) =
   }
 })
 
-// GET /api/message/:id/attachment/:attachmentId/decrypted/info?folder=F
-// What the decrypted file is, before its bytes are fetched: name, type, size,
-// the signature status, and the attachments of a MIME entity (ids for ?part=).
 router.get('/message/:id/attachment/:attachmentId/decrypted/info', async (req, res) => {
   try {
     const d = await decryptedAttachment(req)

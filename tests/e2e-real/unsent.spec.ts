@@ -1,13 +1,3 @@
-// Unsent and partly refused mail against the real stack (review 2026-11-21
-// "still open" items). The SMTP sink refuses refused-...@ like a mailbox that
-// does not exist (550 5.1.1).
-// - A send the server partly refused says which recipients did not get it.
-// - The Scheduled panel lists pending and failed mail; Cancel removes a
-//   pending one on the server; a failed one opens in Compose, and once the
-//   fixed version is sent the failed entry is gone.
-// - Outbox → Edit: the queued message opens in Compose; coming back online
-//   does not send the old version meanwhile; the edited one is sent once.
-// - The right-click menu works from the keyboard.
 import { test, expect, TOKEN } from './fixtures'
 import { newRecipient, openCompose, typeRecipients, fillMessage, waitSeeded, waitParsed, envelopesFor, unique } from './helpers-sending'
 import { row } from './helpers-actions'
@@ -44,7 +34,6 @@ test('Scheduled panel: Cancel stops a pending mail; a failed one is fixed in Com
   const broken = unique('Bounced')
   const send = (data: Record<string, unknown>) => request.post(`${baseURL}/api/send`, { headers: H, data })
   expect((await send({ to: [rcpt.email], subject: pending, body: 'Later.', scheduled: new Date(Date.now() + 7 * 86_400_000).toISOString() })).status()).toBe(200)
-  // Due now and only for a mailbox that does not exist: the 30 s scheduler fails it (550 is final).
   expect((await send({ to: ['refused-typo@example.test'], cc: [], subject: broken, body: 'The text to keep.', scheduled: new Date().toISOString() })).status()).toBe(200)
   await expect.poll(async () => (await scheduledList(request, baseURL!)).find((x) => x.subject === broken)?.status, { timeout: 75_000, intervals: [2000] }).toBe('failed')
 
@@ -68,7 +57,6 @@ test('Scheduled panel: Cancel stops a pending mail; a failed one is fixed in Com
   await expect(compose.locator('#compose-subject')).toHaveValue(broken)
   await expect(compose.locator('#compose-body')).toHaveValue(/The text to keep\./)
   await expect(compose.locator('#compose-to')).toHaveValue(/refused-typo@example\.test/)
-  // Fix the address and send.
   await compose.locator('#compose-to').fill('')
   await typeRecipients(app, 'to', rcpt.email)
   await compose.getByRole('button', { name: 'Send', exact: true }).click()
@@ -81,7 +69,6 @@ test('Scheduled panel: Cancel stops a pending mail; a failed one is fixed in Com
 })
 
 test.describe('offline', () => {
-  // Requests the test makes fail on purpose while the browser is offline (as in sending.spec.ts).
   test.use({ allowApiErrors: [[/ERR_INTERNET_DISCONNECTED/, /Failed to fetch/, /Failed to load/], { scope: 'test' }] })
 test('Outbox → Edit: back online the old version is not sent; the edited one is sent once', async ({ app, context }) => {
   const rcpt = await newRecipient()
@@ -102,7 +89,6 @@ test('Outbox → Edit: back online the old version is not sent; the edited one i
   await expect(compose.locator('#compose-subject')).toHaveValue(subject)
   await expect(compose.locator('#compose-body')).toHaveValue(/Old text\./)
 
-  // Back online while it is open in Compose: the held message stays unsent.
   await context.setOffline(false)
   await new Promise((r) => setTimeout(r, 2500))
   expect(await envelopesFor(subject)).toHaveLength(0)
@@ -133,7 +119,6 @@ test('the right-click menu works from the keyboard: arrows to Archive, Enter arc
   await app.keyboard.press('Enter')
   await expect(menu).toHaveCount(0)
   await mailbox.waitFor('Archive', (m) => m.some((x) => x.subject === 'Keyboard menu'))
-  // Escape closes it without touching the selection behind it.
   await row(app, 'Other').click({ button: 'right' })
   await expect(menu).toBeVisible()
   await app.keyboard.press('Escape')

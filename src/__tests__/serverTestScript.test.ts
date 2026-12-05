@@ -18,7 +18,6 @@ function listTestFiles(dir: string): string[] {
 
 describe('npm run test:server', () => {
   const script: string = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf-8')).scripts['test:server']
-  // Environment settings may come first (LEOPOSTA_GNUPG=off: the tests never read the developer's GnuPG keyring).
   const command = script.replace(/^(?:[A-Z_][A-Z0-9_]*=\S*\s+)*/, '')
   const patterns = command
     .replace(/^node\s+--test\s+/, '')
@@ -26,8 +25,6 @@ describe('npm run test:server', () => {
     .map((p) => p.replace(/^['"]|['"]$/g, ''))
 
   it('passes globs, not a bare directory', () => {
-    // On Node 22 `node --test server` runs server/index.js as ONE test (it just
-    // starts the app and passes), so CI silently skipped every *.test.js file.
     expect(command).toMatch(/^node\s+--test\s+\S/)
     for (const pattern of patterns) expect(pattern).toMatch(/\.test\.js$/)
   })

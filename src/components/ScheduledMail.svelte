@@ -1,9 +1,4 @@
 <script lang="ts">
-  // Scheduled mail of the active account, as the server keeps it
-  // (GET /api/scheduled): pending mail can be cancelled; a mail whose sending
-  // failed shows why and can be edited (reopened in Compose; the server entry
-  // goes once the new version is sent or saved) or discarded; sent mail shows
-  // when it went out and which recipients the server refused.
   import { onMount, tick } from 'svelte'
   import { MailAPI } from '../api'
   import { openInCompose, recipientList } from '../lib/reopenInCompose'

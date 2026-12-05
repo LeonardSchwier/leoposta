@@ -9,9 +9,6 @@ test('messageDate prefers the envelope date, then internalDate', () => {
   assert.equal(messageDate({ internalDate: internal }), '2026-11-02T10:00:00.000Z')
 })
 
-// ImapFlow's FetchMessageObject.flags is a Set<string> (lib/tools.js:
-// `map.flags = new Set(...)`). Object.keys(new Set([...])) is [], so every
-// message used to come out unread and unstarred whatever the server said.
 test('normalizeFlags reads the Set that ImapFlow returns', () => {
   assert.deepEqual(normalizeFlags(new Set(['\\Seen', '\\Flagged', '$Work'])), ['\\Seen', '\\Flagged', '$Work'])
   assert.deepEqual(normalizeFlags(new Set()), [])

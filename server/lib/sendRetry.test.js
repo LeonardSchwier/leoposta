@@ -34,7 +34,6 @@ test('connectivity errors are transient (nodemailer codes and raw system codes)'
   for (const code of ['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH', 'EPIPE']) {
     assert.equal(classifySendError(err({ code })), 'transient', code)
   }
-  // nodemailer keeps the system code of a connection error in originalCode
   assert.equal(classifySendError(err({ code: 'ECONNECTION', originalCode: 'ECONNREFUSED' })), 'transient')
 })
 
@@ -48,7 +47,6 @@ test('a certificate or TLS setup problem is permanent, also when nodemailer call
   for (const originalCode of ['CERT_HAS_EXPIRED', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'ERR_TLS_CERT_ALTNAME_INVALID', 'ERR_SSL_WRONG_VERSION_NUMBER']) {
     assert.equal(classifySendError(err({ code: 'ESOCKET', originalCode })), 'permanent', originalCode)
   }
-  // a failed STARTTLS is far more often a setup mismatch than a network blip
   assert.equal(classifySendError(err({ code: 'ETLS' })), 'permanent')
 })
 
@@ -64,7 +62,6 @@ test('everything not known to be transient is permanent', () => {
 })
 
 test('a failure that may have come after the server received the mail is told apart', () => {
-  // timeouts, dropped connections and resets with no reply: the outcome is unknown
   for (const e of [
     err({ code: 'ETIMEDOUT' }),
     err({ code: 'ECONNECTION' }),
@@ -74,7 +71,6 @@ test('a failure that may have come after the server received the mail is told ap
   ]) {
     assert.equal(isAmbiguousFailure(e), true, `${e.code}/${e.originalCode}`)
   }
-  // no connection was made, or the server answered "not now": nothing was delivered
   for (const e of [
     err({ code: 'EDNS' }),
     err({ code: 'ESOCKET', originalCode: 'ECONNREFUSED' }),
@@ -87,19 +83,16 @@ test('a failure that may have come after the server received the mail is told ap
   ]) {
     assert.equal(isAmbiguousFailure(e), false, `${e.code}/${e.originalCode}/${e.responseCode}`)
   }
-  // not transient at all: not "ambiguous"
   for (const e of [err({ responseCode: 550 }), err({ code: 'EAUTH' }), new Error('x'), null]) {
     assert.equal(isAmbiguousFailure(e), false)
   }
 })
 
-// The real thing, not hand-made objects: what nodemailer 10 reports for a closed port and for
-// a server that accepts the connection and hangs up.
 test('real nodemailer errors: a closed port is transient and certain, a hang-up is transient and ambiguous', async () => {
   const closed = await new Promise((resolve) => {
     const probe = net.createServer().listen(0, '127.0.0.1', () => {
       const { port } = probe.address()
-      probe.close(() => resolve(port)) // a port nothing listens on any more
+      probe.close(() => resolve(port))
     })
   })
   const refused = await nodemailer
@@ -142,7 +135,6 @@ test('the error text keeps the code, is one line, and is capped', () => {
   const long = describeSendError(new Error('x'.repeat(5000)))
   assert.equal(long.length, 300)
   assert.ok(long.endsWith('…'))
-  // a note is kept whole, the error text gives way to it
   const noted = describeSendError(new Error('x'.repeat(5000)), '(giving up)')
   assert.equal(noted.length, 300)
   assert.ok(noted.endsWith('… (giving up)'))
@@ -199,11 +191,9 @@ test('no retry is planned after 24 hours past the scheduled time', () => {
   const scheduled = '2026-11-20T08:00:00Z'
   const at = (msAfter) => Date.parse(scheduled) + msAfter
   const transient = err({ code: 'EDNS' })
-  const msg = { scheduled, firstAttemptAt: scheduled } // tried on time
+  const msg = { scheduled, firstAttemptAt: scheduled }
   assert.equal(afterFailedAttempt(msg, transient, at(RETRY_GIVE_UP_MS - 2 * MIN)).status, 'pending')
-  // the next try would fall exactly on the limit: still allowed
   assert.equal(afterFailedAttempt(msg, transient, at(RETRY_GIVE_UP_MS - MIN)).status, 'pending')
-  // the next try would fall after it
   const late = afterFailedAttempt(msg, transient, at(RETRY_GIVE_UP_MS - MIN + 1))
   assert.equal(late.status, 'failed')
   assert.match(late.lastError, /EDNS/)
@@ -211,7 +201,6 @@ test('no retry is planned after 24 hours past the scheduled time', () => {
 })
 
 test('a mail that was already overdue at its first attempt gets its 24 hours from that attempt', () => {
-  // the server was off over a weekend: scheduled three days ago, first tried now
   const now = Date.parse('2026-11-23T09:00:00Z')
   const scheduled = '2026-11-20T17:00:00Z'
   const transient = err({ code: 'EDNS' })
@@ -220,11 +209,9 @@ test('a mail that was already overdue at its first attempt gets its 24 hours fro
   assert.equal(first.firstAttemptAt, new Date(now).toISOString())
   const kept = afterFailedAttempt({ scheduled, firstAttemptAt: first.firstAttemptAt, attempts: 1 }, transient, now + 2 * MIN)
   assert.equal(kept.firstAttemptAt, first.firstAttemptAt, 'the first attempt time is not moved by later ones')
-  // after the 6th failure the next try is an hour away: exactly on the limit is allowed, a millisecond past it is not
   const sixth = { scheduled, firstAttemptAt: first.firstAttemptAt, attempts: 5 }
   assert.equal(afterFailedAttempt(sixth, transient, now + RETRY_GIVE_UP_MS - HOUR).status, 'pending')
   assert.equal(afterFailedAttempt(sixth, transient, now + RETRY_GIVE_UP_MS - HOUR + 1).status, 'failed')
-  // an unreadable first-attempt time is treated as "now", not as an error
   assert.equal(afterFailedAttempt({ scheduled, firstAttemptAt: 'junk' }, transient, now).status, 'pending')
 })
 
@@ -247,7 +234,6 @@ test('after an ambiguous failure there are only a few attempts, and the reason s
   assert.equal(last.status, 'failed')
   assert.equal(last.attempts, MAX_AMBIGUOUS_ATTEMPTS)
   assert.match(last.lastError, /ECONNECTION: Server closed the connection \(giving up: the server may already have received this mail\)$/)
-  // the same count after a failure where nothing was delivered carries on
   assert.equal(afterFailedAttempt({ ...base, attempts: MAX_AMBIGUOUS_ATTEMPTS - 1 }, err({ code: 'EDNS' }), now).status, 'pending')
 })
 

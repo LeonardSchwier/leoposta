@@ -1,9 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { apiFetch, MailAPI, setActiveAccountEmail } from '../api'
 
-// A caller passing its own Content-Type ({ 'Content-Type': 'application/json' },
-// as Compose does) must not end up with "application/json, application/json":
-// express.json() does not recognise that type and leaves req.body undefined.
 describe('authHeaders merging', () => {
   const orig = globalThis.fetch
   afterEach(() => { globalThis.fetch = orig; setActiveAccountEmail(null) })

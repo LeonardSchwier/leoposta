@@ -62,8 +62,8 @@ test('refreshing a key moves it to the back (FIFO order)', () => {
   const c = createCache(2)
   c.set('a', 1, TTL_LONG)
   c.set('b', 2, TTL_LONG)
-  c.set('a', 1, TTL_LONG) // refresh → a becomes most-recent
-  c.set('c', 3, TTL_LONG) // over limit → evicts oldest (b)
+  c.set('a', 1, TTL_LONG)
+  c.set('c', 3, TTL_LONG)
   assert.equal(c.get('b'), undefined)
   assert.equal(c.get('a'), 1)
   assert.equal(c.get('c'), 3)
@@ -74,6 +74,6 @@ test('evicts oldest key once over maxEntries', () => {
   c.set('a', 1, TTL_LONG)
   c.set('b', 2, TTL_LONG)
   c.set('c', 3, TTL_LONG)
-  assert.equal(c.get('a'), undefined) // a was oldest
+  assert.equal(c.get('a'), undefined)
   assert.equal(c.size(), 2)
 })

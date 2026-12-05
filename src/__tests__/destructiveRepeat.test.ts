@@ -1,8 +1,3 @@
-// @vitest-environment jsdom
-// Delete / Archive walk the list (the next message opens). An accidental
-// repeat must not walk on: the second click of a mouse double click on the
-// toolbar button, and the auto-repeat of a held key, are ignored. Deliberate
-// separate clicks and presses still act each time.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import MessageView from '../components/MessageView.svelte'

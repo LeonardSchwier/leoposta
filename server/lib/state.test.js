@@ -17,7 +17,6 @@ test('updateAccount: a partial body (e.g. DAV-only) does not blank mail fields i
     signature: { enabled: true, text: 'Cheers', position: 'standard' }
   })
 
-  // Exactly the shape the GOA "webdav"-type import sends: DAV fields only.
   updateAccount('a@example.test', {
     davUrl: 'https://dav.example.test/', davUser: 'a@example.test', davPass: 'dav-secret'
   })
@@ -48,9 +47,6 @@ test('updateAccount: a field present in the body (even falsy, e.g. imapTls:false
 test('updateAccount: sending davUrl explicitly as "" clears it rather than keeping the old value', () => {
   addAccount({ email: 'a@example.test', davUrl: 'https://dav.example.test/' })
   updateAccount('a@example.test', { davUrl: '' })
-  // '' and undefined are equivalent to every reader (lib/dav.js resolveDavTarget
-  // and this module's own davFields both use a truthy check) — only falsy-ness
-  // matters here, not the exact value.
   assert.ok(!state.accounts[0].davUrl, 'expected davUrl to be cleared (falsy)')
 })
 
@@ -100,9 +96,6 @@ test('resolveDataDir: env wins; legacy server/ state is kept; otherwise the per-
   assert.equal(resolveDataDir({ env: {}, serverDir: '/opt/app/server', home: '/home/u', exists: (p) => p === '/opt/app/server/pgp_private.asc' }), '/opt/app/server')
 })
 
-// The client names the account in `x-account`. A header value cannot carry a character
-// above U+00FF, so the client sends such an address as `u8:` + encodeURIComponent(email)
-// (src/lib/accountHeader.ts). Without the decode the account was "not found" (400).
 const u8 = (email) => 'u8:' + encodeURIComponent(email)
 const reqWith = (header) => ({ headers: header === undefined ? {} : { 'x-account': header }, query: {} })
 
@@ -131,10 +124,6 @@ test('resolveAccount: an unknown or malformed encoded header never falls back to
   assert.equal(resolveAccount(reqWith(undefined)).email, 'first@example.test', 'no header still means the first account')
 })
 
-// The IDLE stream (SSE) cannot set headers, so it names the account in `?account=`.
-// An address that is not an account (one that was removed while the page was open)
-// used to fall back to the first account: the stream then watched another account's
-// inbox. The header already answers "no account" for an unknown address.
 const reqWithQuery = (account, headers = {}) => ({ headers, query: account === undefined ? {} : { account } })
 
 test('resolveAccount: an unknown ?account= is no account, never the first one', () => {

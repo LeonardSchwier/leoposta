@@ -1,8 +1,4 @@
 <script lang="ts">
-  // The app's one toast. It slides in (200 ms) and, when the message is
-  // cleared, fades out (120 ms) instead of vanishing mid-read. While it fades
-  // it is no longer the status: no role, no test id, aria-hidden. Under
-  // prefers-reduced-motion it goes at once. It never takes pointer events.
   import { untrack } from 'svelte'
   import { MOTION, exitDuration } from '../lib/motion'
 
@@ -66,8 +62,6 @@
     animation: toast-in var(--motion-toast) var(--ease-out);
     z-index: 200;
     max-width: 90vw;
-    /* A status message, not a control: clicks go to what is underneath
-       (it sits over the compose/message action bars for seconds). */
     pointer-events: none;
   }
   .toast.leaving {

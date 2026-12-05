@@ -33,8 +33,6 @@ describe('buildFolderTree', () => {
       { id: 'INBOX.Projects.2026', name: '2026', delimiter: '.' },
       { id: 'INBOX.Projects.2026.Q1', name: 'Q1', delimiter: '.' }
     ] as any)
-    // INBOX itself is a special folder rendered elsewhere, so its children
-    // must surface as roots instead of disappearing.
     expect(tree.map((n) => n.id)).toEqual(['INBOX.Projects'])
     expect(tree[0].children[0].id).toBe('INBOX.Projects.2026')
     expect(tree[0].children[0].children[0].id).toBe('INBOX.Projects.2026.Q1')

@@ -1,13 +1,9 @@
-// @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import { indexedDB as fakeIndexedDB } from 'fake-indexeddb'
 import Outbox from '../components/Outbox.svelte'
 import { addQueuedMessage, getQueuedMessages, flushQueue } from '../lib/offlineQueue'
 import { setActiveAccountEmail } from '../api'
-
-// The panel behind the "unsent" badge: what the user sees of mail that is stuck
-// in the offline outbox, and the way out of it.
 
 let target: HTMLDivElement
 let mounted: ReturnType<typeof mount> | null = null
@@ -148,8 +144,6 @@ describe('Outbox panel', () => {
     expect(await getQueuedMessages()).toEqual([])
   })
 
-  // Removing the focused row drops focus to the page; Escape and the Tab trap
-  // listen on the panel, so they stopped working until the user clicked into it.
   it('keeps focus inside the panel after the focused message is gone, so Escape and Tab still work', async () => {
     await addQueuedMessage(draft())
     vi.stubGlobal('confirm', vi.fn(() => true))

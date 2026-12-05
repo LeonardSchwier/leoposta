@@ -1,6 +1,3 @@
-// PGP keys belong to accounts: each account decrypts with its own key only,
-// unlock/lock is per key, removing an account removes its key, and the old
-// single global key is migrated to every account.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -60,7 +57,6 @@ test('each account has its own key: status, decryption and unlock are per accoun
   const toA = await inlineEncrypted({ from: 'x@example.test', to: 'a@example.test', subject: 's', text: 'for A', publicKey: keyA.publicKey })
   const toB = await inlineEncrypted({ from: 'x@example.test', to: 'b@example.test', subject: 's', text: 'for B', publicKey: keyB.publicKey })
 
-  // B's unprotected key decrypts B's mail, never A's.
   assert.equal((await decryptAs('b@example.test', toB)).text.trim(), 'for B')
   const wrong = await decryptAs('b@example.test', toA)
   assert.equal(wrong.decrypted, false)
@@ -127,7 +123,6 @@ test('a private key cannot be stored without an account', async () => {
 })
 
 test('migration: the old global key goes to every account without a key, then the old file is deleted', async () => {
-  // a has no key (deleted above), b has its own key.
   fs.writeFileSync(pgp.LEGACY_PRIVATE_FILE, shared.privateKey, { mode: 0o600 })
   const stA = await (await api('/pgp/status', { headers: as('a@example.test') })).json()
   assert.equal(stA.hasPrivateKey, true)
@@ -136,7 +131,6 @@ test('migration: the old global key goes to every account without a key, then th
   assert.deepEqual(stB.userIds.map(u => u.email), ['b@example.test'], 'an account with its own key keeps it')
   assert.equal(fs.existsSync(pgp.LEGACY_PRIVATE_FILE), false)
 
-  // Mail encrypted to the old key still decrypts (after unlocking).
   const old = await inlineEncrypted({ from: 'x@example.test', to: 'a@example.test', subject: 's', text: 'old mail', publicKey: shared.publicKey })
   await api('/pgp/unlock', { method: 'POST', headers: as('a@example.test'), body: JSON.stringify({ passphrase: PASS }) })
   assert.equal((await decryptAs('a@example.test', old)).text.trim(), 'old mail')

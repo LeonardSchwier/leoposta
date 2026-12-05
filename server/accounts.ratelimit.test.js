@@ -1,5 +1,3 @@
-// POST/PUT /api/accounts with verify:true log in to IMAP+SMTP; they are
-// rate-limited so the server can't be used to guess passwords at speed.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

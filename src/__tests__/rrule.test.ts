@@ -3,12 +3,7 @@ import { parseRRule, buildRRule, defaultRepeat, repeatProblem, weekdayOf, type R
 import { buildVTimezone, wallToUtc, utcToWall } from '../lib/tz'
 import { eventToICS } from '../lib/vcf'
 import { patchEventICS, masterStartInfo, weeklyStartMismatch } from '../lib/icsPatch'
-
-// The server's expansion (what the calendar views show), to check that what
-// the editor writes repeats where it should.
-interface Expanded { start: string, end: string, recurring: boolean }
-const serverIcs = '../../server/lib/ics.js'
-const { expandForRange }: { expandForRange: (ics: string, s?: number, e?: number) => Expanded[] } = await import(/* @vite-ignore */ serverIcs)
+import { expandForRange } from '../../server/lib/ics.js'
 
 const BERLIN: RuleContext = { allDay: false, zone: 'Europe/Berlin' }
 const ALLDAY: RuleContext = { allDay: true, zone: null }
@@ -139,7 +134,6 @@ describe('a new series as written by the editor', () => {
     expect(ics).toContain('BEGIN:VTIMEZONE')
     expect(ics.indexOf('BEGIN:VTIMEZONE')).toBeLessThan(ics.indexOf('BEGIN:VEVENT'))
     const starts = expandForRange(ics).map(e => e.start)
-    // Mon 23, Wed 25 (CET, UTC+1), then Mon 30 March onwards CEST (UTC+2).
     expect(starts).toEqual(['20260323T080000Z', '20260325T080000Z', '20260330T070000Z', '20260401T070000Z', '20260406T070000Z', '20260408T070000Z'])
     for (const s of starts) expect(utcToWall(Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(9, 11)), 'Europe/Berlin').h).toBe(9)
   })
@@ -168,7 +162,6 @@ const seriesIcs = (rrule: string) => [
   'BEGIN:VEVENT', 'UID:s1', 'RECURRENCE-ID;TZID=Europe/Berlin:20260112T090000', 'DTSTART;TZID=Europe/Berlin:20260112T100000', 'DTEND;TZID=Europe/Berlin:20260112T103000', 'SUMMARY:Standup (late)', 'END:VEVENT',
   'END:VCALENDAR', ''
 ].join('\r\n')
-// The 26 Jan occurrence, 09:00 Berlin = 08:00Z, opened unchanged.
 const occ = { summary: 'Standup', location: '', description: '', allDay: false, occurrenceStart: '20260126T080000Z', start: '20260126T080000Z', end: '20260126T083000Z', zone: 'Europe/Berlin' }
 
 describe('patchEventICS and the repeat rule', () => {

@@ -6,8 +6,6 @@ import path from 'node:path'
 import http from 'node:http'
 import * as openpgp from 'openpgp'
 
-// Isolate state: data files go to a temp dir, token is fixed. These env vars
-// must be set before server/index.js is imported (it reads them at load).
 const TOKEN = 'test-token-0123456789abcdef'
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-test-'))
 process.env.LEOPOSTA_TOKEN = TOKEN
@@ -15,9 +13,6 @@ process.env.LEOPOSTA_DATA_DIR = DATA_DIR
 delete process.env.LEOPOSTA_IMAP_PASS
 delete process.env.LEOPOSTA_SMTP_PASS
 
-// Fake DAV upstream: bind a real http server on 127.0.0.1:0, read its port,
-// and give the test accounts a davUrl pointing at it. The fake records the last path + Authorization header it
-// saw, which is what the DAV-account-resolution test asserts on.
 let davLastPath = null
 let davLastAuth = null
 const fakeDav = http.createServer((req, res) => {
@@ -35,8 +30,6 @@ const davBase = `http://127.0.0.1:${fakeDav.address().port}`
 const { createApp, processPgp: processFor } = await import('./index.js')
 const { state: appState } = await import('./lib/state.js')
 
-// PGP keys belong to an account: the PGP tests run against this one (added
-// for the test only, so the other tests see the accounts they expect).
 const PGP_ACCT = { id: 'acct-pgp-test', email: 'pgp@example.com' }
 const processPgp = (input) => processFor(input, PGP_ACCT)
 async function withPgpAccount(fn) {
@@ -107,11 +100,9 @@ test('GET /api/health is open without a header', async () => {
 test('?token= works only for the idle stream (EventSource cannot set headers)', async () => {
   const bad = await fetch(`${base}/api/account?token=${TOKEN}`)
   assert.equal(bad.status, 401)
-  // Attachments are fetched with the header now; a token in their URL is refused.
   const att = await fetch(`${base}/api/message/1/attachment/2?token=${TOKEN}`)
   assert.equal(att.status, 401)
   const idle = await fetch(`${base}/api/idle?token=${TOKEN}`, { signal: AbortSignal.timeout(500) }).catch((e) => e)
-  // Not rejected by the token check: it either answered or was still streaming when we gave up.
   assert.ok(idle instanceof Error || idle.status !== 401)
 })
 
@@ -167,7 +158,6 @@ test('PGP: passphrase never persisted; locked until unlocked; wrong passphrase 4
     const st = await (await fetch(`${base}/api/pgp/status`, { headers: { ...authed, 'x-account': PGP_ACCT.email } })).json()
     assert.equal(st.hasPassphrase, true)
 
-    // PUT with a passphrase must not unlock: lock first via a fresh lock call
     await fetch(`${base}/api/pgp/lock`, { method: 'POST', headers: { ...authed, 'x-account': PGP_ACCT.email } })
     let r = await processPgp(armored)
     assert.equal(r.decrypted, false)
@@ -198,7 +188,6 @@ test('PGP: saving a passphrase-protected key makes it decryptable without a sepa
     })
     const json = { ...authed, 'x-account': PGP_ACCT.email, 'content-type': 'application/json' }
 
-    // Fresh lock state so the prior test's unlock doesn't hide the bug.
     await fetch(`${base}/api/pgp/lock`, { method: 'POST', headers: { ...authed, 'x-account': PGP_ACCT.email } })
 
     const put = await fetch(`${base}/api/pgp`, {
@@ -207,12 +196,10 @@ test('PGP: saving a passphrase-protected key makes it decryptable without a sepa
     })
     assert.equal(put.status, 200)
 
-    // No /api/pgp/unlock call in between: decryption must already work.
     let r = await processPgp(armored)
     assert.equal(r.decrypted, true, `expected decrypted=true, got ${r.error}`)
     assert.match(r.text, /save-then-decrypt body/)
 
-    // A wrong passphrase must NOT replace the working unlock: lock + try bad first.
     await fetch(`${base}/api/pgp/lock`, { method: 'POST', headers: { ...authed, 'x-account': PGP_ACCT.email } })
     const bad = await fetch(`${base}/api/pgp`, {
       method: 'PUT', headers: json,
@@ -224,7 +211,6 @@ test('PGP: saving a passphrase-protected key makes it decryptable without a sepa
 }))
 
 test('PGP: unlock rejects a wrong passphrase with 401', () => withPgpAccount(async () => {
-    // Uses the key saved by the previous test (passphrase 'red horse saved').
     await fetch(`${base}/api/pgp/lock`, { method: 'POST', headers: { ...authed, 'x-account': PGP_ACCT.email } })
     const bad = await fetch(`${base}/api/pgp/unlock`, {
       method: 'POST',
@@ -246,13 +232,10 @@ test('PGP: nested (double-encrypted) messages are decrypted recursively', () => 
     assert.equal(put.status, 200)
     const pub = await openpgp.readKey({ armoredKey: publicKey })
 
-    // Inner layer: a normal encrypted message.
     const innerArmored = await openpgp.encrypt({
       message: await openpgp.createMessage({ text: 'Content-Type: text/plain\r\n\r\ndeep secret body' }),
       encryptionKeys: pub
     })
-    // Outer layer: encrypts the inner armored text (double encryption, as
-    // produced by some E2EE forwarders).
     const outerArmored = await openpgp.encrypt({
       message: await openpgp.createMessage({ text: innerArmored }),
       encryptionKeys: pub
@@ -298,10 +281,6 @@ test('scheduled send with attachments persists the attachments on disk', async (
   assert.equal(last.attachments[0].contentType, 'text/plain')
 })
 
-// The offline outbox (src/lib/offlineQueue.ts) sends each queued mail with the
-// x-account of the account it was written under. That only protects the user if
-// the server sends from exactly that account, and refuses an account that no
-// longer exists instead of falling back to another one.
 test('/api/send uses the account named by x-account and refuses an unknown one', async () => {
   const other = { id: 'acct-outbox-b', email: 'outbox-b@example.com', name: 'Outbox B', smtpHost: 'localhost', smtpUser: 'b', smtpPass: 'p' }
   appState.accounts.push(other)
@@ -329,9 +308,6 @@ test('/api/send uses the account named by x-account and refuses an unknown one',
   }
 })
 
-// An address with a character above U+00FF cannot travel in a header as written (the browser
-// throws before sending), so the client sends `u8:` + encodeURIComponent(email). Over real
-// HTTP, the server must send as that account, and still refuse an unknown or damaged one.
 test('/api/send accepts the encoded x-account of an internationalised address', async () => {
   const idn = { id: 'acct-idn', email: 'erika@пример.test', name: 'Erika IDN', smtpHost: 'localhost', smtpUser: 'e', smtpPass: 'p' }
   appState.accounts.push(idn)
@@ -383,9 +359,6 @@ test('credentials: env passwords override and are never written to account.json'
 })
 
 test('DAV (calendar + contacts) routes follow the x-account header, not accounts[0]', async () => {
-  // Two distinct accounts; the request names them via x-account. If the
-  // route ignores x-account and uses state.accounts[0], the DAV upstream
-  // will see user-a / a's credentials instead of user-b — that's the RED.
   const postAcct = (email, imapUser) => fetch(`${base}/api/account`, {
     method: 'POST',
     headers: { ...authed, 'content-type': 'application/json' },
@@ -402,21 +375,18 @@ test('DAV (calendar + contacts) routes follow the x-account header, not accounts
   const authA = 'Basic ' + Buffer.from('user-a:p').toString('base64')
   const authB = 'Basic ' + Buffer.from('user-b:p').toString('base64')
 
-  // Calendar: default (no x-account) → first account
   davLastPath = null; davLastAuth = null
   const calDefault = await fetch(`${base}/api/calendar/calendars`, { headers: authed })
   assert.equal(calDefault.status, 200)
   assert.match(davLastPath, /\/dav\/user-a/, `default path should be user-a, got ${davLastPath}`)
   assert.equal(davLastAuth, authA, `default auth should be user-a, got ${davLastAuth}`)
 
-  // Calendar: x-account → second account
   davLastPath = null; davLastAuth = null
   const calB = await fetch(`${base}/api/calendar/calendars`, { headers: { ...authed, 'x-account': 'b@example.com' } })
   assert.equal(calB.status, 200)
   assert.match(davLastPath, /\/dav\/user-b/, `x-account path should be user-b, got ${davLastPath}`)
   assert.equal(davLastAuth, authB, `x-account auth should be user-b, got ${davLastAuth}`)
 
-  // CardDAV: x-account → second account
   davLastPath = null; davLastAuth = null
   const contactsB = await fetch(`${base}/api/contacts/calendars`, { headers: { ...authed, 'x-account': 'b@example.com' } })
   assert.equal(contactsB.status, 200)
@@ -484,7 +454,6 @@ test('PGP: repeated wrong passphrases lock /api/pgp/unlock with 429 and Retry-Af
     await fetch(`${base}/api/pgp/lock`, { method: 'POST', headers: { ...authed, 'x-account': PGP_ACCT.email } })
     const unlock = (passphrase) => fetch(`${base}/api/pgp/unlock`, { method: 'POST', headers: json, body: JSON.stringify({ passphrase }) })
 
-    // A success resets the counter, so earlier tests in this file cannot count.
     assert.equal((await unlock(pass)).status, 200)
     await fetch(`${base}/api/pgp/lock`, { method: 'POST', headers: { ...authed, 'x-account': PGP_ACCT.email } })
 

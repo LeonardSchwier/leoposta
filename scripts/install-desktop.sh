@@ -1,21 +1,4 @@
 #!/usr/bin/env bash
-# Builds the Leoposta desktop app from this checkout and installs it for the
-# current user only — no root, no package manager:
-#
-#   ~/.local/lib/leoposta/<commit>/bin/leoposta
-#   ~/.local/lib/leoposta/<commit>/lib/Leoposta/backend/   bundled node + server
-#     (Tauri resolves resources at <exe dir>/../lib/<productName>, so each
-#      version is a tiny prefix of its own)
-#   ~/.local/lib/leoposta/current          -> <commit>   (atomic symlink swap)
-#   ~/.local/bin/leoposta                  -> current/bin/leoposta
-#   ~/.local/share/applications/org.schwier.leoposta.desktop
-#   ~/.local/share/icons/hicolor/<N>x<N>/apps/org.schwier.leoposta.png
-#
-# Each build lands in its own versioned directory, so a running instance keeps
-# its own binary and backend files intact while a newer one is installed next
-# to it. The two most recent versions are kept.
-#
-# Usage: scripts/install-desktop.sh [--pin]   (--pin also adds it to the dock)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -34,8 +17,6 @@ PIN=0
 REV="$(git rev-parse --short=12 HEAD)"
 git diff --quiet HEAD -- . ':!package-lock.json' || REV="$REV-dirty"
 
-# --no-bundle: we only need the binary plus the resources tauri-build copies
-# next to it (target/release/backend); no RPM/AppImage packaging step.
 npx tauri build --no-bundle
 REL="$ROOT/src-tauri/target/release"
 [[ -x "$REL/leoposta" && -f "$REL/backend/server/index.js" ]] || {
@@ -55,8 +36,6 @@ ln -sfn "$REV" "$LIB/current.new" && mv -T "$LIB/current.new" "$LIB/current"
 mkdir -p "$BIN"
 ln -sfn "$LIB/current/bin/leoposta" "$BIN/leoposta"
 
-# Icons: one padded master (tile fills 422/512, same footprint as the other
-# GNOME tile icons), downscaled per size so small sizes stay crisp.
 MASTER="$ROOT/src-tauri/icons/icon.png"
 for s in 16 24 32 48 64 128 256 512; do
   mkdir -p "$ICONS/${s}x${s}/apps"
@@ -84,8 +63,8 @@ StartupNotify=true
 StartupWMClass=leoposta
 EOF
 
-update-desktop-database "$APPS" 2>/dev/null || true
-gtk-update-icon-cache -f -t "$ICONS" 2>/dev/null || true
+if command -v update-desktop-database >/dev/null; then update-desktop-database "$APPS"; fi
+if command -v gtk-update-icon-cache >/dev/null; then gtk-update-icon-cache -f -t "$ICONS"; fi
 
 if [[ $PIN == 1 ]] && command -v gsettings >/dev/null; then
   favs="$(gsettings get org.gnome.shell favorite-apps)"
@@ -95,7 +74,6 @@ if [[ $PIN == 1 ]] && command -v gsettings >/dev/null; then
   fi
 fi
 
-# Keep the current and the previous version, drop older ones.
 ls -1dt "$LIB"/*/ 2>/dev/null | grep -v '/current/$' | tail -n +3 | xargs -r rm -rf
 
 echo "leoposta desktop: installed $REV -> $LIB/current"

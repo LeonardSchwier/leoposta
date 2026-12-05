@@ -1,10 +1,5 @@
-// @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
-
-// Regression: the app only learned its accounts when the Settings dialog was
-// opened, so after a start activeAccountId stayed null and the refresh
-// controller never opened the IDLE stream: new mail appeared only on reload.
 
 const opened: string[] = []
 class FakeEventSource {
@@ -43,7 +38,6 @@ describe('app start', () => {
     expect(opened.length).toBe(1)
     expect(opened[0]).toContain('/api/idle')
     expect(opened[0]).toContain('account=me%40example.test')
-    // Adopting the account at start is not an account switch: INBOX loads once.
     expect(calls.filter((u) => u.includes('/api/messages')).length).toBe(1)
     unmount(app)
     target.remove()

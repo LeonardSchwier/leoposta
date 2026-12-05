@@ -9,10 +9,6 @@
   import { MESSAGE_DND_MIME, messageDragIds, encodeDragIds } from '../lib/dragDrop'
   import { attachMessageDragImage, dragImageScale } from '../lib/dragImage'
 
-  // onAction(id, action) / onMoveRequest(id): every row action names its own
-  // message, so starring or right-clicking a row that is not the open one acts
-  // on that row (lib/messageActions.ts). onBulkAction(action, ids) /
-  // onMoveSelectedTo(folder, ids) cover a multi-selection (Shift+Arrow).
   let { onCompose, onSelectMessage, onAction, onBulkAction, onMoveRequest, onMoveSelectedTo, onSearch, onLoadMore, hasMore = false, loadingMore = false, searchQuery = '', isLoading = false, error = null }: {
     onCompose?: () => void
     onSelectMessage?: (id: string) => void
@@ -29,10 +25,6 @@
     error?: string | null
   } = $props()
 
-  // Virtualisation: pure math lives in lib/virtualList.ts (unit-tested).
-  // The math assumes a constant row height — enforced in the .message-row
-  // CSS (height: 64px, overflow: hidden). ROW_HEIGHT is the single source
-  // of truth passed to the pure helper.
   const ROW_HEIGHT = 76
   let scrollEl: HTMLDivElement | undefined = $state()
   let scrollState = $state({ scrollTop: 0, viewportHeight: 400 })
@@ -59,16 +51,12 @@
   function showMenu(e: MouseEvent, message: any) {
     e.preventDefault()
     e.stopPropagation()
-    // Right-click outside the current multi-selection collapses to that row,
-    // so the menu actions apply to what the user actually clicked.
     if (!getState().selectedIds.includes(message.id)) selectMessage(message.id)
     menuPos = { x: e.clientX, y: e.clientY }
     menuFor = message
   }
   function closeMenu() { menuFor = null }
 
-  // The messages a context-menu action applies to: the whole multi-selection
-  // when the right-clicked row is part of it, otherwise just that row.
   function targetsFor(message: any): string[] {
     const sel = getState().selectedIds
     if (sel.length > 1 && sel.includes(message.id)) return sel
@@ -100,7 +88,6 @@
       { label: 'Move to…', icon: '📁', action: () => onMoveRequest?.(id) },
     ]
     if (targets.length > 1) {
-      // Bulk move: one item per target folder, acting on the whole selection.
       for (const f of folders) {
         if (f.id === folder) continue
         items.push({ label: `Move${n} to ${f.name || f.id}`, icon: '📁', action: () => onMoveSelectedTo?.(f.id, targets) })
@@ -116,8 +103,6 @@
   }
 
   function handleDragStart(e: DragEvent, message: any) {
-    // Dragging a row outside the current selection collapses to that row,
-    // so the drag carries exactly what is highlighted (like right-click).
     if (!getState().selectedIds.includes(message.id)) selectMessage(message.id)
     const ids = messageDragIds(getState().selectedIds, message.id)
     const payload = encodeDragIds(ids)
@@ -125,8 +110,6 @@
       e.dataTransfer.setData(MESSAGE_DND_MIME, payload)
       e.dataTransfer.setData('text/plain', payload)
       e.dataTransfer.effectAllowed = 'move'
-      // A small crisp chip (envelope + subject + count) instead of the
-      // browser's snapshot of the whole row (lib/dragImage.ts).
       endDragImage()
       endDragImage = attachMessageDragImage(e.dataTransfer, document, {
         subject: message.subject,
@@ -136,7 +119,6 @@
     }
     draggingIds = ids
   }
-  // Rows being dragged are dimmed, like a file being dragged in a file manager.
   let draggingIds = $state<string[]>([])
   let endDragImage: () => void = () => {}
   function handleDragEnd() {
@@ -144,8 +126,6 @@
     endDragImage = () => {}
     draggingIds = []
   }
-  // dragend goes to the source row, which may already be gone (moved, or
-  // scrolled out of the virtual window): the drop on the window ends it too.
   $effect(() => {
     window.addEventListener('drop', handleDragEnd, true)
     window.addEventListener('dragend', handleDragEnd, true)
@@ -160,8 +140,6 @@
   
   function isRead(message: any) { return hasFlag(message, '\\Seen') }
   function isFlagged(message: any) { return hasFlag(message, '\\Flagged') }
-  // IMAP keywords (labels set by rules or other clients); not system flags or
-  // the bookkeeping keywords clients set ($Forwarded, $MDNSent, Junk, ...).
   const HIDDEN_KEYWORDS = new Set(['$forwarded', '$mdnsent', '$junk', '$notjunk', 'junk', 'nonjunk', 'notjunk', '$phishing', '$submitpending', '$submitted'])
   function labelsOf(message: any): string[] {
     return (message.flags || []).filter((f: string) => !f.startsWith('\\') && !HIDDEN_KEYWORDS.has(f.toLowerCase()))
@@ -176,11 +154,8 @@
   
   function handleSelect(message: any) {
     selectMessage(message.id)
-    // App marks it read (locally and in the folder's unread count).
     if (onSelectMessage) onSelectMessage(message.id)
   }
-  // Roving tabindex: Tab reaches the list once (on the selected row, or the
-  // first one), Enter/Space opens the focused row.
   function rowTabIndex(id: string): 0 | -1 {
     const sel = $store.selectedMessageId
     const anchor = sel && messages.some((m: any) => m.id === sel) ? sel : messages[0]?.id
@@ -212,8 +187,6 @@
   {/if}
   
   {#if isLoading}
-    <!-- Placeholder rows in the shape of the list (shown after 250 ms, so a
-         fast load never flashes them) instead of a spinner and a text line. -->
     <div class="loading lp-delayed" role="status" aria-busy="true" aria-live="polite">
       <span class="visually-hidden">Loading…</span>
       {#each [0, 1, 2, 3, 4, 5] as i (i)}
@@ -339,7 +312,6 @@
     outline: none;
   }
   
-  /* A 1px border tint alone is too faint to find the keyboard focus. */
   .search-input:focus {
     border-color: var(--color-accent);
     box-shadow: 0 0 0 1px var(--color-accent);
@@ -349,7 +321,6 @@
     flex: 1;
     overflow: hidden;
   }
-  /* Same height and padding as a real row, so content replaces it in place. */
   .skeleton-row {
     height: 76px;
     box-sizing: border-box;
@@ -421,8 +392,6 @@
     padding: 7px 12px;
     border-bottom: 1px solid var(--color-border);
     cursor: pointer;
-    /* Highlights appear instantly (hover, j/k selection) and fade out, so the
-       list never lags behind the keyboard but nothing blinks either. */
     transition: background-color var(--motion-hover) var(--ease-out);
     position: relative;
      height: 76px;
@@ -450,14 +419,12 @@
     background: var(--color-selected);
     transition-duration: 0s;
   }
-  /* The rows being dragged, like a file being dragged in a file manager. */
   .message-row.dragging {
     opacity: 0.5;
   }
   .message-row.active {
     box-shadow: inset 3px 0 0 var(--color-accent);
   }
-  /* Inset: the list clips overflow, so the global 2px outside ring would be cut off. */
   .message-row:focus-visible {
     outline-offset: -2px;
   }
@@ -488,8 +455,6 @@
     font-size: 16px;
     cursor: pointer;
     padding: 0;
-    /* Dimmed but still a visible control: 0.6 keeps the outline glyph at
-       >= 3:1 (WCAG 1.4.11) on the row, hover and selected backgrounds. */
     opacity: 0.6;
     transition: opacity 0.1s;
     color: var(--color-text);

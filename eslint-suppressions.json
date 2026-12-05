@@ -1,0 +1,380 @@
+{
+  "scripts/dummy/imap.cjs": {
+    "no-restricted-globals": {
+      "count": 2
+    }
+  },
+  "server/contacts.load.test.js": {
+    "no-restricted-globals": {
+      "count": 3
+    }
+  },
+  "server/idle.test.js": {
+    "no-restricted-globals": {
+      "count": 2
+    },
+    "no-restricted-properties": {
+      "count": 3
+    }
+  },
+  "server/imappool.test.js": {
+    "no-restricted-globals": {
+      "count": 2
+    }
+  },
+  "server/index.js": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "server/lib/gnupg.js": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "server/lib/imap.js": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "server/lib/throttle.test.js": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "server/routes/idle.js": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "server/scheduledApi.test.js": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "server/scheduler.test.js": {
+    "no-restricted-globals": {
+      "count": 2
+    }
+  },
+  "src/App.svelte": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 4
+    },
+    "no-restricted-globals": {
+      "count": 2
+    },
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "src/__tests__/Calendar.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 10
+    },
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/__tests__/Sidebar.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    },
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/__tests__/accountHeader.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 4
+    }
+  },
+  "src/__tests__/apiHeadersDrafts.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 4
+    }
+  },
+  "src/__tests__/appStartRefresh.test.ts": {
+    "no-restricted-globals": {
+      "count": 3
+    }
+  },
+  "src/__tests__/compose.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 44
+    },
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/__tests__/composePgp.test.ts": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/__tests__/damagedFilesNotice.test.ts": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/__tests__/editUnsent.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    },
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/__tests__/encryptedAttachmentView.test.ts": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/__tests__/folderTree.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
+  "src/__tests__/listSync.test.ts": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/__tests__/mailApiFolderParam.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
+  "src/__tests__/messageActions.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 9
+    }
+  },
+  "src/__tests__/offlineCache.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 32
+    },
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/__tests__/offlineCacheWiring.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    },
+    "no-restricted-globals": {
+      "count": 5
+    }
+  },
+  "src/__tests__/offlineOutbox.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 36
+    },
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/__tests__/openMessage.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 3
+    }
+  },
+  "src/__tests__/outbox.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 9
+    },
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/__tests__/outboxWiring.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 12
+    },
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/__tests__/pgpKeysUi.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    },
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/__tests__/recipientAutocomplete.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 13
+    },
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/__tests__/saveDraft.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 7
+    },
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/__tests__/svelteCheckFixes.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 8
+    },
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/api/index.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 9
+    }
+  },
+  "src/components/Calendar.svelte": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 4
+    }
+  },
+  "src/components/CommandPalette.svelte": {
+    "no-restricted-globals": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/components/Compose.svelte": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    },
+    "no-restricted-globals": {
+      "count": 2
+    },
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/components/Contacts.svelte": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 9
+    },
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/components/ContextMenu.svelte": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/components/MessageList.svelte": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 11
+    },
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "src/components/MessageView.svelte": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    },
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "src/components/PdfPreview.svelte": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/components/RecipientAutocomplete.svelte": {
+    "no-restricted-globals": {
+      "count": 2
+    },
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/components/Settings.svelte": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 3
+    },
+    "no-restricted-syntax": {
+      "count": 5
+    }
+  },
+  "src/components/Sidebar.svelte": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 10
+    },
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/components/Toast.svelte": {
+    "no-restricted-globals": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "src/lib/attachmentDownload.ts": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/lib/offlineQueue.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 5
+    }
+  },
+  "src/lib/openMessage.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 4
+    }
+  },
+  "src/lib/sanitizeHtml.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/lib/toastTimer.ts": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/refresh.ts": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "tests/e2e-real/accounts.spec.ts": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "tests/e2e-real/fixtures.ts": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "tests/e2e-real/navigation.spec.ts": {
+    "no-restricted-globals": {
+      "count": 2
+    }
+  },
+  "tests/e2e-real/sending.spec.ts": {
+    "no-restricted-globals": {
+      "count": 4
+    }
+  },
+  "tests/e2e-real/unsent.spec.ts": {
+    "no-restricted-globals": {
+      "count": 2
+    }
+  }
+}

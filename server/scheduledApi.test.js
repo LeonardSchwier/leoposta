@@ -1,10 +1,3 @@
-// Scheduled mail and recipients the SMTP server refuses (review 2026-11-21
-// "still open" items): scheduled ids are random UUIDs, not Date.now();
-// GET /api/scheduled lists the requesting account's mail as summaries (no
-// bodies, no attachments), GET /api/scheduled/:id has the whole mail for
-// editing; a sent mail keeps no body in scheduled.json and old sent entries
-// are pruned; a recipient the server refuses is reported, for an immediate
-// send and on the scheduled entry.
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -34,7 +27,6 @@ before(async () => {
   smtp = new SMTPServer({
     secure: false, authOptional: true, disabledCommands: ['STARTTLS'],
     onAuth(_a, _s, cb) { cb(null, { user: 'x' }) },
-    // nobody@ is refused like a mailbox that does not exist.
     onRcptTo(addr, _s, cb) {
       if (addr.address.startsWith('nobody@')) return cb(Object.assign(new Error('5.1.1 No such user'), { responseCode: 550 }))
       cb()
@@ -106,7 +98,6 @@ test('GET /api/scheduled/:id: the whole mail of this account (for editing); anot
   assert.equal(full.attachments[0].content, attachment.content)
   assert.equal((await fetch(`${base}/api/scheduled/${id}`, { headers: as(MAX) })).status, 404)
   assert.equal((await fetch(`${base}/api/scheduled/nope`, { headers: as(ERIKA) })).status, 404)
-  // DELETE is scoped the same way.
   assert.equal((await fetch(`${base}/api/scheduled/${id}`, { method: 'DELETE', headers: as(MAX) })).status, 404)
   assert.equal(state.scheduledMessages.length, 1)
   assert.equal((await fetch(`${base}/api/scheduled/${id}`, { method: 'DELETE', headers: as(ERIKA) })).status, 200)

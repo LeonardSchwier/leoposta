@@ -38,27 +38,23 @@
   const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December']
   const weekdayNames = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
 
-  // Editor form fields
   let showEditor = $state(false)
   let editing = $state<Ev | null>(null)
   let fSummary = $state('')
-  let fStart = $state('') // yyyy-mm-dd
-  let fTime = $state('')  // hh:mm
+  let fStart = $state('')
+  let fTime = $state('')
   let fEnd = $state('')
   let fEndTime = $state('')
   let fLocation = $state('')
   let fDescription = $state('')
   let fAllDay = $state(false)
-  let fAttendees = $state('') // comma/space separated emails
+  let fAttendees = $state('')
   let fTargetCal = $state<string>('')
-  // Repeat control. 'CUSTOM': a rule the control cannot express, kept as is.
   let fFreq = $state<Freq | 'CUSTOM'>('NONE')
   let fRepeat = $state<Repeat>(defaultRepeat(''))
   let fCustomRule = $state('')
   let initialRepeat: Repeat | 'CUSTOM' | null = null
   let lastStart = ''
-  // A series is anchored to its first occurrence (monthly "day 2"), not to the
-  // occurrence the editor was opened on; it moves with the start by as many days.
   let seriesAnchor = $state<{ series: string, opened: string } | null>(null)
   let anchorDate = $derived.by(() => {
     if (!seriesAnchor || !/^\d{4}-\d{2}-\d{2}$/.test(fStart)) return fStart
@@ -114,13 +110,11 @@
     loadEvents()
   }
 
-  // Responses for an older view (fast navigation) must not overwrite a newer one.
   let loadSeq = 0
   async function loadEvents() {
     const seq = ++loadSeq
     if (!selectedCals.length) { events = []; partialErrors = []; return }
     const r = visibleRange()
-    // One day of margin each side: a UTC instant can fall on the neighbouring local day.
     const s = fmtISODate(new Date(r.start.getFullYear(), r.start.getMonth(), r.start.getDate() - 1))
     const e = fmtISODate(new Date(r.end.getFullYear(), r.end.getMonth(), r.end.getDate() + 1))
     loading = true
@@ -194,7 +188,6 @@
     fStart = s.date
     fTime = s.time
     if (fAllDay) {
-      // DTEND of an all-day event is exclusive; the editor shows the last day.
       const r = eventRange(ev)
       fEnd = r ? fmtISODate(new Date(r.end.getFullYear(), r.end.getMonth(), r.end.getDate() - 1)) : fStart
       if (fEnd < fStart) fEnd = fStart
@@ -219,7 +212,6 @@
     showEditor = true
   }
 
-  /** Where the rule's dates are read/written: the series' own zone (UTC/all-day: the browser's), null = floating. */
   function ruleContext(ev: Ev | null): RuleContext {
     const info = ev?.ics ? masterStartInfo(ev.ics, ev.uid) : null
     if (info && info.kind === 'local') return { allDay: fAllDay, zone: info.tzid }
@@ -227,7 +219,6 @@
   }
 
   function onStartChange() {
-    // A weekly repeat on the old start's weekday follows the start to its new weekday.
     if (/^\d{4}-\d{2}-\d{2}$/.test(fStart) && /^\d{4}-\d{2}-\d{2}$/.test(lastStart) &&
         fRepeat.byDay.length === 1 && fRepeat.byDay[0] === weekdayOf(lastStart)) {
       fRepeat.byDay = [weekdayOf(fStart)]
@@ -239,10 +230,6 @@
     fRepeat.byDay = fRepeat.byDay.includes(d) ? fRepeat.byDay.filter(x => x !== d) : WEEKDAYS.filter(x => x === d || fRepeat.byDay.includes(x))
   }
 
-  /**
-   * The rule to write: undefined = leave the event's RRULE alone (control
-   * untouched, or still "Custom"), null = no repeat, else the new RRULE.
-   */
   function editorRule(ctx: RuleContext): string | null | undefined {
     if (fFreq === 'CUSTOM') return undefined
     const now = buildRRule({ ...fRepeat, freq: fFreq }, ctx)
@@ -280,16 +267,12 @@
       busy = true
       const uid = orig?.uid || ('leoposta-' + crypto.randomUUID())
       const attendees = fAttendees.split(/[,\s;]+/).map(s => s.trim()).filter(s => s && s.includes('@'))
-      // An existing event is patched in its own object (keeps TZID, RRULE,
-      // EXDATE, overrides, alarms; one occurrence moved shifts the series);
-      // a new one is built from the form.
       const patched = orig?.ics ? patchEventICS(orig.ics, orig.uid, {
         summary: fSummary, location: fLocation, description: fDescription, attendees, allDay: fAllDay,
         occurrenceStart: orig.start, start: times.start, end: times.end,
         rrule, zone: browserZone()
       }) : null
       const newRule = rrule === undefined ? (orig?.recurring ? orig.rrule : undefined) : (rrule ?? undefined)
-      // A new timed series is written in local wall-clock time with TZID (see lib/tz.ts).
       const zoned = !patched && !fAllDay && !!newRule
       const wall = (date: string, time: string) => `${date.replace(/-/g, '')}T${(time || '00:00').replace(':', '')}00`
       const ics = patched ?? eventToICS({
@@ -364,8 +347,6 @@
   onMount(() => { reload() })
 </script>
 
-<!-- Escape closes the editor dialog (unless an inner control, e.g. the
-     autocomplete list, already used that Escape). -->
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape' && showEditor && !e.defaultPrevented) { e.preventDefault(); showEditor = false } }} />
 
 <section class="calendar">
@@ -435,7 +416,6 @@
       {#each cells() as cell (cell.dateStr)}
         {@const dayEvents = eventsForDay(cell.dateStr)}
         {@const max = viewMode === 'week' ? 12 : 3}
-        <!-- Clicking anywhere in a day is a mouse shortcut; the day number is the keyboard-reachable button. -->
         <div
           class="cell"
           role="presentation"
@@ -470,7 +450,6 @@
     {/if}
   </div>
   {#if showEditor}
-    <!-- Backdrop click is a mouse shortcut; Escape closes for keyboard users (svelte:window above). -->
     <div class="modal-back lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) showEditor = false }}>
       <div class="modal lp-dialog" role="dialog" aria-modal="true" aria-label={editing ? 'Edit event' : 'New event'} tabindex="-1">
         <h4>{editing ? 'Edit event' : 'New event'}</h4>
@@ -611,9 +590,6 @@
   .grid { flex: 1; overflow-y: auto; padding: 10px 12px 12px; display: grid; grid-template-columns: repeat(7, 1fr); grid-auto-rows: minmax(82px, 1fr); gap: 6px; }
   .cell { border: 1px solid var(--color-border); border-radius: 6px; padding: 6px 7px; cursor: pointer; transition: border-color .1s, background .1s; overflow: hidden; background: var(--color-bg); }
   .cell:hover { border-color: var(--color-accent); background: var(--color-hover); }
-  /* Days of the neighbouring months: set apart by a lighter weight and no
-     fill, not by fading the whole cell (that put the clickable day number
-     at ~2.5:1). */
   .cell.out { background: transparent; }
   .cell.out .daynum { font-weight: 400; color: var(--color-text-muted); }
   .cell.today { border-color: var(--color-accent); background: var(--color-selected); }

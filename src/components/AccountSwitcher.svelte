@@ -1,7 +1,4 @@
 <script lang="ts">
-  // Shown in the sidebar when more than one account is configured. Changing
-  // it sets the active account; App.svelte reloads folders and mail for it,
-  // and every API call (including Send) is scoped to it via x-account.
   import { store, setActiveAccount } from '../store'
 </script>
 

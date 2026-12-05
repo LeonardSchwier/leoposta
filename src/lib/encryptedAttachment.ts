@@ -1,10 +1,3 @@
-/**
- * Opening an encrypted attachment (.asc/.gpg/.pgp): the server decrypts it
- * with the key of the message's account (GET …/attachment/:id/decrypted) and
- * answers 423 while that key is locked, 409 without a key, 422 when the file
- * is not for this key. Each answer becomes a result the preview can show; this
- * never throws.
- */
 import { decryptedFilename } from './attachments'
 
 type Failure = { ok: false, reason: 'locked' | 'no_key' | 'gnupg' | 'failed' | 'gone' | 'error', message: string, keyIds?: string[] }
@@ -13,11 +6,8 @@ export type DecryptedAttachment =
   | { ok: true, blob: Blob, filename: string, contentType: string }
   | Failure
 
-/** One attachment of the MIME message an encrypted file holds. */
 export interface DecryptedPart { id: string, filename: string, contentType: string, size: number }
 
-/** What GET …/decrypted/info tells about a decrypted file. `verified`: true
- * (good signature), false (bad), null (signer's key unknown, or not signed). */
 export interface DecryptedInfo {
   filename: string
   contentType: string
@@ -32,7 +22,6 @@ function unreachable(e: unknown): Failure {
   return { ok: false, reason: 'error', message: `Could not reach the server to decrypt this file: ${e instanceof Error ? e.message : String(e)}` }
 }
 
-/** What the server's error body says ({ error, keyIds }), if anything. */
 async function errorBody(res: Response): Promise<{ error?: string, keyIds?: string[] }> {
   try {
     const d = await res.json()
@@ -57,7 +46,6 @@ function failure(status: number): Failure {
   return { ok: false, reason: 'error', message: `The file could not be decrypted (HTTP ${status}).` }
 }
 
-/** The decrypted bytes (GET …/decrypted, or one inner part with ?part=). */
 export async function fetchDecryptedAttachment(
   fetchDecrypted: () => Promise<Response>,
   filename: string
@@ -73,7 +61,6 @@ export async function fetchDecryptedAttachment(
   return { ok: true, blob: await res.blob(), filename: decryptedFilename(filename, contentType), contentType }
 }
 
-/** The description of the decrypted file (GET …/decrypted/info). */
 export async function fetchDecryptedInfo(fetchInfo: () => Promise<Response>): Promise<{ ok: true, info: DecryptedInfo } | Failure> {
   let res: Response
   try {

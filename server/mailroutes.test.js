@@ -4,13 +4,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-// Message routes against a fake ImapFlow client seeded into the account's pool.
-// The fake follows ImapFlow 1.7.8, where it matters here: message flags are a
-// Set<string> (lib/tools.js), there is messageFlagsAdd / messageFlagsRemove but
-// no messageFlags, those resolve to false when the server refuses, fetchOne
-// resolves false for an unknown message, and getMailboxLock resolves
-// { path, release }. It does not model IMAP4rev2 or UIDPLUS.
-
 const TOKEN = 'mailroutes-token-0123456789abcdef'
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-mailroutes-'))
 process.env.LEOPOSTA_TOKEN = TOKEN
@@ -49,7 +42,6 @@ const structures = JSON.parse(
   fs.readFileSync(new URL('./fixtures/imapflow-bodystructure.json', import.meta.url), 'utf-8')
 )
 
-/** A stored message as ImapFlow would return it. */
 function message(uid, { flags = [], source, bodyStructure, subject = `Subject ${uid}` } = {}) {
   return {
     uid,
@@ -84,7 +76,6 @@ function makeFakeClient({ messages = [], addResult = true, removeResult = true, 
       const onlyUids = Object.keys(query).length === 1 && query.uid
       return (async function* () {
         for (const m of messages) {
-          // A UID list (search results) fetches only those messages.
           if (Array.isArray(range) && !range.includes(m.uid)) continue
           if (onlyUids) yield { uid: m.uid }
           else {
@@ -108,7 +99,6 @@ function makeFakeClient({ messages = [], addResult = true, removeResult = true, 
     async mailboxDelete(p) {
       calls.push(['mailboxDelete', p])
       if (refuse.delete) {
-        // ImapFlow 1.7.8 on a NO: message "Command failed", status + server text attached.
         const err = new Error('Command failed')
         err.responseStatus = 'NO'
         err.responseText = refuse.delete
@@ -118,8 +108,6 @@ function makeFakeClient({ messages = [], addResult = true, removeResult = true, 
       if (i >= 0) mailboxes.splice(i, 1)
       return { path: p }
     },
-    // Mail appended by another connection only shows up in EXISTS once the
-    // server answers a command (here: NOOP), as on a real IMAP server.
     async noop() {
       calls.push(['noop'])
       messages.push(...arriving.splice(0))
@@ -151,8 +139,6 @@ async function getMessage(id, query = 'folder=INBOX') {
   const res = await fetch(`${base}/api/message/${id}?${query}`, { headers: authed })
   return { status: res.status, body: await res.json() }
 }
-
-// ── flags ───────────────────────────────────────────────────────────────────
 
 test('starring a message adds \\Flagged by UID through messageFlagsAdd (messageFlags does not exist in ImapFlow)', async () => {
   const c = useClient({ messages: [message(7)] })
@@ -235,8 +221,6 @@ test('flag requests that are not a UID plus arrays of plain flag names are rejec
   }
   assert.deepEqual(names(c), [], 'nothing reached the IMAP client')
 })
-
-// ── read state reaches the UI ───────────────────────────────────────────────
 
 test('opening an unread message marks it \\Seen through messageFlagsAdd', async () => {
   const c = useClient({ messages: [message(5, { flags: [] })] })
@@ -337,8 +321,6 @@ test('a STORE that throws (NO [READ-ONLY]) does not fail opening the message', a
   assert.ok(!names(c).includes('logout'))
 })
 
-// ── received attachments ────────────────────────────────────────────────────
-
 const MIXED = crlf([
   'From: Alice <alice@example.test>',
   'Subject: files',
@@ -392,7 +374,6 @@ test('an attachment downloads as its exact bytes, with a download header and har
   assert.equal(pdf.headers.get('x-content-type-options'), 'nosniff')
   assert.match(pdf.headers.get('content-security-policy'), /^sandbox\b/)
   assert.match(pdf.headers.get('cache-control'), /no-store/)
-  // By UID, and only the source is asked for.
   assert.deepEqual(find(c, 'fetchOne').slice(1), [7, { source: true }, { uid: true }])
   assert.ok(names(c).includes('release'), 'the mailbox lock is released')
   assert.ok(!names(c).includes('logout'))
@@ -405,8 +386,6 @@ test('an attachment downloads as its exact bytes, with a download header and har
 })
 
 test('a file name that decodes to CR/LF cannot break the response or inject a header', async () => {
-  // Only the RFC 2231 form decodes %0D%0A to real CR/LF (a quoted filename keeps the
-  // percent text literally), so this is what actually reaches contentDispositionHeader.
   const evil = crlf([
     'Content-Type: multipart/mixed; boundary="b"', '',
     '--b', 'Content-Type: text/plain',
@@ -432,7 +411,7 @@ test('an HTML attachment is only ever offered as a download, with nosniff', asyn
   useClient({ messages: [message(7, { source: odd })] })
   const res = await download(7, '0')
   assert.equal(res.status, 200)
-  assert.match(res.headers.get('content-type'), /^text\/html\b/) // Express adds the charset to text types
+  assert.match(res.headers.get('content-type'), /^text\/html\b/)
   assert.match(res.headers.get('content-disposition'), /^attachment;/)
   assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
 })
@@ -475,7 +454,7 @@ test('an attachment download needs the token header; the token in the URL no lon
 test('a message body in another charset is decoded from the bytes, not from a UTF-8 string of them', async () => {
   const latin1 = Buffer.concat([
     Buffer.from('From: a@example.test\r\nSubject: caf\r\nContent-Type: text/plain; charset=iso-8859-1\r\nContent-Transfer-Encoding: 8bit\r\n\r\n'),
-    Buffer.from([0x63, 0x61, 0x66, 0xe9]), // "café" in ISO-8859-1
+    Buffer.from([0x63, 0x61, 0x66, 0xe9]),
     Buffer.from('\r\n')
   ])
   useClient({ messages: [message(7, { source: latin1, flags: ['\\Seen'] })] })
@@ -501,9 +480,6 @@ test('the list shows a paperclip from the real ImapFlow body structure, with no 
   assert.equal(byId['3'].attachmentCount, 0)
 })
 
-// ── folders ─────────────────────────────────────────────────────────────────
-
-/** A mailbox as ImapFlow 1.x client.list() returns it (lib/commands/list.js). */
 function mailbox(p, delimiter, { flags = [], specialUse } = {}) {
   const parts = p.split(delimiter)
   return {
@@ -559,8 +535,6 @@ test('the folder list carries the real parent path, delimiter and \\Noselect for
       mailbox('INBOX', '.', { specialUse: '\\Inbox' }),
       mailbox('INBOX.Projects', '.', { flags: ['\\Noselect', '\\HasChildren'] }),
       mailbox('INBOX.Projects.2026', '.'),
-      // The leaf name also occurs earlier in the path; splitting the path on the
-      // name used to produce the wrong parent here.
       mailbox('2026/Projects/2026', '/'),
     ]
   })
@@ -665,8 +639,6 @@ test('listing a mailbox the pooled connection already had open still shows mail 
   assert.equal(res.status, 200)
   const { messages } = await res.json()
   assert.deepEqual(messages.map((m) => m.subject).sort(), ['Arrived later', 'Subject 1'])
-  // The pool NOOPs a reused session that has a mailbox selected before each
-  // request (lib/imap.js makePool); the route does not add a second one.
   assert.equal(names(c).filter((n) => n === 'noop').length, 1, 'one NOOP per request')
   assert.ok(names(c).indexOf('noop') < names(c).indexOf('fetch'), 'NOOP before the FETCH range is computed')
 })
@@ -682,8 +654,6 @@ test("the folder list carries each folder's unread and total count (LIST-STATUS)
   assert.equal(folders[0].exists, 5)
   assert.equal(folders[1].unseen, 0)
 })
-
-// ── search & paging ─────────────────────────────────────────────────────────
 
 test('search looks in subject, sender, recipients and body, not only the subject', async () => {
   const c = useClient({ messages: [message(3, { subject: 'Lunch?' })], searchResult: [3] })
@@ -714,8 +684,6 @@ test('a failed search (ImapFlow answers false) is an empty result, not a fetch o
 })
 
 test('the list pages through a large folder: offset skips what is already shown, total tells the size', async () => {
-  // INBOX listings first let the server-side rules look at new mail
-  // ("<lastUid+1>:*" / "*" fetches, lib/rules.js); only the page fetch counts.
   const listFetch = (cl) => cl.calls.find((x) => x[0] === 'fetch' && !String(x[1]).endsWith('*'))
   const c = useClient({ messages: Array.from({ length: 300 }, (_, i) => message(i + 1)) })
   let res = await fetch(`${base}/api/messages?folder=INBOX&limit=50`, { headers: authed })

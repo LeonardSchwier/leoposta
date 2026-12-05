@@ -1,8 +1,6 @@
 import { test, expect } from '../e2e/fixtures'
 import type { APIRequestContext } from '@playwright/test'
 
-// Regenerates the README screenshots from the fictional fixture mailbox:
-//   npm run screenshots
 const API = 'http://127.0.0.1:3101'
 
 async function seedAccount(request: APIRequestContext) {

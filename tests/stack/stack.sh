@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Real mail stack for the e2e suite: Dovecot (IMAP), Radicale (CalDAV/CardDAV)
-# in containers, plus the node SMTP sink. Works with docker or podman.
-#
-#   tests/stack/stack.sh up [slash|dot]   # start (default layout: slash)
-#   tests/stack/stack.sh down             # stop and remove everything
-#
-# Ports (127.0.0.1): IMAP 3143, SMTP 3587, DAV 5233, each + 10*E2E_STACK_ID so
-# several checkouts can run stacks side by side. Any user, password "pass".
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -21,7 +13,7 @@ STATE=".e2e-real"
 DOVECOT_IMAGE="${DOVECOT_IMAGE:-docker.io/dovecot/dovecot:latest}"
 RADICALE_IMAGE="${RADICALE_IMAGE:-docker.io/tomsquest/docker-radicale:latest}"
 
-wait_tcp() { # host port what
+wait_tcp() {
   for _ in $(seq 1 60); do
     if (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null; then return 0; fi
     sleep 0.5
@@ -30,8 +22,15 @@ wait_tcp() { # host port what
 }
 
 down() {
-  "$ENGINE" rm -f "$DOVECOT_NAME" "$RADICALE_NAME" >/dev/null 2>&1 || true
-  if [[ -f "$STATE/smtp.pid" ]]; then kill "$(cat "$STATE/smtp.pid")" 2>/dev/null || true; rm -f "$STATE/smtp.pid"; fi
+  local name
+  for name in "$DOVECOT_NAME" "$RADICALE_NAME"; do
+    if "$ENGINE" ps -a --format '{{.Names}}' | grep -x "$name" >/dev/null; then "$ENGINE" rm -f "$name" >/dev/null; fi
+  done
+  if [[ -f "$STATE/smtp.pid" ]]; then
+    local pid; pid="$(cat "$STATE/smtp.pid")"
+    if kill -0 "$pid" 2>/dev/null; then kill "$pid"; fi
+    rm -f "$STATE/smtp.pid"
+  fi
 }
 
 up() {

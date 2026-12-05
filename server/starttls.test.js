@@ -1,5 +1,3 @@
-// leoposta.mail.starttls-opportunistic (audit run-2): with "Use SSL/TLS" off,
-// a remote server that does not offer STARTTLS must not receive the password.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { SMTPServer } from 'smtp-server'
@@ -14,8 +12,6 @@ test('SMTP with TLS off refuses to authenticate when STARTTLS is missing', async
   })
   await new Promise((r) => srv.listen(0, '127.0.0.1', r))
   const port = srv.server.address().port
-  // An IPv4-mapped address reaches this local test server but is not a
-  // loopback *name*, so it is treated like any remote host.
   const tr = createSmtpTransporter({ email: 'v@example.test', smtpHost: '::ffff:127.0.0.1', smtpPort: port, smtpTls: false, smtpPass: 'dummy' })
   tr.options.connectionTimeout = 5000
   tr.options.greetingTimeout = 5000
@@ -38,8 +34,6 @@ test('transport options: STARTTLS required for remote hosts, not for loopback or
   assert.ok(isLoopbackHost('127.0.0.5') && isLoopbackHost('[::1]') && !isLoopbackHost('127.0.0.1.example.test'))
 })
 
-// The account check before saving (qa/accounts verifyAccount) logs in with
-// its own clients: they must follow the same STARTTLS rule.
 test('verifyAccount: SMTP with TLS off does not send the password to a remote server without STARTTLS', async () => {
   let authSeen = false
   const srv = new SMTPServer({

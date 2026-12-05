@@ -1,7 +1,3 @@
-// PWA / offline: the service worker is registered in the PWA build only, and
-// a mailbox visited once stays readable offline (app shell from the SW
-// precache, list + opened messages from the IndexedDB cache in
-// src/lib/offlineQueue.ts), then re-syncs when the network comes back.
 import { test, expect } from './fixtures'
 
 test('service worker registers in the PWA build and not in the desktop build', async ({ app, desktop }) => {
@@ -17,18 +13,15 @@ test('service worker registers in the PWA build and not in the desktop build', a
 })
 
 test.describe('offline', () => {
-  // While the network is down, the browser itself reports every refused
-  // /api/ request; those are the condition under test, not app errors.
   test.use({ allowApiErrors: [[/ERR_INTERNET_DISCONNECTED/, /net::ERR_FAILED/], { scope: 'test' }] })
 
-  test('after one visit the shell and cached messages work offline, and it re-syncs online', async ({ app, mailbox, desktop, context }) => {
-    test.skip(desktop, 'the desktop build has no service worker (always served by its own local backend)')
+  test('after one visit the shell and cached messages work offline, and it re-syncs online', { tag: '@service-worker' }, async ({ app, mailbox, context }) => {
     await mailbox.seed('INBOX', [
       { subject: 'Read me offline', text: 'This body was cached when opened.' },
       { subject: 'Second message', text: 'Not opened before going offline.' }
     ])
     await app.evaluate(async () => { await navigator.serviceWorker.ready })
-    await app.reload() // now controlled by the SW
+    await app.reload()
     await expect.poll(() => app.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
     await app.locator('.message-row', { hasText: 'Read me offline' }).click()
     await expect(app.locator('.message-view')).toContainText('This body was cached when opened.')
@@ -43,7 +36,6 @@ test.describe('offline', () => {
     await app.locator('.message-row', { hasText: 'Read me offline' }).click()
     await expect(app.locator('.message-view')).toContainText('This body was cached when opened.')
 
-    // New mail arrives while offline; it shows once the network is back.
     await mailbox.seed('INBOX', [{ subject: 'Arrived while offline', text: 'hi' }])
     await context.setOffline(false)
     await expect(app.locator('.message-row', { hasText: 'Arrived while offline' })).toBeVisible()

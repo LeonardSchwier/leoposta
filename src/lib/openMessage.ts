@@ -1,21 +1,5 @@
-/**
- * Loading the full body of the message the user opened.
- *
- * The list only carries envelopes, so opening a message fetches it. Three
- * things go wrong without care:
- *  - A slow answer can arrive after the user moved to another folder or
- *    account. UIDs are only unique per mailbox, so a late answer for INBOX
- *    uid 1 would land on Archive uid 1: the pane shows the wrong mail. An
- *    answer is applied only while the folder and account it was asked for
- *    are still the ones on screen.
- *  - A message deleted on the server (another client, a filter) answers 404.
- *    The caller drops the row and tells the user (a toast; App.svelte
- *    messageGone), the same as a message action on a gone message.
- *  - Offline, the last full copy from the local cache is shown.
- */
 import type { MailMessage } from '../store'
 
-/** Fields that only exist once a message has been opened. */
 export type LoadedFields = Pick<MailMessage, 'body' | 'bodyHtml' | 'pgp' | 'attachments' | 'cc' | 'bcc' | 'bodyLoaded' | 'loadError'>
 
 export interface OpenMessageDeps {
@@ -24,7 +8,6 @@ export interface OpenMessageDeps {
   update: (id: string, patch: Partial<MailMessage>) => void
   cachePut?: (folder: string, id: string, message: any) => Promise<void>
   cacheGet?: (folder: string, id: string) => Promise<any | undefined>
-  /** A 404 (deleted on the server): the app drops the row and tells the user. */
   onGone: (id: string) => void
 }
 
@@ -42,7 +25,6 @@ function loadedFields(data: any): LoadedFields {
 }
 
 export async function loadMessageBody(id: string, deps: OpenMessageDeps): Promise<void> {
-  // Copy the values: getState() can hand back an object that later changes.
   const { activeFolder, activeAccountId } = deps.context()
   const asked = { activeFolder, activeAccountId }
   const stillCurrent = () => {
@@ -72,8 +54,6 @@ export async function loadMessageBody(id: string, deps: OpenMessageDeps): Promis
   }
 }
 
-/** A refreshed list keeps the bodies of messages already opened (the list
- * response has none), so a refresh never blanks the message on screen. */
 export function keepLoadedBodies(previous: MailMessage[], next: MailMessage[]): MailMessage[] {
   const loaded = new Map<string, MailMessage>()
   for (const m of previous) if (m.bodyLoaded && !m.loadError) loaded.set(`${m.folder}\u0000${m.id}`, m)

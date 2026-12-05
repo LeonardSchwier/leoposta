@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { resolveAccount, state, invalidateAccountDavCache } from '../lib/state.js'
 import {
-  davRequest, resolveDavBase, extractResponseSet, extractDataBlocks, isCalendarResource, joinDavPath, toDavTime,
+  davRequest, resolveDavBase, extractResponseSet, extractDataBlocks, isCalendarResource, joinDavPath, calDavTimeRange,
   isDavConfigured, davErrorResponse, sameHref, DavNotConfiguredError
 } from '../lib/dav.js'
 import { expandForRange, boundToMs, splitIcsByUid, parseEvents } from '../lib/ics.js'
@@ -21,7 +21,6 @@ function fail(res, err, acct, what) {
   res.status(r.status).json({ error: r.error, code: r.code })
 }
 
-/** Path of one event resource: its listed href, else <calendar>/<uid>.ics. */
 function eventPath(basePath, calendar, uid, href) {
   if (typeof href === 'string' && href.startsWith('/')) return href
   return joinDavPath(basePath, calendar) + `/${encodeURIComponent(uid)}.ics`
@@ -40,8 +39,6 @@ function decodeXmlText(s) {
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
 }
 
-// GET /api/calendar/calendars — always 200; `configured: false` when the
-// account has no CalDAV URL (the UI explains how to set one up).
 router.get('/calendar/calendars', async (req, res) => {
   const acct = davAccount(req)
   if (!acct) return res.json({ configured: false, calendars: [] })
@@ -57,9 +54,6 @@ router.get('/calendar/calendars', async (req, res) => {
 </d:propfind>`
     const r = await davRequest('PROPFIND', basePath, profindXml, null, acct)
     const entries = extractResponseSet(r.body)
-    // Drop the home-set root itself and any sibling that is not a real
-    // user calendar (RFC 6638 schedule-inbox/-outbox: REPORT 403s there).
-    // A calendar without a displayname is still a calendar: name it by path.
     const calendars = entries
       .filter(e => !sameHref(e.href, basePath))
       .filter(e => e.resourcetype.length ? e.resourcetype.includes('calendar') : (e.displayname && isCalendarResource(e)))
@@ -70,8 +64,6 @@ router.get('/calendar/calendars', async (req, res) => {
   }
 })
 
-// GET /api/calendar/events?calendar=&start=&end=
-// Recurring events are expanded into their occurrences in [start, end].
 router.get('/calendar/events', async (req, res) => {
   const acct = davAccount(req)
   if (!acct) return fail(res, new DavNotConfiguredError(), null, 'events')
@@ -82,12 +74,7 @@ router.get('/calendar/events', async (req, res) => {
     const cached = state.davCache.get(cacheKey)
     if (cached) return res.json(cached)
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath
-    const startDav = toDavTime(req.query.start)
-    const endDav = toDavTime(req.query.end, true)
-    const timeRange = (startDav || endDav)
-      // nosemgrep: javascript.express.security.injection.raw-html-format.raw-html-format -- CalDAV XML, not HTML; toDavTime only returns '' or /^\d{8}T\d{6}Z$/ (server/lib/dav.test.js)
-      ? `<c:time-range${startDav ? ` start="${startDav}"` : ''}${endDav ? ` end="${endDav}"` : ''}/>`
-      : ''
+    const timeRange = calDavTimeRange(req.query.start, req.query.end)
     const report = `<?xml version="1.0" encoding="utf-8"?>
 <c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
   <d:prop>
@@ -121,7 +108,6 @@ router.get('/calendar/events', async (req, res) => {
   }
 })
 
-// PUT /api/calendar/event { calendar, ics, uid?, href? }
 router.put('/calendar/event', async (req, res) => {
   const acct = davAccount(req)
   if (!acct) return fail(res, new DavNotConfiguredError(), null, 'event PUT')
@@ -141,7 +127,6 @@ router.put('/calendar/event', async (req, res) => {
   }
 })
 
-// DELETE /api/calendar/event?calendar=&uid=[&href=]
 router.delete('/calendar/event', async (req, res) => {
   const acct = davAccount(req)
   if (!acct) return fail(res, new DavNotConfiguredError(), null, 'event DELETE')
@@ -157,9 +142,6 @@ router.delete('/calendar/event', async (req, res) => {
   }
 })
 
-// POST /api/calendar/import { calendar, ics }
-// One resource per UID (a series travels with its overrides), each with the
-// VTIMEZONEs it uses; the text is kept as imported (escapes, folding).
 router.post('/calendar/import', async (req, res) => {
   const acct = davAccount(req)
   if (!acct) return fail(res, new DavNotConfiguredError(), null, 'import')

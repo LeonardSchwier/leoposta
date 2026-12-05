@@ -1,15 +1,9 @@
 import { test, expect, type Page } from './fixtures'
 import { openRow, row, subjects, toast } from './helpers-actions'
 
-// UX polish (docs/design/ux-polish.md), driven through the real UI against the
-// real IMAP server: the custom drag preview still moves the mail on the
-// server, dialogs and menus animate in but never hold the user up, keyboard
-// list navigation stays instant, and prefers-reduced-motion turns motion off.
-
 type DragImageRecord = { cls: string; text: string; badge: string | null; w: number; h: number; connected: boolean }
 type Probe = { __dragImages: DragImageRecord[] }
 
-/** Record every setDragImage call (element class, text, size) before the app loads. */
 async function recordDragImages(app: Page) {
   await app.addInitScript(() => {
     const w = window as unknown as Probe
@@ -45,7 +39,6 @@ test.describe('drag & drop', () => {
 
     await row(app, 'Drag me to the archive').dragTo(sidebarMailbox(app, 'Archive'))
 
-    // The drag image was our chip — not the browser's snapshot of the whole row.
     const imgs = await dragImages(app)
     expect(imgs).toHaveLength(1)
     expect(imgs[0].cls).toContain('lp-drag-image')
@@ -57,7 +50,6 @@ test.describe('drag & drop', () => {
     expect(imgs[0].h).toBeLessThan(48)
     expect(imgs[0].h).toBeLessThan(rowBox!.height)
 
-    // The move really happened, and the drag left nothing behind.
     await mailbox.waitFor('Archive', (m) => m.some((x) => x.subject === 'Drag me to the archive'))
     expect(await subjects(mailbox, 'INBOX')).toEqual(['Stay here'])
     await expect(row(app, 'Drag me to the archive')).toHaveCount(0)
@@ -72,7 +64,6 @@ test.describe('drag & drop', () => {
     await mailbox.seed('INBOX', [{ subject: 'First of two' }, { subject: 'Second of two' }, { subject: 'Not selected' }])
     await recordDragImages(app)
 
-    // Select two adjacent rows with the keyboard (Shift+Arrow).
     const first = app.locator('.message-row').first()
     await first.click()
     await app.keyboard.press('Shift+ArrowDown')
@@ -88,7 +79,6 @@ test.describe('drag & drop', () => {
     expect(imgs[0].cls).toContain('lp-drag-image--stack')
     expect(imgs[0].badge).toBe('2')
 
-    // Which two rows are on top depends on the seeded dates: compare by name.
     const moved = picked.map((s) => s.trim())
     expect(moved).toHaveLength(2)
     const all = ['First of two', 'Second of two', 'Not selected']
@@ -99,7 +89,6 @@ test.describe('drag & drop', () => {
   })
 })
 
-/** Computed animation of the first element matching `selector`. */
 function animationOf(app: Page, selector: string) {
   return app.locator(selector).first().evaluate((el) => {
     const cs = getComputedStyle(el)
@@ -113,7 +102,6 @@ test.describe('motion', () => {
     await app.reload()
     await expect(row(app, 'Three')).toBeVisible()
 
-    // Command palette: a short pop-in on the panel and a fade on the scrim.
     await app.keyboard.press('Control+k')
     const palette = app.getByRole('dialog', { name: 'Command palette' })
     await expect(palette).toBeVisible()
@@ -122,13 +110,11 @@ test.describe('motion', () => {
     expect(pop.duration).toBeGreaterThan(0)
     expect(pop.duration).toBeLessThanOrEqual(200)
     expect((await animationOf(app, '.palette-backdrop')).name).toBe('fade-in')
-    // Typing works during the entrance: nothing waits for the animation.
     await app.keyboard.type('sett')
     await expect(palette.getByRole('combobox')).toHaveValue('sett')
     await app.keyboard.press('Escape')
     await expect(palette).toHaveCount(0)
 
-    // Context menu: grows from where it was opened, still fully usable.
     await row(app, 'Two').click({ button: 'right' })
     const menu = app.getByRole('menu')
     await expect(menu).toBeVisible()
@@ -138,8 +124,6 @@ test.describe('motion', () => {
     await app.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
 
-    // Keyboard navigation: the newly selected row is highlighted instantly
-    // (no transition on the way in), so j/k never lags behind the keys.
     await openRow(app, 'One')
     await app.keyboard.press('j')
     const selected = app.locator('.message-row.selected')
@@ -163,7 +147,6 @@ test.describe('motion', () => {
     expect((await animationOf(app, '.context-menu')).duration).toBeLessThanOrEqual(1)
     await app.keyboard.press('Escape')
 
-    // Settings, a sheet-sized dialog, too.
     await app.locator('.settings-btn').click()
     await expect(app.getByRole('dialog', { name: 'Settings' })).toBeVisible()
     expect((await animationOf(app, '.settings-modal')).duration).toBeLessThanOrEqual(1)

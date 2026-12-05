@@ -26,7 +26,6 @@ describe('the active account survives a reload', () => {
     stop()
     expect(JSON.parse(storage.getItem(ACTIVE_ACCOUNT_KEY)!)).toEqual({ id: 'a2', email: 'b@x.test' })
 
-    // "Reload": a fresh store, same storage.
     setAccounts([]); setActiveAccount(null)
     await loadAccounts({ list: async () => accts }, storage)
     expect(getState().activeAccountId).toBe('a2')

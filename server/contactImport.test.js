@@ -1,10 +1,3 @@
-// Route-level tests for /api/contacts/import and PUT /api/contact using the
-// real Express app, the fake DAV (from server.test.js's setup), and real
-// `fetch`. These tests run in the same test file as the rest of the suite.
-//
-// They are split out this way so they can fail in isolation and are easy to
-// find when someone greps for "import validation".
-
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -12,8 +5,6 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 
-// Isolate state: data files go to a temp dir, token is fixed. These env vars
-// must be set before server/index.js is imported (it reads them at load).
 const TOKEN = 'test-token-import-validators'
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-import-test-'))
 process.env.LEOPOSTA_TOKEN = TOKEN
@@ -21,8 +12,6 @@ process.env.LEOPOSTA_DATA_DIR = DATA_DIR
 delete process.env.LEOPOSTA_IMAP_PASS
 delete process.env.LEOPOSTA_SMTP_PASS
 
-// Fake DAV upstream. We record the last PUT body the fake saw so the tests
-// can assert what actually went out to the (simulated) CalDAV/CardDAV server.
 let davLastBody = null
 const fakeDav = http.createServer((req, res) => {
   if (req.method === 'PUT') {
@@ -41,7 +30,6 @@ let server
 let base
 const authed = { 'x-leoposta-token': TOKEN }
 
-// Seed one account via the account endpoint (this is what real clients do).
 function seedOneAccount() {
   const body = JSON.stringify({
     name: 'import-test@example.com',
@@ -65,8 +53,6 @@ after(async () => {
   await new Promise((resolve, reject) => fakeDav.close((e) => e ? reject(e) : resolve()))
   fs.rmSync(DATA_DIR, { recursive: true, force: true })
 })
-
-// ────────────────────────── POST /api/contacts/import ──────────────────────────
 
 test('POST /api/contacts/import rejects an empty blob with 400 and no DAV PUT', async () => {
   await seedOneAccount()
@@ -97,7 +83,6 @@ test('POST /api/contacts/import rejects a card without VERSION with 400', async 
 
 test('POST /api/contacts/import rejects an oversized card with 400', async () => {
   davLastBody = null
-  // 70KB of filler in the FN field — exceeds the 64KB per-card limit.
   const big = 'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:' + 'x'.repeat(70 * 1024) + '\r\nEND:VCARD\r\n'
   const res = await fetch(`${base}/api/contacts/import`, {
     method: 'POST',
@@ -110,7 +95,6 @@ test('POST /api/contacts/import rejects an oversized card with 400', async () =>
 
 test('POST /api/contacts/import rejects a too-many-cards payload with 400', async () => {
   davLastBody = null
-  // 501 minimal cards, each ~40 bytes — over the MAX_CARDS_PER_IMPORT=500 cap.
   const many = 'BEGIN:VCARD\r\nVERSION:4.0\r\nUID:u\r\nEND:VCARD\r\n'.repeat(501)
   const res = await fetch(`${base}/api/contacts/import`, {
     method: 'POST',
@@ -134,11 +118,8 @@ test('POST /api/contacts/import accepts valid cards and PUTs each to DAV', async
   const body = await res.json()
   assert.equal(body.imported, 2)
   assert.equal(body.total, 2)
-  // The last of the two PUTs should carry the second card's UID.
   assert.ok(davLastBody)
 })
-
-// ─────────────────────────────── PUT /api/contact ──────────────────────────────
 
 test('PUT /api/contact rejects a card without VERSION with 400', async () => {
   davLastBody = null

@@ -21,14 +21,13 @@ take precedence over speed:
    cause with file:line, fix the class (search for siblings), not the line.
 3. **Pre-push gate:** read [`skills/verification.md`](skills/verification.md)
    before every push and run every applicable check in that session on that
-   tree: `npm run typecheck` (tsc + svelte-check, 0 errors), `npm test`,
+   tree: `npm run lint`, `npm run typecheck` (tsc + svelte-check, 0 errors), `npm test`,
    `npm run test:server`, `npm run test:e2e:real`, and for desktop/packaging/
    CORS/token/header changes `tests/desktop/run-desktop-smoke.sh` (WebKitGTK).
    Name the commands and pass counts in the PR. Never claim "works" for a case
    you did not run.
-4. **Never** weaken, skip or delete a failing test, widen `allowApiErrors` to
-   hide an error a user would see, or silence a checker (`@ts-ignore`,
-   `as any`). A red check is a bug report.
+4. **Never** weaken or delete a failing test, or widen `allowApiErrors` to
+   hide an error a user would see.
 5. **No inert UI.** A button, menu item or setting that is visible must work
    end to end (tonight's incidents: "Save Draft" only closed the window;
    folder Rename/Delete were never wired). If it can't work yet, don't show it.
@@ -72,6 +71,12 @@ take precedence over speed:
      - Never weaken the check or allowlist a real domain to get green; replace
        the value with a fictional one. Still read your staged diff and your PR
        text yourself: a name or a mail text in prose is not machine-findable.
+
+## Factory rules
+
+The checks in `LeonardSchwier/agentic-pdlc` are required and enforce the rules; their messages say what to do. Two rules need judgment:
+- When an agent makes a mistake, fix it in this order: change the design so it cannot be written, add a lint rule or check, use types, add a test. Add a line here only when none of these can work.
+- A failing check is a bug report about the code, never about the check. Do not skip, weaken or baseline it to get green.
 
 ## Roadmap (source of truth for open work)
 **Open features and their status: see [`ROADMAP.md`](./ROADMAP.md).**
@@ -282,6 +287,7 @@ REST API served by the Node.js backend:
 npm install
 npm run dev            # Dev server (frontend + backend)
 npm run build          # Production build
+npm run lint           # ESLint: agentic-pdlc bans (timers, $effect, any); eslint-suppressions.json only shrinks
 npm run typecheck      # tsc (app + node) and svelte-check — 0 errors required
 npm test               # Vitest unit/component tests
 npm run test:server    # node --test server tests

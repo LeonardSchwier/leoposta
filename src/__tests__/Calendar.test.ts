@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest'
 import { mount, unmount } from 'svelte'
 import Calendar from '../components/Calendar.svelte'

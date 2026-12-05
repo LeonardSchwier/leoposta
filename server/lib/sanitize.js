@@ -1,8 +1,5 @@
 import sanitizeHtml from 'sanitize-html'
 
-// Server-side scrub for outbound HTML (defense-in-depth; the client also
-// sanitizes on render). Allow-list based, so nested or malformed markup cannot
-// smuggle script, handlers or javascript: URLs to recipients.
 const ALLOWED_TAGS = [
   'a','b','blockquote','br','caption','code','div','em','h1','h2','h3','h4','h5','h6',
   'hr','i','img','li','ol','p','pre','small','span','strong','sub','sup','table',

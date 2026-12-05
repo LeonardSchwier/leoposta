@@ -1,7 +1,4 @@
 #!/bin/sh
-# Start Leoposta in a container. Ensures one API token is shared by server and
-# frontend: uses LEOPOSTA_TOKEN if set, otherwise generates a random one, then
-# substitutes it for the build-time placeholder in the static frontend.
 set -eu
 
 if [ -z "${LEOPOSTA_TOKEN:-}" ]; then

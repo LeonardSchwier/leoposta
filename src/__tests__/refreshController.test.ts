@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { startRefresh, stopRefresh, getRefreshMode } from '../refresh'
 import { loadPersistedRefreshMode, saveRefreshMode } from '../refresh'
@@ -99,7 +98,6 @@ describe('startRefresh', () => {
     const es = FakeEs.instances[0]
     es.emit('ready')
     expect(onTick).not.toHaveBeenCalled()
-    // IMAP server restarted: the stream ended and EventSource reconnected.
     es.emit('ready')
     expect(onTick).toHaveBeenCalledTimes(1)
   })

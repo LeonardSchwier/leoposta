@@ -52,7 +52,6 @@ export function buildMessageBody(
     return head + '\n--\n' + orig
   }
 
-  // after_quote
   const tail = active ? '\n\n' + sig.text : ''
   return head + '\n--\n' + orig + tail
 }

@@ -14,6 +14,7 @@ consequences), numbered in order.
 ## Checks (all must pass, CI runs the same)
 
 ```bash
+npm run lint
 npm run typecheck
 npm test
 npm run test:server

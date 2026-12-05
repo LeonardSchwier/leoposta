@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
 import { sanitizeHtml, hasRemoteImages } from '../lib/sanitizeHtml'
 
@@ -53,9 +52,6 @@ describe('sanitizeHtml', () => {
   })
 })
 
-// leoposta.render.remote-image-block-bypass.url-control-chars (audit run-2):
-// browsers drop tab/CR/LF anywhere in a URL and C0 controls at its start, so
-// these all fetch https://tracker.example before the user clicks Load images.
 describe('remote image blocking cannot be bypassed by URL spelling', () => {
   const tricks = [
     '<img src="ht&#x09;tps://tracker.example/t.gif">',

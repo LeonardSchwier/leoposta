@@ -2,22 +2,13 @@ import { ImapFlow } from 'imapflow'
 import nodemailer from 'nodemailer'
 import MailComposer from 'nodemailer/lib/mail-composer/index.js'
 
-// ── Per-account IMAP pool ────────────────────────────────────────────────────
-// One ImapFlow instance per account email, each with its own serialization
-// queue so concurrent requests on the same account are ordered, and different
-// accounts never block each other.
-
 const pools = new Map()
 
-/** Plain-text mail transport is only acceptable to this machine itself. */
 export function isLoopbackHost(host) {
   const h = String(host || '').trim().toLowerCase().replace(/^\[|\]$/g, '')
   return h === 'localhost' || h === '::1' || /^127(?:\.\d{1,3}){3}$/.test(h)
 }
 
-/** With implicit TLS off, STARTTLS is mandatory for a remote server: an
- * opportunistic upgrade is removed by anyone on the path, who then reads
- * the password from AUTH PLAIN/LOGIN. */
 export function mustStartTls(secure, host) {
   return !secure && !isLoopbackHost(host)
 }
@@ -56,21 +47,16 @@ export function createImapClient(acct) {
   return client
 }
 
-/** True for a connected, authenticated ImapFlow client that can take commands. */
 export function isUsable(c) {
   return Boolean(c && c.usable && c.authenticated !== false)
 }
 
-/** Exported for tests; `connectClient` is the factory for new connections. */
 export function makePool(acct, connectClient = createImapClient) {
   return {
     client: null,
     connectP: null,
     queue: Promise.resolve(),
     async ensure() {
-      // ImapFlow marks a logged-in, open connection with `usable` (it has no
-      // `user` property: checking that opened a new connection per request and
-      // leaked the old one until the server's per-user limit refused logins).
       if (isUsable(this.client)) return this.client
       if (this.client) { safeLogout(this.client); this.client = null }
       if (!this.connectP) {
@@ -85,8 +71,6 @@ export function makePool(acct, connectClient = createImapClient) {
         this.client = c
         return c
       } finally {
-        // Also after a failed connect, or the pool would keep handing out the
-        // same rejection and never reconnect once the server is back.
         this.connectP = null
       }
     },
@@ -96,10 +80,6 @@ export function makePool(acct, connectClient = createImapClient) {
         const reused = isUsable(this.client)
         const c = await this.ensure()
         try {
-          // A reused session does not see what changed in its selected mailbox
-          // since its last command (new mail, expunges by other clients):
-          // getMailboxLock() on that same mailbox skips SELECT. NOOP fetches
-          // the pending EXISTS/EXPUNGE and also proves the session is alive.
           if (reused && c.mailbox) await c.noop()
           return await fn(c)
         } catch (e) {
@@ -136,14 +116,12 @@ export function makePool(acct, connectClient = createImapClient) {
   }
 }
 
-/** Look up (or create) the IMAP pool for an account by its email. */
 export function getPoolFor(acct) {
   const key = String(acct.email).toLowerCase()
   if (!pools.has(key)) pools.set(key, makePool(acct))
   return pools.get(key)
 }
 
-/** Drop the pool for an account (on DELETE /api/accounts/:email). */
 export function dropPool(email) {
   const key = String(email).toLowerCase()
   const pool = pools.get(key)
@@ -153,7 +131,6 @@ export function dropPool(email) {
   }
 }
 
-// ── SMTP ─────────────────────────────────────────────────────────────────────
 export function createSmtpTransporter(acct) {
   return nodemailer.createTransport({
     host: acct.smtpHost,
@@ -167,15 +144,9 @@ export function createSmtpTransporter(acct) {
   })
 }
 
-// ── Save sent mail to IMAP Sent folder ───────────────────────────────────────
-// Best-effort: returns true if saved, false otherwise. Never throws.
-
 const SENT_NAMES = ['sent', 'sent items', 'sent messages', 'gesendet', 'gesendete objekte']
 const selectable = (m) => !(m.flags && m.flags.has && (m.flags.has('\\Noselect') || m.flags.has('\\NonExistent')))
 
-/** The raw source of the copy kept in Sent: the same message (same Message-ID
- * and Date as the one handed to SMTP), with Bcc kept so the sender can see who
- * was blind-copied, as every mail client does. */
 export async function buildSentSource(messageData, { messageId, date } = {}) {
   const { accountId: _ignored, ...mail } = messageData
   void _ignored
@@ -186,9 +157,6 @@ export async function buildSentSource(messageData, { messageId, date } = {}) {
   return node.build()
 }
 
-/** The Sent mailbox: the one flagged \Sent (ImapFlow also derives that from
- * well-known names), else a mailbox whose leaf name is a usual Sent name (any
- * namespace prefix, e.g. "INBOX.Sent"), else a new "Sent". Never INBOX. */
 export async function findOrCreateSentPath(client) {
   const boxes = (await client.list()).filter(selectable)
   const flagged = boxes.find((m) => m.specialUse === '\\Sent')
@@ -203,11 +171,8 @@ export async function saveToSentFolder(acct, messageData, { messageId, date, raw
   if (!acct) return false
   let target = 'Sent'
   try {
-    // `prebuilt`: a PGP/MIME message is built (signed/encrypted) by the sender.
     const raw = prebuilt || await buildSentSource(messageData, { messageId, date })
     const pool = getPoolFor(acct)
-    // One attempt for the APPEND: retrying one whose reply was lost would
-    // store the copy twice.
     target = await pool.run((client) => findOrCreateSentPath(client))
     const done = await pool.run((client) => client.append(target, raw, ['\\Seen'], date || new Date()), 1)
     if (!done) throw new Error('the server refused the APPEND')
@@ -221,7 +186,6 @@ export async function saveToSentFolder(acct, messageData, { messageId, date, raw
 
 
 
-// ── Credential check before an account is saved ─────────────────────────────
 const VERIFY_TIMEOUT_MS = Number(process.env.LEOPOSTA_VERIFY_TIMEOUT_MS) || 15_000
 
 function describeError(e) {
@@ -236,14 +200,7 @@ function describeError(e) {
   return e.message || String(e)
 }
 
-/**
- * Log in to IMAP and SMTP with the account's settings and log out again.
- * Resolves when both work; rejects with a user-facing message naming the
- * server that failed (never the password). Seams for tests: `deps`.
- */
 export async function verifyAccount(acct, deps = {}) {
-  // Same TLS rules as the real connections: with implicit TLS off, a remote
-  // server must do STARTTLS before it gets the password (mustStartTls).
   const makeImap = deps.makeImap || ((a) => new ImapFlow({
     host: a.imapHost, port: a.imapPort, secure: a.imapTls,
     doSTARTTLS: mustStartTls(a.imapTls, a.imapHost) ? true : undefined,

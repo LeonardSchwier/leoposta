@@ -5,11 +5,6 @@ import {
   isGoaAvailable, _setExecFileForTest
 } from './goa.js'
 
-// --- fixtures -----------------------------------------------------------
-// Shape matches `busctl --json=short call ... GetManagedObjects` against a
-// real GNOME Online Accounts daemon (verified 2026-11 against a live
-// erika@example.test account of each type — see docs/design/goa-import.md).
-// Every D-Bus value is wrapped as {type, data}.
 const MAIL_PATH = '/org/gnome/OnlineAccounts/Accounts/account_mail1'
 const DAV_PATH = '/org/gnome/OnlineAccounts/Accounts/account_dav1'
 
@@ -80,13 +75,11 @@ const MIXED_WITH_UNSUPPORTED = {
   }]
 }
 
-// GOA's real error for a wrong GetPassword id: a non-zero exit, no stdout.
 const BAD_PASSWORD_ID_ERR = Object.assign(
   new Error('Call failed: Did not find bogus-id with identity "erika@example.test" in credentials'),
   { code: 1 }
 )
 
-// A fake `execFile` that answers by command + args, with configurable results.
 function fakeExec({ getManagedObjects = null, gmoErr = null, pingErr = null, passwords = {} } = {}) {
   return (cmd, args, _opts, cb) => {
     if (cmd !== 'busctl') return cb(new Error(`unexpected command: ${cmd}`), '')
@@ -200,7 +193,6 @@ test('resolveGoaImport: a failed password lookup is an explicit null, not swallo
   assert.equal(payload.smtpPass, null)
 })
 
-// --- LEOPOSTA_GOA=off (e2e / test servers) ---------------------------------
 test('LEOPOSTA_GOA=off: no busctl call at all, GOA reports unavailable and no accounts', async () => {
   let calls = 0
   _setExecFileForTest((cmd, args, opts, cb) => { calls++; cb(null, '{}', '') })

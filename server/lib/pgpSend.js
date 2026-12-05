@@ -1,13 +1,3 @@
-// OpenPGP on send: RFC 3156 PGP/MIME.
-//   sign only:        multipart/signed; protocol="application/pgp-signature"
-//                     (the MIME entity + a detached signature.asc)
-//   encrypt (+ sign): multipart/encrypted; protocol="application/pgp-encrypted"
-//                     (the MIME entity encrypted, and signed inside the
-//                     encryption when signing too: RFC 3156 section 6.2)
-// The encrypted entity is always also encrypted to the sender's own key so
-// the copy in Sent stays readable. A recipient without a key fails the send
-// (PgpSendError 'pgp_missing_keys'): nothing ever goes out unencrypted when
-// the user asked for encryption.
 import crypto from 'node:crypto'
 import * as openpgp from 'openpgp'
 import MailComposer from 'nodemailer/lib/mail-composer/index.js'
@@ -24,7 +14,6 @@ export class PgpSendError extends Error {
   }
 }
 
-/** `{ sign, encrypt }` from a /api/send body, or null when neither is on. */
 export function pgpOptions(raw) {
   if (!raw || typeof raw !== 'object') return null
   const sign = raw.sign === true
@@ -32,7 +21,6 @@ export function pgpOptions(raw) {
   return sign || encrypt ? { sign, encrypt } : null
 }
 
-/** Bare, lower-cased addresses of a To/Cc/Bcc value (string or list). */
 export function addressesOf(value) {
   const flat = []
   const walk = (list) => {
@@ -52,11 +40,6 @@ async function canEncryptTo(key) {
   try { return !!(await key.getEncryptionKey()) } catch { return false }
 }
 
-/**
- * The usable public keys of each address (keyring + the accounts' own
- * keys): a key matches when one of its user IDs carries that address and it
- * has a valid (not expired or revoked) encryption subkey.
- */
 export async function lookupRecipientKeys(addresses) {
   const wanted = addressesOf(addresses)
   const candidates = await encryptionCandidates()
@@ -78,12 +61,6 @@ export async function lookupRecipientKeys(addresses) {
   }
 }
 
-/**
- * The MIME entity that gets signed/encrypted: the body and attachments as
- * nodemailer would send them, with only the Content-* headers. Text parts
- * are quoted-printable, so no line has trailing white space or is long
- * enough for a relay to change it (which would break the signature).
- */
 export async function buildEntity({ text, html, attachments }) {
   const mail = { text: text || '', textEncoding: 'quoted-printable' }
   if (html) mail.html = html
@@ -91,14 +68,11 @@ export async function buildEntity({ text, html, attachments }) {
   const built = (await new MailComposer(mail).compile().build()).toString('utf-8')
   const sep = built.indexOf('\r\n\r\n')
   const headers = built.slice(0, sep).split(/\r\n(?![ \t])/).filter(h => /^content-/i.test(h)).join('\r\n')
-  // Canonical CRLF line ends (RFC 3156 section 5): the text parts keep the
-  // editor's bare LFs otherwise, which relays rewrite.
   return (headers + '\r\n\r\n' + built.slice(sep + 4)).replace(/\r?\n/g, '\r\n')
 }
 
 const OUTER_HEADERS = ['from', 'sender', 'to', 'cc', 'bcc', 'reply-to', 'in-reply-to', 'references', 'subject', 'message-id', 'date']
 
-/** The top-level message: the mail's headers around `children`. */
 async function assemble(mail, contentType, children, { keepBcc = false } = {}) {
   const root = new MimeNode(contentType, { keepBcc })
   for (const header of OUTER_HEADERS) {
@@ -138,14 +112,6 @@ function newMessageId(fromAddress) {
   return `<${crypto.randomUUID()}@${domain}>`
 }
 
-/**
- * Build the PGP/MIME message(s) for `messageData` (buildMessageData's shape).
- * Returns { messageId, sends: [{ envelope, raw }], sentRaw }: what goes to
- * SMTP (one message; with encryption, one more per Bcc recipient so no
- * recipient learns of a Bcc from the key IDs in the ciphertext) and the
- * copy for Sent (Bcc header kept, readable with the sender's own key).
- * Throws PgpSendError: pgp_no_own_key, pgp_locked, pgp_missing_keys.
- */
 export async function buildPgpMail(acct, messageData, { sign, encrypt }, { date = new Date(), messageId } = {}) {
   const { accountId: _ignored, ...mail } = messageData
   void _ignored

@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 use tauri::webview::NewWindowResponse;
 use tauri::{Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-/// Holds the spawned bundled-node child so we can kill it on exit.
 pub struct Backend {
     pub child: Option<Child>,
     pub port: Option<u16>,
@@ -51,8 +50,6 @@ fn spawn_node(
         return Err(format!("missing bundled server: {:?}", server));
     }
 
-    // Make bundled runtime libraries discoverable to the node child without
-    // clobbering system libraries other processes might depend on.
     let libs = base.join("libs");
     let existing = std::env::var("LD_LIBRARY_PATH").unwrap_or_default();
     let merged = if existing.is_empty() {
@@ -62,10 +59,6 @@ fn spawn_node(
     };
 
     let mut cmd = Command::new(&node);
-    // Have the kernel SIGTERM node when this process dies for any reason
-    // (crash, SIGKILL, logout) — the RunEvent::Exit handler only covers a
-    // normal quit. setup() runs on the main thread, which lives as long as
-    // the app, so the "parent thread exited" caveat of PDEATHSIG is moot.
     #[cfg(target_os = "linux")]
     unsafe {
         use std::os::unix::process::CommandExt;
@@ -81,19 +74,10 @@ fn spawn_node(
         .env("PORT", port.to_string())
         .env("HOST", "127.0.0.1")
         .env("LD_LIBRARY_PATH", merged)
-        // The server's CORS allowlist defaults to ports 3000/3001. The webview
-        // loads from this random port, and Vite's `crossorigin` script/style
-        // tags send an Origin header, so without this the JS/CSS bundle gets a
-        // 403 and the window stays blank white.
-        // Accounts, rules, PGP keys etc. The server's fallback is its own
-        // directory, which is read-only once installed under /usr/lib.
         .env("LEOPOSTA_DATA_DIR", data_dir)
-        // Fresh per launch; the window gets the same value injected (see run()).
         .env("LEOPOSTA_TOKEN", token)
         .env("ALLOWED_ORIGINS", format!("http://127.0.0.1:{port}"))
         .current_dir(base.join("server"))
-        // Inherit rather than pipe: nothing reads the pipes, and node writes to
-        // pipes synchronously on Linux, so a full 64 KB buffer would hang it.
         .stdout(std::process::Stdio::inherit())
         .stderr(std::process::Stdio::inherit())
         .spawn()
@@ -135,14 +119,8 @@ fn wait_for_port(port: u16, timeout: Duration) -> bool {
     false
 }
 
-/// The port is chosen, released and then bound by node, so another local user
-/// could bind it first and be shown in the window, which then hands it the
-/// per-launch token. Only open the window if every socket that can answer on
-/// 127.0.0.1:port belongs to our node child.
 #[cfg(target_os = "linux")]
 fn listener_owned_by(pid: u32, port: u16) -> bool {
-    // /proc/net/tcp{,6}: "sl local_address rem_address st ... uid timeout inode";
-    // addresses are hex, st 0A is LISTEN.
     let p = format!(":{port:04X}");
     let serves_loopback = |addr: &str| {
         matches!(
@@ -182,7 +160,6 @@ fn listener_owned_by(_pid: u32, _port: u16) -> bool {
     true
 }
 
-/// 32 random bytes from the kernel, hex-encoded: the per-launch API token.
 fn random_token() -> Result<String, String> {
     use std::io::Read;
     let mut buf = [0u8; 32];
@@ -192,15 +169,10 @@ fn random_token() -> Result<String, String> {
     Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// The window may only ever show the app itself. Mail is full of links, and
-/// this window has no address bar or back button: a linked page shown here
-/// could pose as Leoposta and ask for passwords.
 fn navigation_allowed(url: &Url, app_origin: &str) -> bool {
     url.origin().ascii_serialization() == app_origin
 }
 
-/// Links the user may follow outside the app (in the system browser / mail
-/// handler). Everything else (file:, javascript:, custom schemes) is dropped.
 fn external_link(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https" | "mailto")
 }
@@ -210,7 +182,6 @@ fn open_external(url: &Url) {
         eprintln!("[leoposta] blocked navigation to a {} URL", url.scheme());
         return;
     }
-    // One argument, no shell: the URL is data, never a command line.
     match Command::new("xdg-open").arg(url.as_str()).spawn() {
         Ok(mut child) => {
             std::thread::spawn(move || {
@@ -253,10 +224,6 @@ fn build_main_window(
     b.build()
 }
 
-/// Where a panic report goes: `crash.log` in the app data dir that Tauri's
-/// `app_data_dir()` resolves to on Linux (`$XDG_DATA_HOME` or
-/// `~/.local/share`, plus the bundle identifier). Computed from the
-/// environment because the hook is installed before Tauri starts.
 fn crash_log_path(xdg_data_home: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
     let base = match xdg_data_home.filter(|d| Path::new(d).is_absolute()) {
         Some(d) => PathBuf::from(d),
@@ -265,10 +232,6 @@ fn crash_log_path(xdg_data_home: Option<&str>, home: Option<&str>) -> Option<Pat
     Some(base.join("org.schwier.leoposta").join("crash.log"))
 }
 
-/// Release builds use `panic = "abort"`, so a panic kills the process with
-/// SIGABRT and its message goes only to stderr, which is lost when the app
-/// was started from the desktop. This hook also appends the message, the
-/// source location and a backtrace to `path`, then runs the default hook.
 fn install_panic_log(path: PathBuf) {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -315,7 +278,6 @@ pub fn run() {
                 return Ok(());
             }
 
-            // Production: spawn bundled node on a free loopback port.
             let rd = resource_resource_dir(&handle)?;
             let base = rd.join("backend");
             eprintln!("[leoposta] resource dir = {:?}", rd);
@@ -341,16 +303,12 @@ pub fn run() {
             }
             eprintln!("[leoposta] backend up on 127.0.0.1:{port}");
 
-            // Keep it in state so we can kill on exit.
             {
                 let slot = handle.state::<Mutex<Option<Backend>>>();
                 let mut g = slot.lock().unwrap();
                 *g = Some(backend);
             }
 
-            // Open the window straight on the backend. The token is injected
-            // before any page script runs, and only for our own origin, so a
-            // page this webview ever navigates elsewhere never sees it.
             let origin = format!("http://127.0.0.1:{port}");
             let init = format!(
                 "if (location.origin === {origin:?}) {{ window.__LEOPOSTA_DESKTOP_TOKEN__ = {token:?}; }}"
@@ -365,8 +323,6 @@ pub fn run() {
         .expect("failed to build Leoposta");
 
     app.run(|handle, event| {
-        // Without this the node child outlives the window: one orphaned
-        // backend (with live IMAP connections) per launch.
         if let tauri::RunEvent::Exit = event {
             if let Some(b) = handle.state::<Mutex<Option<Backend>>>().lock().unwrap().as_mut() {
                 b.kill();
@@ -409,10 +365,8 @@ mod tests {
         let l = std::net::TcpListener::bind((IpAddr::V4(Ipv4Addr::LOCALHOST), 0)).unwrap();
         let port = l.local_addr().unwrap().port();
         assert!(listener_owned_by(std::process::id(), port));
-        // Another process (pid 1 stands in for another user's server) does not own it.
         assert!(!listener_owned_by(1, port));
         drop(l);
-        // Nothing listening: not ours either.
         assert!(!listener_owned_by(std::process::id(), port));
     }
 
@@ -422,7 +376,6 @@ mod tests {
             crash_log_path(Some("/x/data"), Some("/home/u")),
             Some(PathBuf::from("/x/data/org.schwier.leoposta/crash.log"))
         );
-        // The XDG spec says a relative or empty XDG_DATA_HOME is ignored.
         for xdg in [None, Some(""), Some("rel/data")] {
             assert_eq!(
                 crash_log_path(xdg, Some("/home/u")),
@@ -447,7 +400,7 @@ mod tests {
                 .join();
             assert!(r.is_err());
         }
-        let _ = std::panic::take_hook(); // back to the default hook
+        let _ = std::panic::take_hook();
         let text = std::fs::read_to_string(&log).expect("crash.log written");
         let _ = std::fs::remove_dir_all(&dir);
         for n in 1..=2 {

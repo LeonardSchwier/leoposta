@@ -20,7 +20,6 @@
   let inputEl: HTMLInputElement | null = $state(null)
   let activeIndex = $state(0)
 
-  // Fuzzy subsequence match on label (and hint). Returns a score or -1.
   function score(cmd: PaletteCommand, q: string): number {
     if (!q) return 0
     const needle = q.toLowerCase().replace(/\s+/g, '')
@@ -34,7 +33,6 @@
       }
     }
     if (i < needle.length) return -1
-    // Prefer matches that start at the beginning.
     if (haystack.startsWith(needle)) bonus += needle.length
     return bonus
   }
@@ -87,7 +85,6 @@
   })
 </script>
 
-<!-- Backdrop click is a mouse shortcut; keyboard users close with Escape (handleKey). -->
 <div class="palette-backdrop lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose() }} onkeydown={(e) => e.stopPropagation()}>
   <div class="palette lp-dialog" role="dialog" aria-modal="true" aria-label="Command palette" tabindex="-1">
     <div class="palette-input-row">

@@ -31,7 +31,7 @@ describe('calendarView', () => {
   })
   it('date helpers', () => {
     expect(dateToIcsDate('2026-12-31', 1)).toBe('20270101')
-    const w = weekDays(new Date(2026, 10, 14)) // Saturday
+    const w = weekDays(new Date(2026, 10, 14))
     expect(w[0].getDay()).toBe(1)
     expect(w).toHaveLength(7)
     const g = monthGrid(new Date(2026, 10, 1))

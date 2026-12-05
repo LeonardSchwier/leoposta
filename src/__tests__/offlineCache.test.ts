@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { indexedDB as fakeIndexedDB } from 'fake-indexeddb'
 import { setActiveAccountEmail } from '../api'
@@ -12,7 +11,6 @@ describe('offlineQueue message cache', () => {
   beforeEach(() => {
     const factory = new (fakeIndexedDB.constructor as any)()
     ;(globalThis as any).indexedDB = factory
-    // The cache belongs to an account; these tests are about one account at a time.
     setActiveAccountEmail('erika@example.test')
   })
 
@@ -82,7 +80,6 @@ describe('offlineQueue message cache', () => {
 const ERIKA = 'erika@example.test'
 const MAX = 'max@example.test'
 
-/** Write an entry the way the cache did before it knew about accounts. */
 async function putLegacyEntry(folder: string, id: string, message: unknown) {
   const db: IDBDatabase = await new Promise((resolve, reject) => {
     const req = indexedDB.open('leoposta-queue', 1)
@@ -207,7 +204,7 @@ describe('offline message cache is scoped by account', () => {
 
   it('an app that starts offline, before the account list loads, uses the remembered account', async () => {
     await cacheFolderList('INBOX', [{ id: 'e1' }])
-    setActiveAccountEmail(null) // the account list could not be fetched
+    setActiveAccountEmail(null)
     vi.stubGlobal('localStorage', {
       getItem: (k: string) => (k === 'leoposta:activeAccount' ? JSON.stringify({ id: 'a1', email: ERIKA }) : null)
     })
@@ -215,8 +212,6 @@ describe('offline message cache is scoped by account', () => {
   })
 
   it('writes nothing for the remembered account while no account is active', async () => {
-    // No active account means a request carries no account header and the server
-    // answers for its first account, which need not be the remembered one.
     setActiveAccountEmail(null)
     vi.stubGlobal('localStorage', {
       getItem: (k: string) => (k === 'leoposta:activeAccount' ? JSON.stringify({ id: 'a1', email: ERIKA }) : null)
@@ -230,7 +225,7 @@ describe('offline message cache is scoped by account', () => {
   it('an explicit account pins the scope, whatever account is active by the time the answer arrives', async () => {
     await cacheFolderList('INBOX', [{ id: 'e1' }], ERIKA)
     await putMessageCache({ folder: 'INBOX', id: 'e1', message: { body: 'late answer' }, full: true }, ERIKA)
-    setActiveAccountEmail(MAX) // the user switched while the request was in flight
+    setActiveAccountEmail(MAX)
     await cacheFolderList('INBOX', [{ id: 'e2' }], ERIKA)
     expect(await cachedMessagesForFolder('INBOX')).toEqual([])
     expect((await cachedMessagesForFolder('INBOX', ERIKA)).map((m: any) => m.id)).toEqual(['e2'])
@@ -249,8 +244,6 @@ describe('offline message cache is scoped by account', () => {
   })
 })
 
-// An opened message is cached in full (body included) so it can be read offline. The
-// folder list that is cached after every refresh has no bodies; it must not replace it.
 describe('an opened message keeps its offline body across a list refresh', () => {
   beforeEach(() => {
     const factory = new (fakeIndexedDB.constructor as any)()
@@ -262,12 +255,10 @@ describe('an opened message keeps its offline body across a list refresh', () =>
     id, folder: 'INBOX', from: 'Max Muster', fromAddress: 'max@example.test', to: ['erika@example.test'],
     cc: ['team@example.test'], bcc: ['hidden@example.test'], subject: 'Plans', date: '2026-11-10T10:00:00.000Z', flags: ['\\Seen'],
     body: 'See you at noon.', bodyHtml: '<p>See you at noon.</p>',
-    // What GET /api/messages/:id answers: parsed attachments, each with the id to download it by.
     attachments: [{ id: '0', filename: 'map.pdf', contentType: 'application/pdf', size: 1180 }],
     messageId: '<m1@example.test>', references: '<m0@example.test>', replyTo: 'max@example.test',
     headers: { 'x-spam': 'no' }, ...extra
   })
-  // What GET /api/messages answers for the same message: no body, list-only fields.
   const row = (id: string, extra: Record<string, unknown> = {}) => ({
     id, threadId: '<m0@example.test>', folder: 'INBOX', from: 'Max Muster', fromAddress: 'max@example.test',
     to: ['erika@example.test'], cc: ['team@example.test'], bcc: [], subject: 'Plans', body: '', bodyHtml: '', snippet: 'See you',
@@ -372,7 +363,6 @@ describe('an opened message keeps its offline body across a list refresh', () =>
   })
 })
 
-// The server answers a folder newest first. Offline the list must come back in that order.
 describe('the offline list is newest first, as the server answers', () => {
   beforeEach(() => {
     const factory = new (fakeIndexedDB.constructor as any)()

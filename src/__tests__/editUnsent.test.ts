@@ -1,11 +1,3 @@
-// @vitest-environment jsdom
-// Reopening unsent mail in Compose (review 2026-11-21 "still open"):
-// - a refused outbox message (Outbox → Edit) and a failed scheduled mail
-//   (Scheduled → Edit) open in Compose with recipients, text and attachments;
-// - the original is removed only once Compose sent, queued or saved it as a
-//   draft; closing Compose keeps it (nothing is lost);
-// - a send whose recipients the server partly refused says so (onSent).
-// And the Scheduled panel lists pending, failed and sent mail.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 

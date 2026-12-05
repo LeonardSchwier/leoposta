@@ -2,11 +2,6 @@ import { test, expect, smtpLog, uniqueUser, Mailbox } from './fixtures'
 import { openMailbox, row, toast } from './helpers-actions'
 import type { Page } from '@playwright/test'
 
-// Drafts end to end: Save Draft stores it in the server's \Drafts mailbox,
-// reopening restores every field, saving again replaces it (no duplicates),
-// sending it removes it from Drafts and delivers it, and closing a compose
-// window with unsaved text asks first.
-
 const compose = (page: Page) => page.locator('.modal.compose')
 
 async function openCompose(page: Page) {
@@ -50,9 +45,6 @@ test('Save Draft stores it in Drafts (\\Draft) and the open Drafts view shows it
 })
 
 test('a Drafts view opened before the folder list arrived still shows the saved draft', async ({ mailbox, app }) => {
-  // With no folder list yet (cold start, a failed first LIST) the sidebar's
-  // Drafts item falls back to the path "Drafts"; saving reports the real one
-  // (INBOX.Drafts in the dot layout) and the open view must follow it.
   await app.route('**/api/folders**', (r) => r.fulfill({ json: { folders: [] } }), { times: 1 })
   await app.reload()
   await openMailbox(app, 'Drafts')
@@ -85,15 +77,12 @@ test('a reopened draft restores To/Cc/Bcc/Subject/Body/attachment; saving again 
   await expect(compose(app).locator('#compose-body')).toHaveValue(/^first version\s*$/)
   await expect(compose(app).locator('.attachment-chip')).toContainText('notes.txt')
 
-  // Closing an unchanged draft does not ask.
   await compose(app).getByRole('button', { name: 'Close compose (Esc)' }).click()
   await expect(compose(app)).toHaveCount(0)
 
   await row(app, 'Quarterly').locator('.message-subject').click()
   await expect(compose(app).locator('#compose-subject')).toHaveValue('Quarterly')
   await fillCompose(app, { subject: 'Quarterly v2', body: 'second version' })
-  // Pin down where an edit could get lost (CI once stored the old text with
-  // replaceUid): in the window, in the request, or on the server.
   await expect(compose(app).locator('#compose-subject')).toHaveValue('Quarterly v2')
   await expect(compose(app).locator('#compose-body')).toHaveValue(/^second version/)
   const saveReq = app.waitForRequest((r) => r.url().endsWith('/api/drafts') && r.method() === 'POST')
@@ -131,7 +120,6 @@ test('sending a reopened draft delivers it and removes it from Drafts', async ({
   await rcptBox.waitFor('INBOX', (m) => m.some((x) => x.subject === 'Ship it'))
   await mailbox.waitFor('Drafts', (m) => m.length === 0)
   await expect(app.locator('.empty-state')).toBeVisible()
-  // The SMTP log is shared by both projects: count only this test's recipient.
   expect(smtpLog().filter((e) => e.to.includes(rcpt) && e.raw.includes('Subject: Ship it'))).toHaveLength(1)
 })
 
@@ -164,14 +152,12 @@ test.describe('closing with unsaved changes', () => {
     await expect(ask).toHaveCount(0)
     await expect(compose(app).locator('#compose-body')).toHaveValue('do not lose me')
 
-    // Escape asks too; Save Draft from the prompt stores it.
     await compose(app).locator('#compose-body').press('Escape')
     await ask.getByRole('button', { name: 'Save Draft' }).click()
     await expect(compose(app)).toHaveCount(0)
     await expect(toast(app)).toHaveText('Draft saved')
     await mailbox.waitFor('Drafts', (m) => m.some((x) => x.subject === 'Unsaved idea'))
 
-    // Clicking outside asks; Discard closes without saving.
     await openCompose(app)
     await fillCompose(app, { subject: 'Throwaway' })
     await app.locator('.modal-back').click({ position: { x: 5, y: 5 } })

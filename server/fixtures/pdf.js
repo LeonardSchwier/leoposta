@@ -1,7 +1,3 @@
-// A small valid PDF for preview tests: one 200×200 pt page with a black
-// square from (20,20) to (180,180), so a rendered page has dark pixels in its
-// middle and white ones in its corners. Byte offsets in the xref table are
-// computed, so PDF.js reads it without repairing it.
 export function squarePdf() {
   const content = '0 0 0 rg 20 20 160 160 re f\n'
   const objects = [

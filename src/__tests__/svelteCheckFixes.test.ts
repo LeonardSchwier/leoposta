@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-// Regression tests for runtime bugs surfaced by svelte-check.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import Contacts from '../components/Contacts.svelte'
@@ -73,7 +71,6 @@ describe('Sidebar folder expansion', () => {
     } as any)
     flushSync()
     expect(target.textContent).not.toContain('Alpha')
-    // The chevron expands; clicking the folder name opens the folder instead.
     const chevron = target.querySelector('[aria-label="Expand Projects"]') as HTMLElement
     expect(chevron).toBeTruthy()
     chevron.click()

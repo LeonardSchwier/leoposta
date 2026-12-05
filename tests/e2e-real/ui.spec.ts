@@ -1,8 +1,3 @@
-// Global UI quality across the main screens, against the real stack:
-// console hygiene, dark mode contrast, responsive layout, split-handle drags,
-// keyboard focus, toasts, Escape on dialogs, first paint.
-//
-// Screenshots land in .e2e-real/ui/<project>/ for human review.
 import fs from 'node:fs'
 import { test, expect, type Mailbox } from './fixtures'
 import type { Page } from '@playwright/test'
@@ -66,7 +61,12 @@ function shot(project: string, name: string) {
   return `${dir}/${name}.png`
 }
 
-/** In-page WCAG contrast check of every visible text node's element. */
+async function animationsSettled(p: Page) {
+  await p.evaluate(() => Promise.all(document.getAnimations()
+    .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+    .map((a) => a.finished)))
+}
+
 async function lowContrast(p: Page, min = 4.5) {
   return p.evaluate((min) => {
     const parse = (c: string) => {
@@ -105,7 +105,6 @@ async function lowContrast(p: Page, min = 4.5) {
       const r = el.getBoundingClientRect()
       if (r.width === 0 || r.height === 0 || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue
       if (el.closest('[aria-hidden="true"], .empty-icon')) continue
-      // Covered (e.g. behind a modal backdrop): not what the user reads.
       const hit = document.elementFromPoint(Math.min(r.left + r.width / 2, innerWidth - 1), Math.min(r.top + r.height / 2, innerHeight - 1))
       if (!hit || !(hit === el || el.contains(hit) || hit.contains(el))) continue
       let opacity = 1
@@ -119,7 +118,6 @@ async function lowContrast(p: Page, min = 4.5) {
       const large = parseFloat(cs.fontSize) >= 24 || (parseFloat(cs.fontSize) >= 18.66 && Number(cs.fontWeight) >= 700)
       const isDisabled = (el as HTMLButtonElement).disabled || !!el.closest('button:disabled, [aria-disabled="true"]')
       if (isDisabled) continue
-      // A lone glyph (☆, ✕, ⚙) is a graphical object: WCAG 1.4.11 asks 3:1.
       const glyph = !/[\p{L}\p{N}]/u.test(n.textContent)
       if (ratio < (large || glyph ? 3 : min)) {
         out.push(`${ratio.toFixed(2)} ${el.tagName.toLowerCase()}.${[...el.classList].join('.')} "${n.textContent.trim().slice(0, 30)}" fg=${cs.color} bg=rgb(${Math.round(bg.r)},${Math.round(bg.g)},${Math.round(bg.b)})`)
@@ -144,7 +142,7 @@ test.describe('every main screen', () => {
           if (s.name !== 'mail' && s.name !== 'palette') await goMail(app)
           await s.open(app)
           await s.ready(app)
-          await app.waitForTimeout(400) // animations
+          await animationsSettled(app)
           await app.screenshot({ path: shot(info.project.name, `${scheme}-${s.name}`) })
           for (const l of await lowContrast(app)) problems.push(`${s.name}: ${l}`)
           if (s.close) {
@@ -158,14 +156,10 @@ test.describe('every main screen', () => {
   }
 })
 
-/** Visible controls that are cut off by the viewport or covered by something else. */
 async function brokenControls(p: Page) {
   return p.evaluate(() => {
     const out: string[] = []
     const scrollClip = (el: Element, r: DOMRect) => {
-      // Controls scrolled out of a scroll container (list rows, a toolbar
-      // that scrolls sideways) are reachable by scrolling: fine. Only the
-      // axis that actually scrolls counts; overflow: hidden clipping does not.
       for (let e = el.parentElement; e; e = e.parentElement) {
         const cs = getComputedStyle(e)
         const pr = e.getBoundingClientRect()
@@ -203,9 +197,8 @@ test.describe('responsive', () => {
       await app.screenshot({ path: shot(info.project.name, `w${width}-list`) })
       await app.locator('.message-row', { hasText: 'Quarterly numbers' }).click()
       await expect(app.locator('.message-view')).toContainText('quarterly numbers are attached')
-      await app.waitForTimeout(300)
+      await animationsSettled(app)
       await app.screenshot({ path: shot(info.project.name, `w${width}-message`) })
-      // The reading pane gets a readable width (not a sliver next to the list).
       const view = (await app.locator('.message-view').boundingBox())!
       expect(view.width, 'reading pane width').toBeGreaterThanOrEqual(Math.min(320, width - 70))
       expect(view.x + view.width, 'reading pane runs off screen').toBeLessThanOrEqual(width + 1)
@@ -230,7 +223,6 @@ test.describe('split handles', () => {
       const width = async () => (await col.boundingBox())!.width
       const center = async () => { const b = (await handle.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }
 
-      // 1. Plain drag: follows the pointer, stops at mouseup.
       let c = await center()
       const w0 = await width()
       await app.mouse.move(c.x, c.y)
@@ -242,7 +234,6 @@ test.describe('split handles', () => {
       await app.mouse.move(c.x + 160, c.y, { steps: 5 })
       expect(await width(), 'still following the pointer after mouseup').toBe(w1)
 
-      // 2. Released outside the window.
       c = await center()
       await app.mouse.move(c.x, c.y)
       await app.mouse.down()
@@ -253,8 +244,6 @@ test.describe('split handles', () => {
       await app.mouse.move(c.x + 200, 400, { steps: 5 })
       expect(await width(), 'stuck after release outside the window').toBe(w2)
 
-      // 3. Release the app never sees (e.g. over a native scrollbar or another
-      //    window): the next move reports no button held.
       c = await center()
       await app.mouse.move(c.x, c.y)
       await app.mouse.down()
@@ -266,7 +255,6 @@ test.describe('split handles', () => {
       expect(await width(), 'stuck after a release that was never delivered').toBe(w3)
       await app.mouse.up()
 
-      // 4. Released over the message list's scrollbar.
       const list = (await app.locator('.message-list').boundingBox())!
       c = await center()
       await app.mouse.move(c.x, c.y)
@@ -277,10 +265,8 @@ test.describe('split handles', () => {
       await app.mouse.move(list.x + list.width - 150, list.y + 200, { steps: 5 })
       expect(await width(), 'stuck after release over the list scrollbar').toBe(w4)
 
-      // Body cursor / selection lock always restored.
       expect(await app.evaluate(() => [document.body.style.cursor, document.body.style.userSelect])).toEqual(['', ''])
 
-      // 5. Pressing on the list's scrollbar never starts a drag.
       const wBefore = await width()
       const list2 = (await app.locator('.message-list').boundingBox())!
       expect(await app.locator('.message-list').evaluate((e) => e.scrollHeight > e.clientHeight), 'list must scroll for this check').toBe(true)

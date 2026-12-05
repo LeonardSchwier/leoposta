@@ -23,6 +23,9 @@ jobs:
       - name: Install deps
         run: npm ci
 
+      - name: Lint
+        run: npm run lint
+
       - name: Typecheck
         run: npm run typecheck
 
@@ -43,6 +46,30 @@ jobs:
 
       - name: E2E tests
         run: npm run test:e2e
+
+  factory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install deps
+        run: npm ci
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - uses: LeonardSchwier/agentic-pdlc@v1
+        with:
+          fix-proof-test-command: bash scripts/test-files.sh {files}
 
   # The app against a real Dovecot / Radicale / SMTP sink (tests/stack/),
   # both IMAP layouts, both the PWA and the desktop build.

@@ -1,9 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { specialFolderPath } from '../lib/specialFolders'
 
-// The sidebar's fixed "Drafts" entry must open the server's real Drafts
-// mailbox, found by its SPECIAL-USE flag: many servers call it INBOX.Drafts,
-// "[Gmail]/Drafts" or a localized name, and the draft is APPENDed there.
 describe('specialFolderPath', () => {
   it('resolves the mailbox flagged \\Drafts whatever it is called', () => {
     const folders = [

@@ -1,5 +1,3 @@
-// A newer toast must stay its full time: the timer of an earlier one must not
-// clear it (App.svelte showed every toast with its own setTimeout).
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { toastController } from '../lib/toastTimer'
 
@@ -13,7 +11,7 @@ describe('toastController', () => {
     show('First', 3000)
     vi.advanceTimersByTime(2000)
     show('Second', 3000)
-    vi.advanceTimersByTime(1500) // the first toast's 3 s are over
+    vi.advanceTimersByTime(1500)
     expect(shown).toBe('Second')
     vi.advanceTimersByTime(1500)
     expect(shown).toBe('')

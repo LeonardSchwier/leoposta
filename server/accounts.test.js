@@ -1,5 +1,3 @@
-// Account routes: credential verification before saving, DAV URL validation,
-// and secrets never leaving the server.
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -22,8 +20,6 @@ const { verifyAccount } = await import('./lib/imap.js')
 const json = { 'x-leoposta-token': TOKEN, 'content-type': 'application/json' }
 let server, base, closedPort
 
-// A tiny IMAP server that greets and rejects every LOGIN — like Dovecot with a
-// wrong password.
 let imapRejecting
 before(async () => {
   await new Promise((resolve) => { server = createApp().listen(0, '127.0.0.1', resolve) })

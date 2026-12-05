@@ -4,16 +4,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-// Deleting or moving a message must never destroy mail by accident. The route
-// is exercised through createApp() with a fake ImapFlow client seeded into the
-// account's pool. The fake follows ImapFlow 1.7.8: messageMove/messageCopy/
-// messageDelete resolve to false on failure instead of throwing, and without the
-// MOVE extension messageMove is COPY followed by messageDelete, run even when the
-// copy failed (node_modules/imapflow/lib/commands/move.js). getMailboxLock
-// normalizes the path (namespace prefix, INBOX in any case) and resolves
-// { path, release }, as in lib/tools.js normalizePath. The fake does not model
-// IMAP4rev2 capability folding or UIDPLUS.
-
 const TOKEN = 'removal-token-0123456789abcdef'
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-removal-'))
 process.env.LEOPOSTA_TOKEN = TOKEN
@@ -45,7 +35,6 @@ after(async () => {
   fs.rmSync(DATA_DIR, { recursive: true, force: true })
 })
 
-/** A fake ImapFlow client. `opts` tunes what the server would answer. */
 function makeFakeClient({
   mailboxes = [
     { path: 'INBOX', specialUse: '\\Inbox' },
@@ -72,7 +61,6 @@ function makeFakeClient({
     capabilities: new Set(move ? ['IMAP4rev1', 'MOVE', 'UIDPLUS'] : ['IMAP4rev1', 'UIDPLUS']),
     calls,
     async list() { calls.push(['list']); return mailboxes },
-    // ImapFlow: fetchOne resolves false for a UID that is not in the mailbox.
     async fetchOne(range, query, o) {
       calls.push(['fetchOne', range, query, o])
       return missing.includes(Number(range)) ? false : { uid: Number(range) }
@@ -92,7 +80,6 @@ function makeFakeClient({
     async messageMove(range, dest, o) {
       calls.push(['messageMove', range, dest, o])
       if (this.capabilities.has('MOVE')) return moveResult
-      // ImapFlow without MOVE: COPY, then delete whatever the copy returned.
       const result = await this.messageCopy(range, dest, o)
       await this.messageDelete(range, { silent: true, ...o })
       return result
@@ -215,10 +202,6 @@ test('a failed permanent delete inside Trash is an error, not success', async ()
   assert.ok(!names(c).includes('logout'))
 })
 
-// The UI names the mailbox without the server's namespace prefix ("Trash"), but
-// the mailbox the server selects, and list() reports, is "INBOX.Trash". Comparing
-// the raw folder would move the message from INBOX.Trash into itself, report
-// success, and make a permanent delete from Trash impossible.
 test('on a server with an INBOX. namespace, Delete in "Trash" removes for good instead of moving Trash to itself', async () => {
   const c = useClient({
     namespacePrefix: 'INBOX.',
@@ -305,8 +288,6 @@ test('POST /message/:id/move still moves and reports success', async () => {
   assert.deepEqual(res.body, { success: true, folder: 'Archive' })
   assert.deepEqual(find(c, 'messageMove').slice(1), [9, 'Archive', { uid: true }])
 })
-
-// ── moves to a special-use mailbox, and messages that are gone ─────────────
 
 const DOT_MAILBOXES = [
   { path: 'INBOX', specialUse: '\\Inbox', delimiter: '.' },

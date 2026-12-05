@@ -1,12 +1,9 @@
 <script lang="ts">
-  // The actionable part of the PGP banner: asks for the passphrase while the
-  // key is locked, explains a missing key, and offers "Lock" once decrypted.
   import type { MailMessage } from '../store'
   import { getState } from '../store'
   import { pgpUnlock, pgpLock, reloadMessage } from '../lib/pgp'
   import GnupgConsent from './GnupgConsent.svelte'
 
-  /** `onGone`: the message was deleted on the server meanwhile (App: drop the row + toast). */
   let { msg, onGone }: { msg: MailMessage, onGone?: (id: string) => void } = $props()
 
   let passphrase = $state('')
@@ -15,11 +12,8 @@
 
   const locked = $derived(!!msg.pgp && !msg.pgp.decrypted && msg.pgp.error === 'pgp_locked')
   const noKey = $derived(!!msg.pgp && !msg.pgp.decrypted && msg.pgp.error === 'pgp_no_key')
-  // Encrypted to a key Leoposta does not have (the IDs the mail names).
   const wrongKey = $derived(!!msg.pgp && !msg.pgp.decrypted && msg.pgp.error === 'pgp_wrong_key')
-  // Only a key in GnuPG on this computer can open it, and the owner was not asked yet.
   const gnupgAsk = $derived(!!msg.pgp && !msg.pgp.decrypted && msg.pgp.error === 'pgp_gnupg_available')
-  // GnuPG was asked and did not decrypt (its passphrase dialog was closed, …).
   const gpgFailed = $derived(!!msg.pgp && !msg.pgp.decrypted && (msg.pgp.error === 'gpg_failed' || msg.pgp.error === 'gpg_missing'))
   const keyIds = $derived(msg.pgp?.keyIds || [])
 

@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { mount, unmount } from 'svelte'
 import RecipientAutocomplete from '../components/RecipientAutocomplete.svelte'

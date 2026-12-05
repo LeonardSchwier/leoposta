@@ -1,14 +1,9 @@
-// The per-account pool must reuse its logged-in connection. It checked
-// `client.user`, which ImapFlow does not have: every command opened a new
-// IMAP connection and never closed the old one, until the server refused
-// more ("Maximum number of connections from user+IP exceeded").
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import net from 'node:net'
 
 const { getPoolFor, dropPool } = await import('./lib/imap.js')
 
-/** Minimal IMAP server: accepts LOGIN, answers NOOP/LOGOUT, counts connections. */
 async function fakeImap() {
   const box = { exists: 1 }
   let connections = 0
@@ -65,7 +60,7 @@ test('pool: a reused connection sees mail added by another client (fresh EXISTS)
       try { return c.mailbox.exists } finally { lock.release() }
     })
     assert.equal(await count(), 1)
-    srv.box.exists = 3 // another client appended two messages
+    srv.box.exists = 3
     assert.equal(await count(), 3)
     assert.equal(srv.stats().connections, 1)
   } finally {

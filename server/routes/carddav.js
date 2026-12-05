@@ -10,7 +10,6 @@ import { trimEndChar } from '../lib/trim.js'
 
 const router = Router()
 
-/** The request's account when it has CardDAV configured, else null. */
 function davAccount(req) {
   const acct = resolveAccount(req)
   return acct && isDavConfigured(acct) ? acct : null
@@ -22,7 +21,6 @@ function fail(res, err, acct, what) {
   res.status(r.status).json({ error: r.error, code: r.code })
 }
 
-/** Path of one card: the href the server listed it under, else <book>/<uid>.vcf. */
 function cardPath(basePath, book, uid, href) {
   if (typeof href === 'string' && href.startsWith('/')) return href
   return joinDavPath(basePath, book) + `/${encodeURIComponent(uid)}.vcf`
@@ -33,9 +31,6 @@ function lastSegment(href) {
   try { return decodeURIComponent(seg) } catch { return seg }
 }
 
-// GET /api/contacts/calendars  (list address books)
-// Always 200: an account without CardDAV is a normal state the UI explains
-// (`configured: false`), not an error.
 router.get('/contacts/calendars', async (req, res) => {
   const acct = davAccount(req)
   if (!acct) return res.json({ configured: false, addressBooks: [] })
@@ -53,8 +48,6 @@ router.get('/contacts/calendars', async (req, res) => {
 </d:propfind>`
     const r = await davRequest('PROPFIND', basePath, profindXml, null, acct)
     const entries = extractResponseSet(r.body)
-    // Address books (resourcetype addressbook); the home-set root itself is
-    // not one. Servers that report no resourcetype at all: keep named ones.
     const books = entries
       .filter(e => !sameHref(e.href, basePath))
       .filter(e => e.resourcetype.includes('addressbook') || (e.resourcetype.length === 0 && e.displayname))
@@ -67,9 +60,6 @@ router.get('/contacts/calendars', async (req, res) => {
   }
 })
 
-// GET /api/contacts?book=<id>&q=<query>
-// One book's contacts from the server: PROPFIND for the members, then the
-// card bodies by addressbook-multiget.
 async function fetchBookContacts(acct, book) {
   const basePath = (await resolveDavBase(acct, 'cards')).basePath
   const profind = `<?xml version="1.0" encoding="utf-8"?>
@@ -82,15 +72,10 @@ async function fetchBookContacts(acct, book) {
 </d:propfind>`
   const urlPath = joinDavPath(basePath, book) + '/'
   const r = await davRequest('PROPFIND', urlPath, profind, null, acct)
-  // Every member resource, not just "*.vcf": servers are free to name
-  // cards however they like (RFC 6352 §5.1).
   const entries = extractResponseSet(r.body)
     .filter(e => !sameHref(e.href, urlPath) && !e.resourcetype.includes('collection'))
   let contacts = []
   if (entries.length) {
-    // RFC 6352 §8.7 addressbook-multiget: card bodies in batches of <= 100,
-    // 6 at a time (larger REPORTs make OX hang, and its time is per card); a
-    // timed-out batch is halved.
     const fetchBatch = async (hrefs) => {
       const report = `<?xml version="1.0" encoding="utf-8"?>
 <c:addressbook-multiget xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav">
@@ -119,9 +104,6 @@ ${hrefs.join('')}
   return contacts
 }
 
-// Loads in flight per cache key: concurrent requests for one book (each search
-// keystroke, Compose's autocomplete, a reload) share one download instead of
-// each fetching every card again.
 const inflight = new Map()
 function loadBookContacts(acct, book, cacheKey) {
   if (inflight.has(cacheKey)) return inflight.get(cacheKey)
@@ -143,8 +125,6 @@ router.get('/contacts', async (req, res) => {
     const { book, q } = req.query
     if (!book || typeof book !== 'string') return res.status(400).json({ error: 'book param required' })
     const cacheKey = `contacts|${acct.id}|${book}`
-    // Fresh: from the cache. Expired: the last list right away, refreshed in
-    // the background (a large book takes the server a while). None: load it.
     const cached = state.davCache.peek(cacheKey)
     let contacts
     if (cached && !cached.stale) contacts = cached.value
@@ -169,7 +149,6 @@ router.get('/contacts', async (req, res) => {
   }
 })
 
-// XML text content arrives entity-encoded (&amp; &lt; …).
 function decodeXmlText(s) {
   return String(s || '')
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
@@ -178,7 +157,6 @@ function decodeXmlText(s) {
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
 }
 
-// PUT /api/contact  (create or update a contact) { book, vcf, href? }
 router.put('/contact', async (req, res) => {
   const acct = davAccount(req)
   if (!acct) return fail(res, new DavNotConfiguredError(), null, 'contact PUT')
@@ -198,7 +176,6 @@ router.put('/contact', async (req, res) => {
   }
 })
 
-// DELETE /api/contact?book=<id>&uid=<uid>[&href=<href>]
 router.delete('/contact', async (req, res) => {
   const acct = davAccount(req)
   if (!acct) return fail(res, new DavNotConfiguredError(), null, 'contact DELETE')
@@ -214,7 +191,6 @@ router.delete('/contact', async (req, res) => {
   }
 })
 
-// POST /api/contacts/import  (VCF import)
 router.post('/contacts/import', async (req, res) => {
   const acct = davAccount(req)
   if (!acct) return fail(res, new DavNotConfiguredError(), null, 'import')
@@ -231,7 +207,6 @@ router.post('/contacts/import', async (req, res) => {
         await davRequest('PUT', cardPath(basePath, book, card.uid), card.raw, 'text/vcard; charset=utf-8', acct)
         imported++
       } catch (e) {
-        // A server that is down fails every card the same way: stop and say so.
         if (davErrorResponse(e, acct).code === 'dav_unreachable') throw e
         failed.push({ uid: card.uid, error: String(e.message).slice(0, 200) })
       }

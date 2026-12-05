@@ -12,17 +12,14 @@ process.env.LEOPOSTA_DATA_DIR = DATA_DIR
 delete process.env.LEOPOSTA_IMAP_PASS
 delete process.env.LEOPOSTA_SMTP_PASS
 
-// Fake DAV server with DAV call counters (per path + method).
 let davCalls = { propfind: 0, multiget: 0, report: 0 }
 const fakeDav = http.createServer((req, res) => {
   const p = req.url || ''
   const m = req.method
   if (m === 'PROPFIND') { davCalls.propfind++; res.writeHead(207, { 'content-type': 'application/xml' });
-    // current-user-principal discovery (root)
     if (p === '/' || /current-user-principal/i.test(p)) {
       res.end(`<D:multistatus xmlns:D="DAV:"><D:response><D:href>/</D:href><D:propstat><D:prop><D:current-user-principal><D:href>/dav/1</D:href></D:current-user-principal></D:prop></D:propstat></D:response></D:multistatus>`)
     } else if (p.startsWith('/dav/1')) {
-      // home-set discovery on the principal
       res.end(`<D:multistatus xmlns:D="DAV:"><D:response><D:href>/dav/1</D:href><D:propstat><D:prop><D:carddav-home-set><D:href>/carddav/</D:href></D:carddav-home-set><D:calendar-home-set><D:href>/caldav/</D:href></D:calendar-home-set></D:prop></D:propstat></D:response></D:multistatus>`)
     } else {
       res.end(
@@ -78,7 +75,6 @@ async function seedAccount(email = 'j@x.test') {
 
 test('second GET /api/contacts is served from cache (DAV is not re-hit)', async () => {
   await seedAccount('j1@x.test')
-  // First call: should be a miss, hits DAV.
   const first = await fetch(`${base}/api/contacts?book=personal`, { headers: authed })
   assert.equal(first.status, 200)
 
@@ -87,7 +83,6 @@ test('second GET /api/contacts is served from cache (DAV is not re-hit)', async 
   const propfindAfter1 = davCalls.propfind
   const multigetAfter1 = davCalls.multiget
 
-  // Second call: should be a hit — no new DAV calls.
   const second = await fetch(`${base}/api/contacts?book=personal`, { headers: authed })
   assert.equal(second.status, 200)
   const j2 = await second.json()
@@ -103,12 +98,9 @@ test('write (PUT /api/contact) invalidates the /api/contacts cache', async () =>
     method: 'PUT', headers: authed, body: JSON.stringify({ book: 'personal', vcf: putVcf }),
   })
   assert.equal(putRes.status, 200)
-  // Force a pre-invalidation cache populate
   const pre = await fetch(`${base}/api/contacts?book=personal`, { headers: authed })
   assert.equal(pre.status, 200)
 
-  // Now write again — should clear cache. Next read must re-hit DAV, so the
-  // multiget counter increases.
   const propfindBefore = davCalls.propfind
   const multigetBefore = davCalls.multiget
   const putRes2 = await fetch(`${base}/api/contact`, {
@@ -130,12 +122,9 @@ test('calendar events is cached and invalidated on write', async () => {
   const g2 = await fetch(`${base}/api/calendar/events?calendar=personal&start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z`, { headers: authed })
   assert.equal(g2.status, 200)
   assert.deepEqual(await g2.json(), await g1.json())
-  // The events REPORT is a REPORT verb, but the DAV fake counts it under
-  // `report`. On a cache hit we expect no new REPORT.
   assert.equal(davCalls.multiget, multigetBefore)
   assert.equal(davCalls.report, reportBefore, 'cache hit → no new REPORT')
 
-  // Invalidation on write
   const ics = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\nBEGIN:VEVENT\r\nUID:42\r\nDTSTART:20260101T100000Z\r\nSUMMARY:X\r\nEND:VEVENT\r\nEND:VCALENDAR'
   const put = await fetch(`${base}/api/calendar/event`, {
     method: 'PUT', headers: authed,

@@ -160,15 +160,11 @@ test('contentDispositionHeader never shows percent escapes in the quoted name', 
 })
 
 test('contentDispositionHeader neutralises quotes, backslashes, separators and header injection', () => {
-  // A quote cannot sit inside the quoted name, so the exact name travels as
-  // filename* (percent-encoded); the backslash is a path separator and is replaced.
   assert.equal(
     contentDispositionHeader('a"b\\c.txt'),
     "attachment; filename=\"a_b_c.txt\"; filename*=UTF-8''a%22b_c.txt"
   )
   assert.equal(contentDispositionHeader('../../etc/passwd'), 'attachment; filename=".._.._etc_passwd"')
-  // Without CR/LF the rest of the name is just text inside the quoted value, and
-  // Node accepts the header (a raw CR/LF makes setHeader throw).
   const injected = contentDispositionHeader('x\r\nSet-Cookie: a=b.txt')
   assert.doesNotMatch(injected, /[\r\n]/)
   assert.doesNotThrow(() => http.validateHeaderValue('Content-Disposition', injected))
@@ -265,8 +261,6 @@ test('bodyStructureAttachments does not count an image embedded in multipart/rel
   assert.deepEqual(bodyStructureAttachments(root).map((a) => a.filename), ['real.pdf'])
 })
 
-// ── a multipart whose parts use another boundary than declared ──────────────
-
 const WRONG_BOUNDARY = crlf([
   'From: a@example.test', 'Subject: wrong boundary', 'MIME-Version: 1.0',
   'Content-Type: multipart/mixed;', '\tboundary="declared"', '',
@@ -279,7 +273,6 @@ test('a multipart whose parts use an undeclared boundary still shows its text an
   const parsed = await parseMessageSource(WRONG_BOUNDARY)
   assert.equal(parsed.text.trim(), 'Visible despite the wrong boundary.')
   assert.deepEqual(parsed.attachments.map((a) => a.filename), ['f.bin'])
-  // The download route parses the same way, so ids match.
   assert.equal(listAttachments((await parseMessageSource(WRONG_BOUNDARY)).attachments)[0].id, '0')
 })
 
@@ -289,7 +282,6 @@ test('a well-formed multipart with only a preamble is not rewritten', async () =
   assert.ok(!parsed.text)
 })
 
-// Encrypted files (design: docs/design/pgp-encrypted-attachments.md, case B).
 const pgpFixtures = (async () => {
   const { privateKey, publicKey } = await openpgp.generateKey({ type: 'ecc', curve: 'curve25519Legacy', userIDs: [{ email: 'erika@example.test' }], format: 'object' })
   const message = await openpgp.createMessage({ binary: new Uint8Array([37, 80, 68, 70, 45, 1, 2, 3]) })

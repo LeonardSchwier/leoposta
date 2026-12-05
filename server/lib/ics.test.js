@@ -32,8 +32,8 @@ test('parseEvents reads the VEVENT DTSTART, never the VTIMEZONE one, and unescap
 })
 
 test('TZID times become UTC instants (DST aware); all-day and floating stay as they are', () => {
-  assert.equal(formatForClient(parseDateValue('20261120T100000', { TZID: 'Europe/Berlin' })), '20261120T090000Z') // CET
-  assert.equal(formatForClient(parseDateValue('20260720T100000', { TZID: 'Europe/Berlin' })), '20260720T080000Z') // CEST
+  assert.equal(formatForClient(parseDateValue('20261120T100000', { TZID: 'Europe/Berlin' })), '20261120T090000Z')
+  assert.equal(formatForClient(parseDateValue('20260720T100000', { TZID: 'Europe/Berlin' })), '20260720T080000Z')
   assert.equal(formatForClient(parseDateValue('20261120', { VALUE: 'DATE' })), '20261120')
   assert.equal(formatForClient(parseDateValue('20261120T100000')), '20261120T100000')
   assert.equal(formatForClient(parseDateValue('20261120T100000', { TZID: 'Not/AZone' })), '20261120T100000')
@@ -43,7 +43,6 @@ test('expandForRange: weekly series shows every occurrence in range, EXDATE skip
   const ics = cal('BEGIN:VEVENT', 'UID:w1', 'DTSTART;TZID=Europe/Berlin:20261005T090000', 'DTEND;TZID=Europe/Berlin:20261005T100000',
     'RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=8', 'EXDATE;TZID=Europe/Berlin:20261109T090000', 'SUMMARY:Standup', 'END:VEVENT')
   const occ = expandForRange(ics, boundToMs('2026-11-01'), boundToMs('2026-11-30', true))
-  // Oct 5..Nov 23 = 8 Mondays; November: 2, 9 (excluded), 16, 23
   assert.deepEqual(occ.map(o => o.start), ['20261102T080000Z', '20261116T080000Z', '20261123T080000Z'])
   assert.ok(occ.every(o => o.recurring && o.end))
 })
@@ -92,8 +91,6 @@ test('splitIcsByUid groups overrides with their master, keeps escapes and adds t
   assert.match(anon.ics, new RegExp(`UID:${anon.uid}`))
 })
 
-// ── BYSETPOS and ordinal BYDAY (RFC 5545 §3.3.10) ───────────────────────────
-// A "first Monday" written as BYDAY=MO;BYSETPOS=1 used to show on every Monday.
 const series = (rrule, dtstart = 'DTSTART:20260101T090000Z') => cal('BEGIN:VEVENT', 'UID:s', dtstart, `RRULE:${rrule}`, 'SUMMARY:x', 'END:VEVENT')
 const days = (occ) => occ.map(o => o.start.slice(0, 8))
 const Y2026 = [boundToMs('2026-01-01'), boundToMs('2026-12-31', true)]
@@ -118,7 +115,6 @@ test('MONTHLY last weekday: BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1', () => {
 test('COUNT and UNTIL count the BYSETPOS-selected occurrences only', () => {
   assert.deepEqual(days(expandForRange(series('FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1;COUNT=3'), ...Y2026)), ['20260105', '20260202', '20260302'])
   assert.deepEqual(days(expandForRange(series('FREQ=MONTHLY;BYDAY=-1FR;UNTIL=20260331T235959Z'), ...Y2026)), ['20260130', '20260227', '20260327'])
-  // DTSTART after the month's first Monday: that one is not an occurrence and not counted.
   assert.deepEqual(days(expandForRange(series('FREQ=MONTHLY;BYDAY=1MO;COUNT=2', 'DTSTART:20260110T090000Z'), ...Y2026)), ['20260202', '20260302'])
 })
 
