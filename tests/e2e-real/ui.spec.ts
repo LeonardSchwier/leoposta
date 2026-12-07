@@ -62,7 +62,7 @@ function shot(project: string, name: string) {
 }
 
 async function animationsSettled(p: Page) {
-  await p.evaluate(() => Promise.all(document.getAnimations()
+  await p.evaluate(() => Promise.allSettled(document.getAnimations()
     .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
     .map((a) => a.finished)))
 }
