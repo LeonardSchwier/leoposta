@@ -28,6 +28,8 @@ export interface ShellAppearance {
   windowState: WindowState
   /** The shell granted the window-control IPC for this page. */
   windowControls: boolean
+  /** The window is active (GTK); false = backdrop. */
+  focused: boolean
 }
 
 export const GNOME_ACCENTS = ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'slate'] as const
@@ -93,6 +95,7 @@ export function sanitizeShell(raw: unknown): ShellAppearance | null {
     overlayScrolling: r.overlayScrolling !== false,
     windowState: oneOf(r.windowState, STATES, 'normal'),
     windowControls: r.windowControls === true,
+    focused: r.focused !== false,
   }
 }
 
@@ -121,7 +124,9 @@ export function attributesFor(env: PageEnv): Record<string, string | null> {
     'data-contrast': (s ? s.contrast === 'high' : env.highContrast) ? 'high' : 'normal',
     'data-reduced-motion': (s ? s.reducedMotion : false) || env.reducedMotion ? '' : null,
     'data-window-state': s ? s.windowState : null,
-    'data-backdrop': env.focused ? null : '',
+    // The shell knows whether the window is active; the browser's focus
+    // events are the fallback.
+    'data-backdrop': (s ? s.focused : env.focused) ? null : '',
   }
 }
 

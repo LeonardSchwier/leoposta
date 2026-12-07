@@ -1,0 +1,267 @@
+/* GNOME skin: libadwaita 1.7–1.10 design values (docs/design/native-ui.md §2).
+   Values re-implemented from libadwaita's src/stylesheet/_colors.scss,
+   _defaults.scss, _palette.scss and widgets/*.scss (design facts, not copied
+   SCSS). Scoped by the attributes src/lib/shell.ts sets on <html>; the
+   desktop shell's payload is the truth there, the media queries only in the
+   browser. The rest of the app reads the --color-* aliases at the end. */
+
+/* ── Light ──────────────────────────────────────────────────────────────── */
+:root[data-platform="gnome"] {
+  color-scheme: light;
+  --window-bg-color: #fafafb;
+  --window-fg-color: rgb(0 0 6 / 0.8);
+  --view-bg-color: #ffffff;
+  --view-fg-color: rgb(0 0 6 / 0.8);
+  --headerbar-bg-color: #ffffff;
+  --headerbar-fg-color: rgb(0 0 6 / 0.8);
+  --headerbar-border-color: rgb(0 0 6 / 0.8);
+  --headerbar-backdrop-color: #fafafb;
+  --headerbar-shade-color: rgb(0 0 6 / 0.12);
+  --sidebar-bg-color: #ebebed;
+  --sidebar-fg-color: rgb(0 0 6 / 0.8);
+  --sidebar-backdrop-color: #f2f2f4;
+  --sidebar-shade-color: rgb(0 0 6 / 0.07);
+  --sidebar-border-color: rgb(0 0 6 / 0.07);
+  --secondary-sidebar-bg-color: #f3f3f5;
+  --secondary-sidebar-backdrop-color: #f6f6fa;
+  --card-bg-color: #ffffff;
+  --card-shade-color: rgb(0 0 6 / 0.07);
+  --dialog-bg-color: #fafafb;
+  --popover-bg-color: #ffffff;
+  --popover-shade-color: rgb(0 0 6 / 0.07);
+  --thumbnail-bg-color: #ffffff;
+  --shade-color: rgb(0 0 6 / 0.07);
+  --scrollbar-outline-color: #ffffff;
+  --destructive-bg-color: #e01b24;
+  --destructive-color: #c30000;
+  --success-bg-color: #2ec27e;
+  --success-color: #007c3d;
+  --warning-bg-color: #e5a50a;
+  --warning-fg-color: rgb(0 0 0 / 0.8);
+  --warning-color: #905400;
+  --error-bg-color: #e01b24;
+  --error-color: #c30000;
+  --accent-fg-color: #ffffff;
+  --destructive-fg-color: #ffffff;
+  --success-fg-color: #ffffff;
+  --error-fg-color: #ffffff;
+  --active-toggle-bg-color: #ffffff;
+  --toast-bg-color: #505053;
+  --toast-fg-color: #ffffff;
+  --tooltip-bg-color: rgb(0 0 6 / 0.8);
+
+  /* Accent (blue unless data-accent says otherwise, §2.2). */
+  --accent-bg-color: #3584e4;
+  --accent-color: #0461be;
+
+  --border-opacity: 15%;
+  --dim-opacity: 55%;
+  --disabled-opacity: 50%;
+  --focus-ring-opacity: 50%;
+
+  /* Geometry (§2.4). */
+  --button-radius: 9px;
+  --card-radius: 12px;
+  --popover-radius: 15px;
+  --dialog-radius: 15px;
+  --window-radius: 15px;
+
+  /* Shadows (§2.5). */
+  --card-shadow: 0 0 0 1px rgb(0 0 6 / 0.03), 0 1px 3px 1px rgb(0 0 6 / 0.07), 0 2px 6px 2px rgb(0 0 6 / 0.03);
+  --popover-shadow: 0 0 0 1px rgb(0 0 0 / 0.05), 0 1px 5px 1px rgb(0 0 0 / 0.09), 0 2px 14px 3px rgb(0 0 0 / 0.05);
+  --dialog-shadow: 0 0 14px 2px rgb(0 0 6 / 0.03), 0 0 5px 2px rgb(0 0 6 / 0.1), 0 0 0 1px rgb(0 0 0 / 0.05);
+  --toast-shadow: 0 1px 3px 1px rgb(0 0 6 / 0.07), 0 2px 6px 2px rgb(0 0 6 / 0.03);
+
+  /* Motion (§2.10). Hover/press settle like libadwaita (200 ms ease-out-quad);
+     menus and dialogs keep the fast entrances of docs/design/ux-polish.md
+     (the spring curves of AdwDialog would make them slower). */
+  --ease-out-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --motion-hover: 200ms;
+}
+
+/* ── Dark ───────────────────────────────────────────────────────────────── */
+:root[data-platform="gnome"][data-color-scheme="dark"] {
+  color-scheme: dark;
+  --window-bg-color: #222226;
+  --window-fg-color: #ffffff;
+  --view-bg-color: #1d1d20;
+  --view-fg-color: #ffffff;
+  --headerbar-bg-color: #2e2e32;
+  --headerbar-fg-color: #ffffff;
+  --headerbar-border-color: #ffffff;
+  --headerbar-backdrop-color: #222226;
+  --headerbar-shade-color: rgb(0 0 6 / 0.36);
+  --sidebar-bg-color: #2e2e32;
+  --sidebar-fg-color: #ffffff;
+  --sidebar-backdrop-color: #28282c;
+  --sidebar-shade-color: rgb(0 0 6 / 0.25);
+  --sidebar-border-color: rgb(0 0 6 / 0.36);
+  --secondary-sidebar-bg-color: #28282c;
+  --secondary-sidebar-backdrop-color: #252529;
+  --card-bg-color: rgb(255 255 255 / 0.08);
+  --card-shade-color: rgb(0 0 6 / 0.36);
+  --dialog-bg-color: #36363a;
+  --popover-bg-color: #36363a;
+  --popover-shade-color: rgb(0 0 6 / 0.25);
+  --thumbnail-bg-color: #39393d;
+  --shade-color: rgb(0 0 6 / 0.25);
+  --scrollbar-outline-color: rgb(0 0 12 / 0.95);
+  --destructive-bg-color: #c01c28;
+  --destructive-color: #ff938c;
+  --success-bg-color: #26a269;
+  --success-color: #78e9ab;
+  --warning-bg-color: #cd9309;
+  --warning-color: #ffc252;
+  --error-bg-color: #c01c28;
+  --error-color: #ff938c;
+  --active-toggle-bg-color: rgb(255 255 255 / 0.2);
+  --accent-color: #81d0ff;
+}
+
+/* ── Accents (§2.2): swatch + standalone colour for light / dark ─────────── */
+:root[data-platform="gnome"][data-accent="teal"] { --accent-bg-color: #2190a4; --accent-color: #007184; }
+:root[data-platform="gnome"][data-accent="green"] { --accent-bg-color: #3a944a; --accent-color: #15772e; }
+:root[data-platform="gnome"][data-accent="yellow"] { --accent-bg-color: #c88800; --accent-color: #905300; }
+:root[data-platform="gnome"][data-accent="orange"] { --accent-bg-color: #ed5b00; --accent-color: #b62200; }
+:root[data-platform="gnome"][data-accent="red"] { --accent-bg-color: #e62d42; --accent-color: #c00023; }
+:root[data-platform="gnome"][data-accent="pink"] { --accent-bg-color: #d56199; --accent-color: #a2326c; }
+:root[data-platform="gnome"][data-accent="purple"] { --accent-bg-color: #9141ac; --accent-color: #8939a4; }
+:root[data-platform="gnome"][data-accent="slate"] { --accent-bg-color: #6f8396; --accent-color: #526678; }
+:root[data-platform="gnome"][data-color-scheme="dark"][data-accent="teal"] { --accent-color: #7bdff4; }
+:root[data-platform="gnome"][data-color-scheme="dark"][data-accent="green"] { --accent-color: #8de698; }
+:root[data-platform="gnome"][data-color-scheme="dark"][data-accent="yellow"] { --accent-color: #ffc057; }
+:root[data-platform="gnome"][data-color-scheme="dark"][data-accent="orange"] { --accent-color: #ff9c5b; }
+:root[data-platform="gnome"][data-color-scheme="dark"][data-accent="red"] { --accent-color: #ff888c; }
+:root[data-platform="gnome"][data-color-scheme="dark"][data-accent="pink"] { --accent-color: #ffa0d8; }
+:root[data-platform="gnome"][data-color-scheme="dark"][data-accent="purple"] { --accent-color: #fba7ff; }
+:root[data-platform="gnome"][data-color-scheme="dark"][data-accent="slate"] { --accent-color: #bbd1e5; }
+
+/* ── High contrast (§2.1) ───────────────────────────────────────────────── */
+:root[data-platform="gnome"][data-contrast="high"] {
+  --border-opacity: 50%;
+  --dim-opacity: 90%;
+  --disabled-opacity: 40%;
+  --focus-ring-opacity: 80%;
+}
+
+/* ── The app's aliases (src/app.css) in the GNOME skin ───────────────────── */
+:root[data-platform="gnome"] {
+  --font-sans: var(--shell-font-family, "Adwaita Sans", Cantarell, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  --font-mono: var(--shell-monospace-font-family, "Adwaita Mono", "Source Code Pro", monospace);
+  --font-size-base: var(--shell-font-size, 11pt);
+  --color-bg: var(--view-bg-color);
+  --color-bg-secondary: var(--window-bg-color);
+  --color-text: var(--window-fg-color);
+  --color-text-secondary: color-mix(in srgb, var(--window-fg-color) var(--dim-opacity), transparent);
+  --color-text-muted: color-mix(in srgb, var(--window-fg-color) 45%, transparent);
+  --color-accent: var(--accent-bg-color);
+  --color-accent-hover: color-mix(in srgb, var(--accent-bg-color) 90%, var(--window-fg-color));
+  --color-accent-soft: color-mix(in srgb, var(--accent-bg-color) 25%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent-bg-color) 25%, transparent);
+  --color-on-accent: var(--accent-fg-color);
+  --color-on-danger: var(--destructive-fg-color);
+  --color-surface: var(--popover-bg-color);
+  --color-border: color-mix(in srgb, var(--window-fg-color) var(--border-opacity), transparent);
+  --color-sidebar: var(--sidebar-bg-color);
+  /* Neutral selection, like AdwSidebar and menus (never the accent, §2.7). */
+  --color-selected: color-mix(in srgb, var(--window-fg-color) 10%, transparent);
+  --color-hover: color-mix(in srgb, var(--window-fg-color) 7%, transparent);
+  --color-unread: var(--window-fg-color);
+  --color-read: color-mix(in srgb, var(--window-fg-color) var(--dim-opacity), transparent);
+  --color-star: #f5c211;
+  --color-danger: var(--destructive-color);
+  --danger-bg: color-mix(in srgb, var(--destructive-bg-color) 15%, transparent);
+  --color-success: var(--success-color);
+  --color-warn: var(--warning-color);
+  --shadow-sm: var(--card-shadow);
+  --shadow-md: var(--popover-shadow);
+  --shadow-lg: var(--dialog-shadow);
+  --radius-sm: var(--button-radius);
+  --radius-md: var(--card-radius);
+  --radius-lg: var(--dialog-radius);
+  --transition: 200ms var(--ease-out-quad);
+}
+
+/* ── Typography (§2.3): the user's GNOME font, in pt like GTK ───────────── */
+:where(:root[data-platform="gnome"]) body {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-base);
+  line-height: normal;
+  color: var(--window-fg-color);
+  background: var(--window-bg-color);
+}
+:where(:root[data-platform="gnome"]) :where(code, pre, kbd, samp) {
+  font-family: var(--font-mono);
+}
+:where(:root[data-platform="gnome"]) :where(button) {
+  font-weight: 700; /* every libadwaita button is bold */
+}
+
+/* ── Selection and caret (§2.7) ─────────────────────────────────────────── */
+:root[data-platform="gnome"] ::selection {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 30%, transparent);
+}
+:root[data-platform="gnome"][data-backdrop] ::selection {
+  background-color: color-mix(in srgb, var(--view-fg-color) 10%, transparent);
+}
+:where(:root[data-platform="gnome"]) :where(input, textarea, [contenteditable="true"]) {
+  caret-color: currentColor;
+}
+
+/* ── Focus ring (§2.6): 2 px accent at 50 %, inside; only for keyboard ──
+   Zero specificity (:where) so a component's own focus style still wins. */
+:where(:root[data-platform="gnome"]) :where(button, a, input, select, textarea, summary, [tabindex],
+    [role="menuitem"], [role="option"], [role="tab"], [role="treeitem"], [contenteditable="true"]):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-color) var(--focus-ring-opacity), transparent);
+  outline-offset: -2px;
+  border-radius: var(--button-radius);
+}
+/* Suggested (filled accent) buttons and switches: ring outside (+1 px). */
+:where(:root[data-platform="gnome"]) :where(.suggested-action, .btn-primary, [role="switch"]):focus-visible {
+  outline-offset: 1px;
+}
+
+/* ── Backdrop (window not focused, §5.8): 200 ms ease-out ──────────────── */
+:root[data-platform="gnome"] {
+  --sidebar-current-bg: var(--sidebar-bg-color);
+}
+:root[data-platform="gnome"][data-backdrop] {
+  --sidebar-current-bg: var(--sidebar-backdrop-color);
+  --color-sidebar: var(--sidebar-backdrop-color);
+}
+
+/* ── Window chrome in the desktop app (§5.4–5.5) ────────────────────────────
+   GTK draws the shadow outside the page (src-tauri/src/chrome_linux.rs); the
+   page is the window body: transparent around rounded corners with
+   libadwaita's 1 px inner highlight. Maximized, tiled, fullscreen: square.
+   Without a compositor (solid): square with a 1 px frame, like .solid-csd. */
+:root[data-platform="gnome"][data-shell="desktop"],
+:root[data-platform="gnome"][data-shell="desktop"] body {
+  background: transparent;
+}
+:root[data-platform="gnome"][data-shell="desktop"] .app {
+  border-radius: var(--window-radius);
+  overflow: hidden;
+  background: var(--window-bg-color);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  /* GPU clip so the rounded corners also clip the webview's scroll layers. */
+  isolation: isolate;
+}
+:root[data-platform="gnome"][data-shell="desktop"]:is([data-window-state="maximized"], [data-window-state="tiled"], [data-window-state="fullscreen"], [data-window-state="solid"]) .app {
+  border-radius: 0;
+}
+:root[data-platform="gnome"][data-shell="desktop"][data-window-state="solid"] .app {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--window-fg-color) 15%, transparent);
+}
+
+/* ── Header bars (§4.2, §5.1): flat, on the colour of their pane ─────────── */
+:root[data-platform="gnome"] .sidebar-headerbar {
+  background: var(--color-sidebar);
+}
+:root[data-platform="gnome"] .main-headerbar {
+  background: var(--headerbar-bg-color);
+  box-shadow: inset 0 -1px color-mix(in srgb, var(--headerbar-border-color) 15%, transparent);
+}
+:root[data-platform="gnome"][data-backdrop] .main-headerbar {
+  background: var(--headerbar-backdrop-color);
+}

@@ -18,6 +18,7 @@ const payload = (over: Partial<ShellAppearance> = {}): ShellAppearance => ({
   overlayScrolling: true,
   windowState: 'normal',
   windowControls: true,
+  focused: true,
   ...over,
 })
 
@@ -82,7 +83,7 @@ describe('attributesFor', () => {
       prefersDark: false,
       reducedMotion: false,
       focused: false,
-      shell: payload({ colorScheme: 'dark', accentName: 'pink', contrast: 'high', reducedMotion: true, windowState: 'maximized' }),
+      shell: payload({ colorScheme: 'dark', accentName: 'pink', contrast: 'high', reducedMotion: true, windowState: 'maximized', focused: false }),
     })
     expect(attrs).toMatchObject({
       'data-shell': 'desktop',
@@ -149,7 +150,19 @@ describe('startPlatform', () => {
     expect(html.dataset.colorScheme).toBe('dark')
   })
 
-  it('tracks window focus as the backdrop state', () => {
+  it('takes the backdrop state from the shell on the desktop', () => {
+    ;(window as any).__LEOPOSTA_SHELL__ = payload({ focused: true })
+    stop = startPlatform(window, { matchMedia: media({}).mm as any, hasFocus: () => false })
+    const html = document.documentElement
+    // WebKitGTK reports no document focus on Wayland: the shell is the truth.
+    expect(html.hasAttribute('data-backdrop')).toBe(false)
+    ;(window as any).__leopostaShellUpdate(payload({ focused: false }))
+    expect(html.hasAttribute('data-backdrop')).toBe(true)
+    ;(window as any).__leopostaShellUpdate(payload({ focused: true }))
+    expect(html.hasAttribute('data-backdrop')).toBe(false)
+  })
+
+  it('tracks window focus as the backdrop state in the browser', () => {
     stop = startPlatform(window, { matchMedia: media({}).mm as any, hasFocus: () => true })
     const html = document.documentElement
     expect(html.hasAttribute('data-backdrop')).toBe(false)
