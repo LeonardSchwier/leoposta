@@ -1,6 +1,9 @@
 # Native UI: GNOME (libadwaita) and macOS look for Leoposta
 
-Status: design spec, ready for planning (`docs/plans/native-ui.md` comes next).
+Status: design spec. Phase 1 (GNOME) is partly built on `feat/native-ui`:
+platform plumbing, tokens, icons, header bars, window controls and the Linux
+window chrome. The spike results in §14.1 change D4, §1.6 and §5.4; where
+this text and §14.1 disagree, §14.1 is what was built.
 Scope: the chrome and controls of the app shell. Mail HTML rendering, data flow
 and features stay as they are.
 
@@ -11,11 +14,11 @@ and features stay as they are.
 | D1 | One code base, two skins: `data-platform="gnome"` and `data-platform="macos"` on `<html>`. Every other platform (Windows, ChromeOS, Android, unknown) gets `gnome`. |
 | D2 | GNOME target is **libadwaita 1.7–1.10 (GNOME 48–51)**: the values below are identical in these releases. GNOME 47 (libadwaita 1.6) differs only in radii and greys (§2.9); we do not ship a separate 47 skin. |
 | D3 | macOS target is **Sonoma/Sequoia** (owner decision), not the macOS 26 "Liquid Glass" look. WKWebView cannot reproduce Liquid Glass anyway. |
-| D4 | Desktop (Tauri) on Linux: `decorations: false`, transparent window, the app draws a GNOME header bar with window controls. GTK3 draws only the shadow (CSD frame), restyled to libadwaita values with a `GtkCssProvider`. |
+| D4 | Desktop (Tauri) on Linux: GTK client-side decorations with an **empty, hidden GTK title bar** (`decorations: true` + `set_titlebar(EventBox)`, not `decorations: false`, see §14.1), RGBA visual and a transparent webview; the app draws a GNOME header bar with window controls. GTK3 draws only the shadow and the resize margin, restyled to libadwaita values with a `GtkCssProvider`. |
 | D5 | Desktop on macOS: keep native decorations, `titleBarStyle: Overlay`, `hiddenTitle: true`, traffic lights moved into a 52 pt unified toolbar, sidebar vibrancy through Tauri `windowEffects`. The system draws corners, shadow and traffic lights. |
 | D6 | Browser/PWA keeps the browser window. Same skins, no window controls, no drag regions. |
 | D7 | System settings (accent, color scheme, contrast, reduced motion, fonts, button layout, title-bar click actions) come from the **Rust shell**, read from the XDG Settings portal (Linux) or NSColor/NSUserDefaults (macOS). Delivered once with the existing `initialization_script` (no flash) and live with `WebviewWindow::eval()` (no IPC permission needed). |
-| D8 | Window actions (drag, minimize, maximize, close, window menu) need Tauri IPC. The page is served from `http://127.0.0.1:<random port>`, so we add a **runtime capability** for exactly that origin and window `main`, with the minimum window permissions. |
+| D8 | Window actions (drag, minimize, maximize, close, window menu) need Tauri IPC. The page is served from `http://127.0.0.1:<random port>`, so we add a **runtime capability** for exactly that origin and window `main`. Built as **one app command** `window_action(action)` with a fixed action set and the single permission `allow-window-action` (no `core:window:*` permission at all, §14.1). |
 | D9 | Icons: Linux uses Adwaita symbolic SVGs (LGPL-3.0 / CC-BY-SA-3.0-US) plus GNOME Icon Development Kit SVGs (CC0-1.0). macOS uses our own SF-style SVGs. No SF Symbols, no SF Pro files in the repo. |
 | D10 | Linux context menus are HTML popovers in libadwaita style. macOS context menus are native `NSMenu`s through the Tauri menu API (desktop) and HTML menus in Safari/PWA. |
 
@@ -1034,6 +1037,81 @@ Both
 - [ ] Keyboard: every header button reachable by Tab; F10 opens the primary menu (GNOME); Cmd/Ctrl+, opens settings.
 
 ## 14. Risks and open questions
+
+### 14.1 Spike results (2026-12, GNOME 49 / mutter 49.8, GTK 3.24.52, WebKitGTK 2.54.2, tao 0.37.2, Tauri 2.12.5)
+
+Test bed: `tests/desktop/gnome-chrome.sh` runs the real release binary in an
+isolated headless GNOME Shell (`gnome-shell --headless --wayland
+--virtual-monitor`, own `dbus-run-session`, own XDG dirs and dconf, so the
+user's session and settings are never touched), once as a Wayland client
+and once as an X11 (Xwayland) client. Input comes from Mutter's
+RemoteDesktop D-Bus API, so the compositor itself sees it (xdotool/XTEST
+input does not reach Mutter's move/resize grabs). Screenshots come from
+`org.gnome.Shell.Screenshot` on the private bus.
+
+1. **Undecorated window (D4 as first written) fails.** With
+   `decorations(false)` GTK3 draws no shadow at all (Wayland and X11): an
+   undecorated GTK window has no CSD frame, and tao's empty title bar only
+   turns off server-side decorations. **Works:** `decorated = true` plus
+   `gtk_window_set_titlebar(<hidden EventBox>)` before the window is first
+   shown (built with `visible(false)`), an RGBA visual, a transparent
+   webview background and the CSS provider of §5.4. GTK then draws the
+   libadwaita shadow, the 15 px corners come from the page, and the shadow
+   margin resizes the window, on Wayland **and** on X11 (Xwayland under
+   Mutter). No X11 fallback needed while a compositor runs.
+2. **Not Tauri's `.transparent(true)`.** tao then installs a draw handler that
+   clears the webview's area on every window draw; with WebKitGTK's
+   non-DMA-BUF renderer (`WEBKIT_DISABLE_DMABUF_RENDERER=1`, used where
+   DMA-BUF is broken and in CI) the page stayed transparent after a
+   maximize except for the parts that repainted on hover. The shell sets the
+   RGBA visual and the transparent webview itself (`chrome_linux.rs`).
+   Regression check: maximize step of `gnome-chrome.sh` (runs with the
+   non-DMA-BUF renderer).
+3. **First paint.** The page painted one frame in the browser skin before
+   `main.ts` set the attributes; WebKitGTK kept those opaque pixels in the
+   transparent corners. `public/boot.js` (a blocking classic script before
+   the stylesheets) now sets the attributes first (§1.2 "no flash").
+4. **Runtime capability for the random port works.** `CapabilityBuilder`
+   with `.remote("http://127.0.0.1:<port>/*").local(false).window("main")`
+   and one app permission is accepted; the page's `__TAURI_INTERNALS__.invoke`
+   reaches the command (the probe passes in the real binary). The URL
+   pattern matches only that exact origin (unit test against
+   `RemoteUrlPattern`: other port, `localhost`, https, other host and
+   `file:` do not match). We use one own command instead of the
+   `core:window:*` permissions: no `label` argument that could address
+   another window, a fixed action set, and actions that need the original
+   GDK press event (move drag, window menu) can use it.
+5. **Window menu works** on Wayland and X11: the shell keeps the last
+   button-press `GdkEvent` of the webview and calls
+   `gdk_window_show_window_menu`; Mutter shows its own menu (Take
+   Screenshot, Hide, Maximize, Move, Resize, Always on Top, …). The HTML
+   fallback menu (Minimize, Maximize/Restore, Close) appears when the call
+   returns false.
+6. **Drag** with `gtk_window_begin_move_drag` using that press event works on
+   both backends; the page starts it after a 4 px move (like GTK's drag
+   threshold), so double/middle/right clicks keep their own actions.
+7. **Text scaling (risk 4) answered:** WebKitGTK applies the GNOME
+   text-scaling-factor as a page zoom: at 1.25, `devicePixelRatio` is 1.25,
+   `innerWidth` shrinks by the same factor and an `11pt` element stays
+   `14.67px` in CSS. So the base size is `font.sizePt` pt **without**
+   multiplying by `textScale`, and breakpoints in CSS px are already in sp;
+   no JS conversion needed.
+8. **No compositor** (Xvfb): the window is undecorated, square, with the
+   1 px frame of `data-window-state="solid"`; no black corners (checked).
+9. **Backdrop:** WebKitGTK's `window` focus/blur and `document.hasFocus()` do
+   not follow the window's active state on Wayland. The shell sends GTK's
+   `is-active` as `focused` in the payload; the page uses it on the desktop
+   and the focus events only in the browser.
+10. **Portal reading:** `ReadAll` on `org.freedesktop.portal.Settings` with a
+   1 s timeout, `SettingChanged` for live updates (dark style switches
+   live, checked). Without a session bus the GtkSettings fallback runs.
+
+Security of the capability: granted only to the `main` window, only for the
+exact `http://127.0.0.1:<port>` origin of this launch, and only
+`allow-window-action`; the command refuses any other window label and any
+action outside drag/minimize/toggle-maximize/close/menu/lower/probe. No
+fs, shell, http, event or `core:window` permission is given to the remote
+origin. The existing `on_navigation` guard keeps the webview on that origin.
 
 1. GTK3 decoration restyling + transparent webview on Wayland: verify corners
    match (no 1 px dark corner artefacts) and that resize from the shadow still
