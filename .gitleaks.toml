@@ -1,0 +1,21 @@
+title = "leoposta gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "PGP armor lines that are code or example text, never key material: the block regex in server/lib/pgp.js, the Settings placeholder and hint, and check-pii's synthetic fixtures built with .repeat()"
+targetRules = ["private-key"]
+condition = "AND"
+paths = [
+  '''^server/lib/pgp\.js$''',
+  '''^src/components/Settings\.svelte$''',
+  '''^scripts/check-pii\.test\.js$''',
+]
+regexTarget = "line"
+regexes = [
+  '''PRIVATE_BLOCK_RE = /-----BEGIN PGP PRIVATE KEY BLOCK-----\[\\s\\S\]\*\?-----END PGP PRIVATE KEY BLOCK-----/g''',
+  '''-----BEGIN PGP PRIVATE KEY----- \.\.\. -----END PGP PRIVATE KEY-----''',
+  '''<code>-----BEGIN PGP PRIVATE KEY-----</code>''',
+  '''\.repeat\(\d+\)''',
+]
