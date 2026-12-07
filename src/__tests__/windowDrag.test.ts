@@ -1,9 +1,9 @@
-// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { attachTitlebar, isDragTarget, type TitlebarDeps } from '../lib/windowDrag'
 
 let bar: HTMLElement
 let deps: TitlebarDeps
+let run: ReturnType<typeof vi.fn<TitlebarDeps['run']>>
 let stop: () => void
 
 beforeEach(() => {
@@ -18,7 +18,7 @@ beforeEach(() => {
   bar = document.getElementById('bar')!
   deps = {
     actions: { double: 'toggle-maximize', middle: 'lower', right: 'menu' },
-    run: vi.fn().mockResolvedValue(true),
+    run: (run = vi.fn<TitlebarDeps['run']>().mockResolvedValue(true)),
     showMenu: vi.fn(),
   }
   stop = attachTitlebar(bar, () => deps)
@@ -102,10 +102,10 @@ describe('attachTitlebar (§5.3)', () => {
     expect(e.defaultPrevented).toBe(true)
     expect(deps.run).toHaveBeenCalledExactlyOnceWith('menu')
     expect(deps.showMenu).not.toHaveBeenCalled()
-    ;(deps.run as any).mockResolvedValueOnce(false)
+    ;run.mockResolvedValueOnce(false)
     el('title').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 31, clientY: 21 }))
     await vi.waitFor(() => expect(deps.showMenu).toHaveBeenCalledWith(31, 21))
-    ;(deps.run as any).mockRejectedValueOnce(new Error('no ipc'))
+    ;run.mockRejectedValueOnce(new Error('no ipc'))
     el('title').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 32, clientY: 22 }))
     await vi.waitFor(() => expect(deps.showMenu).toHaveBeenCalledWith(32, 22))
   })

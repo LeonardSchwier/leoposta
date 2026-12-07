@@ -135,11 +135,17 @@ export const shellState = writable<ShellAppearance | null>(null)
 /** True once the shell answered the window-control probe: only then are controls shown. */
 export const windowControlsReady = writable(false)
 
-type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>
+export type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>
+
+export type ShellWindow = Window & {
+  __LEOPOSTA_SHELL__?: unknown
+  __TAURI_INTERNALS__?: { invoke?: Invoke }
+  __leopostaShellUpdate?: (payload: unknown) => void
+}
 
 /** Tauri's IPC entry point, present only inside the desktop shell. */
 export function tauriInvoke(win: Window = window): Invoke | null {
-  const internals = (win as unknown as { __TAURI_INTERNALS__?: { invoke?: Invoke } }).__TAURI_INTERNALS__
+  const internals = (win as ShellWindow).__TAURI_INTERNALS__
   return typeof internals?.invoke === 'function' ? internals.invoke.bind(internals) : null
 }
 
@@ -152,8 +158,14 @@ export async function windowAction(action: WindowAction, win: Window = window): 
   return (await invoke('window_action', { action })) === true
 }
 
+export interface MediaQueryLike {
+  readonly matches: boolean
+  addEventListener?: (type: 'change', listener: () => void) => void
+  removeEventListener?: (type: 'change', listener: () => void) => void
+}
+
 interface StartOptions {
-  matchMedia?: (q: string) => MediaQueryList
+  matchMedia?: (q: string) => MediaQueryLike
   hasFocus?: () => boolean
 }
 
@@ -166,7 +178,8 @@ export function startPlatform(win: Window = window, opts: StartOptions = {}): ()
   const root = win.document.documentElement
   const mm = opts.matchMedia ?? (typeof win.matchMedia === 'function' ? win.matchMedia.bind(win) : undefined)
   const query = (q: string) => mm?.(q)
-  let shell = sanitizeShell((win as unknown as { __LEOPOSTA_SHELL__?: unknown }).__LEOPOSTA_SHELL__)
+  const w = win as ShellWindow
+  let shell = sanitizeShell(w.__LEOPOSTA_SHELL__)
   const platform = detectPlatform(win.navigator as never, win.location?.search || '', shell?.platform)
   let focused = opts.hasFocus ? opts.hasFocus() : (win.document.hasFocus?.() ?? true)
 
@@ -194,13 +207,12 @@ export function startPlatform(win: Window = window, opts: StartOptions = {}): ()
   }
 
   const onMedia = () => apply()
-  const lists = [Q_DARK, Q_CONTRAST, Q_MOTION].map((q) => query(q)).filter(Boolean) as MediaQueryList[]
+  const lists = [Q_DARK, Q_CONTRAST, Q_MOTION].map((q) => query(q)).filter((l): l is MediaQueryLike => !!l)
   for (const l of lists) l.addEventListener?.('change', onMedia)
   const onFocus = () => { focused = true; apply() }
   const onBlur = () => { focused = false; apply() }
   win.addEventListener('focus', onFocus)
   win.addEventListener('blur', onBlur)
-  const w = win as unknown as { __leopostaShellUpdate?: (p: unknown) => void }
   w.__leopostaShellUpdate = (p: unknown) => {
     const next = sanitizeShell(p)
     if (!next) return

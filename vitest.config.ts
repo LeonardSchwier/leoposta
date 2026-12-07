@@ -6,6 +6,7 @@ const domTests = [
   'src/__tests__/Sidebar.test.ts',
   'src/__tests__/a11yKeyboard.test.ts',
   'src/__tests__/appStartRefresh.test.ts',
+  'src/__tests__/boot.test.ts',
   'src/__tests__/compose.test.ts',
   'src/__tests__/composePgp.test.ts',
   'src/__tests__/contextMenuKeyboard.test.ts',
@@ -26,9 +27,11 @@ const domTests = [
   'src/__tests__/reply.test.ts',
   'src/__tests__/sanitizeHtml.test.ts',
   'src/__tests__/saveDraft.test.ts',
+  'src/__tests__/shell.test.ts',
   'src/__tests__/splitHandle.test.ts',
   'src/__tests__/svelteCheckFixes.test.ts',
-  'src/__tests__/toast.test.ts'
+  'src/__tests__/toast.test.ts',
+  'src/__tests__/windowDrag.test.ts'
 ]
 
 export default defineConfig({

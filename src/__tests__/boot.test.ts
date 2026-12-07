@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
-import { attributesFor, sanitizeShell } from '../lib/shell'
+import { attributesFor, sanitizeShell, type ShellWindow } from '../lib/shell'
 import { detectPlatform } from '../lib/platform'
 
 const boot = readFileSync('public/boot.js', 'utf8')
@@ -11,7 +10,7 @@ const KEYS = ['data-platform', 'data-shell', 'data-color-scheme', 'data-accent',
 function runBoot(shell: unknown, dark: boolean, ua: string, search = '') {
   const root = document.documentElement
   for (const k of KEYS) root.removeAttribute(k)
-  ;(window as any).__LEOPOSTA_SHELL__ = shell
+  ;(window as ShellWindow).__LEOPOSTA_SHELL__ = shell
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: (q: string) => ({ matches: dark && q === '(prefers-color-scheme: dark)' }) })
   Object.defineProperty(navigator, 'userAgent', { configurable: true, value: ua })
   window.history.replaceState(null, '', '/' + search)
@@ -28,7 +27,7 @@ function expected(shell: unknown, dark: boolean, ua: string, search = '') {
 const desktop = { platform: 'linux', colorScheme: 'dark', accentName: 'pink', windowState: 'maximized', windowControls: true }
 
 describe('public/boot.js (first paint)', () => {
-  afterEach(() => { delete (window as any).__LEOPOSTA_SHELL__ })
+  afterEach(() => { delete (window as ShellWindow).__LEOPOSTA_SHELL__ })
 
   it('runs as a blocking script before the stylesheets and the app', () => {
     const at = html.indexOf('<script src="/boot.js"></script>')

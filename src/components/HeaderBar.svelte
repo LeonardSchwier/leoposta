@@ -4,6 +4,7 @@
   // desktop app it is the title bar: empty space drags the window, and
   // double / middle / right click follow the GNOME settings (lib/windowDrag.ts).
   import type { Snippet } from 'svelte'
+  import type { Attachment } from 'svelte/attachments'
   import WindowControls from './WindowControls.svelte'
   import ContextMenu from './ContextMenu.svelte'
   import { attachTitlebar } from '../lib/windowDrag'
@@ -27,17 +28,16 @@
     class?: string
   } = $props()
 
-  let bar: HTMLElement | undefined = $state()
   let menu = $state<{ x: number, y: number } | null>(null)
 
-  $effect(() => {
-    if (!bar || !$windowControlsReady) return
+  const titlebar: Attachment<HTMLElement> = (bar) => {
+    if (!$windowControlsReady) return
     return attachTitlebar(bar, () => ({
       actions: $shellState?.titlebarActions ?? { double: 'toggle-maximize', middle: 'none', right: 'menu' },
       run: (a) => windowAction(a),
       showMenu: (x, y) => { menu = { x, y } },
     }))
-  })
+  }
 
   const maximized = $derived($shellState?.windowState === 'maximized')
   const run = (a: 'minimize' | 'toggle-maximize' | 'close') => () => {
@@ -45,7 +45,7 @@
   }
 </script>
 
-<header class="headerbar {klass}" bind:this={bar} aria-label={label}>
+<header class="headerbar {klass}" {@attach titlebar} aria-label={label}>
   {#if controlsStart}<WindowControls side="start" />{/if}
   <div class="start">{@render start?.()}</div>
   <div class="title">{@render title?.()}</div>
