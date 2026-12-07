@@ -1,5 +1,3 @@
-// Text on the accent and accent-coloured text in the GNOME skin meet WCAG AA
-// for every libadwaita accent, light and dark (src/styles/gnome.css).
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 

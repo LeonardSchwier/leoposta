@@ -1,11 +1,3 @@
-/* GNOME skin: libadwaita 1.7–1.10 design values (docs/design/native-ui.md §2).
-   Values re-implemented from libadwaita's src/stylesheet/_colors.scss,
-   _defaults.scss, _palette.scss and widgets/*.scss (design facts, not copied
-   SCSS). Scoped by the attributes src/lib/shell.ts sets on <html>; the
-   desktop shell's payload is the truth there, the media queries only in the
-   browser. The rest of the app reads the --color-* aliases at the end. */
-
-/* ── Light ──────────────────────────────────────────────────────────────── */
 :root[data-platform="gnome"] {
   color-scheme: light;
   --window-bg-color: #fafafb;
@@ -51,7 +43,6 @@
   --toast-fg-color: #ffffff;
   --tooltip-bg-color: rgb(0 0 6 / 0.8);
 
-  /* Accent (blue unless data-accent says otherwise, §2.2). */
   --accent-bg-color: #3584e4;
   --accent-color: #0461be;
 
@@ -60,27 +51,21 @@
   --disabled-opacity: 50%;
   --focus-ring-opacity: 50%;
 
-  /* Geometry (§2.4). */
   --button-radius: 9px;
   --card-radius: 12px;
   --popover-radius: 15px;
   --dialog-radius: 15px;
   --window-radius: 15px;
 
-  /* Shadows (§2.5). */
   --card-shadow: 0 0 0 1px rgb(0 0 6 / 0.03), 0 1px 3px 1px rgb(0 0 6 / 0.07), 0 2px 6px 2px rgb(0 0 6 / 0.03);
   --popover-shadow: 0 0 0 1px rgb(0 0 0 / 0.05), 0 1px 5px 1px rgb(0 0 0 / 0.09), 0 2px 14px 3px rgb(0 0 0 / 0.05);
   --dialog-shadow: 0 0 14px 2px rgb(0 0 6 / 0.03), 0 0 5px 2px rgb(0 0 6 / 0.1), 0 0 0 1px rgb(0 0 0 / 0.05);
   --toast-shadow: 0 1px 3px 1px rgb(0 0 6 / 0.07), 0 2px 6px 2px rgb(0 0 6 / 0.03);
 
-  /* Motion (§2.10). Hover/press settle like libadwaita (200 ms ease-out-quad);
-     menus and dialogs keep the fast entrances of docs/design/ux-polish.md
-     (the spring curves of AdwDialog would make them slower). */
   --ease-out-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   --motion-hover: 200ms;
 }
 
-/* ── Dark ───────────────────────────────────────────────────────────────── */
 :root[data-platform="gnome"][data-color-scheme="dark"] {
   color-scheme: dark;
   --window-bg-color: #222226;
@@ -120,7 +105,6 @@
   --on-accent-text-color: #1d1d20;
 }
 
-/* ── Accents (§2.2): swatch + standalone colour for light / dark ─────────── */
 :root[data-platform="gnome"][data-accent="teal"] { --accent-bg-color: #2190a4; --accent-color: #007184; }
 :root[data-platform="gnome"][data-accent="green"] { --accent-bg-color: #3a944a; --accent-color: #15772e; }
 :root[data-platform="gnome"][data-accent="yellow"] { --accent-bg-color: #c88800; --accent-color: #905300; }
@@ -138,7 +122,6 @@
 :root[data-platform="gnome"][data-color-scheme="dark"][data-accent="purple"] { --accent-color: #fba7ff; }
 :root[data-platform="gnome"][data-color-scheme="dark"][data-accent="slate"] { --accent-color: #bbd1e5; }
 
-/* ── High contrast (§2.1) ───────────────────────────────────────────────── */
 :root[data-platform="gnome"][data-contrast="high"] {
   --border-opacity: 50%;
   --dim-opacity: 90%;
@@ -146,7 +129,6 @@
   --focus-ring-opacity: 80%;
 }
 
-/* ── The app's aliases (src/app.css) in the GNOME skin ───────────────────── */
 :root[data-platform="gnome"] {
   --font-sans: var(--shell-font-family, "Adwaita Sans", Cantarell, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
   --font-mono: var(--shell-monospace-font-family, "Adwaita Mono", "Source Code Pro", monospace);
@@ -156,13 +138,6 @@
   --color-text: var(--window-fg-color);
   --color-text-secondary: color-mix(in srgb, var(--window-fg-color) var(--dim-opacity), transparent);
   --color-text-muted: color-mix(in srgb, var(--window-fg-color) 45%, transparent);
-  /* The app puts text on --color-accent and uses it as a text colour, and
-     every text must meet WCAG AA (tests/e2e-real/ui.spec.ts). libadwaita's
-     swatch with white text is only 3.8:1 (blue), so the aliases use the
-     standalone accent (libadwaita's colour for accent text, built to be
-     readable on the window background) and a matching text colour on it;
-     decorative fills (dots, switches, tints, focus ring) keep the swatch
-     through --accent-bg-color. */
   --color-accent: var(--accent-color);
   --color-accent-hover: color-mix(in srgb, var(--accent-color) 88%, var(--window-fg-color));
   --color-accent-soft: color-mix(in srgb, var(--accent-bg-color) 25%, transparent);
@@ -172,7 +147,6 @@
   --color-surface: var(--popover-bg-color);
   --color-border: color-mix(in srgb, var(--window-fg-color) var(--border-opacity), transparent);
   --color-sidebar: var(--sidebar-bg-color);
-  /* Neutral selection, like AdwSidebar and menus (never the accent, §2.7). */
   --color-selected: color-mix(in srgb, var(--window-fg-color) 10%, transparent);
   --color-hover: color-mix(in srgb, var(--window-fg-color) 7%, transparent);
   --color-unread: var(--window-fg-color);
@@ -191,7 +165,6 @@
   --transition: 200ms var(--ease-out-quad);
 }
 
-/* ── Typography (§2.3): the user's GNOME font, in pt like GTK ───────────── */
 :where(:root[data-platform="gnome"]) body {
   font-family: var(--font-sans);
   font-size: var(--font-size-base);
@@ -203,10 +176,9 @@
   font-family: var(--font-mono);
 }
 :where(:root[data-platform="gnome"]) :where(button) {
-  font-weight: 700; /* every libadwaita button is bold */
+  font-weight: 700;
 }
 
-/* ── Selection and caret (§2.7) ─────────────────────────────────────────── */
 :root[data-platform="gnome"] ::selection {
   background-color: color-mix(in srgb, var(--accent-bg-color) 30%, transparent);
 }
@@ -217,20 +189,16 @@
   caret-color: currentColor;
 }
 
-/* ── Focus ring (§2.6): 2 px accent at 50 %, inside; only for keyboard ──
-   Zero specificity (:where) so a component's own focus style still wins. */
 :where(:root[data-platform="gnome"]) :where(button, a, input, select, textarea, summary, [tabindex],
     [role="menuitem"], [role="option"], [role="tab"], [role="treeitem"], [contenteditable="true"]):focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent-color) var(--focus-ring-opacity), transparent);
   outline-offset: -2px;
   border-radius: var(--button-radius);
 }
-/* Suggested (filled accent) buttons and switches: ring outside (+1 px). */
 :where(:root[data-platform="gnome"]) :where(.suggested-action, .btn-primary, [role="switch"]):focus-visible {
   outline-offset: 1px;
 }
 
-/* ── Backdrop (window not focused, §5.8): 200 ms ease-out ──────────────── */
 :root[data-platform="gnome"] {
   --sidebar-current-bg: var(--sidebar-bg-color);
 }
@@ -239,11 +207,6 @@
   --color-sidebar: var(--sidebar-backdrop-color);
 }
 
-/* ── Window chrome in the desktop app (§5.4–5.5) ────────────────────────────
-   GTK draws the shadow outside the page (src-tauri/src/chrome_linux.rs); the
-   page is the window body: transparent around rounded corners with
-   libadwaita's 1 px inner highlight. Maximized, tiled, fullscreen: square.
-   Without a compositor (solid): square with a 1 px frame, like .solid-csd. */
 :root[data-platform="gnome"][data-shell="desktop"],
 :root[data-platform="gnome"][data-shell="desktop"] body {
   background: transparent;
@@ -253,7 +216,6 @@
   overflow: hidden;
   background: var(--window-bg-color);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
-  /* GPU clip so the rounded corners also clip the webview's scroll layers. */
   isolation: isolate;
 }
 :root[data-platform="gnome"][data-shell="desktop"]:is([data-window-state="maximized"], [data-window-state="tiled"], [data-window-state="fullscreen"], [data-window-state="solid"]) .app {
@@ -263,7 +225,6 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--window-fg-color) 15%, transparent);
 }
 
-/* ── Header bars (§4.2, §5.1): flat, on the colour of their pane ─────────── */
 :root[data-platform="gnome"] .sidebar-headerbar {
   background: var(--color-sidebar);
 }

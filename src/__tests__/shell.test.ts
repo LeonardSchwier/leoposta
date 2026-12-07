@@ -130,7 +130,6 @@ describe('startPlatform', () => {
     expect(html.dataset.colorScheme).toBe('dark')
     stop()
     stop = undefined
-    // Listeners are gone after stop().
     expect(m.listeners['(prefers-color-scheme: dark)']).toEqual([])
   })
 
@@ -140,14 +139,11 @@ describe('startPlatform', () => {
     const html = document.documentElement
     expect(html.dataset.shell).toBe('desktop')
     expect(html.style.getPropertyValue('--shell-font-family')).toBe('"Cantarell", system-ui, sans-serif')
-    // WebKitGTK already zooms the page by the text-scaling-factor
-    // (devicePixelRatio 1.25): the base size must not be scaled again.
     expect(html.style.getPropertyValue('--shell-font-size')).toBe('12pt')
     expect(get(shellState)?.font.family).toBe('Cantarell')
     ;update(payload({ colorScheme: 'dark', accentName: 'green' }))
     expect(html.dataset.colorScheme).toBe('dark')
     expect(html.dataset.accent).toBe('green')
-    // A broken update is ignored, the last good state stays.
     ;update('garbage')
     expect(html.dataset.colorScheme).toBe('dark')
   })
@@ -156,7 +152,6 @@ describe('startPlatform', () => {
     ;win.__LEOPOSTA_SHELL__ = payload({ focused: true })
     stop = startPlatform(window, { matchMedia: media({}).mm, hasFocus: () => false })
     const html = document.documentElement
-    // WebKitGTK reports no document focus on Wayland: the shell is the truth.
     expect(html.hasAttribute('data-backdrop')).toBe(false)
     ;update(payload({ focused: false }))
     expect(html.hasAttribute('data-backdrop')).toBe(true)

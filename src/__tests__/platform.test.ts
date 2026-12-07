@@ -26,7 +26,6 @@ describe('detectPlatform (docs/design/native-ui.md §1.1)', () => {
   it('prefers userAgentData when the browser has it', () => {
     expect(detectPlatform({ userAgent: UA.linux, userAgentData: { platform: 'macOS' } })).toBe('macos')
     expect(detectPlatform({ userAgent: UA.mac, userAgentData: { platform: 'Linux' } })).toBe('gnome')
-    // An empty platform string says nothing: fall back to the UA.
     expect(detectPlatform({ userAgent: UA.mac, userAgentData: { platform: '' } })).toBe('macos')
   })
 

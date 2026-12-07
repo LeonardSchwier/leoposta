@@ -18,7 +18,6 @@ describe('icons (docs/design/native-ui.md §10)', () => {
     expect(notice).toMatch(/CC-BY-SA-3\.0-US/)
     expect(existsSync(`${DIR}/COPYING`)).toBe(true)
     expect(existsSync(`${DIR}/COPYING_CCBYSA3`)).toBe(true)
-    // Listed in the third-party notices; LICENSE stays the project's own MIT text.
     expect(readFileSync('THIRD_PARTY_NOTICES.md', 'utf8')).toMatch(/src\/assets\/icons\/adwaita/)
     expect(readFileSync('LICENSE', 'utf8')).not.toMatch(/adwaita/i)
   })

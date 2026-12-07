@@ -1,6 +1,5 @@
 <script lang="ts">
   import { iconUrl, type IconName } from '../lib/icons'
-  // Decorative: the button around it carries the label and the tooltip.
   let { name, size = 16 }: { name: IconName, size?: number } = $props()
 </script>
 
@@ -14,7 +13,6 @@
 
 <style>
   .icon {
-    /* Defaults; the element's own style sets both. */
     --icon-size: 16px;
     --icon-url: none;
     display: inline-block;

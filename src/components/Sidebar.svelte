@@ -301,7 +301,6 @@
     border-bottom: 1px solid var(--color-border);
   }
   
-  /* The header bar title (.heading): 100 %, bold. */
   .logo {
     font-size: 1em;
     font-weight: 700;

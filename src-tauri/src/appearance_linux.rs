@@ -1,7 +1,3 @@
-//! Linux sources of the appearance payload (docs/design/native-ui.md §1.4):
-//! the XDG Settings portal first, GtkSettings when there is no portal.
-//! All of it runs on the GTK main thread.
-
 use gtk::gio;
 use gtk::glib::{Variant, VariantTy};
 use gtk::prelude::*;
@@ -14,9 +10,6 @@ use crate::appearance::{
 pub const NAMESPACES: [&str; 3] =
     ["org.freedesktop.appearance", "org.gnome.desktop.interface", "org.gnome.desktop.wm.preferences"];
 
-/// `"Adwaita Sans 11"` → family and size in points, with Pango like GTK
-/// does (handles style words and `"Family, 10"`). A missing size keeps the
-/// default.
 pub fn parse_font(desc: &str, fallback: &Font) -> Font {
     let fd = gtk::pango::FontDescription::from_string(desc);
     let family = fd.family().map(|f| f.to_string()).filter(|f| !f.trim().is_empty());
@@ -33,9 +26,6 @@ pub fn parse_font(desc: &str, fallback: &Font) -> Font {
     }
 }
 
-/// Applies one portal setting. Returns true when it changed the payload.
-/// Values arrive unboxed (`ReadAll` entries and `SettingChanged` both carry a
-/// `v`; callers pass its content). Wrong types are ignored.
 pub fn apply_setting(a: &mut Appearance, namespace: &str, key: &str, value: &Variant) -> bool {
     let before = a.clone();
     let v = unbox(value);
@@ -68,7 +58,6 @@ pub fn apply_setting(a: &mut Appearance, namespace: &str, key: &str, value: &Var
             }
         }
         ("org.gnome.desktop.wm.preferences", "button-layout") => {
-            // The newer portal key wins when the portal has it.
             if let Some(s) = v.get::<String>() {
                 if !a.button_placement_seen {
                     a.button_layout = parse_button_layout(&s);
@@ -97,7 +86,6 @@ pub fn apply_setting(a: &mut Appearance, namespace: &str, key: &str, value: &Var
             }
         }
         ("org.gnome.desktop.interface", "enable-animations") => {
-            // Animations off in GNOME Settings is reduced motion for us.
             if let Some(b) = v.get::<bool>() {
                 a.animations_disabled = !b;
             }
@@ -122,7 +110,6 @@ pub fn apply_setting(a: &mut Appearance, namespace: &str, key: &str, value: &Var
     *a != before
 }
 
-/// The content of a `v`, or the value itself.
 fn unbox(value: &Variant) -> Variant {
     if value.is_type(VariantTy::VARIANT) {
         value.as_variant().unwrap_or_else(|| value.clone())
@@ -131,7 +118,6 @@ fn unbox(value: &Variant) -> Variant {
     }
 }
 
-/// Applies a `ReadAll` answer: `(a{sa{sv}})`.
 pub fn apply_read_all(a: &mut Appearance, reply: &Variant) {
     if !reply.is_container() || reply.n_children() == 0 {
         return;
@@ -140,7 +126,6 @@ pub fn apply_read_all(a: &mut Appearance, reply: &Variant) {
     if !dict.is_container() {
         return;
     }
-    // button-placement must be seen before button-layout, whatever the order.
     let mut entries: Vec<(String, String, Variant)> = Vec::new();
     for ns_entry in dict.iter() {
         let ns: String = ns_entry.child_value(0).get().unwrap_or_default();
@@ -159,8 +144,6 @@ pub fn apply_read_all(a: &mut Appearance, reply: &Variant) {
     }
 }
 
-/// Connects to the portal and reads everything once. `None` when there is no
-/// portal (or it does not answer within a second): use [`apply_gtk_settings`].
 pub fn read_portal(a: &mut Appearance) -> Option<gio::DBusProxy> {
     let proxy = gio::DBusProxy::for_bus_sync(
         gio::BusType::Session,
@@ -181,7 +164,6 @@ pub fn read_portal(a: &mut Appearance) -> Option<gio::DBusProxy> {
     Some(proxy)
 }
 
-/// Fallback without a portal: what GTK itself knows.
 pub fn apply_gtk_settings(a: &mut Appearance) {
     let Some(s) = gtk::Settings::default() else { return };
     if let Some(f) = s.gtk_font_name() {
@@ -196,7 +178,6 @@ pub fn apply_gtk_settings(a: &mut Appearance) {
     }
 }
 
-/// Subscribes to `SettingChanged`; `on_change` gets the namespace, key and value.
 pub fn watch_portal(proxy: &gio::DBusProxy, on_change: impl Fn(&str, &str, &Variant) + 'static) {
     proxy.connect_local("g-signal", false, move |args| {
         let signal: String = args.get(2).and_then(|v| v.get().ok()).unwrap_or_default();
@@ -230,9 +211,7 @@ mod tests {
         assert_eq!(parse_font("Noto Sans Bold 10.5", &def).family, "Noto Sans");
         assert_eq!(parse_font("Noto Sans Bold 10.5", &def).size_pt, 10.5);
         assert_eq!(parse_font("Inter, 12", &def).family, "Inter");
-        // No size: keep the default size.
         assert_eq!(parse_font("Inter", &def).size_pt, 11.0);
-        // Nothing usable: keep everything.
         assert_eq!(parse_font("", &def).family, "Adwaita Sans");
     }
 
@@ -241,7 +220,6 @@ mod tests {
         let mut a = Appearance::gnome_defaults("gnome");
         assert!(apply_setting(&mut a, "org.freedesktop.appearance", "color-scheme", &boxed(1u32.to_variant())));
         assert_eq!(a.color_scheme, "dark");
-        // Same value again: no change reported (no needless eval).
         assert!(!apply_setting(&mut a, "org.freedesktop.appearance", "color-scheme", &boxed(1u32.to_variant())));
         apply_setting(&mut a, "org.freedesktop.appearance", "accent-color", &(0.835, 0.38, 0.6).to_variant());
         assert_eq!(a.accent_name, "pink");
@@ -257,7 +235,6 @@ mod tests {
         assert_eq!(a.button_layout.start, vec!["close", "minimize"]);
         apply_setting(&mut a, "org.gnome.desktop.wm.preferences", "action-double-click-titlebar", &"minimize".to_variant());
         assert_eq!(a.titlebar_actions.double, "minimize");
-        // A wrong type is ignored, not a panic.
         assert!(!apply_setting(&mut a, "org.freedesktop.appearance", "color-scheme", &"dark".to_variant()));
     }
 
@@ -276,11 +253,9 @@ mod tests {
         let mut map: HashMap<String, HashMap<String, Variant>> = HashMap::new();
         map.insert("org.gnome.desktop.wm.preferences".to_string(), wm);
         map.insert("org.freedesktop.appearance".to_string(), ap);
-        // a{sa{sv}} wrapped in a tuple, like the D-Bus reply.
         let reply = (map,).to_variant();
         assert_eq!(reply.type_().as_str(), "(a{sa{sv}})");
         apply_read_all(&mut a, &reply);
-        // Garbage replies are ignored.
         apply_read_all(&mut a, &"x".to_variant());
         apply_read_all(&mut a, &(7u32,).to_variant());
         assert_eq!(a.button_layout.start, vec!["minimize"]);

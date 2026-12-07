@@ -174,10 +174,6 @@ DOM_JS = r"""
 """
 
 
-# --shell: what src-tauri/src/lib.rs injects on Linux (window.__LEOPOSTA_SHELL__),
-# plus a recording stand-in for Tauri's IPC, so the GNOME header bar and its
-# window controls are checked in WebKitGTK (the real IPC and the GTK side are
-# covered by tests/desktop/gnome-chrome.sh with the real binary).
 SHELL_PAYLOAD = {
     "platform": "linux", "desktop": "gnome", "colorScheme": "light", "accentRgb": None,
     "accentName": "blue", "contrast": "normal", "reducedMotion": False,

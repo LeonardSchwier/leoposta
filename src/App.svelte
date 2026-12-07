@@ -81,7 +81,6 @@
     })
   }
 
-  // The content header bar's title and subtitle (docs/design/native-ui.md §4.2).
   const mainTitle = $derived.by(() => {
     if ($store.isComposing) return 'New Message'
     if (appMode === 'calendar') return 'Calendar'
@@ -769,7 +768,6 @@
     overflow: hidden;
   }
   
-  /* Header bar title: .heading; subtitle smaller and dimmed (§4.2). */
   .headerbar-title {
     font-weight: 700;
     white-space: nowrap;

@@ -1,7 +1,4 @@
 <script lang="ts">
-  // Minimize / maximize / close in the desktop app (docs/design/native-ui.md
-  // §5.1–5.2): order and side from GNOME's button layout, shown only once the
-  // shell answered the IPC probe (no inert chrome), never in the browser.
   import Icon from './Icon.svelte'
   import { shellState, windowControlsReady, windowAction, type WindowButton } from '../lib/shell'
 
@@ -46,7 +43,6 @@
     gap: 3px;
     flex: none;
   }
-  /* 34x34 hit box, visible 24 px circle (libadwaita _header-bar.scss). */
   .window-control {
     width: 34px;
     height: 34px;

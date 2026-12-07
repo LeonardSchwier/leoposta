@@ -1127,3 +1127,97 @@ origin. The existing `on_navigation` guard keeps the webview on that origin.
    before step 15. macOS is not a build target today.
 6. Owner choice: keep user-resizable pane widths (current behaviour) or adopt
    libadwaita fixed fractions.
+
+## 15. Implementation notes (phase 1, GNOME)
+
+The code carries no comments (factory rule); what a reader needs to know
+lives here and in §14.1.
+
+### Page (`src/`)
+
+- `public/boot.js` is a classic blocking script in `<head>`, before the
+  stylesheets and the module bundle. It sets `data-platform`, `data-shell`,
+  `data-color-scheme`, `data-accent` and `data-window-state` with the same
+  rules as `src/lib/shell.ts`; `src/__tests__/boot.test.ts` keeps both in
+  step. Without it the desktop window paints one frame in the browser skin
+  and WebKitGTK keeps those opaque pixels in the transparent corners.
+- `src/lib/shell.ts` is the only reader of `window.__LEOPOSTA_SHELL__`. It
+  validates the payload (unknown values fall back to GNOME defaults; a font
+  family must look like a family name before it goes into CSS) and applies
+  live updates from `window.__leopostaShellUpdate`. On the desktop the
+  payload is the truth (colour scheme, contrast, backdrop from GTK's
+  `is-active`); in the browser the media queries and window focus events
+  are. The base font size is `sizePt` pt, never multiplied by `textScale`
+  (§14.1 item 7). Window controls appear only after the `probe` action
+  answered `true`.
+- `src/lib/platform.ts`: `?platform=` only changes the look and never
+  overrides the desktop shell.
+- `src/lib/windowDrag.ts`: empty header space is anything inside the header
+  that is not a control (buttons, links, inputs, interactive roles,
+  `[data-no-drag]`). A move starts after 4 px with the button held, so a
+  double, middle or right click keeps its own action.
+- `HeaderBar.svelte` wires those handlers with a Svelte attachment that
+  re-runs when the IPC probe answers. Its fallback window menu (Minimize,
+  Maximize/Restore, Close) opens when the system menu is not available.
+- `src/styles/gnome.css`:
+  - Values are libadwaita design values re-implemented from
+    `_colors.scss`, `_defaults.scss`, `_palette.scss` and `widgets/*.scss`.
+  - The app's `--color-accent` is libadwaita's standalone accent with a
+    matching text colour (white on light, `#1d1d20` on dark): the swatch
+    with white text is 3.8:1 and the app requires WCAG AA. Decorative
+    fills use `--accent-bg-color` (the swatch).
+  - Base rules (body font, bold buttons, caret, focus ring) use `:where()`
+    so a component's own style wins.
+  - In the desktop app `html` and `body` are transparent and `.app` is the
+    rounded window body with libadwaita's 1 px inner highlight; maximized,
+    tiled, fullscreen and solid windows are square.
+- `src/app.css` keeps its custom scrollbars only outside the desktop app:
+  any `::-webkit-scrollbar` or `scrollbar-color` rule replaces WebKitGTK's
+  native overlay scrollbars.
+- Icons: `src/lib/icons.ts` maps logical names to the Adwaita files;
+  `Icon.svelte` draws them as a mask over `currentColor` (the SVG files stay
+  unmodified, see `THIRD_PARTY_NOTICES.md`).
+
+### Shell (`src-tauri/`)
+
+- `appearance.rs`: the payload and the pure parsers. Button layout keeps
+  only close/minimize/maximize in order; no colon means "all at the end",
+  a second colon ends the list (GTK's rules). `button-placement` from the
+  portal wins over `button-layout`. Colour scheme 0 (no preference) is
+  light. Unknown title-bar actions become `none`. The accent name is the
+  libadwaita swatch nearest in OKLCh (`adw_accent_color_nearest_from_rgba`).
+  GNOME's "Animations" off is sent as reduced motion. The JSON comes from
+  serde, so a user's font name cannot break out of the init script.
+- `appearance_linux.rs`: `ReadAll` with a 1 s timeout, then
+  `SettingChanged`; values may or may not be boxed in a `v`; wrong types are
+  ignored. Fonts are parsed with Pango. Without a portal: GtkSettings.
+- `chrome_linux.rs`: see §14.1 items 1–2 and 5–6. The decoration CSS is the
+  libadwaita `_window.scss` values on GTK3's `decoration` node at
+  application priority; the GTK window background is transparent and the
+  hidden title bar has no height. The last webview button press is kept for
+  `begin_move_drag` and `gdk_window_show_window_menu`, which need its serial
+  and time on Wayland. Every change (portal, window state, is-active) goes to
+  the page with `eval`, which needs no IPC permission.
+- `lib.rs`: the window is built hidden with decorations on, prepared, then
+  shown. `window_action` runs GTK calls on the main thread and refuses any
+  window but `main`. The capability is added at runtime because the port is
+  random; `build.rs` declares the one app command.
+
+### Tests
+
+- `tests/desktop/gnome-chrome.sh` starts an isolated headless GNOME Shell
+  (`dbus-run-session`, own XDG dirs and dconf, a session mode without the
+  start-up overview, the RemoteDesktop portal disabled so no consent dialog
+  appears) and runs `tests/desktop/gnome/chrome_test.py`. That driver
+  launches the real binary, sends compositor input through Mutter's
+  RemoteDesktop API, takes screenshots through `org.gnome.Shell.Screenshot`
+  (owning the allow-listed bus name `org.gnome.SettingsDaemon.MediaKeys`,
+  which only exists in the private bus), and waits for log lines and
+  screen states with deadlines. The Xvfb pass runs without a session bus so
+  the user's portal is never read and the GtkSettings fallback is used.
+- `tests/desktop/webkit-smoke.py --shell` injects the payload like `lib.rs`
+  and a recording IPC to check the header bar in WebKitGTK.
+- `tests/e2e-real/native-ui.spec.ts` covers the browser skin;
+  `tests/e2e-real/native-ui-desktop.spec.ts` (desktop project only, by
+  config) simulates the shell payload and IPC.
+

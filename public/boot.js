@@ -1,10 +1,3 @@
-// Runs before the first paint: a classic, blocking script in <head>, ahead of
-// the stylesheets and the app bundle (docs/design/native-ui.md §1.2, "no
-// flash"). It sets the attributes the stylesheets key on, with the same
-// rules as src/lib/shell.ts (which then takes over and keeps them current;
-// src/__tests__/boot.test.ts keeps both in step). Without it the desktop
-// window painted one frame in the browser skin, and WebKitGTK kept those
-// opaque pixels in the transparent window corners.
 (function () {
   try {
     var h = document.documentElement
@@ -30,5 +23,5 @@
     h.setAttribute('data-color-scheme', (desktop ? s.colorScheme === 'dark' : mm('(prefers-color-scheme: dark)')) ? 'dark' : 'light')
     h.setAttribute('data-accent', desktop && accents.indexOf(s.accentName) >= 0 ? s.accentName : 'blue')
     if (desktop) h.setAttribute('data-window-state', states.indexOf(s.windowState) >= 0 ? s.windowState : 'normal')
-  } catch (e) { /* the app sets them again on start */ }
+  } catch (e) { }
 })()

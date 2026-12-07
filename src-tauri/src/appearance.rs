@@ -1,9 +1,3 @@
-//! System appearance the shell hands to the page (docs/design/native-ui.md §1.3).
-//!
-//! Everything here is plain data and pure parsing, so it is unit-tested on any
-//! platform. The Linux sources (XDG Settings portal, GtkSettings) live in
-//! `appearance_linux.rs` and only fill this struct.
-
 use serde::Serialize;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -27,7 +21,6 @@ pub struct TitlebarActions {
     pub right: String,
 }
 
-/// The payload of `window.__LEOPOSTA_SHELL__` (field names as in §1.3).
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Appearance {
@@ -44,21 +37,15 @@ pub struct Appearance {
     pub titlebar_actions: TitlebarActions,
     pub overlay_scrolling: bool,
     pub window_state: &'static str,
-    /// The window draws its own header bar with window controls (Linux only).
     pub window_controls: bool,
-    /// The window is the active one (GTK's is-active); false = backdrop.
     pub focused: bool,
-    /// The portal sent `button-placement`: it wins over `button-layout`.
     #[serde(skip)]
     pub button_placement_seen: bool,
-    /// GNOME Settings "Animations" off: sent as reduced motion.
     #[serde(skip)]
     pub animations_disabled: bool,
 }
 
 impl Appearance {
-    /// GNOME's defaults (gsettings-desktop-schemas, libadwaita 1.7+): what the
-    /// page gets when a source is missing.
     pub fn gnome_defaults(desktop: &'static str) -> Self {
         Appearance {
             platform: "linux",
@@ -85,9 +72,6 @@ impl Appearance {
         }
     }
 
-    /// `window.__LEOPOSTA_SHELL__ = {...}` as JSON. serde_json escapes quotes,
-    /// backslashes and control characters, so a font name from the user's
-    /// settings cannot break out of the literal.
     pub fn to_json(&self) -> String {
         let mut out = self.clone();
         out.reduced_motion |= self.animations_disabled;
@@ -95,7 +79,6 @@ impl Appearance {
     }
 }
 
-/// `$XDG_CURRENT_DESKTOP` is a colon-separated list (e.g. `ubuntu:GNOME`).
 pub fn desktop_from_env(value: Option<&str>) -> &'static str {
     let v = value.unwrap_or("").to_ascii_lowercase();
     let parts: Vec<&str> = v.split(':').collect();
@@ -121,21 +104,15 @@ fn keep_buttons<'a>(items: impl Iterator<Item = &'a str>) -> Vec<String> {
     out
 }
 
-/// `org.gnome.desktop.wm.preferences button-layout`, e.g. `appmenu:close` or
-/// `close,minimize,maximize:`. Only close/minimize/maximize are kept, in
-/// order; `appmenu`, `menu`, `icon`, `spacer` and unknown tokens are dropped
-/// (§5.2). No colon means everything is at the end, like GTK.
 pub fn parse_button_layout(layout: &str) -> ButtonLayout {
     let (start, end) = match layout.split_once(':') {
         Some((s, e)) => (s, e),
         None => ("", layout),
     };
-    // GTK ignores a second colon and everything after it.
     let end = end.split(':').next().unwrap_or("");
     ButtonLayout { start: keep_buttons(start.split(',')), end: keep_buttons(end.split(',')) }
 }
 
-/// `org.freedesktop.appearance button-placement` `(asas)`.
 pub fn button_layout_from_placement(start: &[String], end: &[String]) -> ButtonLayout {
     ButtonLayout {
         start: keep_buttons(start.iter().map(|s| s.as_str())),
@@ -143,14 +120,10 @@ pub fn button_layout_from_placement(start: &[String], end: &[String]) -> ButtonL
     }
 }
 
-/// `org.freedesktop.appearance color-scheme`: 0 no preference (GNOME shows
-/// light), 1 prefer dark, 2 prefer light.
 pub fn color_scheme_from_portal(v: u32) -> &'static str {
     if v == 1 { "dark" } else { "light" }
 }
 
-/// GNOME's `action-*-click-titlebar` enum strings. Unknown values become
-/// `none` so the page never runs an action it does not know.
 pub fn titlebar_action(v: &str) -> String {
     match v {
         "toggle-maximize" | "toggle-maximize-horizontally" | "toggle-maximize-vertically" => {
@@ -162,7 +135,6 @@ pub fn titlebar_action(v: &str) -> String {
     }
 }
 
-/// `accent-color` `(ddd)`: sRGB 0..1; any channel out of range means unset.
 pub fn accent_rgb(r: f64, g: f64, b: f64) -> Option<[f64; 3]> {
     let ok = |c: f64| c.is_finite() && (0.0..=1.0).contains(&c);
     if ok(r) && ok(g) && ok(b) { Some([r, g, b]) } else { None }
@@ -172,7 +144,6 @@ fn srgb_to_linear(c: f64) -> f64 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
-/// sRGB (0..1) to OKLCh: (L, C, h in degrees 0..360).
 pub fn oklch(rgb: [f64; 3]) -> (f64, f64, f64) {
     let [r, g, b] = rgb.map(srgb_to_linear);
     let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
@@ -189,9 +160,6 @@ pub fn oklch(rgb: [f64; 3]) -> (f64, f64, f64) {
     (ok_l, c, h)
 }
 
-/// The libadwaita accent nearest to an arbitrary colour
-/// (`adw_accent_color_nearest_from_rgba`): libadwaita apps then use that
-/// named swatch, so we do the same and match them exactly.
 pub fn nearest_accent(rgb: [f64; 3]) -> &'static str {
     let (_, c, h) = oklch(rgb);
     if c < 0.04 {
@@ -210,7 +178,6 @@ pub fn nearest_accent(rgb: [f64; 3]) -> &'static str {
     }
 }
 
-/// Window state for `data-window-state`, from GDK's window-state flags.
 pub fn window_state(fullscreen: bool, maximized: bool, tiled: bool, composited: bool) -> &'static str {
     if !composited {
         "solid"
@@ -225,7 +192,6 @@ pub fn window_state(fullscreen: bool, maximized: bool, tiled: bool, composited: 
     }
 }
 
-/// The text-scaling-factor range GNOME Settings allows.
 pub fn text_scale(v: f64) -> f64 {
     if v.is_finite() { v.clamp(0.5, 3.0) } else { 1.0 }
 }
@@ -256,11 +222,9 @@ mod tests {
             parse_button_layout("icon,menu:spacer,minimize,bogus,close"),
             layout(&[], &["minimize", "close"])
         );
-        // No colon: GTK puts everything at the end.
         assert_eq!(parse_button_layout("close"), layout(&[], &["close"]));
         assert_eq!(parse_button_layout(""), layout(&[], &[]));
         assert_eq!(parse_button_layout(":"), layout(&[], &[]));
-        // Spaces, duplicates and a second colon.
         assert_eq!(
             parse_button_layout(" close , close:maximize:minimize"),
             layout(&["close"], &["maximize"])
@@ -310,7 +274,6 @@ mod tests {
         ] {
             assert_eq!(nearest_accent(hex(swatch)), name, "{swatch}");
         }
-        // Greys are slate; a pure red is red; a magenta-ish pink is pink.
         assert_eq!(nearest_accent([0.5, 0.5, 0.5]), "slate");
         assert_eq!(nearest_accent([1.0, 0.0, 0.0]), "red");
         assert_eq!(nearest_accent(hex("#ff00a0")), "pink");

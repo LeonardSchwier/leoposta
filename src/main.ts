@@ -6,8 +6,6 @@ import './app.css'
 import './styles/gnome.css'
 import { startPlatform } from './lib/shell'
 
-// Skin, colour scheme, accent, fonts and window state on <html> before the
-// first paint (docs/design/native-ui.md §1).
 startPlatform()
 
 const app = mount(App, {

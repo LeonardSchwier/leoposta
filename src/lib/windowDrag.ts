@@ -1,15 +1,8 @@
-// Pointer actions on the header bar in the desktop app (docs/design/native-ui.md
-// §5.3): press and move = move the window; double, middle and right click do
-// what the user chose in GNOME (`action-*-click-titlebar`). Tauri's own
-// `data-tauri-drag-region` always maximizes on double click, so this is ours.
-
 import type { TitlebarAction, WindowAction } from './shell'
 
 export interface TitlebarDeps {
   actions: { double: TitlebarAction; middle: TitlebarAction; right: TitlebarAction }
-  /** Runs a window action in the shell; resolves false when it cannot. */
   run: (action: WindowAction) => Promise<boolean>
-  /** Our own window menu, when the system one is not available. */
   showMenu: (x: number, y: number) => void
 }
 
@@ -20,14 +13,12 @@ const INTERACTIVE = [
   '[contenteditable=""]', '[contenteditable="true"]', '[data-no-drag]',
 ].join(',')
 
-/** Empty header space: inside `region` and not in any control. */
 export function isDragTarget(target: EventTarget | null, region: Element): boolean {
   if (!(target instanceof Element) || !region.contains(target)) return false
   const control = target.closest(INTERACTIVE)
   return !control || !region.contains(control)
 }
 
-/** GTK's drag threshold is 8 px on touch, a few px for the mouse. */
 const DRAG_THRESHOLD = 4
 
 function perform(action: TitlebarAction, deps: TitlebarDeps, x: number, y: number) {
@@ -54,7 +45,7 @@ export function attachTitlebar(region: HTMLElement, getDeps: () => TitlebarDeps)
         armed = { x: e.clientX, y: e.clientY }
       }
     } else if (e.button === 1) {
-      e.preventDefault() // no autoscroll
+      e.preventDefault()
       perform(deps.actions.middle, deps, e.clientX, e.clientY)
     }
   }

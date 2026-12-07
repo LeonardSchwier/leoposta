@@ -1,16 +1,3 @@
-//! The GNOME window chrome of the desktop app (docs/design/native-ui.md §5).
-//!
-//! The page draws the header bar and the window controls. GTK keeps drawing
-//! what only it can: the window shadow and the resize area in the shadow
-//! margin. That needs client-side decorations with an *empty* title bar:
-//! `decorated` stays true (an undecorated GTK3 window has no shadow at all,
-//! see the spike in §14), and `set_titlebar` with a hidden EventBox stops GTK
-//! from drawing its own title bar. Without a compositor the window cannot
-//! have a transparent shadow margin: it is then undecorated and the page
-//! draws a 1 px frame (`data-window-state="solid"`).
-//!
-//! Everything here runs on the GTK main thread.
-
 use std::cell::RefCell;
 
 use gtk::gdk;
@@ -20,10 +7,6 @@ use tauri::{Theme, WebviewWindow};
 
 use crate::appearance::{window_state, Appearance};
 
-/// libadwaita 1.7+ window radius and shadows on the GTK3 decoration node
-/// (values from libadwaita's `_window.scss`, re-implemented, not copied).
-/// The window background is transparent so the page's rounded `.window`
-/// shows through at the corners.
 pub const DECORATION_CSS: &str = "\
 decoration { border-radius: 15px; \
   box-shadow: 0 0 14px 5px rgba(0,0,0,.15), 0 0 5px 2px rgba(0,0,0,.1), 0 0 0 1px rgba(0,0,0,.05); }\n\
@@ -35,20 +18,14 @@ window.background, window.background.csd { background: transparent; }\n\
 .titlebar { min-height: 0; padding: 0; }\n";
 
 thread_local! {
-    /// The last mouse press in the webview: the window menu and the move
-    /// drag need its exact serial, time and position (Wayland checks them).
     static LAST_PRESS: RefCell<Option<gdk::Event>> = const { RefCell::new(None) };
-    /// What the page was last told, and the window it lives in.
     static SHELL: RefCell<Option<(WebviewWindow, Appearance, String)>> = const { RefCell::new(None) };
 }
 
-/// Whether the screen has a compositor (transparent shadow margin possible).
 pub fn composited() -> bool {
     gdk::Screen::default().map(|s| s.is_composited()).unwrap_or(false)
 }
 
-/// Turns the hidden, freshly built window into a CSD window without a GTK
-/// title bar. Must run before the window is shown.
 pub fn prepare(window: &WebviewWindow, composited: bool) {
     let Ok(gw) = window.gtk_window() else { return };
     if let Some(screen) = gtk::prelude::GtkWindowExt::screen(&gw) {
@@ -62,9 +39,6 @@ pub fn prepare(window: &WebviewWindow, composited: bool) {
         }
     }
     if composited {
-        // An RGBA visual (before the window is realized) and a transparent
-        // webview: the page's rounded window body shows the shadow margin
-        // and the corners through.
         if let Some(visual) = gtk::prelude::GtkWindowExt::screen(&gw).and_then(|s| s.rgba_visual()) {
             gw.set_visual(Some(&visual));
         }
@@ -79,7 +53,6 @@ pub fn prepare(window: &WebviewWindow, composited: bool) {
     } else {
         gw.set_decorated(false);
     }
-    // Remember every press in the webview (before WebKit handles it).
     let _ = window.with_webview(|pw| {
         let wv = pw.inner();
         wv.connect_button_press_event(|_, ev| {
@@ -90,9 +63,6 @@ pub fn prepare(window: &WebviewWindow, composited: bool) {
     });
 }
 
-/// Keeps `data-window-state` and the backdrop state in sync with GTK.
-/// (WebKitGTK's own window focus/blur events do not follow the window
-/// being active on Wayland, so the page gets it from here.)
 pub fn watch_window_state(window: &WebviewWindow) {
     let Ok(gw) = window.gtk_window() else { return };
     gw.connect_is_active_notify(|w| {
@@ -125,7 +95,6 @@ pub fn watch_window_state(window: &WebviewWindow) {
     });
 }
 
-/// Starts tracking the payload the page got in its initialization script.
 pub fn remember(window: WebviewWindow, appearance: Appearance, origin: String) {
     let _ = window.set_theme(Some(theme(&appearance)));
     SHELL.with(|s| *s.borrow_mut() = Some((window, appearance, origin)));
@@ -135,9 +104,6 @@ fn theme(a: &Appearance) -> Theme {
     if a.color_scheme == "dark" { Theme::Dark } else { Theme::Light }
 }
 
-/// Changes the payload and, when it really changed, tells the page
-/// (`eval` needs no IPC permission) and GTK (prefers-color-scheme,
-/// native form controls and scrollbars follow `gtk-application-prefer-dark-theme`).
 pub fn update(change: impl FnOnce(&mut Appearance)) {
     SHELL.with(|s| {
         let mut guard = s.borrow_mut();
@@ -158,10 +124,8 @@ pub fn update(change: impl FnOnce(&mut Appearance)) {
     });
 }
 
-/// Window actions the page may ask for (the `window_action` command).
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Action {
-    /// Does nothing: the page asks it once to learn that the IPC is granted.
     Probe,
     Drag,
     Minimize,
@@ -186,8 +150,6 @@ impl Action {
     }
 }
 
-/// Runs an action on the GTK main thread. `Ok(false)` = not possible here
-/// (e.g. no window menu: the page then shows its own).
 pub fn run(window: &WebviewWindow, action: Action) -> Result<bool, String> {
     let gw = window.gtk_window().map_err(|e| e.to_string())?;
     let press = LAST_PRESS.with(|l| l.borrow().clone());

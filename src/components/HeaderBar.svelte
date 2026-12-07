@@ -1,8 +1,4 @@
 <script lang="ts">
-  // A libadwaita-style header bar (docs/design/native-ui.md §4.2, §5.1):
-  // 46 px, flat on its pane's colour, start / centred title / end. In the
-  // desktop app it is the title bar: empty space drags the window, and
-  // double / middle / right click follow the GNOME settings (lib/windowDrag.ts).
   import type { Snippet } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
   import WindowControls from './WindowControls.svelte'
@@ -54,7 +50,6 @@
 </header>
 
 {#if menu}
-  <!-- Our own window menu when the system one is not available (§5.7). -->
   <ContextMenu
     x={menu.x}
     y={menu.y}
@@ -100,7 +95,6 @@
     padding: 0 12px;
     overflow: hidden;
   }
-  /* Backdrop: the top bar's contents fade to 50 % (§5.1). */
   .headerbar > * { transition: filter 200ms ease-out; }
   :global(:root[data-backdrop]) .headerbar > * { filter: opacity(0.5); }
 </style>

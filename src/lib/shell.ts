@@ -1,8 +1,3 @@
-// The only place that reads the desktop shell's appearance payload
-// (`window.__LEOPOSTA_SHELL__`, docs/design/native-ui.md §1.3) and turns it,
-// or the browser's media queries, into attributes on <html>. Runs before the
-// app mounts (main.ts), so the first paint already has the right skin.
-
 import { writable } from 'svelte/store'
 import { detectPlatform, type Platform } from './platform'
 
@@ -26,9 +21,7 @@ export interface ShellAppearance {
   titlebarActions: { double: TitlebarAction; middle: TitlebarAction; right: TitlebarAction }
   overlayScrolling: boolean
   windowState: WindowState
-  /** The shell granted the window-control IPC for this page. */
   windowControls: boolean
-  /** The window is active (GTK); false = backdrop. */
   focused: boolean
 }
 
@@ -52,8 +45,6 @@ function num(v: unknown, min: number, max: number, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : fallback
 }
 
-// A font family name goes into a CSS value: letters, digits, spaces and a
-// few punctuation marks only (real family names), otherwise the default.
 function family(v: unknown, fallback: string): string {
   return typeof v === 'string' && v.length <= 100 && /^[\p{L}\p{N} ._'-]+$/u.test(v) && v.trim() ? v.trim() : fallback
 }
@@ -67,7 +58,6 @@ function font(v: unknown, fallbackFamily: string): ShellFont {
   }
 }
 
-/** Validates the payload; anything unknown becomes the GNOME default. */
 export function sanitizeShell(raw: unknown): ShellAppearance | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const r = raw as Record<string, unknown>
@@ -99,7 +89,6 @@ export function sanitizeShell(raw: unknown): ShellAppearance | null {
   }
 }
 
-/** The injected family first (WebKitGTK does not always map system-ui to it). */
 export function fontFamilyCss(name: string, kind: 'sans' | 'mono'): string {
   return kind === 'mono' ? `"${name}", monospace` : `"${name}", system-ui, sans-serif`
 }
@@ -113,7 +102,6 @@ export interface PageEnv {
   focused: boolean
 }
 
-/** Attribute values for <html>; `null` = remove (pure, see §1.2). */
 export function attributesFor(env: PageEnv): Record<string, string | null> {
   const s = env.shell
   return {
@@ -124,15 +112,11 @@ export function attributesFor(env: PageEnv): Record<string, string | null> {
     'data-contrast': (s ? s.contrast === 'high' : env.highContrast) ? 'high' : 'normal',
     'data-reduced-motion': (s ? s.reducedMotion : false) || env.reducedMotion ? '' : null,
     'data-window-state': s ? s.windowState : null,
-    // The shell knows whether the window is active; the browser's focus
-    // events are the fallback.
     'data-backdrop': (s ? s.focused : env.focused) ? null : '',
   }
 }
 
-/** The current payload (null in the browser). */
 export const shellState = writable<ShellAppearance | null>(null)
-/** True once the shell answered the window-control probe: only then are controls shown. */
 export const windowControlsReady = writable(false)
 
 export type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>
@@ -143,7 +127,6 @@ export type ShellWindow = Window & {
   __leopostaShellUpdate?: (payload: unknown) => void
 }
 
-/** Tauri's IPC entry point, present only inside the desktop shell. */
 export function tauriInvoke(win: Window = window): Invoke | null {
   const internals = (win as ShellWindow).__TAURI_INTERNALS__
   return typeof internals?.invoke === 'function' ? internals.invoke.bind(internals) : null
@@ -151,7 +134,6 @@ export function tauriInvoke(win: Window = window): Invoke | null {
 
 export type WindowAction = 'drag' | 'minimize' | 'toggle-maximize' | 'close' | 'menu' | 'lower'
 
-/** Asks the shell for a window action; false when it could not be done. */
 export async function windowAction(action: WindowAction, win: Window = window): Promise<boolean> {
   const invoke = tauriInvoke(win)
   if (!invoke) return false
@@ -173,7 +155,6 @@ const Q_DARK = '(prefers-color-scheme: dark)'
 const Q_CONTRAST = '(prefers-contrast: more)'
 const Q_MOTION = '(prefers-reduced-motion: reduce)'
 
-/** Sets the <html> attributes now and keeps them current. Returns the cleanup. */
 export function startPlatform(win: Window = window, opts: StartOptions = {}): () => void {
   const root = win.document.documentElement
   const mm = opts.matchMedia ?? (typeof win.matchMedia === 'function' ? win.matchMedia.bind(win) : undefined)
@@ -199,8 +180,6 @@ export function startPlatform(win: Window = window, opts: StartOptions = {}): ()
     if (shell) {
       root.style.setProperty('--shell-font-family', fontFamilyCss(shell.font.family, 'sans'))
       root.style.setProperty('--shell-monospace-font-family', fontFamilyCss(shell.monospaceFont.family, 'mono'))
-      // In pt, like GTK. Not multiplied by textScale: WebKitGTK already zooms
-      // the whole page by the text-scaling-factor (spike, §14).
       root.style.setProperty('--shell-font-size', `${shell.font.sizePt}pt`)
     }
     shellState.set(shell)
@@ -225,7 +204,6 @@ export function startPlatform(win: Window = window, opts: StartOptions = {}): ()
   windowControlsReady.set(false)
   const invoke = tauriInvoke(win)
   if (shell?.windowControls && invoke) {
-    // No inert chrome: controls appear only when the shell really answers.
     invoke('window_action', { action: 'probe' }).then(
       (ok) => { if (alive) windowControlsReady.set(ok === true) },
       (e) => { console.warn('[leoposta] window controls unavailable:', e) },

@@ -1,12 +1,6 @@
 import { test, expect, type Page } from './fixtures'
 import { flagsOf, openRow } from './helpers-actions'
 
-// The GNOME skin (docs/design/native-ui.md) driven through the real UI against
-// the real IMAP server: the skin attributes and libadwaita colours, the
-// header bars (title + unread subtitle that follows the server), no window
-// controls in the browser, and, with the desktop shell's payload and IPC
-// simulated, window controls and title-bar actions that call the shell.
-
 const rgb = (page: Page, selector: string, prop = 'background-color') =>
   page.locator(selector).first().evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop)
 
@@ -22,20 +16,17 @@ test('GNOME skin in the browser: attributes, header bars, colours, no window con
   await expect(html).toHaveAttribute('data-color-scheme', 'light')
   await expect(html).toHaveAttribute('data-accent', 'blue')
 
-  // Header bars: folder pane and content pane, 46 px, flat on their pane.
   const main = app.locator('header.main-headerbar')
   await expect(main).toBeVisible()
   expect(Math.round((await main.boundingBox())!.height)).toBe(46)
   await expect(app.locator('header.sidebar-headerbar')).toBeVisible()
   await expect(app.getByTestId('main-title')).toHaveText('Inbox')
   await expect(main).toContainText('2 unread')
-  expect(await rgb(app, '.main-headerbar')).toBe('rgb(255, 255, 255)') // --headerbar-bg-color
-  expect(await rgb(app, '.sidebar')).toBe('rgb(235, 235, 237)')        // --sidebar-bg-color
+  expect(await rgb(app, '.main-headerbar')).toBe('rgb(255, 255, 255)')
+  expect(await rgb(app, '.sidebar')).toBe('rgb(235, 235, 237)')
 
-  // No window controls without the desktop shell.
   await expect(app.locator('.window-controls')).toHaveCount(0)
 
-  // The unread subtitle follows what the server says.
   await openRow(app, 'Native one')
   await expect.poll(() => flagsOf(mailbox, 'INBOX', 'Native one')).toContain('\\Seen')
   await expect(main).toContainText('1 unread')
@@ -49,7 +40,6 @@ test('GNOME skin follows the system dark style', async ({ page, account }) => {
   await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark')
   expect(await rgb(page, '.main-headerbar')).toBe('rgb(46, 46, 50)')
   expect(await rgb(page, '.sidebar')).toBe('rgb(46, 46, 50)')
-  // Live: back to light without a reload.
   await page.emulateMedia({ colorScheme: 'light' })
   await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'light')
   expect(await rgb(page, '.main-headerbar')).toBe('rgb(255, 255, 255)')
@@ -57,7 +47,6 @@ test('GNOME skin follows the system dark style', async ({ page, account }) => {
 
 type Calls = { __calls: { cmd: string; action: unknown }[] }
 
-/** The desktop shell's payload and a recording IPC, before the app loads. */
 async function simulateShell(page: Page, opts: { probe: 'ok' | 'refused'; menu?: boolean }) {
   await page.addInitScript((o) => {
     const w = window as unknown as Record<string, unknown> & Calls
@@ -92,12 +81,10 @@ test('desktop shell: window controls and title-bar actions call the shell', asyn
   await expect(page.locator('.sidebar')).toBeVisible()
   const html = page.locator('html')
   await expect(html).toHaveAttribute('data-shell', 'desktop')
-  await expect(html).toHaveAttribute('data-color-scheme', 'dark') // the payload, not the media query
+  await expect(html).toHaveAttribute('data-color-scheme', 'dark')
   await expect(html).toHaveAttribute('data-accent', 'green')
   await expect(html).toHaveAttribute('data-window-state', 'normal')
 
-  // Layout from the payload: close at the start (folder pane), minimize +
-  // maximize at the end (content pane).
   await expect(page.getByTestId('window-controls-start').locator('button')).toHaveCount(1)
   await expect(page.getByTestId('window-controls-start').getByRole('button', { name: 'Close' })).toBeVisible()
   const end = page.getByTestId('window-controls-end')
@@ -107,7 +94,6 @@ test('desktop shell: window controls and title-bar actions call the shell', asyn
   await end.getByRole('button', { name: 'Minimize' }).click()
   expect(await calls(page)).toEqual(['window_action:probe', 'window_action:toggle-maximize', 'window_action:minimize'])
 
-  // The shell reports the new state: the button becomes Restore, corners square.
   await page.evaluate(() => {
     const w = window as unknown as { __LEOPOSTA_SHELL__: Record<string, unknown>, __leopostaShellUpdate: (p: unknown) => void }
     w.__leopostaShellUpdate({ ...w.__LEOPOSTA_SHELL__, windowState: 'maximized' })
@@ -116,12 +102,9 @@ test('desktop shell: window controls and title-bar actions call the shell', asyn
   await expect(end.getByRole('button', { name: 'Restore' })).toBeVisible()
   expect(await rgb(page, '.app', 'border-top-left-radius')).toBe('0px')
 
-  // Title-bar actions on empty header space: double click, middle click.
   const title = page.getByTestId('main-title')
   await title.dblclick()
   await title.click({ button: 'middle' })
-  // Right click: the system window menu is not available here (menu -> false),
-  // so our own menu opens, and its entries work.
   await title.click({ button: 'right' })
   const menu = page.locator('.context-menu')
   await expect(menu.getByRole('menuitem')).toHaveText([/Minimize/, /Restore/, /Close/])
@@ -131,7 +114,6 @@ test('desktop shell: window controls and title-bar actions call the shell', asyn
     'window_action:toggle-maximize', 'window_action:lower', 'window_action:menu', 'window_action:close',
   ])
 
-  // Press and move on empty header space moves the window; on a button it never does.
   const t = (await title.boundingBox())!
   await page.mouse.move(t.x + 5, t.y + 5)
   await page.mouse.down()
@@ -153,7 +135,6 @@ test('desktop shell: no window controls when the shell refuses the IPC', async (
   await expect(page.locator('.sidebar')).toBeVisible()
   await expect.poll(() => calls(page)).toEqual(['window_action:probe'])
   await expect(page.locator('.window-controls')).toHaveCount(0)
-  // And the header bar does not act as a title bar either.
   await page.getByTestId('main-title').dblclick()
   expect(await calls(page)).toEqual(['window_action:probe'])
 })

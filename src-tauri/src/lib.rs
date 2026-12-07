@@ -203,7 +203,6 @@ fn build_main_window(
     url: WebviewUrl,
     init_script: Option<String>,
     app_origin: Option<String>,
-    // The page draws its own GNOME header bar (Linux): see chrome_linux.rs.
     own_chrome: bool,
 ) -> tauri::Result<WebviewWindow> {
     let mut b = WebviewWindowBuilder::new(app, "main", url)
@@ -213,11 +212,6 @@ fn build_main_window(
         .center()
         .resizable(true);
     if own_chrome {
-        // Shown once the GTK title bar is replaced (chrome_linux::prepare):
-        // a realized window keeps its GTK title bar. Not `.transparent()`:
-        // tao then clears the webview's area on every window draw, and with
-        // WebKitGTK's non-DMA-BUF renderer the page stayed blank after a
-        // maximize. chrome_linux::prepare makes the window transparent itself.
         b = b.visible(false).decorations(true);
     }
     if let Some(js) = init_script {
@@ -275,9 +269,6 @@ fn install_panic_log(path: PathBuf) {
     }));
 }
 
-/// The IPC the page may use: exactly `window_action`, from exactly this
-/// launch's origin, in exactly the `main` window (docs/design/native-ui.md
-/// §1.6). The port is random, so this cannot live in capabilities/*.json.
 fn window_capability(origin: &str) -> tauri::ipc::CapabilityBuilder {
     tauri::ipc::CapabilityBuilder::new("shell-window")
         .remote(format!("{origin}/*"))
@@ -293,7 +284,6 @@ struct LinuxShell {
     composited: bool,
 }
 
-/// System settings for the first paint, and the window-control IPC.
 #[cfg(target_os = "linux")]
 fn linux_shell(app: &tauri::App, origin: &str) -> LinuxShell {
     let desktop = appearance::desktop_from_env(std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref());
@@ -304,8 +294,6 @@ fn linux_shell(app: &tauri::App, origin: &str) -> LinuxShell {
     }
     let composited = chrome_linux::composited();
     a.window_state = appearance::window_state(false, false, false, composited);
-    // No inert chrome: the page shows window controls only when the IPC
-    // they need is really granted (it also probes it, see src/lib/shell.ts).
     a.window_controls = match app.add_capability(window_capability(origin)) {
         Ok(()) => true,
         Err(e) => {
@@ -322,9 +310,6 @@ fn linux_shell(app: &tauri::App, origin: &str) -> LinuxShell {
     LinuxShell { appearance: a, portal, composited }
 }
 
-/// Window actions from the page's header bar (drag, minimize, maximize,
-/// close, window menu, lower). Only for the `main` window; GTK calls run on
-/// the main thread. `false` = not possible here (no window menu).
 #[tauri::command]
 async fn window_action(window: WebviewWindow, action: String) -> Result<bool, String> {
     if window.label() != "main" {
@@ -423,7 +408,6 @@ pub fn run() {
                             appearance_linux::apply_setting(a, ns, key, value);
                         });
                     });
-                    // Keep the proxy (and its signal) alive for the app's lifetime.
                     std::mem::forget(proxy);
                 }
                 window.show()?;
