@@ -64,10 +64,10 @@ Run locally from the repo root before pushing a trust-boundary change.
 ```sh
 npm audit --omit=dev --audit-level=high
 
-# Secrets in the full history (verified false positives: .gitleaksignore, with a reason)
+# Secrets in the full history (verified false positives: .gitleaks.toml, by path and pattern)
 podman run --rm -v "$PWD:/repo:ro,Z" \
   docker.io/zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
-  git /repo --redact --no-banner --exit-code 1 --gitleaks-ignore-path /repo/.gitleaksignore
+  git /repo --redact --no-banner --exit-code 1
 
 # Static analysis (suppress a verified false positive inline with
 # `// nosemgrep: <rule-id> -- <reason>`, never by excluding a file)
