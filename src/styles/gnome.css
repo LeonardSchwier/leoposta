@@ -42,6 +42,7 @@
   --error-bg-color: #e01b24;
   --error-color: #c30000;
   --accent-fg-color: #ffffff;
+  --on-accent-text-color: #ffffff;
   --destructive-fg-color: #ffffff;
   --success-fg-color: #ffffff;
   --error-fg-color: #ffffff;
@@ -116,6 +117,7 @@
   --error-color: #ff938c;
   --active-toggle-bg-color: rgb(255 255 255 / 0.2);
   --accent-color: #81d0ff;
+  --on-accent-text-color: #1d1d20;
 }
 
 /* ── Accents (§2.2): swatch + standalone colour for light / dark ─────────── */
@@ -154,11 +156,18 @@
   --color-text: var(--window-fg-color);
   --color-text-secondary: color-mix(in srgb, var(--window-fg-color) var(--dim-opacity), transparent);
   --color-text-muted: color-mix(in srgb, var(--window-fg-color) 45%, transparent);
-  --color-accent: var(--accent-bg-color);
-  --color-accent-hover: color-mix(in srgb, var(--accent-bg-color) 90%, var(--window-fg-color));
+  /* The app puts text on --color-accent and uses it as a text colour, and
+     every text must meet WCAG AA (tests/e2e-real/ui.spec.ts). libadwaita's
+     swatch with white text is only 3.8:1 (blue), so the aliases use the
+     standalone accent (libadwaita's colour for accent text, built to be
+     readable on the window background) and a matching text colour on it;
+     decorative fills (dots, switches, tints, focus ring) keep the swatch
+     through --accent-bg-color. */
+  --color-accent: var(--accent-color);
+  --color-accent-hover: color-mix(in srgb, var(--accent-color) 88%, var(--window-fg-color));
   --color-accent-soft: color-mix(in srgb, var(--accent-bg-color) 25%, transparent);
   --accent-soft: color-mix(in srgb, var(--accent-bg-color) 25%, transparent);
-  --color-on-accent: var(--accent-fg-color);
+  --color-on-accent: var(--on-accent-text-color);
   --color-on-danger: var(--destructive-fg-color);
   --color-surface: var(--popover-bg-color);
   --color-border: color-mix(in srgb, var(--window-fg-color) var(--border-opacity), transparent);
