@@ -174,6 +174,51 @@ DOM_JS = r"""
 """
 
 
+# --shell: what src-tauri/src/lib.rs injects on Linux (window.__LEOPOSTA_SHELL__),
+# plus a recording stand-in for Tauri's IPC, so the GNOME header bar and its
+# window controls are checked in WebKitGTK (the real IPC and the GTK side are
+# covered by tests/desktop/gnome-chrome.sh with the real binary).
+SHELL_PAYLOAD = {
+    "platform": "linux", "desktop": "gnome", "colorScheme": "light", "accentRgb": None,
+    "accentName": "blue", "contrast": "normal", "reducedMotion": False,
+    "font": {"family": "Adwaita Sans", "sizePt": 11, "textScale": 1},
+    "monospaceFont": {"family": "Adwaita Mono", "sizePt": 11, "textScale": 1},
+    "buttonLayout": {"start": [], "end": ["minimize", "maximize", "close"]},
+    "titlebarActions": {"double": "toggle-maximize", "middle": "none", "right": "menu"},
+    "overlayScrolling": True, "windowState": "normal", "windowControls": True, "focused": True,
+}
+
+
+def shell_script(origin):
+    return ("if (location.origin === %s) { window.__LEOPOSTA_SHELL__ = %s; window.__ipc = [];"
+            " window.__TAURI_INTERNALS__ = { invoke: (cmd, args) => { window.__ipc.push(cmd + ':' + (args && args.action));"
+            " return Promise.resolve(true) } }; }") % (json.dumps(origin), json.dumps(SHELL_PAYLOAD))
+
+
+SHELL_CHECK_JS = r"""
+(() => {
+  const h = document.documentElement
+  const out = { shell: h.dataset.shell, platform: h.dataset.platform, ipc: (window.__ipc || []).slice() }
+  const end = document.querySelector('[data-testid="window-controls-end"]')
+  const bar = document.querySelector('header.main-headerbar')
+  if (!end || !bar) return JSON.stringify({ ...out, found: false, why: 'no header bar / window controls yet' })
+  out.buttons = [...end.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))
+  out.barHeight = Math.round(bar.getBoundingClientRect().height)
+  const app = document.querySelector('.app')
+  out.radius = getComputedStyle(app).borderTopLeftRadius
+  out.bodyBg = getComputedStyle(document.body).backgroundColor
+  out.scrollbarWidth = getComputedStyle(h).scrollbarWidth
+  if (!window.__clicked) { window.__clicked = true; end.querySelector('[data-control="maximize"]').click() }
+  out.found = out.shell === 'desktop' && out.platform === 'gnome'
+    && JSON.stringify(out.buttons) === '["Minimize","Maximize","Close"]'
+    && out.barHeight === 46 && out.radius === '15px' && out.bodyBg === 'rgba(0, 0, 0, 0)'
+    && out.scrollbarWidth !== 'thin'
+    && out.ipc.includes('window_action:probe') && out.ipc.includes('window_action:toggle-maximize')
+  return JSON.stringify(out)
+})()
+"""
+
+
 def token_script(origin, token):
     return "if (location.origin === %s) { window.__LEOPOSTA_DESKTOP_TOKEN__ = %s; }" % (
         json.dumps(origin), json.dumps(token))
@@ -191,6 +236,8 @@ class Smoke:
         self.last_probe = None
         self.ready_at = None
         self.steps = []
+        if args.shell:
+            self.steps.append(("shell", "header bar + window controls"))
         if args.click_text:
             self.steps.append(("click", args.click_text))
         if args.expect_text:
@@ -212,6 +259,12 @@ class Smoke:
             origin = "/".join(args.url.split("/")[:3])
             ucm.add_script(WebKit2.UserScript.new(
                 token_script(origin, args.token),
+                WebKit2.UserContentInjectedFrames.TOP_FRAME,
+                WebKit2.UserScriptInjectionTime.START, None, None))
+        if args.shell:
+            origin = "/".join(args.url.split("/")[:3])
+            ucm.add_script(WebKit2.UserScript.new(
+                shell_script(origin),
                 WebKit2.UserContentInjectedFrames.TOP_FRAME,
                 WebKit2.UserScriptInjectionTime.START, None, None))
         ucm.add_script(WebKit2.UserScript.new(
@@ -292,6 +345,9 @@ class Smoke:
                 print("[smoke] ready (%r) after %.2fs on %s" % (self.args.wait, self.ready_at, p.get("href")), flush=True)
                 self.next_step()
             return
+        if self.phase == "shell":
+            self.eval(SHELL_CHECK_JS, self.on_shell)
+            return
         if self.phase == "click":
             self.eval(FIND_ROW_JS % {"text": json.dumps(self.current[1])}, self.on_click)
             return
@@ -329,6 +385,13 @@ class Smoke:
             self.next_step()
         else:
             self.last_rows = r.get("rows") or r.get("items")
+
+    def on_shell(self, r):
+        if self.phase == "shell" and r.get("found"):
+            print("[smoke] shell: %s" % r, flush=True)
+            self.next_step()
+        else:
+            self.last_view = r
 
     def on_expect(self, r):
         if self.phase in ("expect", "expect-pdf") and r.get("found"):
@@ -446,6 +509,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("url")
     ap.add_argument("--token", help="inject as window.__LEOPOSTA_DESKTOP_TOKEN__ (like the Tauri shell)")
+    ap.add_argument("--shell", action="store_true",
+                    help="inject the desktop shell's appearance payload and a recording IPC; check the GNOME header bar and window controls")
     ap.add_argument("--wait", default=".sidebar", help="CSS selector that means 'app is up' (default .sidebar)")
     ap.add_argument("--timeout", type=float, default=30.0)
     ap.add_argument("--settle", type=float, default=1.5, help="quiet seconds after the last step")

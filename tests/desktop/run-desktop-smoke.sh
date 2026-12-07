@@ -107,7 +107,7 @@ SUBJECT="Desktop smoke $(date +%s)"
 BODY="Hello from the WebKitGTK smoke test."
 ACCOUNT="$(node tests/desktop/seed-account.mjs "http://127.0.0.1:$PORT" "$TOKEN" "$SUBJECT" "$BODY" pdf)"
 log "account: $ACCOUNT"
-"${SMOKE[@]}" "http://127.0.0.1:$PORT/" --token "$TOKEN" \
+"${SMOKE[@]}" "http://127.0.0.1:$PORT/" --token "$TOKEN" --shell \
   --click-text "$SUBJECT" --expect-text "$BODY" \
   --open-pdf square.pdf --open-pdf square.pdf.gpg \
   --screenshot "$OUT/desktop-webkit.png"
