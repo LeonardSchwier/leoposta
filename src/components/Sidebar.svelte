@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HeaderBar from './HeaderBar.svelte'
   import { store } from '../store'
   import ContextMenu from './ContextMenu.svelte'
   import AccountSwitcher from './AccountSwitcher.svelte'
@@ -211,8 +212,10 @@
 {/snippet}
 
 <aside class="sidebar">
+  <HeaderBar controlsStart label="Folders header bar" class="sidebar-headerbar">
+    {#snippet title()}<h1 class="logo">Leoposta</h1>{/snippet}
+  </HeaderBar>
   <div class="sidebar-header">
-    <h1 class="logo">Leoposta</h1>
     <AccountSwitcher />
     <button class="compose-btn" onclick={onCompose}>
       <span class="compose-icon">✎</span>
@@ -298,12 +301,14 @@
     border-bottom: 1px solid var(--color-border);
   }
   
+  /* The header bar title (.heading): 100 %, bold. */
   .logo {
-    font-size: 17px;
+    font-size: 1em;
     font-weight: 700;
-    margin-bottom: 10px;
     color: var(--color-text);
-    letter-spacing: -0.3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   
   .compose-btn {

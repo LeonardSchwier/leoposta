@@ -20,6 +20,12 @@ serde_json = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+# Already linked by Tauri (Cargo.lock): GTK/GDK/GIO for the window chrome and
+# the XDG Settings portal. No extra D-Bus crate.
+gtk = "0.18"
+# The same WebKitGTK binding wry uses: a transparent webview background
+# without tao's own transparent-draw handler (chrome_linux.rs).
+webkit2gtk = { version = "2.0", features = ["v2_40"] }
 
 [profile.release]
 # Keep the symbol table (only debug info is stripped): coredumpctl and

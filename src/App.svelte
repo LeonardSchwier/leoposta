@@ -16,6 +16,7 @@
   import Calendar from './components/Calendar.svelte'
   import Contacts from './components/Contacts.svelte'
   import Toast from './components/Toast.svelte'
+  import HeaderBar from './components/HeaderBar.svelte'
   import { type Folder, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, setUnreadCount, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
   import { startReply } from './lib/reply'
   import { startRefresh, stopRefresh } from './refresh'
@@ -79,6 +80,22 @@
       onEnd: () => { try { localStorage.setItem('leoposta.sidebarW', sidebarWidth) } catch {} },
     })
   }
+
+  // The content header bar's title and subtitle (docs/design/native-ui.md §4.2).
+  const mainTitle = $derived.by(() => {
+    if ($store.isComposing) return 'New Message'
+    if (appMode === 'calendar') return 'Calendar'
+    if (appMode === 'contacts') return 'Contacts'
+    if (searchQuery) return 'Search'
+    const id = $store.activeFolder
+    const folder = $store.folders.find((f) => f.id === id)
+    if (id === 'INBOX' && activeView !== 'flagged') return 'Inbox'
+    return activeView === 'flagged' ? 'Flagged' : (folder?.name || id)
+  })
+  const mainSubtitle = $derived(
+    appMode === 'mail' && !$store.isComposing && !searchQuery && $store.unreadCount > 0
+      ? `${$store.unreadCount} unread` : ''
+  )
 
   function togglePalette() {
     showPalette = !showPalette
@@ -651,6 +668,12 @@
       ></div>
   
   <main class="main">
+    <HeaderBar controlsEnd label="Content header bar" class="main-headerbar">
+      {#snippet title()}
+        <span class="headerbar-title" data-testid="main-title">{mainTitle}</span>
+        {#if mainSubtitle}<span class="headerbar-subtitle numeric">{mainSubtitle}</span>{/if}
+      {/snippet}
+    </HeaderBar>
     <DamagedFilesNotice />
     {#if accountsLoaded && accountsReachable && $store.accounts.length === 0 && !$store.isComposing}
       <div class="first-run" data-testid="first-run">
@@ -746,6 +769,21 @@
     overflow: hidden;
   }
   
+  /* Header bar title: .heading; subtitle smaller and dimmed (§4.2). */
+  .headerbar-title {
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+  .headerbar-subtitle {
+    font-size: 0.83em;
+    color: var(--color-text-secondary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
   .main {
     flex: 1;
     display: flex;
