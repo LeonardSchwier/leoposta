@@ -166,3 +166,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and [SECURITY.md](SECURI
 ## License
 
 MIT
+
+### Third-party assets
+
+Some files keep their own licence (e.g. the Adwaita icons, CC-BY-SA-3.0-US):
+see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
