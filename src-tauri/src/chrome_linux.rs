@@ -160,6 +160,7 @@ pub fn run(window: &WebviewWindow, action: Action) -> Result<bool, String> {
                 Some((1, (x, y), time)) => gw.begin_move_drag(1, x as i32, y as i32, time),
                 _ => window.start_dragging().map_err(|e| e.to_string())?,
             }
+            eprintln!("[leoposta] window move started");
             Ok(true)
         }
         Action::Minimize => window.minimize().map(|_| true).map_err(|e| e.to_string()),
