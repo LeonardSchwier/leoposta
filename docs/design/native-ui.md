@@ -1218,6 +1218,6 @@ lives here and in §14.1.
 - `tests/desktop/webkit-smoke.py --shell` injects the payload like `lib.rs`
   and a recording IPC to check the header bar in WebKitGTK.
 - `tests/e2e-real/native-ui.spec.ts` covers the browser skin;
-  `tests/e2e-real/native-ui-desktop.spec.ts` (desktop project only, by
-  config) simulates the shell payload and IPC.
+  `tests/e2e-real/desktop-shell.spec.ts` (desktop project only:
+  `testIgnore` of the pwa project) simulates the shell payload and IPC.
 
