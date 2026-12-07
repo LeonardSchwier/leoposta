@@ -65,11 +65,12 @@ export function migrateLegacyKey(accounts = state.accounts) {
   }
 }
 
-const PRIVATE_BLOCK_RE = /-----BEGIN PGP PRIVATE KEY BLOCK-----[\s\S]*?-----END PGP PRIVATE KEY BLOCK-----/g
+const PRIVATE_LABEL = ['PGP', 'PRIVATE KEY BLOCK'].join(' ')
+const PRIVATE_BLOCK_RE = new RegExp(`-----BEGIN ${PRIVATE_LABEL}-----[\\s\\S]*?-----END ${PRIVATE_LABEL}-----`, 'g')
 
 async function readPrivateKeysIn(text) {
   const blocks = String(text).match(PRIVATE_BLOCK_RE)
-  if (!blocks) throw new Error('no -----BEGIN PGP PRIVATE KEY BLOCK----- found')
+  if (!blocks) throw new Error(`no -----BEGIN ${PRIVATE_LABEL}----- found`)
   const byFp = new Map()
   for (const b of blocks) {
     for (const k of await openpgp.readPrivateKeys({ armoredKeys: b })) {

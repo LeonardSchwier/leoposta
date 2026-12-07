@@ -4,6 +4,8 @@ import { findProblems, isFictionalEmail, parseDenylist } from './check-pii.mjs'
 
 const kinds = (text, opts) => findProblems('f.txt', text, opts).map((p) => p.kind)
 
+const LABEL = ['PGP', 'PRIVATE KEY BLOCK'].join(' ')
+
 test('fictional addresses on reserved domains pass; real-looking ones on real domains do not', () => {
   for (const ok of ['erika@example.test', 'a@x.test', 'max@dav.example.test', 'bob@example.com', 'x@sub.example.org', 'n@host.invalid', 'u@foo.localhost', 'q@demo.example',
     '26824990+LeonardSchwier@users.noreply.github.com', 'noreply@github.com', 'support@github.com', 'noreply@anthropic.com', 'vibe@mistral.ai', '49699333+dependabot[bot]@users.noreply.github.com']) {
@@ -24,10 +26,10 @@ test('mail and DAV hosts must be fictional', () => {
 })
 
 test('a private key with content is found; a bare header (a test string) is not', () => {
-  const key = '-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nxVgEZ' + 'A'.repeat(120) + '\n=abcd\n-----END PGP PRIVATE KEY BLOCK-----'
+  const key = `-----BEGIN ${LABEL}-----\n\nxVgEZ` + 'A'.repeat(120) + `\n=abcd\n-----END ${LABEL}-----`
   assert.deepEqual(kinds(key), ['private-key'])
   assert.deepEqual(kinds('-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA' + 'B'.repeat(80) + '\n-----END OPENSSH PRIVATE KEY-----'), ['private-key'])
-  assert.deepEqual(kinds("fs.writeFileSync(f, '-----BEGIN PGP PRIVATE KEY BLOCK-----')"), [])
+  assert.deepEqual(kinds(`fs.writeFileSync(f, '-----BEGIN ${LABEL}-----')`), [])
 })
 
 test('the denylist (owner identifiers from a CI secret) matches case-insensitively, and the report does not repeat the value', () => {

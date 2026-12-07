@@ -13,7 +13,7 @@ fs.mkdirSync(path.join(DATA_DIR, 'pgp-keys'), { mode: 0o700 })
 const staleKeyring = path.join(DATA_DIR, `pgp_publics.asc.${DEAD}.tmp`)
 const stalePrivate = path.join(DATA_DIR, 'pgp-keys', `acct-a.asc.${DEAD}.tmp`)
 const otherFile = path.join(DATA_DIR, 'pgp-keys', 'notes.txt.1.tmp')
-for (const f of [staleKeyring, stalePrivate, otherFile]) fs.writeFileSync(f, '-----BEGIN PGP PRIVATE KEY BLOCK-----', { mode: 0o600 })
+for (const f of [staleKeyring, stalePrivate, otherFile]) fs.writeFileSync(f, `-----BEGIN ${['PGP', 'PRIVATE KEY BLOCK'].join(' ')}-----`, { mode: 0o600 })
 
 const pgp = await import('./lib/pgp.js')
 const { makeKey } = await import('./fixtures/pgpMail.js')

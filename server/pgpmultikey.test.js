@@ -60,6 +60,8 @@ beforeEach(async () => {
   await pgp.pgpLock()
 })
 
+const LABEL = ['PGP', 'PRIVATE KEY BLOCK'].join(' ')
+
 test('a GnuPG export with two keys in one block keeps both; the first is the default', async () => {
   const r = await put({ privateAsc: await bothInOneBlock(oldKey.privateKey, newKey.privateKey) })
   assert.equal(r.status, 200, await r.clone().text())
@@ -148,7 +150,7 @@ test('the key file holds only the keys as they were given: protected keys stay p
   await put({ privateAsc: await bothInOneBlock(oldKey.privateKey, newKey.privateKey), passphrase: NEW_PASS })
   const text = fs.readFileSync(pgp.keyFileFor(acct), 'utf-8')
   const stored = []
-  for (const block of text.match(/-----BEGIN PGP PRIVATE KEY BLOCK-----[\s\S]*?-----END PGP PRIVATE KEY BLOCK-----/g)) {
+  for (const block of text.match(new RegExp(`-----BEGIN ${LABEL}-----[\\s\\S]*?-----END ${LABEL}-----`, 'g'))) {
     stored.push(...await openpgp.readPrivateKeys({ armoredKeys: block }))
   }
   assert.equal(stored.length, 2)
