@@ -1221,3 +1221,49 @@ lives here and in §14.1.
   `tests/e2e-real/desktop-shell.spec.ts` (desktop project only:
   `testIgnore` of the pwa project) simulates the shell payload and IPC.
 
+
+## 16. Implementation notes (phase 2, package 1: sidebar, list rows, icons)
+
+- Icons (§10): `src/lib/icons.ts` maps a logical name to a path below
+  `src/assets/icons/` (`adwaita/<name>-symbolic` or `gnome-idk/<name>`).
+  New Adwaita 49 files: `pan-end` (tree expander), `x-office-calendar`,
+  `x-office-address-book`, `document-open-recent` (Scheduled),
+  `applications-system` (Settings), `list-add` (New Folder). From the GNOME
+  Icon Development Kit (CC0, commit `ec29596`): `inbox`, `box` (Archive),
+  `archive-extract` (Outbox). The kit's files use GTK's "grappa" SVG
+  dialect; browsers ignore the `gpa:` attributes and use the fallback paint,
+  so the mask works unchanged in Chromium and WebKitGTK. `open-box` and
+  `mail-read` do not render correctly that way and are not used.
+- Sidebar (§4.4): every mailbox, app view and folder row carries an
+  `Icon`; no emoji are left in the sidebar. **New Message** is a flat icon
+  button at the start of the folder header bar (`.compose-btn`, accessible
+  name "New Message"). The account switcher row only exists with more than
+  one account. Settings stays a sidebar row until the preferences dialog and
+  primary menu land together (package 2), so the primary menu never has a
+  single item.
+- GNOME geometry lives in `src/styles/gnome.css` under
+  `:root[data-platform="gnome"]` and wins over the component styles by
+  specificity: rows 36 px, 6 px side margin, 2 px gap, radius 9, padding
+  3×14, gap 12; neutral selection 10 % (13 % hover, 16 % pressed); section
+  headers as dimmed `.heading` without capitals; unread counts as dimmed
+  tabular numbers (the pill stays in the icon-only layout ≤ 768 px).
+- Panes (§4.1): the list pane uses `--secondary-sidebar-bg-color`
+  (backdrop variant when the window is inactive); sidebar and list draw
+  their right edge as a 1 px inset shadow in `--sidebar-border-color`. The
+  split handles stay for resizing but are invisible 5 px strips that
+  overlap the edge (§4.1 allows this when resizing is kept).
+- List row (§4.3): leading 14 px column with the 8 px unread dot in
+  `--accent-bg-color` (`role="img"`, name "Unread"); line 1 holds sender,
+  attachment icon, star and date (tabular). The star shows
+  `non-starred-symbolic` only on row hover, focus or selection (always on
+  devices without hover) and `starred-symbolic` in `#f5c211` when set.
+  Unread makes only the sender bold. `ROW_HEIGHT` is 80 px: 78 px row plus
+  the 2 px gap on GNOME, 80 px rows elsewhere.
+- Still with emoji or old styling, by package: reading-pane toolbar and
+  attachment header (layout package with the per-pane header bars),
+  context-menu icons (popovers), toasts and empty states (feedback).
+- Tests: `src/__tests__/icons.test.ts` (both icon sets, licences, unused
+  files), `Sidebar.test.ts` and `messageListRow.test.ts` (icons, no emoji,
+  row anatomy, star actions), and the real-stack journey "GNOME sidebar and
+  message rows" in `tests/e2e-real/native-ui.spec.ts` (geometry, colours,
+  `\Seen` and `\Flagged` on the IMAP server, New Message opens compose).

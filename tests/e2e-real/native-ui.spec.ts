@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures'
-import { flagsOf, openRow } from './helpers-actions'
+import { flagsOf, openRow, row } from './helpers-actions'
 
 const rgb = (page: Page, selector: string, prop = 'background-color') =>
   page.locator(selector).first().evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop)
@@ -43,4 +43,50 @@ test('GNOME skin follows the system dark style', async ({ page, account }) => {
   await page.emulateMedia({ colorScheme: 'light' })
   await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'light')
   expect(await rgb(page, '.main-headerbar')).toBe('rgb(255, 255, 255)')
+})
+
+test('GNOME sidebar and message rows: symbolic icons, neutral selection, unread dot and star act on the server', async ({ app, mailbox }) => {
+  await mailbox.seed('INBOX', [
+    { subject: 'Row read later', text: 'One.' },
+    { subject: 'Row starred later', text: 'Two.' },
+  ])
+  await app.reload()
+  const sidebar = app.locator('.sidebar')
+  const inbox = sidebar.locator('.folder-item').filter({ has: app.locator('[data-icon="inbox"]') })
+  await expect(inbox).toBeVisible()
+  expect(await sidebar.textContent()).not.toMatch(/\p{Extended_Pictographic}/u)
+  expect(Math.round((await inbox.boundingBox())!.height)).toBe(36)
+  await expect(inbox).toHaveCSS('border-radius', '9px')
+  await expect(inbox.locator('.badge')).toHaveText('2')
+  await expect(inbox.locator('.badge')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(sidebar.locator('.section-label').first()).toHaveCSS('text-transform', 'none')
+
+  const read = row(app, 'Row read later')
+  const starred = row(app, 'Row starred later')
+  await expect(read.locator('.unread-dot')).toHaveCSS('background-color', 'rgb(53, 132, 228)')
+  await expect(read.locator('.sender-name')).toHaveCSS('font-weight', '700')
+  expect(await app.locator('.message-list').textContent()).not.toMatch(/\p{Extended_Pictographic}/u)
+
+  await openRow(app, 'Row read later')
+  await expect.poll(() => flagsOf(mailbox, 'INBOX', 'Row read later')).toContain('\\Seen')
+  await expect(read.locator('.unread-dot')).toHaveCount(0)
+  await expect(read.locator('.sender-name')).toHaveCSS('font-weight', '400')
+  await expect(read).not.toHaveCSS('box-shadow', /rgb/)
+  await expect(inbox.locator('.badge')).toHaveText('1')
+
+  const star = starred.locator('.star-btn')
+  await expect(star).toHaveCSS('opacity', '0')
+  await starred.hover()
+  await expect(star).toHaveCSS('opacity', '1')
+  await star.click()
+  await expect.poll(() => flagsOf(mailbox, 'INBOX', 'Row starred later')).toContain('\\Flagged')
+  await expect(star).toHaveAttribute('aria-pressed', 'true')
+  await expect(star.locator('[data-icon="starred"]')).toBeVisible()
+  await app.mouse.move(1, 1)
+  await expect(star).toHaveCSS('opacity', '1')
+  await expect(star).toHaveCSS('color', 'rgb(245, 194, 17)')
+  await expect(starred.locator('.unread-dot')).toBeVisible()
+
+  await sidebar.getByRole('button', { name: 'New Message' }).click()
+  await expect(app.getByRole('dialog', { name: 'Compose message' })).toBeVisible()
 })

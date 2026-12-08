@@ -1,5 +1,7 @@
 <script lang="ts">
   import HeaderBar from './HeaderBar.svelte'
+  import Icon from './Icon.svelte'
+  import type { IconName } from '../lib/icons'
   import { store } from '../store'
   import ContextMenu from './ContextMenu.svelte'
   import AccountSwitcher from './AccountSwitcher.svelte'
@@ -106,20 +108,20 @@
     return typeof f?.unseen === 'number' ? f.unseen : 0
   }
   
-  const specialFolders = $derived([
-    { id: 'INBOX', name: 'Inbox', icon: '📥' },
-    { id: specialFolderPath(apiFolders, '\\Sent', 'Sent'), name: 'Sent', icon: '📤' },
-    { id: specialFolderPath(apiFolders, '\\Drafts', 'Drafts'), name: 'Drafts', icon: '📝' },
-    { id: specialFolderPath(apiFolders, '\\Archive', 'Archive'), name: 'Archive', icon: '📦' },
-    { id: specialFolderPath(apiFolders, '\\Junk', 'Junk'), name: 'Junk', icon: '🚫' },
-    { id: specialFolderPath(apiFolders, '\\Trash', 'Trash'), name: 'Trash', icon: '🗑️' },
+  const specialFolders: { id: string, name: string, icon: IconName }[] = $derived([
+    { id: 'INBOX', name: 'Inbox', icon: 'inbox' },
+    { id: specialFolderPath(apiFolders, '\\Sent', 'Sent'), name: 'Sent', icon: 'send' },
+    { id: specialFolderPath(apiFolders, '\\Drafts', 'Drafts'), name: 'Drafts', icon: 'edit' },
+    { id: specialFolderPath(apiFolders, '\\Archive', 'Archive'), name: 'Archive', icon: 'archive' },
+    { id: specialFolderPath(apiFolders, '\\Junk', 'Junk'), name: 'Junk', icon: 'junk' },
+    { id: specialFolderPath(apiFolders, '\\Trash', 'Trash'), name: 'Trash', icon: 'trash' },
   ])
 
-  const appItems = $derived([
-    { id: 'calendar', name: 'Calendar', icon: '📅' },
-    { id: 'contacts', name: 'Contacts', icon: '👥' },
-    { id: 'scheduled', name: 'Scheduled', icon: '🕒' },
-  ])
+  const appItems: { id: string, name: string, icon: IconName }[] = [
+    { id: 'calendar', name: 'Calendar', icon: 'calendar' },
+    { id: 'contacts', name: 'Contacts', icon: 'contacts' },
+    { id: 'scheduled', name: 'Scheduled', icon: 'scheduled' },
+  ]
   const activeId = $derived((activeViewProp as string) || '')
   function isAppActive(id: string) { return activeId === id }
   
@@ -180,9 +182,7 @@
           aria-label="{isExpanded ? 'Collapse' : 'Expand'} {displayName(node)}"
           onclick={(e) => { e.stopPropagation(); toggleFolder(node.id) }}
         >
-          <svg class="chevron" class:open={isExpanded} viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-            <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
+          <span class="chevron" class:open={isExpanded}><Icon name="expander" /></span>
         </button>
       {:else}
         <span class="chevron-placeholder"></span>
@@ -194,7 +194,7 @@
         title={node.id}
         onclick={() => openFolder(node)}
       >
-        <span class="folder-icon" aria-hidden="true">{isExpanded ? '📂' : '📁'}</span>
+        <span class="folder-icon"><Icon name="folder" /></span>
         <span class="folder-name">{displayName(node)}</span>
         {#if !node.folder.noselect && unseenOf(node.id) > 0}
           <span class="badge" aria-label="{unseenOf(node.id)} unread">{unseenOf(node.id)}</span>
@@ -213,15 +213,18 @@
 
 <aside class="sidebar">
   <HeaderBar controlsStart label="Folders header bar" class="sidebar-headerbar">
+    {#snippet start()}
+      <button type="button" class="compose-btn" aria-label="New Message" title="New Message" onclick={onCompose}>
+        <Icon name="compose" />
+      </button>
+    {/snippet}
     {#snippet title()}<h1 class="logo">Leoposta</h1>{/snippet}
   </HeaderBar>
-  <div class="sidebar-header">
-    <AccountSwitcher />
-    <button class="compose-btn" onclick={onCompose}>
-      <span class="compose-icon">✎</span>
-      <span>Compose</span>
-    </button>
-  </div>
+  {#if $store.accounts.length > 1}
+    <div class="sidebar-header">
+      <AccountSwitcher />
+    </div>
+  {/if}
   
   <nav class="folder-list">
     <div class="section-label">Apps</div>
@@ -231,7 +234,7 @@
         class:active={isAppActive(app.id)}
         onclick={() => onFolderSelect(app.id)}
       >
-        <span class="folder-icon">{app.icon}</span>
+        <span class="folder-icon"><Icon name={app.icon} /></span>
         <span class="folder-name">{app.name}</span>
       </button>
     {/each}
@@ -247,7 +250,7 @@
         ondrop={(e) => handleFolderDrop(e, folder.id)}
         onclick={() => onFolderSelect(folder.id)}
       >
-        <span class="folder-icon">{folder.icon}</span>
+        <span class="folder-icon"><Icon name={folder.icon} /></span>
         <span class="folder-name">{folder.name}</span>
         {#if unseenOf(folder.id) > 0}
           <span class="badge" aria-label="{unseenOf(folder.id)} unread">{unseenOf(folder.id)}</span>
@@ -257,7 +260,7 @@
     
     <div class="section-label section-label-row" role="presentation" oncontextmenu={(e) => showMenu(e, [newFolderItem])}>
       <span>Folders</span>
-      <button type="button" class="section-add" title="New folder" aria-label="New folder" onclick={() => onNewFolder?.()}>+</button>
+      <button type="button" class="section-add" title="New folder" aria-label="New folder" onclick={() => onNewFolder?.()}><Icon name="add" /></button>
     </div>
     {#if folderTree.length > 0}
       <ul class="folder-tree" role="tree" aria-label="Folders">
@@ -270,8 +273,8 @@
   
   <div class="sidebar-footer">
     <button class="settings-btn" onclick={onSettings}>
-      <span>⚙️</span>
-      <span>Settings</span>
+      <span class="folder-icon"><Icon name="settings" /></span>
+      <span class="settings-label">Settings</span>
     </button>
   </div>
 
@@ -311,23 +314,26 @@
   }
   
   .compose-btn {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 8px 12px;
-    background: var(--color-accent);
-    color: var(--color-on-accent);
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    background: transparent;
+    color: inherit;
     border: none;
-    border-radius: var(--radius-md);
-    font-size: 13px;
-    font-weight: 500;
+    border-radius: var(--radius-sm);
     cursor: pointer;
-    transition: background var(--transition);
+    transition: background-color var(--motion-hover) var(--ease-out);
   }
-  
+
   .compose-btn:hover {
-    background: var(--color-accent-hover);
+    background: var(--color-hover);
+  }
+
+  .compose-btn:active {
+    background: color-mix(in srgb, currentColor 16%, transparent);
   }
   
   .folder-list {
@@ -352,8 +358,11 @@
   }
 
   .section-add {
-    width: 20px;
-    height: 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: none;
     border-radius: 4px;
@@ -408,10 +417,10 @@
   }
   
   .folder-icon {
+    display: inline-flex;
     transition: transform var(--motion-hover) var(--ease-out);
-    font-size: 14px;
-    width: 18px;
-    text-align: center;
+    width: 16px;
+    height: 16px;
     flex-shrink: 0;
   }
   
@@ -501,6 +510,7 @@
   }
 
   .chevron {
+    display: inline-flex;
     transition: transform 150ms ease-in-out;
   }
 
@@ -567,13 +577,11 @@
     .sidebar {
       width: 56px;
     }
-    .logo, .folder-name, .compose-btn span:not(.compose-icon),
-    .settings-btn span:not(:first-child), .section-label {
+    .logo, .folder-name, .settings-label, .section-label {
       display: none;
     }
-    .compose-btn {
+    .settings-btn {
       justify-content: center;
-      padding: 8px;
     }
     .folder-item {
       justify-content: center;

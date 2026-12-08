@@ -3,6 +3,7 @@
   import { stripTags } from '../lib/stripTags'
   import { startReply } from '../lib/reply'
   import ContextMenu from './ContextMenu.svelte'
+  import Icon from './Icon.svelte'
   import { computeVirtualRange } from '../lib/virtualList'
   import { hasFlag, isSpecialFolder, type MessageAction } from '../lib/messageActions'
   import { formatListDate } from '../lib/listDate'
@@ -25,7 +26,7 @@
     error?: string | null
   } = $props()
 
-  const ROW_HEIGHT = 76
+  const ROW_HEIGHT = 80
   let scrollEl: HTMLDivElement | undefined = $state()
   let scrollState = $state({ scrollTop: 0, viewportHeight: 400 })
   function measureScroll() { scrollState = { scrollTop: scrollEl?.scrollTop ?? 0, viewportHeight: scrollEl?.clientHeight ?? 400 } }
@@ -148,7 +149,8 @@
     if (message.snippet) return message.snippet
     if (message.body) return message.body.substring(0, 100)
     if (message.bodyHtml) return stripTags(message.bodyHtml).substring(0, 100)
-    if (message.attachments?.length) return '📎 ' + message.attachments.length + ' attachment(s)'
+    const n = message.attachments?.length ?? 0
+    if (n) return n === 1 ? '1 attachment' : `${n} attachments`
     return ''
   }
   
@@ -199,7 +201,7 @@
     </div>
   {:else if $store.messages.length === 0}
     <div class="empty-state">
-      <div class="empty-icon">📭</div>
+      <div class="empty-icon"><Icon name={searchQuery ? 'search' : 'inbox'} size={64} /></div>
       <h3>{searchQuery ? 'No results' : 'No messages'}</h3>
     </div>
   {:else}
@@ -222,25 +224,27 @@
           onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelect(message) } }}
           oncontextmenu={(e) => showMenu(e, message)}
         >
-          <div class="message-star">
-            <button
-              class="star-btn"
-              class:starred={isFlagged(message)}
-              title={isFlagged(message) ? 'Unstar' : 'Star'}
-              aria-label={isFlagged(message) ? 'Unstar' : 'Star'}
-              aria-pressed={isFlagged(message) ? 'true' : 'false'}
-              onclick={(e) => { e.stopPropagation(); onAction?.(message.id, isFlagged(message) ? 'unstar' : 'star') }}
-            >
-              {#if isFlagged(message)}★{:else}☆{/if}
-            </button>
+          <div class="row-lead">
+            {#if !isRead(message)}<span class="unread-dot" role="img" aria-label="Unread"></span>{/if}
           </div>
           <div class="message-info">
             <div class="message-top">
               <span class="sender-name">{message.from || message.fromAddress || '(no sender)'}</span>
               {#if message.hasAttachment || message.attachments?.length}
-                <span class="attachment-flag" role="img" aria-label="Has attachments" title="Has attachments">📎</span>
+                <span class="attachment-flag" role="img" aria-label="Has attachments" title="Has attachments"><Icon name="attachment" /></span>
               {/if}
-              <span class="message-date">{formatDate(message.date)}</span>
+              <button
+                type="button"
+                class="star-btn"
+                class:starred={isFlagged(message)}
+                title={isFlagged(message) ? 'Unstar' : 'Star'}
+                aria-label={isFlagged(message) ? 'Unstar' : 'Star'}
+                aria-pressed={isFlagged(message) ? 'true' : 'false'}
+                onclick={(e) => { e.stopPropagation(); onAction?.(message.id, isFlagged(message) ? 'unstar' : 'star') }}
+              >
+                <Icon name={isFlagged(message) ? 'starred' : 'unstarred'} />
+              </button>
+              <span class="message-date numeric">{formatDate(message.date)}</span>
             </div>
             <div class="message-subject">
               {#each labelsOf(message) as label (label)}<span class="label-chip">{label}</span>{/each}
@@ -322,9 +326,9 @@
     overflow: hidden;
   }
   .skeleton-row {
-    height: 76px;
+    height: 80px;
     box-sizing: border-box;
-    padding: 12px 12px 0 64px;
+    padding: 12px 12px 0 32px;
     border-bottom: 1px solid var(--color-border);
     display: flex;
     flex-direction: column;
@@ -347,8 +351,9 @@
   }
   
   .empty-icon {
-    font-size: 40px;
-    opacity: 0.4;
+    display: flex;
+    opacity: 0.55;
+    margin-bottom: 6px;
   }
   
   .error-state {
@@ -389,14 +394,14 @@
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    padding: 7px 12px;
+    padding: 7px 12px 7px 6px;
     border-bottom: 1px solid var(--color-border);
     cursor: pointer;
     transition: background-color var(--motion-hover) var(--ease-out);
     position: relative;
-     height: 76px;
-     overflow: hidden;
-     box-sizing: border-box;
+    height: 80px;
+    overflow: hidden;
+    box-sizing: border-box;
   }
   
   .label-chip {
@@ -434,14 +439,19 @@
     font-weight: 600;
   }
   
-   .message-star {
-    width: 44px;
+  .row-lead {
+    width: 14px;
+    flex: none;
     display: flex;
-    align-items: flex-start;
     justify-content: center;
-    flex-shrink: 0;
-    padding: 10px 0;
-    box-sizing: border-box;
+    padding-top: 6px;
+  }
+
+  .unread-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent-bg-color, var(--color-accent));
   }
 
   .star-btn {
@@ -449,24 +459,39 @@
     border: none;
     width: 24px;
     height: 24px;
-    display: flex;
+    margin: -4px 0;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 16px;
+    flex: none;
     cursor: pointer;
     padding: 0;
-    opacity: 0.6;
-    transition: opacity 0.1s;
-    color: var(--color-text);
+    border-radius: 50%;
+    color: color-mix(in srgb, currentColor 55%, transparent);
+    opacity: 0;
+    transition: opacity var(--motion-hover) var(--ease-out);
   }
-  
-  .star-btn:hover, .star-btn.starred {
+
+  .message-row:hover .star-btn,
+  .message-row:focus-within .star-btn,
+  .message-row.selected .star-btn,
+  .star-btn:focus-visible,
+  .star-btn.starred {
     opacity: 1;
   }
-   .star-btn.starred {
+
+  .star-btn:hover {
+    background: var(--color-hover);
+  }
+
+  .star-btn.starred {
     color: var(--color-star);
-   }
-  
+  }
+
+  @media (hover: none) {
+    .star-btn { opacity: 1; }
+  }
+
   .message-info {
     flex: 1;
     min-width: 0;
@@ -478,29 +503,30 @@
   
   .message-top {
     display: flex;
-    justify-content: space-between;
     align-items: center;
+    gap: 6px;
   }
   
   .sender-name {
+    flex: 1;
+    min-width: 0;
     font-size: 13px;
     color: var(--color-text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 65%;
   }
-  
+
   .attachment-flag {
-    margin-left: auto;
-    padding: 0 4px;
-    font-size: 11px;
-    flex-shrink: 0;
+    display: inline-flex;
+    flex: none;
+    color: var(--color-text-secondary);
   }
 
   .message-date {
     font-size: 11px;
     color: var(--color-text-secondary);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
     flex-shrink: 0;
   }
@@ -524,14 +550,8 @@
   
     @media (max-width: 768px) {
     .message-row {
-      padding: 6px 10px;
-      height: 76px;
+      padding: 6px 10px 6px 4px;
     }
-    .message-star {
-      width: 44px;
-      padding: 8px 0;
-    }
-    .star-btn { width: 22px; height: 22px; font-size: 15px; }
     .search-box {
       max-width: 120px;
     }

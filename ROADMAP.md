@@ -38,6 +38,14 @@ update it as each item lands.
 
 ## Next (P1 — in-flight or near-term)
 
+- [ ] **Native look (GNOME, then macOS)** — spec `docs/design/native-ui.md`,
+  plan `docs/plans/native-ui-phase2.md`.
+  - [x] Phase 1: platform detection, GNOME tokens, header bars, window
+    chrome (#27).
+  - [x] Phase 2, package 1: sidebar and list rows in the libadwaita style,
+    symbolic icons instead of emoji (Adwaita + GNOME Icon Development Kit).
+  - [ ] Packages 2–6: preferences dialog + primary menu; toasts, banners,
+    status pages; popovers; per-pane header bars and adaptive layout; macOS.
 - [x] **Attachments on compose** — done 2026-11-07.
   - `src/lib/attachments.ts`: `encodeBase64` (chunked, browser + Node ≥ 18),
     `fileToAttachment`, `AttachmentTooLargeError` with `MAX_ATTACHMENT_BYTES`
