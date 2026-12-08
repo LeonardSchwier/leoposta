@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { findProblems, isFictionalEmail, parseDenylist } from './check-pii.mjs'
+import { armorLine, PRIVATE_KEY_BLOCK } from '../server/lib/armor.js'
 
 const kinds = (text, opts) => findProblems('f.txt', text, opts).map((p) => p.kind)
 
@@ -24,10 +25,10 @@ test('mail and DAV hosts must be fictional', () => {
 })
 
 test('a private key with content is found; a bare header (a test string) is not', () => {
-  const key = '-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nxVgEZ' + 'A'.repeat(120) + '\n=abcd\n-----END PGP PRIVATE KEY BLOCK-----'
+  const key = armorLine('BEGIN', PRIVATE_KEY_BLOCK) + '\n\nxVgEZ' + 'A'.repeat(120) + '\n=abcd\n' + armorLine('END', PRIVATE_KEY_BLOCK)
   assert.deepEqual(kinds(key), ['private-key'])
   assert.deepEqual(kinds('-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA' + 'B'.repeat(80) + '\n-----END OPENSSH PRIVATE KEY-----'), ['private-key'])
-  assert.deepEqual(kinds("fs.writeFileSync(f, '-----BEGIN PGP PRIVATE KEY BLOCK-----')"), [])
+  assert.deepEqual(kinds(`fs.writeFileSync(f, '${armorLine('BEGIN', PRIVATE_KEY_BLOCK)}')`), [])
 })
 
 test('the denylist (owner identifiers from a CI secret) matches case-insensitively, and the report does not repeat the value', () => {

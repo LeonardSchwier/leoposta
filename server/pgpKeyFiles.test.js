@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { armorLine, PRIVATE_KEY_BLOCK } from './lib/armor.js'
 
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-pgpkeyfiles-'))
 process.env.LEOPOSTA_TOKEN = 'pgp-keyfiles-token-0123456789abcdef'
@@ -13,7 +14,7 @@ fs.mkdirSync(path.join(DATA_DIR, 'pgp-keys'), { mode: 0o700 })
 const staleKeyring = path.join(DATA_DIR, `pgp_publics.asc.${DEAD}.tmp`)
 const stalePrivate = path.join(DATA_DIR, 'pgp-keys', `acct-a.asc.${DEAD}.tmp`)
 const otherFile = path.join(DATA_DIR, 'pgp-keys', 'notes.txt.1.tmp')
-for (const f of [staleKeyring, stalePrivate, otherFile]) fs.writeFileSync(f, '-----BEGIN PGP PRIVATE KEY BLOCK-----', { mode: 0o600 })
+for (const f of [staleKeyring, stalePrivate, otherFile]) fs.writeFileSync(f, armorLine('BEGIN', PRIVATE_KEY_BLOCK), { mode: 0o600 })
 
 const pgp = await import('./lib/pgp.js')
 const { makeKey } = await import('./fixtures/pgpMail.js')

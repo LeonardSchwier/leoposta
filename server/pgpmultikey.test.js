@@ -11,6 +11,7 @@ process.env.LEOPOSTA_TOKEN = TOKEN
 process.env.LEOPOSTA_DATA_DIR = DATA_DIR
 
 const { createApp } = await import('./index.js')
+const { armorLine, PRIVATE_KEY_BLOCK } = await import('./lib/armor.js')
 const pgp = await import('./lib/pgp.js')
 const { getAccount } = await import('./lib/state.js')
 const { parseMessageSource } = await import('./lib/attachments.js')
@@ -148,7 +149,8 @@ test('the key file holds only the keys as they were given: protected keys stay p
   await put({ privateAsc: await bothInOneBlock(oldKey.privateKey, newKey.privateKey), passphrase: NEW_PASS })
   const text = fs.readFileSync(pgp.keyFileFor(acct), 'utf-8')
   const stored = []
-  for (const block of text.match(/-----BEGIN PGP PRIVATE KEY BLOCK-----[\s\S]*?-----END PGP PRIVATE KEY BLOCK-----/g)) {
+  const blockRe = new RegExp(`${armorLine('BEGIN', PRIVATE_KEY_BLOCK)}[\\s\\S]*?${armorLine('END', PRIVATE_KEY_BLOCK)}`, 'g')
+  for (const block of text.match(blockRe)) {
     stored.push(...await openpgp.readPrivateKeys({ armoredKeys: block }))
   }
   assert.equal(stored.length, 2)
