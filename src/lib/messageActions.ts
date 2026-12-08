@@ -8,8 +8,14 @@ export type MessageAction =
   | 'delete' | 'archive' | 'junk' | 'notJunk'
   | { moveTo: string }
 
+export interface UndoMove {
+  uid: string
+  from: string
+  to: string
+}
+
 export interface ActionHooks {
-  notify: (text: string) => void
+  notify: (text: string, undo?: UndoMove) => void
   changed: () => void
 }
 
@@ -85,25 +91,27 @@ export async function runMessageAction(id: string, action: MessageAction, hooks:
     const folders = s.folders
     deleteMessage(id)
     let note: string
+    let moved: { folder?: string, uid?: number, trashed?: boolean }
     if (action === 'delete') {
-      const r = await MailAPI.delete(id, folder)
-      note = r.trashed ? 'Moved to Trash' : 'Deleted permanently'
+      moved = await MailAPI.delete(id, folder)
+      note = moved.trashed ? 'Moved to Trash' : 'Deleted permanently'
     } else if (action === 'archive') {
-      const r = await MailAPI.moveToSpecial(id, folder, '\\Archive')
-      note = `Archived to ${folderLabel(folders, r.folder)}`
+      moved = await MailAPI.moveToSpecial(id, folder, '\\Archive')
+      note = `Archived to ${folderLabel(folders, moved.folder || '')}`
     } else if (action === 'junk') {
-      await MailAPI.moveToSpecial(id, folder, '\\Junk')
+      moved = await MailAPI.moveToSpecial(id, folder, '\\Junk')
       note = 'Marked as junk'
     } else if (action === 'notJunk') {
-      await MailAPI.moveToSpecial(id, folder, '\\Inbox')
+      moved = await MailAPI.moveToSpecial(id, folder, '\\Inbox')
       note = 'Moved to Inbox'
     } else if (typeof action === 'object' && action.moveTo) {
-      const r = await MailAPI.move(id, folder, action.moveTo)
-      note = `Moved to ${folderLabel(folders, r.folder || action.moveTo)}`
+      moved = await MailAPI.move(id, folder, action.moveTo)
+      note = `Moved to ${folderLabel(folders, moved.folder || action.moveTo)}`
     } else {
       throw new Error(`Unknown action ${JSON.stringify(action)}`)
     }
-    hooks.notify(note)
+    if (moved.uid && moved.folder && moved.trashed !== false) hooks.notify(note, { uid: String(moved.uid), from: moved.folder, to: folder })
+    else hooks.notify(note)
     hooks.changed()
     return true
   } catch (err) {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { store, getState, selectMessage } from '../store'
+  import StatusPage from './StatusPage.svelte'
   import { startReply } from '../lib/reply'
   import { sanitizeHtml, hasRemoteImages } from '../lib/sanitizeHtml'
   import { MailAPI } from '../api'
@@ -458,16 +459,10 @@
       {/if}
     </div>
   {:else}
-    <div class="no-message">
-      <div class="empty-icon">📭</div>
-      <p>This message is no longer in this folder.</p>
-    </div>
+    <StatusPage class="no-message" compact icon="warning" title="Message Not Found" description="This message is no longer in this folder." />
   {/if}
 {:else}
-  <div class="no-message">
-    <div class="empty-icon">📧</div>
-    <p>Select a message to view</p>
-  </div>
+  <StatusPage class="no-message" compact icon="unread" title="No Message Selected" />
 {/if}
 
 {#if preview}
@@ -617,8 +612,6 @@
   .preview-image { margin: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
   .preview-text { margin: 0; padding: 16px; font-family: ui-monospace, monospace; font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; flex: 1; color: var(--color-text); }
   .preview-note { margin: auto; padding: 16px; color: var(--color-text-secondary); font-size: 13px; }
-  .no-message { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--color-text-secondary); }
-  .empty-icon { font-size: 48px; }
   @media (max-width: 768px) {
     .view-header { flex-wrap: wrap; padding: 12px; }
     .header-actions { width: 100%; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }

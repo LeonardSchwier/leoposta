@@ -1,9 +1,15 @@
 <script lang="ts">
-  import Toast from '../components/Toast.svelte'
+  import Toast, { type ToastAction } from '../components/Toast.svelte'
   let message = $state('')
-  export function setMessage(m: string) {
+  let action = $state<ToastAction | null>(null)
+  let dismissed = $state(0)
+  export function setMessage(m: string, a: ToastAction | null = null) {
     message = m
+    action = a
+  }
+  export function dismissals() {
+    return dismissed
   }
 </script>
 
-<Toast {message} />
+<Toast {message} {action} onDismiss={() => { dismissed++; message = ''; action = null }} />

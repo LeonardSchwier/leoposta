@@ -359,3 +359,29 @@ test('moving, deleting or flagging a message another client already deleted is a
     assert.ok(names(c).includes('release'), `${label}: the mailbox lock is released`)
   }
 })
+
+test('Delete reports the message\'s UID in Trash when the server tells it (UIDPLUS COPYUID), so it can be undone', async () => {
+  useClient({ moveResult: { path: 'INBOX', destination: 'Deleted Items', uidMap: new Map([[7, 42]]) } })
+  const res = await del(7)
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body, { success: true, trashed: true, folder: 'Deleted Items', uid: 42 })
+})
+
+test('POST /message/:id/move reports the UID in the target folder, also on the COPY + delete path', async () => {
+  useClient({ moveResult: { uidMap: new Map([[5, 9]]) } })
+  let res = await move(5, { from: 'INBOX', to: 'Projects' })
+  assert.deepEqual(res.body, { success: true, folder: 'Projects', uid: 9 })
+  useClient({ move: false, copyResult: { uidMap: new Map([[5, 11]]) } })
+  res = await move(5, { from: 'INBOX', toSpecialUse: '\\Trash' })
+  assert.equal(res.status, 200)
+  assert.equal(res.body.uid, 11)
+})
+
+test('without a UID from the server the answer has no uid (nothing to undo with), and a permanent delete never has one', async () => {
+  useClient({ moveResult: { uidMap: new Map([[6, 1]]) } })
+  let res = await move(5, { from: 'INBOX', to: 'Projects' })
+  assert.deepEqual(res.body, { success: true, folder: 'Projects' })
+  useClient()
+  res = await del(3, 'folder=Deleted%20Items')
+  assert.deepEqual(res.body, { success: true, trashed: false, folder: 'Deleted Items' })
+})

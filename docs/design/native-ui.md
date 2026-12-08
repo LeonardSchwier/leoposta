@@ -1316,3 +1316,39 @@ lives here and in §14.1.
   message on the IMAP server). Older journeys open the preferences through
   `openPreferences()` in `tests/e2e-real/helpers-actions.ts`.
 
+## 18. Implementation notes (phase 2, package 3: toasts with Undo, banner, status pages)
+
+- Undo needs the message's new UID. `moveChecked` returns ImapFlow's
+  answer; `withUid` (`server/lib/removal.js`) adds `uid` from its `uidMap`
+  (UIDPLUS `COPYUID`, also on the COPY + delete path). `DELETE
+  /message/:id` (move to Trash) and `POST /message/:id/move` answer with
+  `uid` only when the server reported it; a permanent delete never has
+  one. Without it the toast has no Undo button.
+- `runMessageAction` calls `notify(note, { uid, from, to })` when the move
+  can be undone. `App.svelte` runs a selection as one batch (`actMany`):
+  one toast for all of it (`batchNote`: "Moved to Trash (2 messages)",
+  different results joined with " · ") and one Undo that moves every
+  message back (`undoMoves`, `undoNote`: "Restored", "2 messages
+  restored", "Could not undo 1 of 3: …"), then reloads the open list.
+- Toast (§3.5): pill at the bottom centre, 24 px up, `#505053` with white
+  text, 46 px high; an optional flat action button and a circular Close
+  button ("Close notification"). The toast itself still lets clicks
+  through (`pointer-events: none`); only its buttons take them. An action
+  runs once and dismisses the toast. Toasts with Undo stay 5 s, others 3 s.
+  A newer toast replaces the current one instead of queueing behind it
+  (deliberate: a queue would show stale news late).
+- `Banner.svelte` (§3.5): the offline notice of the message list
+  ("Offline — showing N cached messages") is a banner above the list,
+  not an error line.
+- `StatusPage.svelte` (§3.7): empty list ("No Messages" / "No Results",
+  compact), empty reading pane ("No Message Selected", compact, also
+  shown by `App.svelte` when nothing is selected), a message that is gone
+  ("Message Not Found"), and the first-run "Welcome to Leoposta" with a
+  pill "Set up an account" button.
+- Tests: `server/removal.test.js` (uid in the answers),
+  `messageActions.test.ts` (undo info), `undo.test.ts`, `toast.test.ts`
+  (Close, action once), `feedbackWidgets.test.ts`, and the real-stack
+  journey "toasts: Delete and a two-message Archive can be undone …" in
+  `tests/e2e-real/native-ui.spec.ts` (Trash and INBOX checked on the IMAP
+  server after Delete, Undo, bulk Archive, Undo and Close).
+

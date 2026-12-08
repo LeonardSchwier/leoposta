@@ -48,6 +48,16 @@ export async function requireMessage(client, uid) {
   if (!found) throw new MessageNotFoundError('message_not_found')
 }
 
+export function destinationUid(result, uid) {
+  const to = result && result.uidMap instanceof Map ? result.uidMap.get(uid) : undefined
+  return Number.isInteger(to) && to > 0 ? to : null
+}
+
+export function withUid(outcome, result, uid) {
+  const to = destinationUid(result, uid)
+  return to === null ? outcome : { ...outcome, uid: to }
+}
+
 export async function moveChecked(client, uid, destination) {
   const options = { uid: true }
   if (client.capabilities && client.capabilities.has('MOVE')) {
@@ -73,8 +83,8 @@ export async function removeMessage(client, mailbox, uid) {
   }
 
   const target = trash !== null ? trash : await createMailbox(client, DEFAULT_TRASH_NAME)
-  await moveChecked(client, uid, target)
-  return { trashed: true, folder: target }
+  const moved = await moveChecked(client, uid, target)
+  return withUid({ trashed: true, folder: target }, moved, uid)
 }
 
 export function parseUid(raw) {

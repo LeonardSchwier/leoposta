@@ -18,6 +18,7 @@ const domTests = [
   'src/__tests__/destructiveRepeat.test.ts',
   'src/__tests__/dragImage.test.ts',
   'src/__tests__/editUnsent.test.ts',
+  'src/__tests__/feedbackWidgets.test.ts',
   'src/__tests__/encryptedAttachmentView.test.ts',
   'src/__tests__/messageListRow.test.ts',
   'src/__tests__/focusGuard.test.ts',

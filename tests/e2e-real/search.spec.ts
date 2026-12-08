@@ -45,7 +45,7 @@ test.describe('search box', () => {
     await mailbox.waitFor('INBOX', (m) => m.find((x) => x.subject === 'Lunch?')?.flags.includes('\\Seen'))
 
     await searchBox(app).fill('nothing-matches-this-xyz')
-    await expect(app.locator('.empty-state')).toContainText('No results')
+    await expect(app.locator('.empty-state')).toContainText('No Results')
     await expect(app.locator('.message-row')).toHaveCount(0)
 
     await searchBox(app).fill('')

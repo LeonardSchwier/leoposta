@@ -75,3 +75,33 @@ describe('Toast', () => {
     expect(any()).toBeNull()
   })
 })
+
+describe('Toast buttons (libadwaita toast)', () => {
+  type Harness = typeof app & { setMessage: (m: string, a?: { label: string, run: () => void } | null) => void, dismissals: () => number }
+  const h = () => app as Harness
+
+  it('every toast has a Close button that dismisses it', () => {
+    h().setMessage('Draft saved')
+    flushSync()
+    const close = live()!.querySelector('button[aria-label="Close notification"]') as HTMLButtonElement
+    expect(close.querySelector('[data-icon="close"]')).not.toBeNull()
+    expect(live()!.textContent).toBe('Draft saved')
+    close.click()
+    flushSync()
+    expect(h().dismissals()).toBe(1)
+    expect(live()).toBeNull()
+  })
+
+  it('an action button runs once and dismisses the toast; a second click does nothing', () => {
+    const run = vi.fn()
+    h().setMessage('Moved to Trash', { label: 'Undo', run })
+    flushSync()
+    const undo = [...live()!.querySelectorAll('button')].find((b) => b.textContent === 'Undo') as HTMLButtonElement
+    undo.click()
+    undo.click()
+    flushSync()
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(h().dismissals()).toBe(1)
+    expect(any()?.querySelector('button')).toBeFalsy()
+  })
+})

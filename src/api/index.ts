@@ -72,12 +72,12 @@ export const MailAPI = {
     api('/drafts', { method: 'POST', body: JSON.stringify(data) }),
   discardDraft: (uid: string): Promise<{ success: boolean, discarded: boolean }> =>
     api(`/drafts/${enc(uid)}`, { method: 'DELETE' }),
-  delete: (id: string, folder: string): Promise<{ success: boolean, trashed: boolean, folder: string }> =>
+  delete: (id: string, folder: string): Promise<{ success: boolean, trashed: boolean, folder: string, uid?: number }> =>
     api(`/message/${enc(id)}?folder=${enc(folder)}`, { method: 'DELETE' }),
-  move: (id: string, from: string, to: string): Promise<{ success: boolean, folder: string }> => api(`/message/${enc(id)}/move`, {
+  move: (id: string, from: string, to: string): Promise<{ success: boolean, folder: string, uid?: number }> => api(`/message/${enc(id)}/move`, {
     method: 'POST', body: JSON.stringify({ from, to })
   }),
-  moveToSpecial: (id: string, from: string, specialUse: '\\Archive' | '\\Junk' | '\\Trash' | '\\Inbox'): Promise<{ success: boolean, folder: string }> =>
+  moveToSpecial: (id: string, from: string, specialUse: '\\Archive' | '\\Junk' | '\\Trash' | '\\Inbox'): Promise<{ success: boolean, folder: string, uid?: number }> =>
     api(`/message/${enc(id)}/move`, { method: 'POST', body: JSON.stringify({ from, toSpecialUse: specialUse }) }),
   setFlags: (id: string, folder: string, add: string[], remove: string[]) =>
     api(`/message/${enc(id)}/flags`, {

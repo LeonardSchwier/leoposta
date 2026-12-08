@@ -124,7 +124,7 @@ test.describe('moves', () => {
     await app.locator('.message-view').getByRole('button', { name: 'Delete' }).click()
     await expect(toast(app)).toContainText('Moved to Trash')
     await mailbox.waitFor('Trash', (m) => m.some((x) => x.subject === 'Doomed'))
-    await expect(app.locator('.empty-state')).toContainText('No messages')
+    await expect(app.locator('.empty-state')).toContainText('No Messages')
 
     await openMailbox(app, 'Trash')
     await contextAction(app, 'Doomed', 'Delete Permanently')
