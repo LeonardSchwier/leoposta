@@ -54,10 +54,12 @@ function fast(fn: () => unknown, label: string) {
 describe('linkify', () => {
   it('gives the old results on 20 000 random texts', () => {
     const next = rng(42)
+    const differ: string[] = []
     for (let i = 0; i < 20_000; i++) {
       const text = randomText(next, 1 + Math.floor(next() * 30))
-      expect(linkify(text), JSON.stringify(text)).toEqual(oldLinkify(text))
+      if (JSON.stringify(linkify(text)) !== JSON.stringify(oldLinkify(text))) differ.push(text)
     }
+    expect(differ).toEqual([])
   })
   it('is linear on worst-case text', () => {
     const N = 200_000
@@ -71,10 +73,12 @@ describe('linkify', () => {
 describe('recipientAddress', () => {
   it('gives the old results on 20 000 random strings', () => {
     const next = rng(7)
+    const differ: string[] = []
     for (let i = 0; i < 20_000; i++) {
       const s = randomText(next, 1 + Math.floor(next() * 12))
-      expect(recipientAddress(s), JSON.stringify(s)).toBe(oldRecipientAddress(s))
+      if (recipientAddress(s) !== oldRecipientAddress(s)) differ.push(s)
     }
+    expect(differ).toEqual([])
   })
   it('is linear on a long run of "<"', () => {
     fast(() => recipientAddress('<'.repeat(200_000)), '<<<<')
@@ -94,10 +98,12 @@ function oldStripTags(html: string): string {
 describe('stripTags (list preview of HTML mail)', () => {
   it('gives the old results on 20 000 random strings', () => {
     const next = rng(99)
+    const differ: string[] = []
     for (let i = 0; i < 20_000; i++) {
       const s = randomText(next, 1 + Math.floor(next() * 20))
-      expect(stripTags(s), JSON.stringify(s)).toBe(oldStripTags(s))
+      if (stripTags(s) !== oldStripTags(s)) differ.push(s)
     }
+    expect(differ).toEqual([])
   })
   it('is linear on a mail full of "<"', () => {
     fast(() => stripTags('<'.repeat(200_000) + '!'), '<<<<')

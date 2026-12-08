@@ -1,5 +1,7 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
+
+beforeAll(async () => { await import('../App.svelte') }, 60_000)
 
 const opened: string[] = []
 class FakeEventSource {
