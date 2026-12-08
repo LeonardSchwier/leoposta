@@ -10,7 +10,7 @@
   import { hasFlag, isSpecialFolder, type MessageAction } from '../lib/messageActions'
   import { formatListDate } from '../lib/listDate'
   import { MESSAGE_DND_MIME, messageDragIds, encodeDragIds } from '../lib/dragDrop'
-  import { attachMessageDragImage, dragImageScale } from '../lib/dragImage'
+  import { attachMessageDragImage, dragImageMode } from '../lib/dragImage'
 
   let { onCompose, onSelectMessage, onAction, onBulkAction, onMoveRequest, onMoveSelectedTo, onSearch, onLoadMore, hasMore = false, loadingMore = false, searchQuery = '', isLoading = false, error = null, notice = null }: {
     onCompose?: () => void
@@ -118,7 +118,8 @@
       endDragImage = attachMessageDragImage(e.dataTransfer, document, {
         subject: message.subject,
         count: ids.length,
-        scale: dragImageScale(navigator.userAgent, window.devicePixelRatio),
+        mode: dragImageMode(navigator.userAgent, window.devicePixelRatio),
+        at: { x: e.clientX, y: e.clientY },
       })
     }
     draggingIds = ids

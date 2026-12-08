@@ -4,17 +4,20 @@ const OFFSET_X = 10
 const OFFSET_Y = 10
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
+export type DragImageMode = 'native' | 'ghost'
+
 export interface DragImageInput {
   subject?: string | null
   count: number
-  scale?: number
+  mode?: DragImageMode
+  at?: { x: number, y: number }
 }
 
-export function dragImageScale(userAgent: string, devicePixelRatio: number): number {
-  if (!Number.isFinite(devicePixelRatio) || devicePixelRatio <= 1) return 1
+export function dragImageMode(userAgent: string, devicePixelRatio: number): DragImageMode {
+  if (!Number.isFinite(devicePixelRatio) || devicePixelRatio <= 1) return 'native'
   const webkitGtk = /AppleWebKit/.test(userAgent) && /(Linux|X11)/.test(userAgent) &&
     !/(Chrome|Chromium|Edg|Android)/.test(userAgent)
-  return webkitGtk ? 1 / devicePixelRatio : 1
+  return webkitGtk ? 'ghost' : 'native'
 }
 
 export function dragImageLabel(subject: string | null | undefined, count: number): { title: string; badge: string | null } {
@@ -74,15 +77,52 @@ type DragImageTarget = Pick<DataTransfer, 'setDragImage'>
 export function attachMessageDragImage(dt: DragImageTarget | null | undefined, doc: Document, input: DragImageInput): () => void {
   for (const stale of doc.querySelectorAll('.' + DRAG_IMAGE_CLASS)) stale.remove()
   if (!dt || typeof dt.setDragImage !== 'function') return () => {}
+  return input.mode === 'ghost' ? attachGhost(dt, doc, input) : attachNative(dt, doc, input)
+}
+
+const PLACEHOLDER_CLASS = 'lp-drag-placeholder'
+const TRANSPARENT_GIF = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+const placeholderImage = typeof Image === 'undefined' ? null : Object.assign(new Image(1, 1), { src: TRANSPARENT_GIF, className: PLACEHOLDER_CLASS, alt: '' })
+
+function attachNative(dt: DragImageTarget, doc: Document, input: DragImageInput): () => void {
   const el = buildDragImage(doc, input)
-  const scale = input.scale && Number.isFinite(input.scale) && input.scale > 0 ? input.scale : 1
-  if (scale !== 1) el.style.zoom = String(scale)
   doc.body.appendChild(el)
   try {
-    dt.setDragImage(el, OFFSET_X * scale, OFFSET_Y * scale)
+    dt.setDragImage(el, OFFSET_X, OFFSET_Y)
   } catch {
     el.remove()
     return () => {}
   }
   return () => el.remove()
+}
+
+function attachGhost(dt: DragImageTarget, doc: Document, input: DragImageInput): () => void {
+  if (!placeholderImage) return attachNative(dt, doc, input)
+  try {
+    dt.setDragImage(placeholderImage, 0, 0)
+  } catch {
+    return () => {}
+  }
+  const ghost = buildDragImage(doc, input)
+  ghost.classList.add(DRAG_IMAGE_CLASS + '--ghost')
+  const place = (x: number, y: number) => { ghost.style.transform = `translate3d(${x + OFFSET_X}px, ${y + OFFSET_Y}px, 0px)` }
+  place(input.at?.x ?? 0, input.at?.y ?? 0)
+  doc.body.appendChild(ghost)
+  const onOver = (e: DragEvent | MouseEvent) => {
+    if (e.clientX === 0 && e.clientY === 0) return
+    ghost.hidden = false
+    place(e.clientX, e.clientY)
+  }
+  const onLeave = (e: DragEvent | MouseEvent) => {
+    if (e.relatedTarget === null) ghost.hidden = true
+  }
+  doc.addEventListener('dragover', onOver, true)
+  doc.addEventListener('dragenter', onOver, true)
+  doc.addEventListener('dragleave', onLeave, true)
+  return () => {
+    doc.removeEventListener('dragover', onOver, true)
+    doc.removeEventListener('dragenter', onOver, true)
+    doc.removeEventListener('dragleave', onLeave, true)
+    ghost.remove()
+  }
 }
