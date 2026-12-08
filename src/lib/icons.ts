@@ -23,6 +23,7 @@ export const ICONS = {
   more: 'adwaita/view-more-symbolic',
   sidebar: 'adwaita/sidebar-show-symbolic',
   back: 'adwaita/go-previous-symbolic',
+  next: 'adwaita/go-next-symbolic',
   dropdown: 'adwaita/pan-down-symbolic',
   add: 'adwaita/list-add-symbolic',
   expander: 'adwaita/pan-end-symbolic',
