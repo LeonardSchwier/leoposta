@@ -78,10 +78,8 @@
   }
 
   onMount(() => {
-    requestAnimationFrame(() => {
-      inputEl?.focus()
-      inputEl?.select()
-    })
+    inputEl?.focus()
+    inputEl?.select()
   })
 </script>
 
