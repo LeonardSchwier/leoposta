@@ -4,13 +4,15 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import GLib, Gtk, WebKit2
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf, GLib, Gtk, WebKit2
 
 CAPTURE_JS = r"""
 (() => {
@@ -156,6 +158,21 @@ DRAG_PREP_JS = r"""
 })()
 """
 
+DRAG_MEASURE_JS = r"""
+(() => {
+  const textRect = (el) => {
+    if (!el || !el.firstChild) return null;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const r = range.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  };
+  const ghost = document.querySelector('.lp-drag-image--ghost');
+  const inbox = [...document.querySelectorAll('.sidebar .folder-item .folder-name')].find((e) => e.textContent === 'Inbox');
+  return JSON.stringify({ ghost: !!ghost && !ghost.hidden, title: textRect(ghost && ghost.querySelector('.lp-drag-image__title')), reference: textRect(inbox) });
+})()
+"""
+
 DRAG_CHECK_JS = r"""
 (() => {
   const subject = %(subject)s;
@@ -220,6 +237,28 @@ def token_script(origin, token):
         json.dumps(origin), json.dumps(token))
 
 
+def capture_root(ox, oy, rect, scale):
+    x, y = int(round((ox + rect["x"]) * scale)), int(round((oy + rect["y"]) * scale))
+    w, h = max(2, int(round(rect["w"] * scale))), max(2, int(round(rect["h"] * scale)))
+    with tempfile.NamedTemporaryFile(suffix=".png") as f:
+        subprocess.run(["import", "-window", "root", "-crop", "%dx%d+%d+%d" % (w, h, x, y), "+repage", f.name], check=True)
+        return GdkPixbuf.Pixbuf.new_from_file(f.name)
+
+
+def text_detail(pixbuf):
+    w, h, n, stride = pixbuf.get_width(), pixbuf.get_height(), pixbuf.get_n_channels(), pixbuf.get_rowstride()
+    px = pixbuf.get_pixels()
+    gray = lambda x, y: sum(px[y * stride + x * n + c] for c in range(3)) / 3
+    total, count = 0.0, 0
+    for by in range(0, h - 1, 2):
+        for bx in range(0, w - 1, 2):
+            block = [gray(bx, by), gray(bx + 1, by), gray(bx, by + 1), gray(bx + 1, by + 1)]
+            mean = sum(block) / 4
+            total += sum(abs(v - mean) for v in block) / 4
+            count += 1
+    return total / count if count else 0.0
+
+
 class Smoke:
     def __init__(self, args):
         self.args = args
@@ -249,6 +288,7 @@ class Smoke:
         self.drag_stage = None
         self.drag_deadline = None
         self.drag_nudges = 0
+        self.drag_sharpness = None
 
         ctx = WebKit2.WebContext.new_ephemeral()
         ctx.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
@@ -444,6 +484,10 @@ class Smoke:
                 self.drag_nudges += 1
                 self.xdotool("xdotool mousemove %d %d" % (fx + wiggle, fy))
                 return
+            if (r.get("dpr") or 1) > 1 and self.drag_sharpness is None:
+                self.drag_stage = "measure"
+                self.eval(DRAG_MEASURE_JS, self.on_drag_measure)
+                return
             self.drag_stage = "drop"
             shot = ["import -window root %s || true" % json.dumps(self.args.drag_screenshot)] if self.args.drag_screenshot else []
             self.xdotool(*shot, "xdotool mousemove %d %d" % (fx + 2, fy), "xdotool mouseup 1")
@@ -452,6 +496,25 @@ class Smoke:
             self.drag_stage = "done"
             self.next_step()
 
+    def on_drag_measure(self, m):
+        if self.phase != "drag" or self.drag_stage != "measure":
+            return
+        if not m.get("ghost") or not m.get("title") or not m.get("reference"):
+            self.failures.append("no drag chip drawn in the page during the drag on a HiDPI screen: %s" % m)
+            self.finish(1, "drag")
+            return
+        scale = self.win.get_scale_factor()
+        _, ox, oy = self.win.get_window().get_origin()
+        title = text_detail(capture_root(ox, oy, m["title"], scale))
+        reference = text_detail(capture_root(ox, oy, m["reference"], scale))
+        self.drag_sharpness = {"title": round(title, 2), "reference": round(reference, 2)}
+        print("[smoke] drag chip detail %.2f vs sidebar text %.2f (device px, scale %d)" % (title, reference, scale), flush=True)
+        if reference <= 0 or title < 0.5 * reference:
+            self.failures.append("the dragged chip is blurred: detail %.2f vs %.2f for sidebar text (a 1x bitmap blown up)" % (title, reference))
+            self.finish(1, "drag")
+            return
+        self.drag_stage = "travel"
+
     def on_drag_check(self, r):
         if self.phase != "expect-drag" or not r.get("done"):
             self.last_view = r
@@ -459,12 +522,14 @@ class Smoke:
         if self.drag_proc is not None and self.drag_proc.poll() is None:
             return
         imgs, dpr = r.get("images") or [], r.get("dpr") or 1
-        want_zoom = "" if dpr <= 1 else repr(1 / dpr)
         problems = []
-        if len(imgs) != 1 or "lp-drag-image" not in imgs[0].get("cls", "") or not imgs[0].get("connected"):
-            problems.append("drag image was not the app's chip: %s" % imgs)
-        elif dpr > 1 and abs(float(imgs[0].get("zoom") or 1) - 1 / dpr) > 1e-6:
-            problems.append("drag image zoom %r on dpr %s; want %s (else GTK shows it %sx too large)" % (imgs[0].get("zoom"), dpr, want_zoom, dpr))
+        if dpr > 1:
+            if len(imgs) != 1 or imgs[0].get("cls") != "lp-drag-placeholder" or imgs[0].get("text"):
+                problems.append("on HiDPI GTK must get the empty placeholder, not a bitmap of the chip: %s" % imgs)
+            if self.drag_sharpness is None:
+                problems.append("the in-page drag chip was never measured")
+        elif len(imgs) != 1 or "lp-drag-image" not in imgs[0].get("cls", "") or not imgs[0].get("connected") or imgs[0].get("zoom"):
+            problems.append("drag image was not the app's unzoomed chip: %s" % imgs)
         if not r.get("highlighted"):
             problems.append("the target mailbox never showed the drop highlight during dragover")
         if r.get("leftovers"):
@@ -473,7 +538,7 @@ class Smoke:
             self.failures.extend(problems)
             self.finish(1, "drag")
             return
-        print("[smoke] drag: message left the list; drop target highlighted: %s; drag image %s" % (r.get("highlighted"), imgs[0]), flush=True)
+        print("[smoke] drag: message left the list; drop target highlighted: %s; drag image %s; chip sharpness %s" % (r.get("highlighted"), imgs[0], self.drag_sharpness), flush=True)
         self.next_step()
 
     def snapshot_then_finish(self):

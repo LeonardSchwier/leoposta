@@ -226,3 +226,12 @@ body {
 :where(button, a, [role="menuitem"], [role="option"]):focus:not(:focus-visible) {
   outline: none;
 }
+.lp-drag-image.lp-drag-image--ghost {
+  top: 0;
+  left: 0;
+  z-index: 10000;
+  will-change: transform;
+}
+.lp-drag-image--ghost[hidden] {
+  display: none;
+}
