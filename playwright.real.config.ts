@@ -37,7 +37,7 @@ export default defineConfig({
   outputDir: '.e2e-real/results',
   use: { trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   projects: [
-    { name: 'pwa', use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${PWA_PORT}`, desktop: false } },
+    { name: 'pwa', testIgnore: '**/desktop-shell.spec.ts', use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${PWA_PORT}`, desktop: false } },
     { name: 'desktop', grepInvert: /@service-worker/, use: { ...devices['Desktop Chrome'], viewport: { width: 1180, height: 780 }, baseURL: `http://127.0.0.1:${DESKTOP_PORT}`, desktop: true } }
   ],
   webServer: [

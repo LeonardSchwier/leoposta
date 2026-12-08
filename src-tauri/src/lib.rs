@@ -8,6 +8,12 @@ use std::time::{Duration, Instant};
 use tauri::webview::NewWindowResponse;
 use tauri::{Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+pub mod appearance;
+#[cfg(target_os = "linux")]
+mod appearance_linux;
+#[cfg(target_os = "linux")]
+mod chrome_linux;
+
 pub struct Backend {
     pub child: Option<Child>,
     pub port: Option<u16>,
@@ -197,6 +203,7 @@ fn build_main_window(
     url: WebviewUrl,
     init_script: Option<String>,
     app_origin: Option<String>,
+    own_chrome: bool,
 ) -> tauri::Result<WebviewWindow> {
     let mut b = WebviewWindowBuilder::new(app, "main", url)
         .title("Leoposta")
@@ -204,6 +211,9 @@ fn build_main_window(
         .min_inner_size(760.0, 480.0)
         .center()
         .resizable(true);
+    if own_chrome {
+        b = b.visible(false).decorations(true);
+    }
     if let Some(js) = init_script {
         b = b.initialization_script(&js);
     }
@@ -259,6 +269,71 @@ fn install_panic_log(path: PathBuf) {
     }));
 }
 
+fn window_capability(origin: &str) -> tauri::ipc::CapabilityBuilder {
+    tauri::ipc::CapabilityBuilder::new("shell-window")
+        .remote(format!("{origin}/*"))
+        .local(false)
+        .window("main")
+        .permission("allow-window-action")
+}
+
+#[cfg(target_os = "linux")]
+struct LinuxShell {
+    appearance: appearance::Appearance,
+    portal: Option<gtk::gio::DBusProxy>,
+    composited: bool,
+}
+
+#[cfg(target_os = "linux")]
+fn linux_shell(app: &tauri::App, origin: &str) -> LinuxShell {
+    let desktop = appearance::desktop_from_env(std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref());
+    let mut a = appearance::Appearance::gnome_defaults(desktop);
+    let portal = appearance_linux::read_portal(&mut a);
+    if portal.is_none() {
+        appearance_linux::apply_gtk_settings(&mut a);
+    }
+    let composited = chrome_linux::composited();
+    a.window_state = appearance::window_state(false, false, false, composited);
+    a.window_controls = match app.add_capability(window_capability(origin)) {
+        Ok(()) => true,
+        Err(e) => {
+            eprintln!("[leoposta] window controls unavailable: {e}");
+            false
+        }
+    };
+    eprintln!(
+        "[leoposta] appearance: portal={} scheme={} accent={} composited={composited}",
+        portal.is_some(),
+        a.color_scheme,
+        a.accent_name
+    );
+    LinuxShell { appearance: a, portal, composited }
+}
+
+#[tauri::command]
+async fn window_action(window: WebviewWindow, action: String) -> Result<bool, String> {
+    if window.label() != "main" {
+        return Err("not allowed".into());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let action = chrome_linux::Action::parse(&action).ok_or("unknown action")?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let w = window.clone();
+        window
+            .run_on_main_thread(move || {
+                let _ = tx.send(chrome_linux::run(&w, action));
+            })
+            .map_err(|e| e.to_string())?;
+        rx.recv_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = action;
+        Ok(false)
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if let Some(path) = crash_log_path(
@@ -269,12 +344,13 @@ pub fn run() {
     }
     let app = tauri::Builder::default()
         .manage(Mutex::new(Option::<Backend>::None))
+        .invoke_handler(tauri::generate_handler![window_action])
         .setup(move |app| {
             let handle = app.handle().clone();
 
             if cfg!(dev) {
                 eprintln!("[leoposta] dev mode: using devUrl, not spawning bundled backend");
-                build_main_window(app, WebviewUrl::default(), None, None)?;
+                build_main_window(app, WebviewUrl::default(), None, None, false)?;
                 return Ok(());
             }
 
@@ -310,11 +386,35 @@ pub fn run() {
             }
 
             let origin = format!("http://127.0.0.1:{port}");
+            #[cfg(target_os = "linux")]
+            let shell = linux_shell(app, &origin);
+            #[cfg(target_os = "linux")]
+            let shell_js = format!("window.__LEOPOSTA_SHELL__ = {};", shell.appearance.to_json());
+            #[cfg(not(target_os = "linux"))]
+            let shell_js = String::new();
             let init = format!(
-                "if (location.origin === {origin:?}) {{ window.__LEOPOSTA_DESKTOP_TOKEN__ = {token:?}; }}"
+                "if (location.origin === {origin:?}) {{ window.__LEOPOSTA_DESKTOP_TOKEN__ = {token:?}; {shell_js} }}"
             );
             let url = WebviewUrl::External(origin.parse().expect("loopback url"));
-            build_main_window(app, url, Some(init), Some(origin.clone()))?;
+            #[cfg(target_os = "linux")]
+            {
+                let window = build_main_window(app, url, Some(init), Some(origin.clone()), true)?;
+                chrome_linux::prepare(&window, shell.composited);
+                chrome_linux::watch_window_state(&window);
+                chrome_linux::remember(window.clone(), shell.appearance, origin.clone());
+                if let Some(proxy) = shell.portal {
+                    appearance_linux::watch_portal(&proxy, |ns, key, value| {
+                        chrome_linux::update(|a| {
+                            appearance_linux::apply_setting(a, ns, key, value);
+                        });
+                    });
+                    std::mem::forget(proxy);
+                }
+                window.show()?;
+                window.set_focus()?;
+            }
+            #[cfg(not(target_os = "linux"))]
+            build_main_window(app, url, Some(init), Some(origin.clone()), false)?;
             eprintln!("[leoposta] window opened on {origin}");
 
             Ok(())
@@ -335,6 +435,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tauri::ipc::RuntimeCapability;
 
     #[test]
     fn only_the_app_origin_may_be_shown_in_the_window() {
@@ -346,6 +447,47 @@ mod tests {
         assert!(!ok("http://localhost:43123/"));
         assert!(!ok("https://phish.example/"));
         assert!(!ok("file:///etc/passwd"));
+    }
+
+    #[test]
+    fn the_window_capability_is_scoped_to_this_origin_and_window() {
+        let tauri::utils::acl::capability::CapabilityFile::Capability(cap) =
+            window_capability("http://127.0.0.1:43123").build()
+        else {
+            panic!("expected one capability")
+        };
+        let cap = serde_json::to_value(cap).unwrap();
+        assert_eq!(cap["identifier"], "shell-window");
+        assert_eq!(cap["local"], false);
+        assert_eq!(cap["windows"], serde_json::json!(["main"]));
+        assert_eq!(cap["remote"]["urls"], serde_json::json!(["http://127.0.0.1:43123/*"]));
+        assert_eq!(cap["permissions"], serde_json::json!(["allow-window-action"]));
+    }
+
+    #[test]
+    fn no_other_origin_matches_the_window_capability() {
+        let tauri::utils::acl::capability::CapabilityFile::Capability(cap) =
+            window_capability("http://127.0.0.1:43123").build()
+        else {
+            panic!("expected one capability")
+        };
+        let remote = cap.remote.expect("remote urls");
+        let patterns: Vec<tauri::utils::acl::RemoteUrlPattern> =
+            remote.urls.iter().map(|u| u.parse().expect("valid pattern")).collect();
+        let allowed = |u: &str| patterns.iter().any(|p| p.test(&Url::parse(u).unwrap()));
+        assert!(allowed("http://127.0.0.1:43123/"));
+        assert!(allowed("http://127.0.0.1:43123/index.html?x=1#y"));
+        for other in [
+            "http://127.0.0.1:43124/",
+            "http://localhost:43123/",
+            "https://127.0.0.1:43123/",
+            "http://127.0.0.2:43123/",
+            "http://127.0.0.1.evil.example:43123/",
+            "https://phish.example/",
+            "file:///etc/passwd",
+        ] {
+            assert!(!allowed(other), "{other} must not get the window IPC");
+        }
     }
 
     #[test]

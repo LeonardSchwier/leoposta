@@ -21,7 +21,8 @@ describe('e2e servers never read the host GNOME Online Accounts', () => {
     const files = [
       ...fs.readdirSync(path.join(root, 'tests/e2e-real')).map((f) => `tests/e2e-real/${f}`),
       ...fs.readdirSync(path.join(root, 'tests/e2e')).map((f) => `tests/e2e/${f}`),
-      ...fs.readdirSync(path.join(root, 'tests/desktop')).map((f) => `tests/desktop/${f}`)
+      ...fs.readdirSync(path.join(root, 'tests/desktop'), { recursive: true }).map((f) => `tests/desktop/${f}`)
+        .filter((f) => fs.statSync(path.join(root, f)).isFile())
     ]
     const starters = files.filter((f) => /server\/index\.js|target\/release\/leoposta/.test(fs.readFileSync(path.join(root, f), 'utf-8')))
     expect(starters).toEqual(expect.arrayContaining(['tests/e2e-real/accounts.spec.ts', 'tests/desktop/run-desktop-smoke.sh', 'tests/desktop/tauri-lifecycle.sh']))
