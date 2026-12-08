@@ -4,6 +4,9 @@
   import Icon from './Icon.svelte'
   import ContextMenu from './ContextMenu.svelte'
   import HeadersDialog from './HeadersDialog.svelte'
+  import Banner from './Banner.svelte'
+  import { unsubscribeFor, type Unsubscribe } from '../lib/unsubscribe'
+  import { openInCompose } from '../lib/reopenInCompose'
   import { startReply } from '../lib/reply'
   import { sanitizeHtml, hasRemoteImages } from '../lib/sanitizeHtml'
   import { MailAPI } from '../api'
@@ -83,6 +86,19 @@
     if (e.detail > 1) return
     act(action)
   }
+
+  const unsub = $derived.by(() => {
+    const m = $store.messages.find((x) => x.id === $store.selectedMessageId)
+    return m && m.bodyLoaded !== false ? unsubscribeFor(m) : null
+  })
+  function unsubscribe(u: Unsubscribe) {
+    if (u.url) {
+      window.open(u.url, '_blank', 'noopener,noreferrer')
+      return
+    }
+    if (u.mailto) openInCompose({ to: [u.mailto.to], subject: u.mailto.subject || 'unsubscribe', body: u.mailto.body }, {})
+  }
+  const unsubTitle = (u: Unsubscribe) => (u.url ? `Open ${u.url}` : `Write an unsubscribe mail to ${u.mailto?.to ?? ''}`)
 
   let moreAt = $state<{ x: number, y: number } | null>(null)
   let headersFor = $state<{ id: string, folder: string, subject: string } | null>(null)
@@ -378,6 +394,14 @@
         </div>
       </div>
     </div>
+
+      {#if unsub}
+        {#if inJunk}
+          <Banner warning title="This looks like spam. Unsubscribing would only confirm that your address is read; delete it instead." />
+        {:else}
+          <Banner title={`Newsletter from ${msg.from || msg.fromAddress || 'this sender'}`} actionLabel="Unsubscribe" actionTitle={unsubTitle(unsub)} onAction={() => unsubscribe(unsub)} />
+        {/if}
+      {/if}
 
       <div class="message-content" onclick={handleContentClick}>
         {#if msg.pgp && msg.pgp.encrypted}

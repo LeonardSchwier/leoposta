@@ -1,6 +1,7 @@
 import type { MailMessage } from '../store'
+import { LOADED_KEYS, type LoadedKey } from './loadedFields'
 
-export type LoadedFields = Pick<MailMessage, 'body' | 'bodyHtml' | 'pgp' | 'attachments' | 'cc' | 'bcc' | 'bodyLoaded' | 'loadError'>
+export type LoadedFields = Pick<MailMessage, LoadedKey | 'loadError'>
 
 export interface OpenMessageDeps {
   fetchMessage: (id: string, folder: string) => Promise<any>
@@ -11,7 +12,9 @@ export interface OpenMessageDeps {
   onGone: (id: string) => void
 }
 
-function loadedFields(data: any): LoadedFields {
+type EveryLoadedField = { [K in LoadedKey]-?: MailMessage[K] | undefined } & Pick<MailMessage, 'loadError'>
+
+function loadedFields(data: Partial<MailMessage>): EveryLoadedField {
   return {
     body: data.body ?? '',
     bodyHtml: data.bodyHtml ?? '',
@@ -19,6 +22,10 @@ function loadedFields(data: any): LoadedFields {
     attachments: data.attachments ?? [],
     cc: data.cc,
     bcc: data.bcc,
+    replyTo: data.replyTo,
+    messageId: data.messageId,
+    references: data.references,
+    unsubscribe: data.unsubscribe ?? null,
     bodyLoaded: true,
     loadError: undefined
   }
@@ -61,6 +68,8 @@ export function keepLoadedBodies(previous: MailMessage[], next: MailMessage[]): 
   return next.map((m) => {
     const old = loaded.get(`${m.folder}\u0000${m.id}`)
     if (!old) return m
-    return { ...m, body: old.body, bodyHtml: old.bodyHtml, pgp: old.pgp, attachments: old.attachments, cc: old.cc, bcc: old.bcc, bodyLoaded: true }
+    const kept: Partial<MailMessage> = {}
+    for (const k of LOADED_KEYS) if (old[k] !== undefined) Object.assign(kept, { [k]: old[k] })
+    return { ...m, ...kept, bodyLoaded: true }
   })
 }

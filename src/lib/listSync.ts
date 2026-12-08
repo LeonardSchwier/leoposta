@@ -1,3 +1,5 @@
+import { LOADED_KEYS } from './loadedFields'
+
 export interface LoadTicket {
   current(): boolean
   finish(): void
@@ -26,7 +28,6 @@ export function createListLoads(setLoading: (on: boolean) => void): ListLoads {
   }
 }
 
-const LOADED_FIELDS = ['body', 'bodyHtml', 'pgp', 'attachments', 'cc', 'bcc', 'bodyLoaded'] as const
 
 interface ListMessage {
   id: string
@@ -36,6 +37,10 @@ interface ListMessage {
   attachments?: unknown
   cc?: unknown
   bcc?: unknown
+  replyTo?: unknown
+  messageId?: unknown
+  references?: unknown
+  unsubscribe?: unknown
   bodyLoaded?: boolean
   loadError?: string
 }
@@ -50,7 +55,7 @@ export function mergeRefreshed<M extends ListMessage>(previous: readonly M[], fr
     const old = loaded.get(m.id)
     if (!old) return m
     const merged: M = { ...m }
-    for (const k of LOADED_FIELDS) copyField(merged, old, k)
+    for (const k of LOADED_KEYS) copyField(merged, old, k)
     return merged
   })
 }
