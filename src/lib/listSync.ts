@@ -1,14 +1,28 @@
-export interface Latest {
-  begin(): () => boolean
+export interface LoadTicket {
+  current(): boolean
+  finish(): void
 }
 
-export function createLatest(): Latest {
+export interface ListLoads {
+  begin(opts?: { foreground?: boolean }): LoadTicket
+}
+
+export function createListLoads(setLoading: (on: boolean) => void): ListLoads {
   let seq = 0
   return {
-    begin() {
+    begin({ foreground = false } = {}) {
       const mine = ++seq
-      return () => mine === seq
-    }
+      let done = false
+      if (foreground) setLoading(true)
+      return {
+        current: () => mine === seq,
+        finish() {
+          if (done) return
+          done = true
+          if (mine === seq) setLoading(false)
+        },
+      }
+    },
   }
 }
 

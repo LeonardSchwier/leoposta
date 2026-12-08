@@ -35,7 +35,7 @@
   import { beginSplitDrag } from './lib/splitHandle'
   import { specialFolderPath } from './lib/specialFolders'
   import { isSameOrBelow, movedPath } from './lib/folderTree'
-  import { appendPage, createLatest, keepOlderPages, mergeRefreshed } from './lib/listSync'
+  import { appendPage, createListLoads, keepOlderPages, mergeRefreshed } from './lib/listSync'
 
   let activeView = $state('inbox')
   let appMode = $state<'mail' | 'calendar' | 'contacts'>('mail')
@@ -223,7 +223,7 @@
 
   let offlineServing = $state(false)
 
-  const listLoads = createLatest()
+  const listLoads = createListLoads(setIsLoading)
 
   const PAGE = 50
   let listTotal = $state(0)
@@ -232,10 +232,10 @@
   let actionEpoch = 0
 
   async function loadMessages(folder: string, { background = false } = {}) {
-    const current = listLoads.begin()
+    const load = listLoads.begin({ foreground: !background })
+    const current = load.current
     const epoch = actionEpoch
     const cacheAccount = cacheScope()
-    if (!background) setIsLoading(true)
     try {
       const data = await MailAPI.messages(folder, PAGE)
       if (!current() || getState().activeFolder !== folder) return
@@ -271,14 +271,15 @@
         offlineNote = null
       }
     } finally {
-      if (current()) setIsLoading(false)
+      load.finish()
     }
   }
 
   async function loadMore() {
     if (loadingMore || searchQuery) return
     const folder = getState().activeFolder
-    const current = listLoads.begin()
+    const load = listLoads.begin()
+    const current = load.current
     loadingMore = true
     try {
       const data = await MailAPI.messages(folder, PAGE, getState().messages.length)
@@ -290,6 +291,7 @@
       if (current()) setError(e instanceof Error ? e.message : String(e))
     } finally {
       loadingMore = false
+      load.finish()
     }
   }
 
@@ -309,7 +311,8 @@
   }
 
   async function runSearch(query: string) {
-    const current = listLoads.begin()
+    const load = listLoads.begin()
+    const current = load.current
     try {
       const data = await MailAPI.search(query, getState().activeFolder)
       if (!current() || searchQuery !== query) return
@@ -320,6 +323,8 @@
       setError(null)
     } catch (e) {
       if (current()) setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      load.finish()
     }
   }
 
