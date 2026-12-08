@@ -6,6 +6,7 @@ import { simpleParser } from 'mailparser'
 import { DATA_DIR, state, getSetting } from './state.js'
 import { secretKeyFor, gnupgDecrypt } from './gnupg.js'
 import { isEncryptedFile } from './attachments.js'
+import { armorLine, PRIVATE_KEY_BLOCK } from './armor.js'
 import { writeFileAtomic, removeStaleTempFiles } from './jsonFile.js'
 
 export const PGP_KEY_DIR = path.join(DATA_DIR, 'pgp-keys')
@@ -65,11 +66,11 @@ export function migrateLegacyKey(accounts = state.accounts) {
   }
 }
 
-const PRIVATE_BLOCK_RE = /-----BEGIN PGP PRIVATE KEY BLOCK-----[\s\S]*?-----END PGP PRIVATE KEY BLOCK-----/g
+const PRIVATE_BLOCK_RE = new RegExp(`${armorLine('BEGIN', PRIVATE_KEY_BLOCK)}[\\s\\S]*?${armorLine('END', PRIVATE_KEY_BLOCK)}`, 'g')
 
 async function readPrivateKeysIn(text) {
   const blocks = String(text).match(PRIVATE_BLOCK_RE)
-  if (!blocks) throw new Error('no -----BEGIN PGP PRIVATE KEY BLOCK----- found')
+  if (!blocks) throw new Error(`no ${armorLine('BEGIN', PRIVATE_KEY_BLOCK)} found`)
   const byFp = new Map()
   for (const b of blocks) {
     for (const k of await openpgp.readPrivateKeys({ armoredKeys: b })) {
