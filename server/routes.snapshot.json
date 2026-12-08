@@ -27,6 +27,7 @@
   "GET /message/:id/attachment/:attachmentId",
   "GET /message/:id/attachment/:attachmentId/decrypted",
   "GET /message/:id/attachment/:attachmentId/decrypted/info",
+  "GET /message/:id/headers",
   "GET /messages",
   "GET /pgp/gnupg",
   "GET /pgp/publics",

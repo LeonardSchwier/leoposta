@@ -1,6 +1,9 @@
 <script lang="ts">
   import { store, getState, selectMessage } from '../store'
   import StatusPage from './StatusPage.svelte'
+  import Icon from './Icon.svelte'
+  import ContextMenu from './ContextMenu.svelte'
+  import HeadersDialog from './HeadersDialog.svelte'
   import { startReply } from '../lib/reply'
   import { sanitizeHtml, hasRemoteImages } from '../lib/sanitizeHtml'
   import { MailAPI } from '../api'
@@ -80,6 +83,28 @@
     if (e.detail > 1) return
     act(action)
   }
+
+  let moreAt = $state<{ x: number, y: number } | null>(null)
+  let headersFor = $state<{ id: string, folder: string, subject: string } | null>(null)
+  function openMore(e: MouseEvent, msg: { id: string }) {
+    e.stopPropagation()
+    if (moreAt) { moreAt = null; return }
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    moreAt = { x: Math.max(6, r.right - 220), y: r.bottom + 4 }
+    moreFor = msg.id
+  }
+  let moreFor = $state<string | null>(null)
+  const moreItems = $derived.by(() => {
+    const msg = $store.messages.find((m) => m.id === moreFor)
+    if (!msg) return []
+    const seen = messageHasFlag(msg, '\\Seen')
+    return [
+      seen ? { label: 'Mark as Unread', accel: 'U', action: () => act('unread') } : { label: 'Mark as Read', accel: 'U', action: () => act('read') },
+      { label: 'Move to…', accel: 'V', action: () => onMoveRequest?.(msg.id) },
+      { divider: true, label: '' },
+      { label: 'Show Headers', action: () => { headersFor = { id: msg.id, folder: $store.activeFolder, subject: msg.subject || '' } } },
+    ]
+  })
 
   let attachmentError = $state<{ messageId: string; text: string } | null>(null)
   let downloadingId = $state<string | null>(null)
@@ -315,34 +340,34 @@
   {#if msg}
     <div class="message-view">
     <div class="view-header">
-      <div class="header-actions">
-        <button class="action-btn icon" class:starred={hasFlag(msg.flags || [], 'Flagged')} onclick={() => act(hasFlag(msg.flags || [], 'Flagged') ? 'unstar' : 'star')} title={hasFlag(msg.flags || [], 'Flagged') ? 'Unstar (s)' : 'Star (s)'} aria-label={hasFlag(msg.flags || [], 'Flagged') ? 'Unstar' : 'Star'} aria-pressed={hasFlag(msg.flags || [], 'Flagged') ? 'true' : 'false'}>
-          {#if hasFlag(msg.flags || [], 'Flagged')}⭐{:else}☆{/if}
-        </button>
-        {#if onEditDraft}
-          <button class="action-btn" onclick={() => onEditDraft?.(msg.id)} title="Edit draft" aria-label="Edit draft">✎ Edit draft</button>
-        {/if}
-        <button class="action-btn" onclick={handleReply} title="Reply" aria-label="Reply">↩ Reply</button>
-        <button class="action-btn" onclick={handleReplyAll} title="Reply all" aria-label="Reply all">↩↩ Reply all</button>
-        <button class="action-btn" onclick={handleForward} title="Forward" aria-label="Forward">↪ Forward</button>
-        {#if messageHasFlag(msg, '\\Seen')}
-          <button class="action-btn icon" onclick={() => act('unread')} title="Mark as unread (u)" aria-label="Mark as unread">●</button>
-        {:else}
-          <button class="action-btn icon" onclick={() => act('read')} title="Mark as read (u)" aria-label="Mark as read">○</button>
-        {/if}
-        <button class="action-btn icon" onclick={() => onMoveRequest?.(msg.id)} title="Move to folder (v)" aria-label="Move to folder">📁</button>
-        {#if inJunk}
-          <button class="action-btn icon" onclick={(e) => actOnce(e, 'notJunk')} title="Not junk" aria-label="Not junk">📥</button>
-        {:else}
-          <button class="action-btn icon" onclick={(e) => actOnce(e, 'junk')} title="Mark as junk" aria-label="Mark as junk">🚫</button>
-        {/if}
-        {#if !inArchive}
-          <button class="action-btn icon" onclick={(e) => actOnce(e, 'archive')} title="Archive (a)" aria-label="Archive">📦</button>
-        {/if}
-        <button class="action-btn icon danger" onclick={(e) => actOnce(e, 'delete')} title="Delete (d)" aria-label="Delete">🗑</button>
+      <div class="header-actions" role="toolbar" aria-label="Message actions">
+        <div class="tool-group">
+          {#if onEditDraft}
+            <button class="tool-btn" onclick={() => onEditDraft?.(msg.id)} title="Edit draft" aria-label="Edit draft"><Icon name="edit" /></button>
+          {/if}
+          <button class="tool-btn" onclick={handleReply} title="Reply (r)" aria-label="Reply"><Icon name="reply" /></button>
+          <button class="tool-btn" onclick={handleReplyAll} title="Reply all" aria-label="Reply all"><Icon name="reply-all" /></button>
+          <button class="tool-btn" onclick={handleForward} title="Forward" aria-label="Forward"><Icon name="forward" /></button>
+        </div>
+        <span class="tool-spacer"></span>
+        <div class="tool-group">
+          {#if !inArchive}
+            <button class="tool-btn" onclick={(e) => actOnce(e, 'archive')} title="Archive (a)" aria-label="Archive"><Icon name="archive" /></button>
+          {/if}
+          {#if inJunk}
+            <button class="tool-btn" onclick={(e) => actOnce(e, 'notJunk')} title="Not junk" aria-label="Not junk"><Icon name="inbox" /></button>
+          {:else}
+            <button class="tool-btn" onclick={(e) => actOnce(e, 'junk')} title="Mark as junk" aria-label="Mark as junk"><Icon name="junk" /></button>
+          {/if}
+          <button class="tool-btn" onclick={(e) => actOnce(e, 'delete')} title="Delete (d)" aria-label="Delete"><Icon name="trash" /></button>
+          <button class="tool-btn star" class:starred={hasFlag(msg.flags || [], 'Flagged')} onclick={() => act(hasFlag(msg.flags || [], 'Flagged') ? 'unstar' : 'star')} title={hasFlag(msg.flags || [], 'Flagged') ? 'Unstar (s)' : 'Star (s)'} aria-label={hasFlag(msg.flags || [], 'Flagged') ? 'Unstar' : 'Star'} aria-pressed={hasFlag(msg.flags || [], 'Flagged') ? 'true' : 'false'}>
+            <Icon name={hasFlag(msg.flags || [], 'Flagged') ? 'starred' : 'unstarred'} />
+          </button>
+          <button class="tool-btn" title="More" aria-label="More" aria-haspopup="menu" aria-expanded={moreAt !== null} onclick={(e) => openMore(e, msg)}><Icon name="more" /></button>
+        </div>
       </div>
       <div class="header-left">
-        <button class="back-btn" aria-label="Back to message list" onclick={() => selectMessage(null)}>←</button>
+        <button class="back-btn" aria-label="Back to message list" title="Back" onclick={() => selectMessage(null)}><Icon name="back" /></button>
         <div class="subject-area">
           <h2 class="message-subject">{msg.subject || '(no subject)'}</h2>
           <div class="message-meta">
@@ -465,6 +490,14 @@
   <StatusPage class="no-message" compact icon="unread" title="No Message Selected" />
 {/if}
 
+{#if moreAt && moreItems.length}
+  <ContextMenu x={moreAt.x} y={moreAt.y} label="More" items={moreItems} onClose={() => { moreAt = null }} />
+{/if}
+
+{#if headersFor}
+  <HeadersDialog messageId={headersFor.id} folder={headersFor.folder} subject={headersFor.subject} onClose={() => { headersFor = null }} />
+{/if}
+
 {#if preview}
   <div class="preview-backdrop lp-backdrop" onclick={closePreview} role="dialog" aria-modal="true" aria-label={`Preview ${preview.title}`}>
     <div class="preview-modal lp-dialog" onclick={(e) => e.stopPropagation()}>
@@ -531,17 +564,19 @@
   .message-view { display: flex; flex-direction: column; height: 100%; overflow: hidden; flex: 1; }
   .view-header { display: flex; flex-direction: column; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--color-border); }
   .header-left { display: flex; align-items: flex-start; gap: 16px; min-width: 0; }
-  .back-btn { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0; background: transparent; border: 1px solid var(--color-border); border-radius: var(--radius-sm); font-size: 18px; color: var(--color-text); cursor: pointer; transition: all var(--transition); flex-shrink: 0; box-sizing: border-box; }
+  .back-btn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; background: transparent; border: none; border-radius: var(--radius-sm); color: var(--color-text); cursor: pointer; flex-shrink: 0; }
   .back-btn:hover { background: var(--color-hover); }
   .subject-area { flex: 1; min-width: 0; }
   .message-subject { font-size: 18px; font-weight: 600; color: var(--color-text); margin-bottom: 8px; word-break: break-word; }
   .message-meta { display: flex; flex-direction: column; gap: 4px; }
   .message-meta span { font-size: 13px; color: var(--color-text-secondary); }
-  .header-actions { display: flex; gap: 8px; overflow-x: auto; flex-shrink: 0; }
-  .action-btn { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 8px 12px; background: transparent; border: 1px solid var(--color-border); border-radius: var(--radius-sm); font-size: 13px; color: var(--color-text); cursor: pointer; transition: all var(--transition); white-space: nowrap; box-sizing: border-box; }
-  .action-btn:hover { background: var(--color-hover); }
-  .action-btn.starred { background: var(--color-selected); border-color: var(--color-star); }
-  .action-btn.danger:hover { background: var(--danger-bg); border-color: var(--color-danger); color: var(--color-danger); }
+  .header-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .tool-group { display: flex; align-items: center; gap: 6px; }
+  .tool-spacer { flex: 1; }
+  .tool-btn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; background: transparent; border: none; border-radius: var(--radius-sm); color: var(--color-text); cursor: pointer; transition: background-color var(--motion-hover, 200ms) var(--ease-out, ease-out); }
+  .tool-btn:hover, .tool-btn[aria-expanded="true"] { background: color-mix(in srgb, currentColor 7%, transparent); }
+  .tool-btn:active { background: color-mix(in srgb, currentColor 16%, transparent); }
+  .tool-btn.starred { color: var(--color-star); }
   .message-content { flex: 1; overflow-y: auto; padding: 24px; font-size: 14px; line-height: 1.7; color: var(--color-text); contain: paint; isolation: isolate; }
   .html-body { position: relative; contain: layout paint; isolation: isolate; overflow-wrap: anywhere; }
   .message-content :global(img) { max-width: 100%; height: auto; }

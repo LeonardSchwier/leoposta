@@ -2,11 +2,12 @@
   import { onMount, type Snippet } from 'svelte'
   import Icon from './Icon.svelte'
 
-  let { label, onClose, children, showTitle = true, class: klass = '' }: {
+  let { label, onClose, children, showTitle = true, wide = false, class: klass = '' }: {
     label: string
     onClose: () => void
     children: Snippet
     showTitle?: boolean
+    wide?: boolean
     class?: string
   } = $props()
 
@@ -39,7 +40,7 @@
 </script>
 
 <div class="dialog-back lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose() }} onkeydown={onKeydown}>
-  <div class="app-dialog lp-dialog {klass}" role="dialog" aria-modal="true" aria-label={label} tabindex="-1" bind:this={panel}>
+  <div class="app-dialog lp-dialog {klass}" class:wide role="dialog" aria-modal="true" aria-label={label} tabindex="-1" bind:this={panel}>
     <header class="dialog-header">
       <span class="dialog-title">{showTitle ? label : ''}</span>
       <button type="button" class="dialog-close" aria-label="Close" title="Close" onclick={onClose}><Icon name="close" /></button>
@@ -70,6 +71,7 @@
     border-radius: var(--dialog-radius, 14px);
     box-shadow: var(--dialog-shadow, 0 18px 60px rgba(0, 0, 0, 0.35)), inset 0 0 0 1px rgb(255 255 255 / 0.07);
   }
+  .app-dialog.wide { width: min(760px, 100%); }
   .app-dialog:focus { outline: none; }
   .dialog-header {
     display: flex;

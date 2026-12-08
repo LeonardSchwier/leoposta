@@ -1352,3 +1352,28 @@ lives here and in §14.1.
   `tests/e2e-real/native-ui.spec.ts` (Trash and INBOX checked on the IMAP
   server after Delete, Undo, bulk Archive, Undo and Close).
 
+## 19. Implementation notes (phase 2, package 5a: reading-pane toolbar, Show Headers)
+
+- Toolbar (§4.2, message pane): a `role="toolbar"` ("Message actions") of
+  flat 34 px icon buttons without text, each with a tooltip (`title`) and an
+  accessible name. Start: Edit draft (Drafts only), Reply, Reply all,
+  Forward. End: Archive (not in Archive), Junk / Not junk, Delete, Star
+  (yellow when set), More (`view-more-symbolic`). The back button is
+  `go-previous-symbolic`. No emoji are left in the toolbar.
+- More menu (`ContextMenu`, name "More"): Mark as Unread / Mark as Read
+  (U), Move to… (V), Show Headers. The keyboard shortcuts are unchanged.
+- Show Headers (`HeadersDialog.svelte`, "Message Headers"): `GET
+  /api/message/:id/headers?folder=` fetches only `BODY.PEEK[HEADER]`
+  (`fetchOne(uid, { headers: true })`), so the body is not downloaded and
+  the mail is not marked read; the block is cut at 256 KiB
+  (`truncated: true`). The dialog shows the subject, the **Route** built
+  from the `Received:` headers by `src/lib/receivedChain.ts` (unfolded,
+  first hop first: sender name/HELO, IP, receiving host, time) and the raw
+  header block, selectable, with Copy.
+- Tests: `server/mailroutes.test.js` (headers only, no body, no `\Seen`,
+  404/400, 256 KiB cut), `receivedChain.test.ts` (order, IPv6, partial
+  hops, linear time), and the real-stack journey "reading pane: icon-only
+  toolbar …" in `tests/e2e-real/native-ui.spec.ts` (every button icon-only
+  with its tooltip; the dialog's raw headers equal the server's header
+  block; the route lists the two hops first hop first).
+
