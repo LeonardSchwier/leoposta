@@ -67,6 +67,11 @@ jobs:
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 
+      - name: Install WebKitGTK, PyGObject, Xvfb (fix-proof runs the desktop smoke when it changes)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gir1.2-webkit2-4.1 gir1.2-gtk-3.0 python3-gi python3-gi-cairo xvfb xdotool imagemagick rsync
+
       - uses: LeonardSchwier/agentic-pdlc@v1
         with:
           fix-proof-test-command: bash scripts/test-files.sh {files}
