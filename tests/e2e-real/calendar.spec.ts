@@ -149,6 +149,26 @@ test.describe('calendar', () => {
     await expect(side.locator('.cal-item', { hasText: 'Personal' })).toBeVisible()
   })
 
+  test('the Attendees field looks like the other fields and its address reaches the event on the server', async ({ app, user }) => {
+    const dav = new Dav(user)
+    const cal = await dav.mkcalendar('personal', 'Personal')
+    await openCalendar(app)
+    const day = new Date(); day.setDate(14)
+    await cell(app, day).click()
+    await expect(app.getByRole('heading', { name: 'New event' })).toBeVisible()
+    const look = (label: string) => app.getByLabel(label, { exact: true }).evaluate((el) => {
+      const c = getComputedStyle(el)
+      return [c.borderTopWidth, c.borderTopStyle, c.borderTopColor, c.borderTopLeftRadius, c.paddingLeft, c.paddingTop, c.fontSize, c.backgroundColor, c.color, (el as HTMLElement).offsetHeight, (el as HTMLElement).offsetWidth]
+    })
+    expect(await look('Attendees')).toEqual(await look('Location'))
+    await app.getByLabel('Title', { exact: true }).fill('Planning')
+    await app.getByLabel('Attendees', { exact: true }).fill('erika@example.test')
+    await app.getByRole('button', { name: 'Create', exact: true }).click()
+    await expect(cell(app, day).locator('.chip', { hasText: 'Planning' })).toBeVisible()
+    const body = Object.values(await dav.list(cal))[0].replace(/\r?\n[ \t]/g, '')
+    expect(body).toMatch(/ATTENDEE[^:\r\n]*:mailto:erika@example\.test/i)
+  })
+
   test('creates an all-day event and edits one occurrence of a series without losing the rule', async ({ app, user }) => {
     const dav = new Dav(user)
     const cal = await dav.mkcalendar('personal', 'Personal')
