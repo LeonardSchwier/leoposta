@@ -14,6 +14,7 @@ paths = [
 ]
 regexTarget = "line"
 regexes = [
+  '''PRIVATE_BLOCK_RE = /-----BEGIN PGP PRIVATE KEY BLOCK-----\[\\s\\S\]\*\?-----END PGP PRIVATE KEY BLOCK-----/g''',
   '''-----BEGIN PGP PRIVATE KEY----- \.\.\. -----END PGP PRIVATE KEY-----''',
   '''<code>-----BEGIN PGP PRIVATE KEY-----</code>''',
   '''\.repeat\(\d+\)''',
