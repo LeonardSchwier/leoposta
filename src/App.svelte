@@ -13,6 +13,8 @@
   import { type PaletteCommand } from './components/CommandPalette.svelte'
   import Settings from './components/Settings.svelte'
   import Outbox from './components/Outbox.svelte'
+  import ShortcutsDialog from './components/ShortcutsDialog.svelte'
+  import AboutDialog from './components/AboutDialog.svelte'
   import Calendar from './components/Calendar.svelte'
   import Contacts from './components/Contacts.svelte'
   import Toast from './components/Toast.svelte'
@@ -21,7 +23,7 @@
   import { startReply } from './lib/reply'
   import { startRefresh, stopRefresh } from './refresh'
   import { loadAccounts, rememberActiveAccount } from './lib/accountsBootstrap'
-  import { globalShortcut, isKeyRepeat, KEYBOARD_HELP } from './lib/shortcuts'
+  import { globalShortcut, isKeyRepeat } from './lib/shortcuts'
   import { loadMessageBody, keepLoadedBodies } from './lib/openMessage'
   import { ApiError, MailAPI } from './api'
   import MovePicker from './components/MovePicker.svelte'
@@ -36,6 +38,9 @@
   let activeView = $state('inbox')
   let appMode = $state<'mail' | 'calendar' | 'contacts'>('mail')
   let showSettings = $state(false)
+  let showShortcuts = $state(false)
+  let showAbout = $state(false)
+  let primaryMenuOpen = $state(false)
   let searchQuery = $state('')
   let toast = $state('')
   let queuedCount = $state(0)
@@ -113,7 +118,9 @@
     const s = getState()
     const cmds: PaletteCommand[] = [
       { id: 'new', label: 'New Message', hint: 'n', icon: '✉', run: () => openCompose() },
-      { id: 'settings', label: 'Open Settings', icon: '⚙', run: () => { showSettings = true } },
+      { id: 'settings', label: 'Open Preferences', icon: '⚙', run: () => { showSettings = true } },
+      { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: '⌨', run: () => { showShortcuts = true } },
+      { id: 'about', label: 'About Leoposta', icon: 'ℹ', run: () => { showAbout = true } },
       { id: 'calendar', label: 'Go to Calendar', icon: '📅', run: () => handleFolderSelect('calendar') },
       { id: 'contacts', label: 'Go to Contacts', icon: '👥', run: () => handleFolderSelect('contacts') },
     ]
@@ -486,7 +493,7 @@
   function isTyping(e: KeyboardEvent): boolean {
     const t = e.target as HTMLElement
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return true
-    if (getState().isComposing || showSettings || showOutbox || showScheduled) return true
+    if (getState().isComposing || showSettings || showShortcuts || showAbout || showOutbox || showScheduled) return true
     return false
   }
 
@@ -500,7 +507,17 @@
     }
     if (global === 'help') {
       e.preventDefault()
-      showToast(KEYBOARD_HELP, 6000)
+      showShortcuts = true
+      return
+    }
+    if (global === 'preferences') {
+      e.preventDefault()
+      showSettings = true
+      return
+    }
+    if (global === 'menu') {
+      e.preventDefault()
+      primaryMenuOpen = !primaryMenuOpen
       return
     }
     const isN = key === 'n'
@@ -650,6 +667,9 @@
         onFolderSelect={handleFolderSelect}
         onCompose={openCompose}
         onSettings={() => showSettings = true}
+        onShortcuts={() => showShortcuts = true}
+        onAbout={() => showAbout = true}
+        bind:menuOpen={primaryMenuOpen}
         onNewFolder={handleNewFolder}
         onNewSubFolder={handleNewSubFolder}
         onRenameFolder={handleRenameFolder}
@@ -743,6 +763,14 @@
 
   {#if showSettings}
     <Settings onClose={() => showSettings = false} />
+  {/if}
+
+  {#if showShortcuts}
+    <ShortcutsDialog onClose={() => showShortcuts = false} />
+  {/if}
+
+  {#if showAbout}
+    <AboutDialog onClose={() => showAbout = false} />
   {/if}
 
   <Toast message={toast} />

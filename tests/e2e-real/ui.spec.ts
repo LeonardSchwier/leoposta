@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import { test, expect, type Mailbox } from './fixtures'
+import { openPreferences } from './helpers-actions'
 import type { Page } from '@playwright/test'
 
 const SHOTS = '.e2e-real/ui'
@@ -28,8 +29,8 @@ const screens: Screen[] = [
   },
   {
     name: 'settings',
-    open: async (p) => { await p.locator('.sidebar').getByRole('button', { name: /settings/i }).click() },
-    ready: async (p) => { await expect(p.getByRole('dialog', { name: 'Settings' })).toBeVisible() },
+    open: async (p) => { await openPreferences(p) },
+    ready: async (p) => { await expect(p.getByRole('dialog', { name: 'Preferences' })).toBeVisible() },
     close: async (p) => { await p.keyboard.press('Escape') }
   },
   {
@@ -315,10 +316,10 @@ test('modal dialogs close with Escape', async ({ app }) => {
   await app.keyboard.press('Escape')
   await expect(app.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0)
 
-  await app.locator('.sidebar').getByRole('button', { name: /settings/i }).click()
-  await expect(app.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+  await openPreferences(app)
+  await expect(app.getByRole('dialog', { name: 'Preferences' })).toBeVisible()
   await app.keyboard.press('Escape')
-  await expect(app.getByRole('dialog', { name: 'Settings' })).toHaveCount(0)
+  await expect(app.getByRole('dialog', { name: 'Preferences' })).toHaveCount(0)
 
   await app.locator('.sidebar').getByRole('button', { name: 'New Message' }).click()
   await expect(app.getByRole('dialog', { name: 'Compose message' })).toBeVisible()

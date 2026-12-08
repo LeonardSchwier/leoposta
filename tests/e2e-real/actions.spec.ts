@@ -1,5 +1,5 @@
 import { test, expect, mbox, TOKEN } from './fixtures'
-import { badge, contextAction, flagsOf, openMailbox, openRow, row, subjects, toast } from './helpers-actions'
+import { badge, contextAction, flagsOf, openMailbox, openRow, row, subjects, toast, openPreferences } from './helpers-actions'
 
 const SEEN = '\\Seen'
 const FLAGGED = '\\Flagged'
@@ -279,8 +279,8 @@ test.describe('rules', () => {
     await app.reload()
     await expect(row(app, 'Old acme mail')).toBeVisible()
 
-    await app.locator('.settings-btn').click()
-    await app.getByRole('button', { name: 'Rules', exact: true }).click()
+    await openPreferences(app)
+    await app.getByRole('tab', { name: 'Rules', exact: true }).click()
     await app.getByRole('button', { name: '+ Add rule' }).click()
     const card = app.locator('.rule-card').last()
     await card.getByLabel('Condition field').selectOption('from')
@@ -292,11 +292,11 @@ test.describe('rules', () => {
     await expect(app.getByText('Saved 1 rule')).toBeVisible()
 
     await app.reload()
-    await app.locator('.settings-btn').click()
-    await app.getByRole('button', { name: 'Rules', exact: true }).click()
+    await openPreferences(app)
+    await app.getByRole('tab', { name: 'Rules', exact: true }).click()
     await expect(app.locator('.rule-card').last().getByLabel('Condition value')).toHaveValue('acme.test')
     await expect(app.locator('.rule-card').last().getByLabel('Move to folder')).toHaveValue(mbox('Receipts'))
-    await app.getByRole('button', { name: 'Close settings' }).click()
+    await app.getByRole('button', { name: 'Close preferences' }).click()
     await app.reload()
 
     await mailbox.seed('INBOX', [
@@ -313,8 +313,8 @@ test.describe('rules', () => {
   })
 
   test('a rule "subject contains X → flag" stars new mail on the server', async ({ mailbox, app }) => {
-    await app.locator('.settings-btn').click()
-    await app.getByRole('button', { name: 'Rules', exact: true }).click()
+    await openPreferences(app)
+    await app.getByRole('tab', { name: 'Rules', exact: true }).click()
     await app.getByRole('button', { name: '+ Add rule' }).click()
     const card = app.locator('.rule-card').last()
     await card.getByLabel('Condition field').selectOption('subject')
@@ -322,7 +322,7 @@ test.describe('rules', () => {
     await card.getByLabel('Rule action').selectOption('flag')
     await app.getByRole('button', { name: 'Save rules' }).click()
     await expect(app.getByText('Saved 1 rule')).toBeVisible()
-    await app.getByRole('button', { name: 'Close settings' }).click()
+    await app.getByRole('button', { name: 'Close preferences' }).click()
     await app.reload()
 
     await mailbox.seed('INBOX', [{ subject: 'URGENT: server down' }, { subject: 'Lunch?' }])

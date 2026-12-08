@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures'
-import { openRow, row, subjects, toast } from './helpers-actions'
+import { openRow, row, subjects, toast, openPreferences } from './helpers-actions'
 
 type DragImageRecord = { cls: string; text: string; badge: string | null; w: number; h: number; connected: boolean }
 type Probe = { __dragImages: DragImageRecord[] }
@@ -147,8 +147,8 @@ test.describe('motion', () => {
     expect((await animationOf(app, '.context-menu')).duration).toBeLessThanOrEqual(1)
     await app.keyboard.press('Escape')
 
-    await app.locator('.settings-btn').click()
-    await expect(app.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+    await openPreferences(app)
+    await expect(app.getByRole('dialog', { name: 'Preferences' })).toBeVisible()
     expect((await animationOf(app, '.settings-modal')).duration).toBeLessThanOrEqual(1)
   })
 })

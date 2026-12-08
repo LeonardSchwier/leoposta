@@ -38,3 +38,9 @@ export async function flagsOf(mailbox: Mailbox, folder: string, subject: string)
 export async function subjects(mailbox: Mailbox, folder: string): Promise<string[]> {
   return (await mailbox.messages(folder)).map((m) => m.subject).sort()
 }
+
+export async function openPreferences(page: Page) {
+  await page.getByRole('button', { name: 'Main Menu' }).click()
+  await page.getByRole('menuitem', { name: /^Preferences/ }).click()
+  await expect(page.getByRole('dialog', { name: 'Preferences' })).toBeVisible()
+}

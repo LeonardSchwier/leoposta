@@ -94,3 +94,23 @@ describe('ContextMenu keyboard', () => {
     expect(document.activeElement).toBe(dialog)
   })
 })
+
+describe('ContextMenu as a primary menu', () => {
+  it('carries an accessible name and shows each accelerator dimmed after the label', () => {
+    const c = mount(ContextMenu, { target, props: {
+      x: 10, y: 10, label: 'Main Menu',
+      items: [{ label: 'Preferences', accel: 'Ctrl+,' }, { label: 'About Leoposta' }],
+      onClose: vi.fn()
+    } })
+    flushSync()
+    const menu = target.querySelector('[role="menu"]')!
+    expect(menu.getAttribute('aria-label')).toBe('Main Menu')
+    const [prefs, about] = [...menu.querySelectorAll('[role="menuitem"]')]
+    expect(prefs.querySelector('.item-label')!.textContent).toBe('Preferences')
+    expect(prefs.querySelector('.item-accel')!.textContent).toBe('Ctrl+,')
+    expect(prefs.getAttribute('aria-keyshortcuts')).toBe('Control+,')
+    expect(about.querySelector('.item-accel')).toBeNull()
+    expect(about.hasAttribute('aria-keyshortcuts')).toBe(false)
+    unmount(c)
+  })
+})

@@ -130,12 +130,15 @@ test.describe('command palette', () => {
     await expect(app.locator('.palette')).toHaveCount(0)
   })
 
-  test("'?' shows the keyboard help (the palette keeps Ctrl+K); in a text field '?' is just typed", async ({ app }) => {
+  test("'?' opens the Keyboard Shortcuts window (the palette keeps Ctrl+K); in a text field '?' is just typed", async ({ app }) => {
     const toast = app.getByTestId('toast')
+    const shortcuts = app.getByRole('dialog', { name: 'Keyboard Shortcuts' })
     await app.locator('body').press('?')
-    await expect(toast).toContainText('? this help')
-    await expect(toast).toContainText('Ctrl+K palette')
+    await expect(shortcuts).toBeVisible()
+    await expect(shortcuts.getByTestId('shortcut').filter({ hasText: 'Command palette' }).locator('kbd')).toHaveText(['Ctrl', 'K'])
     await expect(app.locator('.palette')).toHaveCount(0)
+    await app.keyboard.press('Escape')
+    await expect(shortcuts).toHaveCount(0)
 
     await app.locator('body').press('Control+k')
     const input = app.locator('.palette .palette-input')
@@ -151,6 +154,7 @@ test.describe('command palette', () => {
     await search.press('?')
     await expect(search).toHaveValue('?')
     await expect(app.locator('.palette')).toHaveCount(0)
+    await expect(shortcuts).toHaveCount(0)
     await expect(toast).toHaveCount(0)
   })
 

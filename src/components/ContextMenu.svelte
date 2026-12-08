@@ -5,18 +5,23 @@
     action?: () => void
     danger?: boolean
     divider?: boolean
+    accel?: string
   }
   let {
     x = 0,
     y = 0,
     items = [],
+    label = undefined,
     onClose
   }: {
     x?: number
     y?: number
     items?: MenuItem[]
+    label?: string
     onClose?: () => void
   } = $props()
+
+  const ariaKeys = (accel: string) => accel.split('+').map((k) => (k === 'Ctrl' ? 'Control' : k)).join('+')
 
   let menu: HTMLDivElement | undefined = $state()
 
@@ -69,6 +74,7 @@
 <div
   class="context-menu lp-menu"
   role="menu"
+  aria-label={label}
   aria-orientation="vertical"
   tabindex="-1"
   bind:this={menu}
@@ -84,6 +90,7 @@
         tabindex="-1"
         class="context-menu-item"
         class:danger={item.danger}
+        aria-keyshortcuts={item.accel ? ariaKeys(item.accel) : undefined}
         onclick={() => {
           item.action?.()
           onClose?.()
@@ -91,6 +98,7 @@
       >
         {#if item.icon}<span class="item-icon">{item.icon}</span>{/if}
         <span class="item-label">{item.label}</span>
+        {#if item.accel}<span class="item-accel">{item.accel}</span>{/if}
       </button>
     {/if}
   {/each}
@@ -156,6 +164,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .item-accel {
+    flex: none;
+    margin-left: 12px;
+    color: var(--color-text-secondary);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
   }
 
   .context-menu-divider {

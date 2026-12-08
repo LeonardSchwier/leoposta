@@ -248,16 +248,49 @@ describe('Sidebar in the GNOME sidebar style (docs/design/native-ui.md §4.4)', 
     expect(composed).toBe(1)
   })
 
-  it('Settings shows the gear icon and opens settings', () => {
+  it('the main menu sits at the end of the folder header bar and replaces the Settings row', () => {
     unmount(app)
     target.innerHTML = ''
-    let opened = 0
-    app = mount(Sidebar, { target, props: { ...handlers, onSettings: () => { opened++ }, folders, onFolderSelect: () => {} } })
+    const calls: string[] = []
+    app = mount(Sidebar, { target, props: {
+      ...handlers, folders, onFolderSelect: () => {},
+      onSettings: () => { calls.push('preferences') },
+      onShortcuts: () => { calls.push('shortcuts') },
+      onAbout: () => { calls.push('about') }
+    } })
     flushSync()
-    const btn = target.querySelector('button.settings-btn') as HTMLButtonElement
-    expect(btn.querySelector('[data-icon="settings"]')).not.toBeNull()
-    expect(btn.textContent!.trim()).toBe('Settings')
-    btn.click()
-    expect(opened).toBe(1)
+    expect(target.querySelector('.settings-btn, .sidebar-footer')).toBeNull()
+    const btn = target.querySelector('header.sidebar-headerbar .end button.primary-menu-btn') as HTMLButtonElement
+    expect(btn.getAttribute('aria-label')).toBe('Main Menu')
+    expect(btn.title).toBe('Main Menu')
+    expect(btn.getAttribute('aria-haspopup')).toBe('menu')
+    expect(btn.getAttribute('aria-expanded')).toBe('false')
+    expect(btn.querySelector('[data-icon="menu"]')).not.toBeNull()
+
+    const pick = (label: string) => {
+      btn.click(); flushSync()
+      expect(btn.getAttribute('aria-expanded')).toBe('true')
+      const menu = target.querySelector('[role="menu"][aria-label="Main Menu"]')!
+      const items = [...menu.querySelectorAll('[role="menuitem"]')]
+      expect(items.map((i) => [i.querySelector('.item-label')!.textContent, i.querySelector('.item-accel')?.textContent ?? null]))
+        .toEqual([['Preferences', 'Ctrl+,'], ['Keyboard Shortcuts', 'Ctrl+?'], ['About Leoposta', null]])
+      ;(items.find((i) => i.textContent!.includes(label)) as HTMLElement).click()
+      flushSync()
+      expect(target.querySelector('[role="menu"]')).toBeNull()
+      expect(btn.getAttribute('aria-expanded')).toBe('false')
+    }
+    pick('Preferences')
+    pick('Keyboard Shortcuts')
+    pick('About Leoposta')
+    expect(calls).toEqual(['preferences', 'shortcuts', 'about'])
+  })
+
+  it('menuOpen opens the main menu from outside (F10)', () => {
+    unmount(app)
+    target.innerHTML = ''
+    app = mount(Sidebar, { target, props: { ...handlers, folders, onFolderSelect: () => {}, menuOpen: true } })
+    flushSync()
+    expect(target.querySelector('[role="menu"][aria-label="Main Menu"]')).not.toBeNull()
+    expect(target.querySelector('.primary-menu-btn')!.getAttribute('aria-expanded')).toBe('true')
   })
 })

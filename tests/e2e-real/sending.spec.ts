@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import { simpleParser } from 'mailparser'
 import { test, expect, TOKEN, accountBody } from './fixtures'
+import { openPreferences } from './helpers-actions'
 import {
   newRecipient, openCompose, typeRecipients, fillMessage, sendAndClose,
   waitParsed, sentPath, envelopesFor, addrs, names, unique, sha256, openMessage, waitSeeded
@@ -184,7 +185,7 @@ test('Forward: "Fwd:", forwarded header and text, original attachments included'
 test('signature set in Settings is appended to a new mail', async ({ app }) => {
   const rcpt = await newRecipient()
   const subject = unique('Signed')
-  await app.locator('.settings-btn').click()
+  await openPreferences(app)
   const settings = app.locator('.settings-modal')
   await settings.getByRole('button', { name: 'Edit' }).first().click()
   await settings.getByText('Append signature to new mail').click()
