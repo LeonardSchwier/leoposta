@@ -25,10 +25,11 @@ async function seedAccount(request: APIRequestContext) {
   expect(res.status()).toBe(200)
 }
 
-test('adds the dummy account in Settings', async ({ page }) => {
+test('adds the dummy account in Preferences', async ({ page }) => {
   await page.goto('/')
   const goaAnswer = page.waitForResponse((r) => r.url().includes('/api/goa/accounts'))
-  await page.getByText('Settings').first().click()
+  await page.getByRole('button', { name: 'Main Menu' }).click()
+  await page.getByRole('menuitem', { name: /^Preferences/ }).click()
   expect(await (await goaAnswer).json()).toEqual({ available: false, accounts: [] })
   await expect(page.locator('.goa-import-sec')).toHaveCount(0)
   await expect(page.getByText('Import from GNOME Online Accounts')).toHaveCount(0)
@@ -43,7 +44,7 @@ test('adds the dummy account in Settings', async ({ page }) => {
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/accounts') && r.request().method() === 'POST')
   await page.getByRole('button', { name: 'Add Account', exact: true }).click()
   expect((await saved).status()).toBe(200)
-  await expect(page.getByRole('heading', { name: 'Settings' })).toBeHidden()
+  await expect(page.getByRole('dialog', { name: 'Preferences' })).toBeHidden()
 })
 
 test('folder list shows INBOX', async ({ page, request }) => {

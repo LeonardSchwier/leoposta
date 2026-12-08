@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test, expect, Mailbox, uniqueUser, accountBody, smtpLog, TOKEN, IMAP_PORT, SMTP_PORT, PASSWORD, DAV_PORT } from './fixtures'
+import { openPreferences } from './helpers-actions'
 import type { APIRequestContext, Page } from '@playwright/test'
 
 const H = { 'x-leoposta-token': TOKEN }
@@ -80,7 +81,7 @@ test.describe('accounts', () => {
   })
 
   test('edit name, signature (enabled/text/position) and servers persists; delete returns to first run', async ({ app, request, baseURL, user }) => {
-    await app.locator('.settings-btn').click()
+    await openPreferences(app)
     await expect(app.locator('.settings-modal')).toBeVisible()
     await expect(app.locator('.settings-modal').getByText('Group messages by thread')).toHaveCount(0)
     await app.getByRole('button', { name: `Edit ${user}` }).click()
@@ -97,7 +98,7 @@ test.describe('accounts', () => {
     expect(a).toMatchObject({ name: 'Renamed Person', signature: { enabled: true, text: '-- \nRenamed', position: 'after_quote' } })
 
     await app.reload()
-    await app.locator('.settings-btn').click()
+    await openPreferences(app)
     await app.getByRole('button', { name: `Edit ${user}` }).click()
     await expect(app.locator('#acct-name')).toHaveValue('Renamed Person')
     await expect(app.locator('#sig-text')).toHaveValue('-- \nRenamed')
@@ -110,11 +111,11 @@ test.describe('accounts', () => {
     const [b] = await (await request.get(`${baseURL}/api/accounts`, { headers: H })).json()
     expect(b.davUrl || '').toBe('')
 
-    await app.locator('.settings-btn').click()
+    await openPreferences(app)
     app.once('dialog', (d) => d.accept())
     await app.getByRole('button', { name: `Remove ${user}` }).click()
     await expect.poll(async () => (await (await request.get(`${baseURL}/api/accounts`, { headers: H })).json()).length).toBe(0)
-    await app.getByRole('button', { name: 'Close settings' }).click()
+    await app.getByRole('button', { name: 'Close preferences' }).click()
     await expect(app.getByTestId('first-run')).toBeVisible()
     await app.reload()
     await expect(app.getByTestId('first-run')).toBeVisible()

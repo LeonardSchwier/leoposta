@@ -1,4 +1,5 @@
 import { test, expect, TOKEN } from './fixtures'
+import { openPreferences } from './helpers-actions'
 
 test('the e2e server reports GNOME Online Accounts as unavailable, with no accounts', async ({ request, baseURL }) => {
   const res = await request.get(`${baseURL}/api/goa/accounts`, { headers: { 'x-leoposta-token': TOKEN } })
@@ -11,8 +12,8 @@ test('the e2e server reports GNOME Online Accounts as unavailable, with no accou
 
 test('Settings shows no GNOME Online Accounts import list', async ({ app }) => {
   const goaAnswer = app.waitForResponse((r) => r.url().includes('/api/goa/accounts'))
-  await app.locator('.sidebar').getByRole('button', { name: /settings/i }).click()
-  await expect(app.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+  await openPreferences(app)
+  await expect(app.getByRole('dialog', { name: 'Preferences' })).toBeVisible()
   expect(await (await goaAnswer).json()).toEqual({ available: false, accounts: [] })
   await expect(app.locator('.goa-import-sec')).toHaveCount(0)
 })

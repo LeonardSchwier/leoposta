@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import * as openpgp from 'openpgp'
 import { test, expect, TOKEN } from './fixtures'
+import { openPreferences } from './helpers-actions'
 import { makeKey, inlineEncrypted } from '../../server/fixtures/pgpMail.js'
 import type { APIRequestContext, Page } from '@playwright/test'
 
@@ -34,7 +35,7 @@ test.describe('several private keys', () => {
     await appendRaw(mailbox, await inlineEncrypted({ from: 'Max <max@example.test>', to: user, subject: 'For key A', text: 'Inhalt für A ✓', publicKey: a.publicKey }))
     await app.reload()
 
-    await app.locator('.settings-btn').click()
+    await openPreferences(app)
     await app.locator('#pgp-private').scrollIntoViewIfNeeded()
     await app.locator('#pgp-private').fill(await bothInOneBlock(a.privateKey, b.privateKey))
     await app.locator('#pgp-passphrase').fill(PASS_B)
@@ -43,7 +44,7 @@ test.describe('several private keys', () => {
     await expect(app.getByTestId('pgp-own-key')).toHaveCount(2)
     await expect(app.getByTestId('pgp-own-key').first()).toContainText('Default for signing')
     expect((await keysOnServer(request, baseURL!)).map((k) => k.fingerprint)).toEqual([await fpOf(a.publicKey), await fpOf(b.publicKey)])
-    await app.getByRole('button', { name: 'Close settings' }).click()
+    await app.getByRole('button', { name: 'Close preferences' }).click()
 
     await openMail(app, 'For key B')
     await expect(app.locator('.message-content').getByText('Inhalt für B ✓')).toBeVisible()
@@ -56,7 +57,7 @@ test.describe('several private keys', () => {
     await app.getByRole('button', { name: 'Unlock', exact: true }).click()
     await expect(app.locator('.message-content').getByText('Inhalt für A ✓')).toBeVisible()
 
-    await app.locator('.settings-btn').click()
+    await openPreferences(app)
     const rowB = app.getByTestId('pgp-own-key').nth(1)
     await rowB.getByRole('button', { name: 'Make default' }).click()
     await expect(app.getByTestId('pgp-own-key').first()).toContainText(await (async () => (await fpOf(b.publicKey)).slice(-16))())
@@ -112,7 +113,7 @@ test.describe('GnuPG keys of this computer', () => {
     await expect(app.locator('.message-content').getByText('Zweite ohne Rückfrage ✓')).toBeVisible()
     await expect(app.getByTestId('gnupg-consent')).toHaveCount(0)
 
-    await app.locator('.settings-btn').click()
+    await openPreferences(app)
     const toggle = app.getByTestId('pgp-gnupg').getByRole('checkbox')
     await expect(toggle).toBeChecked()
     await toggle.uncheck()

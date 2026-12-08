@@ -6,8 +6,8 @@ gate (`skills/verification.md`).
 
 | # | Package | Spec | State |
 |---|---|---|---|
-| 1 | Sidebar rows, message-list rows, symbolic icons instead of emoji | §4.3, §4.4, §10 | this PR |
-| 2 | Preferences dialog + primary menu (Preferences, Keyboard Shortcuts, About) | §3.6, §3.4 | open |
+| 1 | Sidebar rows, message-list rows, symbolic icons instead of emoji | §4.3, §4.4, §10 | done (#29) |
+| 2 | Preferences dialog + primary menu (Preferences, Keyboard Shortcuts, About) | §3.6, §3.4 | this PR |
 | 3 | Toast queue, banners, status pages (empty states) | §3.5, §3.7 | open |
 | 4 | Popovers and menus, context-menu restyle | §3.4 | open |
 | 5 | Per-pane header bars, reading-pane toolbar icons, adaptive layout | §4.2, §4.5, §4.6 | open |
@@ -33,3 +33,24 @@ gate (`skills/verification.md`).
 6. Gate: lint, typecheck, `npm test`, `npm run test:server`,
    `npm run test:e2e:real` (both layouts, both projects),
    `tests/desktop/run-desktop-smoke.sh`, factory checks.
+
+## Package 2 tasks
+
+1. Global keys and the shortcut list. Test: `src/__tests__/shortcuts.test.ts`.
+   File: `src/lib/shortcuts.ts`.
+2. Menu accelerators and name. Test: `src/__tests__/contextMenuKeyboard.test.ts`.
+   File: `src/components/ContextMenu.svelte`.
+3. Primary menu in the folder header bar, Settings row removed. Test:
+   `src/__tests__/Sidebar.test.ts`. Files: `src/components/Sidebar.svelte`,
+   `src/lib/icons.ts`, `src/styles/gnome.css`.
+4. Build info. Test: `scripts/build-info.test.js`. Files:
+   `scripts/build-info.js`, `vite.config.ts`, `vitest.config.ts`,
+   `src/lib/appInfo.ts`.
+5. Dialogs. Test: `src/__tests__/appDialogs.test.ts`. Files:
+   `src/components/Dialog.svelte`, `ShortcutsDialog.svelte`, `AboutDialog.svelte`.
+6. Wiring and preferences chrome. Files: `src/App.svelte`,
+   `src/components/Settings.svelte`, `src/styles/gnome.css`. Test:
+   `tests/e2e-real/native-ui.spec.ts` "main menu …", updated journeys via
+   `openPreferences()`, `tests/e2e-real/search.spec.ts` ('?' opens the
+   window), `tests/e2e/mail.spec.ts`.
+7. Gate as in package 1.

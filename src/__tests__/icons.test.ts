@@ -16,7 +16,7 @@ describe('icons (docs/design/native-ui.md §10)', () => {
   })
 
   it('has an icon for every mailbox, app view and row state the layout shows', () => {
-    for (const name of ['inbox', 'send', 'edit', 'archive', 'junk', 'trash', 'outbox', 'scheduled', 'calendar', 'contacts', 'folder', 'expander', 'settings', 'compose', 'starred', 'unstarred', 'attachment'] as const) {
+    for (const name of ['inbox', 'send', 'edit', 'archive', 'junk', 'trash', 'outbox', 'scheduled', 'calendar', 'contacts', 'folder', 'expander', 'menu', 'compose', 'starred', 'unstarred', 'attachment'] as const) {
       expect(ICONS[name], name).toBeTruthy()
     }
   })

@@ -4,6 +4,7 @@ import * as openpgp from 'openpgp'
 import { simpleParser } from 'mailparser'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { test, expect, TOKEN, accountBody, smtpLog, type Mailbox } from './fixtures'
+import { openPreferences } from './helpers-actions'
 import { makeKey } from '../../server/fixtures/pgpMail.js'
 import { newRecipient, openCompose, typeRecipients, fillMessage, sentPath, unique, openMessage } from './helpers-sending'
 import { specialItem } from './helpers-folders'
@@ -64,12 +65,12 @@ test.describe('pgp send', () => {
       expect((await request.put(`${baseURL}/api/pgp`, { headers: as(user), data: { privateAsc: meKey.privateKey } })).status()).toBe(200)
       await app.reload()
 
-      await app.locator('.settings-btn').click()
+      await openPreferences(app)
       await app.locator('#pgp-public').fill(carolKey.publicKey)
       await app.getByRole('button', { name: 'Save PGP key' }).click()
       await expect(app.locator('.pgp-ok')).toContainText('Public key added')
       await expect(app.getByTestId('pgp-publics')).toContainText(carolMb.email)
-      await app.getByRole('button', { name: 'Close settings' }).click()
+      await app.getByRole('button', { name: 'Close preferences' }).click()
 
       const subject = unique('Encrypted')
       await openCompose(app)
@@ -188,7 +189,7 @@ test.describe('pgp send', () => {
     const id = await accountId(request, baseURL!, user)
     fs.rmSync(path.join(dataDir, 'pgp-keys', `${id}.asc`), { force: true })
     fs.writeFileSync(path.join(dataDir, 'pgp_private.asc'), legacy.privateKey, { mode: 0o600 })
-    await app.locator('.settings-btn').click()
+    await openPreferences(app)
     await expect(app.getByTestId('pgp-state')).toContainText(user)
     await expect(app.getByTestId('pgp-state')).toContainText('not passphrase-protected')
     expect(fs.existsSync(path.join(dataDir, 'pgp_private.asc'))).toBe(false)

@@ -7,6 +7,7 @@
   import type { RefreshMode } from '../refresh'
   import { pgpUnlock, pgpLock, pgpStatus, pgpPublicKeys, pgpRemovePublicKey, gnupgState, setGnupg, type PgpStatus, type PgpPublicKey, type GnupgState } from '../lib/pgp'
   import PgpOwnKeys from './PgpOwnKeys.svelte'
+  import Icon from './Icon.svelte'
   import GnupgConsent from './GnupgConsent.svelte'
   import { accountSavePayload } from '../lib/accountForm'
   import { RULE_FIELDS, RULE_OPERATORS, RULE_ACTIONS, ruleProblem } from '../lib/rules'
@@ -304,15 +305,13 @@
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); onClose() } }} />
 
 <div class="settings-overlay lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose() }}>
-  <div class="settings-modal lp-dialog" role="dialog" aria-modal="true" aria-label="Settings" tabindex="-1">
+  <div class="settings-modal lp-dialog" role="dialog" aria-modal="true" aria-label="Preferences" tabindex="-1">
     <div class="modal-header">
-      <h2>Settings</h2>
-      <button class="close-btn" aria-label="Close settings" onclick={onClose}>✕</button>
-    </div>
-
-    <div class="settings-tabs">
-      <button class={activeTab === 'account' ? 'tab active' : 'tab'} onclick={() => activeTab = 'account'}>Account</button>
-      <button class={activeTab === 'rules' ? 'tab active' : 'tab'} onclick={() => activeTab = 'rules'}>Rules</button>
+      <div class="settings-tabs" role="tablist" aria-label="Preferences pages">
+        <button type="button" role="tab" aria-selected={activeTab === 'account'} class={activeTab === 'account' ? 'tab active' : 'tab'} onclick={() => activeTab = 'account'}>Account</button>
+        <button type="button" role="tab" aria-selected={activeTab === 'rules'} class={activeTab === 'rules' ? 'tab active' : 'tab'} onclick={() => activeTab = 'rules'}>Rules</button>
+      </div>
+      <button type="button" class="close-btn" aria-label="Close preferences" title="Close" onclick={onClose}><Icon name="close" /></button>
     </div>
     
     <div class="modal-body">
@@ -543,7 +542,7 @@
       </div>
 
       <div class="divider"></div>
-      <h3 class="section-title">🔐 PGP — your key for this account, and other people's public keys</h3>
+      <h3 class="section-title">PGP — your key for this account, and other people's public keys</h3>
       {#if accounts.length > 1}
         <div class="form-group">
           <label for="pgp-account">PGP key of account</label>
@@ -672,53 +671,53 @@
   }
   
   .settings-modal {
-    width: 480px;
-    max-height: 80vh;
-    background: var(--color-bg);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-lg);
+    width: min(640px, calc(100vw - 24px));
+    max-height: min(85vh, 900px);
+    background: var(--dialog-bg-color, var(--color-bg));
+    border-radius: var(--dialog-radius, var(--radius-lg));
+    box-shadow: var(--dialog-shadow, var(--shadow-lg)), inset 0 0 0 1px rgb(255 255 255 / 0.07);
     display: flex;
     flex-direction: column;
     overflow: hidden;
   }
-  
+
   .modal-header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 20px 24px;
-    border-bottom: 1px solid var(--color-border);
+    flex: none;
+    height: 46px;
+    padding: 6px 7px;
+    box-sizing: border-box;
   }
-  
-  .modal-header h2 {
-    font-size: 18px;
-    font-weight: 600;
-    color: var(--color-text);
-  }
-  
+
   .close-btn {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
-    background: transparent;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin: 0 5px;
+    padding: 0;
     border: none;
-    border-radius: var(--radius-sm);
-    font-size: 16px;
-    color: var(--color-text-secondary);
+    border-radius: 50%;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    color: inherit;
     cursor: pointer;
-    transition: background var(--transition);
   }
-  
+
   .close-btn:hover {
-    background: var(--color-hover);
+    background: color-mix(in srgb, currentColor 15%, transparent);
   }
-  
+
+  .close-btn:active {
+    background: color-mix(in srgb, currentColor 30%, transparent);
+  }
+
   .modal-body {
     flex: 1;
     overflow-y: auto;
-    padding: 20px 24px;
+    padding: 12px 24px 24px;
   }
   
   .error-banner {
@@ -908,27 +907,32 @@
   }
 
   .settings-tabs {
+    flex: 1;
     display: flex;
-    gap: 4px;
-    padding: 12px 24px 0;
-    border-bottom: 1px solid var(--color-border);
+    justify-content: center;
+    gap: 6px;
+    padding-left: 34px;
   }
 
   .settings-tabs .tab {
-    padding: 8px 14px;
+    min-height: 34px;
+    padding: 0 14px;
     background: transparent;
     border: none;
-    border-bottom: 2px solid transparent;
-    color: var(--color-text-secondary);
-    font-size: 14px;
-    font-weight: 500;
+    border-radius: var(--radius-sm);
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
     cursor: pointer;
-    transition: all var(--transition);
+    transition: background-color var(--motion-hover, 200ms) ease-out;
+  }
+
+  .settings-tabs .tab:hover {
+    background: color-mix(in srgb, currentColor 7%, transparent);
   }
 
   .settings-tabs .tab.active {
-    color: var(--color-accent);
-    border-bottom-color: var(--color-accent);
+    background: color-mix(in srgb, currentColor 10%, transparent);
   }
 
   .rule-card {

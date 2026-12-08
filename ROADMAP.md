@@ -44,8 +44,10 @@ update it as each item lands.
     chrome (#27).
   - [x] Phase 2, package 1: sidebar and list rows in the libadwaita style,
     symbolic icons instead of emoji (Adwaita + GNOME Icon Development Kit).
-  - [ ] Packages 2–6: preferences dialog + primary menu; toasts, banners,
-    status pages; popovers; per-pane header bars and adaptive layout; macOS.
+  - [x] Phase 2, package 2: primary menu (Preferences, Keyboard Shortcuts,
+    About with version and build commit), Preferences dialog look.
+  - [ ] Packages 3–6: toasts, banners, status pages; popovers; per-pane
+    header bars and adaptive layout; macOS.
 - [x] **Attachments on compose** — done 2026-11-07.
   - `src/lib/attachments.ts`: `encodeBase64` (chunked, browser + Node ≥ 18),
     `fileToAttachment`, `AttachmentTooLargeError` with `MAX_ATTACHMENT_BYTES`

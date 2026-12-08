@@ -1228,7 +1228,7 @@ lives here and in §14.1.
   `src/assets/icons/` (`adwaita/<name>-symbolic` or `gnome-idk/<name>`).
   New Adwaita 49 files: `pan-end` (tree expander), `x-office-calendar`,
   `x-office-address-book`, `document-open-recent` (Scheduled),
-  `applications-system` (Settings), `list-add` (New Folder). From the GNOME
+  `list-add` (New Folder). From the GNOME
   Icon Development Kit (CC0, commit `ec29596`): `inbox`, `box` (Archive),
   `archive-extract` (Outbox). The kit's files use GTK's "grappa" SVG
   dialect; browsers ignore the `gpa:` attributes and use the fallback paint,
@@ -1238,9 +1238,8 @@ lives here and in §14.1.
   `Icon`; no emoji are left in the sidebar. **New Message** is a flat icon
   button at the start of the folder header bar (`.compose-btn`, accessible
   name "New Message"). The account switcher row only exists with more than
-  one account. Settings stays a sidebar row until the preferences dialog and
-  primary menu land together (package 2), so the primary menu never has a
-  single item.
+  one account. (Package 1 kept a Settings row at the bottom of the
+  sidebar; package 2 replaced it with the primary menu.)
 - GNOME geometry lives in `src/styles/gnome.css` under
   `:root[data-platform="gnome"]` and wins over the component styles by
   specificity: rows 36 px, 6 px side margin, 2 px gap, radius 9, padding
@@ -1267,3 +1266,53 @@ lives here and in §14.1.
   row anatomy, star actions), and the real-stack journey "GNOME sidebar and
   message rows" in `tests/e2e-real/native-ui.spec.ts` (geometry, colours,
   `\Seen` and `\Flagged` on the IMAP server, New Message opens compose).
+
+## 17. Implementation notes (phase 2, package 2: primary menu, preferences, shortcuts, about)
+
+- Primary menu (§3.4): `open-menu-symbolic` button "Main Menu" at the end of
+  the folder header bar (`.primary-menu-btn`, `aria-haspopup="menu"`,
+  `aria-expanded`). Items: Preferences (Ctrl+,), Keyboard Shortcuts
+  (Ctrl+?), About Leoposta. F10 toggles it; the open state is the
+  bindable `menuOpen` prop of `Sidebar.svelte`, owned by `App.svelte`.
+  `ContextMenu.svelte` gained an accessible `label` and per-item `accel`
+  (shown dimmed after the label, also as `aria-keyshortcuts`). The
+  Settings row at the bottom of the sidebar is gone. In the icon-only
+  sidebar (≤ 768 px) the folder header bar stacks its buttons.
+- Global keys (`src/lib/shortcuts.ts`): Ctrl/Cmd+, preferences, Ctrl+?
+  and `?` the shortcuts window (`?` only outside text fields), F10 the
+  menu. `SHORTCUT_GROUPS` is the single list the shortcuts window shows;
+  `globalShortcut` and `App.svelte` must handle every entry.
+- `Dialog.svelte`: the shared floating dialog (§3.6): 46 px header with an
+  optional centred title and a circular flat close button (`window-close`,
+  name "Close"), `--dialog-bg-color`, 15 px radius, dialog shadow with the
+  1 px inner highlight; Escape, backdrop click and the close button close
+  it; focus moves in and back to the opener; Tab stays inside; every key
+  stops at the dialog so mail shortcuts (`d`, `a`, …) never act on the list
+  behind it. `App.svelte`'s `isTyping` also treats an open dialog as typing.
+- Keyboard Shortcuts window (`ShortcutsDialog.svelte`): one boxed list per
+  group, rows 50 px, keys as keycaps joined by "+", alternatives by "or".
+- About (`AboutDialog.svelte`, after `AdwAboutDialog`): app icon, name,
+  tagline, version pill `<version> (<commit>)`, boxed list with Website,
+  Report an Issue and Third-Party Notices (open in the browser: the desktop
+  shell sends `target="_blank"` links to `xdg-open`), licence line and the
+  icon attribution. The version comes from `package.json` and the commit
+  from `git rev-parse --short=7 HEAD` of the build checkout
+  (`scripts/build-info.js`, set as `VITE_LEOPOSTA_VERSION` /
+  `VITE_LEOPOSTA_BUILD` by `vite.config.ts` and `vitest.config.ts`); outside
+  a checkout the commit is left out. So the owner can see which build runs.
+- Preferences (§3.6): the Settings modal is now the "Preferences" dialog:
+  640 px wide, the page switcher (Account | Rules, `role="tab"`) centred in
+  the 46 px header, circular close button "Close preferences"; on GNOME
+  the section titles are `.heading`, entries and selects are libadwaita
+  entries (10 % fill, no border, radius 9, inner focus ring). The form
+  logic is unchanged. Boxed-list rows (`AdwEntryRow`, `AdwSwitchRow`) for
+  the account form are left for a later package.
+- Tests: `shortcuts.test.ts`, `contextMenuKeyboard.test.ts` (label, accel),
+  `Sidebar.test.ts` (main menu), `appDialogs.test.ts` (Dialog, shortcuts,
+  about), `scripts/build-info.test.js`, and the real-stack journey "main
+  menu: Preferences, Keyboard Shortcuts and About …" in
+  `tests/e2e-real/native-ui.spec.ts` (menu by click and F10, Ctrl+,, tabs,
+  version label, and `d` pressed inside two dialogs leaves the selected
+  message on the IMAP server). Older journeys open the preferences through
+  `openPreferences()` in `tests/e2e-real/helpers-actions.ts`.
+

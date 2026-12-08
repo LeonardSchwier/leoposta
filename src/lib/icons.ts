@@ -36,7 +36,6 @@ export const ICONS = {
   calendar: 'adwaita/x-office-calendar-symbolic',
   contacts: 'adwaita/x-office-address-book-symbolic',
   scheduled: 'adwaita/document-open-recent-symbolic',
-  settings: 'adwaita/applications-system-symbolic',
   inbox: 'gnome-idk/inbox',
   archive: 'gnome-idk/box',
   outbox: 'gnome-idk/archive-extract',

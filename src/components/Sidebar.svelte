@@ -20,6 +20,9 @@
     onFolderSelect,
     onCompose,
     onSettings,
+    onShortcuts = undefined as undefined | (() => void),
+    onAbout = undefined as undefined | (() => void),
+    menuOpen = $bindable(false),
     onNewFolder,
     onNewSubFolder,
     onRenameFolder,
@@ -66,7 +69,7 @@
     if (ids && ids.length > 0) onMoveMessages?.(ids, folderId)
   }
 
-  type MenuItem = { label: string; icon?: string; action?: () => void; danger?: boolean; divider?: boolean }
+  type MenuItem = { label: string; icon?: string; action?: () => void; danger?: boolean; divider?: boolean; accel?: string }
   let menuPos = $state({ x: 0, y: 0 })
   let menuItems = $state<MenuItem[] | null>(null)
   function showMenu(e: MouseEvent, items: MenuItem[]) {
@@ -76,6 +79,18 @@
     menuItems = items
   }
   function closeMenu() { menuItems = null }
+
+  let menuButton: HTMLButtonElement | undefined = $state()
+  const primaryItems: MenuItem[] = [
+    { label: 'Preferences', accel: 'Ctrl+,', action: () => onSettings?.() },
+    { label: 'Keyboard Shortcuts', accel: 'Ctrl+?', action: () => onShortcuts?.() },
+    { label: 'About Leoposta', action: () => onAbout?.() },
+  ]
+  const primaryAt = $derived.by(() => {
+    if (!menuOpen || !menuButton) return { x: 6, y: 46 }
+    const r = menuButton.getBoundingClientRect()
+    return { x: Math.max(6, r.left + r.width / 2 - 100), y: r.bottom + 4 }
+  })
 
   const newFolderItem: MenuItem = { label: 'New Folder', icon: '📁', action: () => onNewFolder?.() }
 
@@ -219,6 +234,20 @@
       </button>
     {/snippet}
     {#snippet title()}<h1 class="logo">Leoposta</h1>{/snippet}
+    {#snippet end()}
+      <button
+        type="button"
+        class="primary-menu-btn"
+        aria-label="Main Menu"
+        title="Main Menu"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        bind:this={menuButton}
+        onclick={(e) => { e.stopPropagation(); menuOpen = !menuOpen }}
+      >
+        <Icon name="menu" />
+      </button>
+    {/snippet}
   </HeaderBar>
   {#if $store.accounts.length > 1}
     <div class="sidebar-header">
@@ -271,12 +300,10 @@
     {/if}
   </nav>
   
-  <div class="sidebar-footer">
-    <button class="settings-btn" onclick={onSettings}>
-      <span class="folder-icon"><Icon name="settings" /></span>
-      <span class="settings-label">Settings</span>
-    </button>
-  </div>
+
+  {#if menuOpen}
+    <ContextMenu x={primaryAt.x} y={primaryAt.y} label="Main Menu" items={primaryItems} onClose={() => { menuOpen = false }} />
+  {/if}
 
   {#if menuItems}
     <ContextMenu
@@ -313,7 +340,8 @@
     text-overflow: ellipsis;
   }
   
-  .compose-btn {
+  .compose-btn,
+  .primary-menu-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -328,11 +356,14 @@
     transition: background-color var(--motion-hover) var(--ease-out);
   }
 
-  .compose-btn:hover {
+  .compose-btn:hover,
+  .primary-menu-btn:hover,
+  .primary-menu-btn[aria-expanded="true"] {
     background: var(--color-hover);
   }
 
-  .compose-btn:active {
+  .compose-btn:active,
+  .primary-menu-btn:active {
     background: color-mix(in srgb, currentColor 16%, transparent);
   }
   
@@ -544,44 +575,20 @@
     color: var(--color-text-secondary);
   }
   
-  .sidebar-footer {
-    padding: 8px;
-    border-top: 1px solid var(--color-border);
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  
-  .settings-btn {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 6px 8px;
-    background: transparent;
-    border: none;
-    border-radius: 6px;
-    font-size: 13px;
-    color: var(--color-text-secondary);
-    cursor: pointer;
-    transition: background 0.1s;
-    text-align: left;
-  }
-  
-  .settings-btn:hover {
-    background: var(--color-hover);
-    color: var(--color-text);
-  }
-  
   @media (max-width: 768px) {
     .sidebar {
       width: 56px;
     }
-    .logo, .folder-name, .settings-label, .section-label {
+    .logo, .folder-name, .section-label {
       display: none;
     }
-    .settings-btn {
-      justify-content: center;
+    .sidebar :global(.sidebar-headerbar) {
+      flex-direction: column;
+      height: auto;
+      gap: 2px;
+    }
+    .sidebar :global(.sidebar-headerbar .title) {
+      display: none;
     }
     .folder-item {
       justify-content: center;

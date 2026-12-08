@@ -243,7 +243,7 @@
 :root[data-platform="gnome"] .sidebar .folder-list {
   padding: 6px 0 4px;
 }
-:root[data-platform="gnome"] .sidebar :is(.folder-item, .folder-row, .settings-btn) {
+:root[data-platform="gnome"] .sidebar :is(.folder-item, .folder-row) {
   box-sizing: border-box;
   width: calc(100% - 12px);
   min-height: 36px;
@@ -253,7 +253,7 @@
   font-weight: 400;
   color: var(--sidebar-fg-color);
 }
-:root[data-platform="gnome"] .sidebar :is(.folder-item, .settings-btn) {
+:root[data-platform="gnome"] .sidebar .folder-item {
   padding: 3px 14px;
   gap: 12px;
 }
@@ -275,7 +275,7 @@
 :root[data-platform="gnome"] .sidebar :is(.folder-item, .folder-row).active:hover {
   background: color-mix(in srgb, currentColor 13%, transparent);
 }
-:root[data-platform="gnome"] .sidebar :is(.folder-item, .settings-btn):active {
+:root[data-platform="gnome"] .sidebar .folder-item:active {
   background: color-mix(in srgb, currentColor 16%, transparent);
 }
 :root[data-platform="gnome"] .sidebar .section-label {
@@ -288,11 +288,6 @@
 }
 :root[data-platform="gnome"] .sidebar .folder-list > .section-label:first-child {
   padding-top: 0;
-}
-:root[data-platform="gnome"] .sidebar .sidebar-footer {
-  padding: 6px 0 4px;
-  border-top: none;
-  box-shadow: inset 0 1px var(--sidebar-border-color);
 }
 @media (min-width: 769px) {
   :root[data-platform="gnome"] .sidebar .badge {
@@ -386,4 +381,45 @@
   box-shadow: none;
   outline: 2px solid color-mix(in srgb, var(--accent-color) var(--focus-ring-opacity), transparent);
   outline-offset: -2px;
+}
+
+:root[data-platform="gnome"] .settings-overlay {
+  background: rgb(0 0 6 / 0.25);
+}
+:root[data-platform="gnome"] .settings-modal :is(h3, .section-title) {
+  font-size: inherit;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--color-text);
+}
+:root[data-platform="gnome"] .settings-modal .form-section {
+  margin: 24px 0 12px;
+  padding-top: 0;
+  border-top: none;
+}
+:root[data-platform="gnome"] .settings-modal .form-group label {
+  font-size: inherit;
+  font-weight: 400;
+}
+:root[data-platform="gnome"] .settings-modal :is(input[type="text"], input[type="email"], input[type="number"], input[type="password"], input[type="url"], input:not([type]), select, textarea) {
+  min-height: 34px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--button-radius);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
+  font: inherit;
+  box-shadow: none;
+}
+:root[data-platform="gnome"] .settings-modal textarea {
+  padding: 6px 9px;
+}
+:root[data-platform="gnome"] .settings-modal :is(input, select, textarea):focus {
+  border: none;
+  outline: 2px solid color-mix(in srgb, var(--accent-color) var(--focus-ring-opacity), transparent);
+  outline-offset: -2px;
+}
+:root[data-platform="gnome"] .settings-modal :is(input[type="checkbox"], input[type="radio"]) {
+  accent-color: var(--accent-bg-color);
 }

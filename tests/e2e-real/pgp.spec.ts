@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, TOKEN } from './fixtures'
+import { openPreferences } from './helpers-actions'
 import { makeKey, inlineEncrypted, pgpMimeEncrypted } from '../../server/fixtures/pgpMail.js'
 import type { APIRequestContext, Page } from '@playwright/test'
 
@@ -17,7 +18,7 @@ async function appendRaw(mailbox: { with: <T>(fn: (c: import('imapflow').ImapFlo
 }
 
 async function openPgpSettings(app: Page) {
-  await app.locator('.settings-btn').click()
+  await openPreferences(app)
   await app.locator('#pgp-private').scrollIntoViewIfNeeded()
 }
 
