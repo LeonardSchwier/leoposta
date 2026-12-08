@@ -1,16 +1,45 @@
 import { describe, it, expect } from 'vitest'
-import { appendPage, createLatest, keepOlderPages, mergeRefreshed } from '../lib/listSync'
+import { appendPage, createListLoads, keepOlderPages, mergeRefreshed } from '../lib/listSync'
 
-describe('createLatest', () => {
+describe('createListLoads', () => {
   it('only the newest load may apply, whatever order responses arrive in', async () => {
-    const latest = createLatest()
+    const loads = createListLoads(() => {})
     const list: string[] = []
     const load = (folder: string, ms: number) => {
-      const current = latest.begin()
-      return new Promise<void>((r) => setTimeout(() => { if (current()) list.splice(0, list.length, folder); r() }, ms))
+      const ticket = loads.begin()
+      return new Promise<void>((r) => setTimeout(() => { if (ticket.current()) list.splice(0, list.length, folder); ticket.finish(); r() }, ms))
     }
     await Promise.all([load('A', 30), load('B', 5)])
     expect(list).toEqual(['B'])
+  })
+
+  it('a foreground load shows Loading and the newest load to finish clears it, even when it is a search that took over', () => {
+    const loading: boolean[] = []
+    const loads = createListLoads((on) => { loading.push(on) })
+    const folder = loads.begin({ foreground: true })
+    const search = loads.begin()
+    search.finish()
+    folder.finish()
+    expect(loading).toEqual([true, false])
+  })
+
+  it('an older load finishing late never clears the Loading of a newer foreground load', () => {
+    const loading: boolean[] = []
+    const loads = createListLoads((on) => { loading.push(on) })
+    const first = loads.begin({ foreground: true })
+    const second = loads.begin({ foreground: true })
+    first.finish()
+    expect(loading).toEqual([true, true])
+    second.finish()
+    expect(loading).toEqual([true, true, false])
+  })
+
+  it('finish is idempotent', () => {
+    const loading: boolean[] = []
+    const ticket = createListLoads((on) => { loading.push(on) }).begin({ foreground: true })
+    ticket.finish()
+    ticket.finish()
+    expect(loading).toEqual([true, false])
   })
 })
 

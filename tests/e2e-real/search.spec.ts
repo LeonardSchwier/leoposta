@@ -35,6 +35,27 @@ test.describe('search box', () => {
     await expectList(app, ['Grüße aus Köln'])
   })
 
+  test('a search typed while the folder is still loading shows its results, not an endless "Loading…"', async ({ mailbox, app }) => {
+    await seedInbox(mailbox)
+    let release: () => void = () => {}
+    const held = new Promise<void>((r) => { release = r })
+    await app.route('**/api/messages?folder=INBOX*', async (route) => { await held; await route.continue() })
+    await app.reload()
+    await expect(app.locator('.loading')).toBeVisible()
+    const searched = app.waitForResponse((r) => r.url().includes('/api/search?q=pineapple'))
+    await searchBox(app).fill('pineapple')
+    await searched
+    await expectList(app, ['Lunch?'])
+    await expect(app.locator('.loading')).toHaveCount(0)
+    release()
+    await app.waitForResponse((r) => r.url().includes('/api/messages?folder=INBOX'))
+    await expect(app.locator('.loading')).toHaveCount(0)
+    await expectList(app, ['Lunch?'])
+    await app.unroute('**/api/messages?folder=INBOX*')
+    await searchBox(app).fill('')
+    await expectList(app, ['Re: Quarterly report', 'Grüße aus Köln', 'Lunch?', 'Quarterly report'])
+  })
+
   test('a result opens; no match shows the empty state; clearing returns to the folder', async ({ mailbox, app }) => {
     await seedInbox(mailbox)
     await app.reload()
