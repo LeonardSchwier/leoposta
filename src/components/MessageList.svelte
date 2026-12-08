@@ -4,13 +4,15 @@
   import { startReply } from '../lib/reply'
   import ContextMenu from './ContextMenu.svelte'
   import Icon from './Icon.svelte'
+  import StatusPage from './StatusPage.svelte'
+  import Banner from './Banner.svelte'
   import { computeVirtualRange } from '../lib/virtualList'
   import { hasFlag, isSpecialFolder, type MessageAction } from '../lib/messageActions'
   import { formatListDate } from '../lib/listDate'
   import { MESSAGE_DND_MIME, messageDragIds, encodeDragIds } from '../lib/dragDrop'
   import { attachMessageDragImage, dragImageScale } from '../lib/dragImage'
 
-  let { onCompose, onSelectMessage, onAction, onBulkAction, onMoveRequest, onMoveSelectedTo, onSearch, onLoadMore, hasMore = false, loadingMore = false, searchQuery = '', isLoading = false, error = null }: {
+  let { onCompose, onSelectMessage, onAction, onBulkAction, onMoveRequest, onMoveSelectedTo, onSearch, onLoadMore, hasMore = false, loadingMore = false, searchQuery = '', isLoading = false, error = null, notice = null }: {
     onCompose?: () => void
     onSelectMessage?: (id: string) => void
     onAction?: (id: string, action: MessageAction) => void
@@ -24,6 +26,7 @@
     searchQuery?: string
     isLoading?: boolean
     error?: string | null
+    notice?: string | null
   } = $props()
 
   const ROW_HEIGHT = 80
@@ -182,6 +185,8 @@
     </div>
   </div>
   
+  {#if notice}<Banner title={notice} />{/if}
+
   {#if error}
     <div class="error-state">
       <p class="error-text">{error}</p>
@@ -200,10 +205,7 @@
       {/each}
     </div>
   {:else if $store.messages.length === 0}
-    <div class="empty-state">
-      <div class="empty-icon"><Icon name={searchQuery ? 'search' : 'inbox'} size={64} /></div>
-      <h3>{searchQuery ? 'No results' : 'No messages'}</h3>
-    </div>
+    <StatusPage class="empty-state" compact icon={searchQuery ? 'search' : 'inbox'} title={searchQuery ? 'No Results' : 'No Messages'} />
   {:else}
     <div class="message-list" role="listbox" aria-label="Messages" tabindex="-1" bind:this={scrollEl}>
       <div class="virtual-spacer" style={`height:${virtual.paddingTop}px`}></div>
@@ -338,23 +340,6 @@
   .sk-subject { height: 9px; }
   .sk-preview { height: 8px; width: 85%; opacity: 0.7; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  
-  .empty-state {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    color: var(--color-text-secondary);
-    font-size: 14px;
-  }
-  
-  .empty-icon {
-    display: flex;
-    opacity: 0.55;
-    margin-bottom: 6px;
-  }
   
   .error-state {
     padding: 12px;

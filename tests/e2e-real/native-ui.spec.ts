@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures'
-import { flagsOf, openRow, row } from './helpers-actions'
+import { flagsOf, openRow, row, toast } from './helpers-actions'
 
 const rgb = (page: Page, selector: string, prop = 'background-color') =>
   page.locator(selector).first().evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop)
@@ -141,4 +141,41 @@ test('main menu: Preferences, Keyboard Shortcuts and About open from the menu an
 
   expect(await mailbox.messages('INBOX').then((ms) => ms.map((m) => m.subject))).toContain('Stays while dialogs are open')
   await expect(row(app, 'Stays while dialogs are open')).toBeVisible()
+})
+
+test('toasts: Delete and a two-message Archive can be undone and the mail comes back on the server; Close keeps the move', async ({ app, mailbox }) => {
+  await mailbox.seed('INBOX', [{ subject: 'Undo alpha' }, { subject: 'Undo beta' }, { subject: 'Undo gamma' }])
+  await app.reload()
+  const inbox = async () => (await mailbox.messages('INBOX')).map((m) => m.subject).sort()
+  const note = toast(app)
+
+  await expect(app.locator('.no-message h2')).toHaveText('No Message Selected')
+  await openRow(app, 'Undo alpha')
+  await app.keyboard.press('d')
+  await expect(note).toContainText('Moved to Trash')
+  await mailbox.waitFor('Trash', (m) => m.some((x) => x.subject === 'Undo alpha'))
+  await note.getByRole('button', { name: 'Undo' }).click()
+  await expect(note).toHaveText(/^\s*Restored\s*$/)
+  await expect.poll(inbox).toEqual(['Undo alpha', 'Undo beta', 'Undo gamma'])
+  await mailbox.waitFor('Trash', (m) => !m.some((x) => x.subject === 'Undo alpha'))
+  await expect(row(app, 'Undo alpha')).toBeVisible()
+
+  await row(app, 'Undo beta').locator('.message-subject').click()
+  await app.keyboard.press('Shift+ArrowDown')
+  await expect(app.locator('.message-row.selected')).toHaveCount(2)
+  const picked = (await app.locator('.message-row.selected .message-subject').allTextContents()).map((t) => t.trim()).sort()
+  await app.keyboard.press('a')
+  await expect(note).toContainText('(2 messages)')
+  await expect.poll(inbox).toEqual(['Undo alpha', 'Undo beta', 'Undo gamma'].filter((s) => !picked.includes(s)))
+  await note.getByRole('button', { name: 'Undo' }).click()
+  await expect(note).toContainText('2 messages restored')
+  await expect.poll(inbox).toEqual(['Undo alpha', 'Undo beta', 'Undo gamma'])
+
+  await openRow(app, 'Undo gamma')
+  await app.keyboard.press('d')
+  await expect(note).toContainText('Moved to Trash')
+  await note.getByRole('button', { name: 'Close notification' }).click()
+  await expect(note).toHaveCount(0)
+  await mailbox.waitFor('Trash', (m) => m.some((x) => x.subject === 'Undo gamma'))
+  expect(await inbox()).toEqual(['Undo alpha', 'Undo beta'])
 })

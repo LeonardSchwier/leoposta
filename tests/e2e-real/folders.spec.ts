@@ -103,7 +103,7 @@ test.describe('folder management', () => {
     await expect.poll(() => folderPaths(mailbox)).toContain(mbox('Brand New & Co'))
     await expect(folderButton(app, 'Brand New & Co')).toBeVisible()
     await folderButton(app, 'Brand New & Co').click()
-    await expect(app.locator('.empty-state')).toContainText('No messages')
+    await expect(app.locator('.empty-state')).toContainText('No Messages')
   })
 
   test('create a subfolder uses the server delimiter', async ({ mailbox, app }) => {

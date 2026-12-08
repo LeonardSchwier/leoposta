@@ -14,10 +14,11 @@
   import Settings from './components/Settings.svelte'
   import Outbox from './components/Outbox.svelte'
   import ShortcutsDialog from './components/ShortcutsDialog.svelte'
+  import StatusPage from './components/StatusPage.svelte'
   import AboutDialog from './components/AboutDialog.svelte'
   import Calendar from './components/Calendar.svelte'
   import Contacts from './components/Contacts.svelte'
-  import Toast from './components/Toast.svelte'
+  import Toast, { type ToastAction } from './components/Toast.svelte'
   import HeaderBar from './components/HeaderBar.svelte'
   import { type Folder, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, setUnreadCount, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
   import { startReply } from './lib/reply'
@@ -27,7 +28,8 @@
   import { loadMessageBody, keepLoadedBodies } from './lib/openMessage'
   import { ApiError, MailAPI } from './api'
   import MovePicker from './components/MovePicker.svelte'
-  import { runMessageAction, hasFlag, type MessageAction } from './lib/messageActions'
+  import { runMessageAction, hasFlag, type MessageAction, type UndoMove } from './lib/messageActions'
+  import { batchNote, undoNote } from './lib/undo'
   import { encodeBase64, type OutboundAttachment } from './lib/attachments'
   import { flushQueue, releaseHeldMessages, queueCount, QUEUE_CHANGED, cacheFolderList, cachedMessagesForFolder, putMessageCache, getMessageCache, cacheScope } from './lib/offlineQueue'
   import { beginSplitDrag } from './lib/splitHandle'
@@ -144,7 +146,21 @@
     return cmds
   })
 
-  const showToast = toastController((m) => { toast = m })
+  let toastAction = $state<ToastAction | null>(null)
+  let offlineNote = $state<string | null>(null)
+  const setToast = toastController((m) => { toast = m; if (!m) toastAction = null })
+  function showToast(message: string, ms?: number) {
+    toastAction = null
+    setToast(message, ms)
+  }
+  function showActionToast(message: string, action: ToastAction, ms = 5000) {
+    toastAction = action
+    setToast(message, ms)
+  }
+  function dismissToast() {
+    toast = ''
+    toastAction = null
+  }
 
   function refreshQueueCount() {
     queueCount().then(c => queuedCount = c).catch(() => {})
@@ -236,6 +252,7 @@
         cacheFolderList(folder, data.messages, cacheAccount).catch(() => {})
       }
       offlineServing = false
+      offlineNote = null
       setError(null)
     } catch (e: any) {
       if (!current()) return
@@ -246,10 +263,12 @@
         setMessages(cached)
         setUnreadCount(0)
         offlineServing = true
-        setError(`Offline — showing ${cached.length} cached message${cached.length === 1 ? '' : 's'}`)
+        setError(null)
+        offlineNote = `Offline — showing ${cached.length} cached message${cached.length === 1 ? '' : 's'}`
       } else {
         setError(e.message)
         offlineServing = false
+        offlineNote = null
       }
     } finally {
       if (current()) setIsLoading(false)
@@ -453,11 +472,35 @@
   }
 
   function act(id: string, action: MessageAction) {
-    actionEpoch++
-    void runMessageAction(id, action, { notify: (t) => showToast(t), changed: () => { loadFolders() } }).then(() => {
+    actMany([id], action)
+  }
+  function actMany(ids: string[], action: MessageAction) {
+    const notes: string[] = []
+    const undos: UndoMove[] = []
+    const runs = ids.map((id) => {
       actionEpoch++
-      if (!getState().messages.some((m) => m.id === id)) listTotal = Math.max(0, listTotal - 1)
+      return runMessageAction(id, action, {
+        notify: (t, undo) => { notes.push(t); if (undo) undos.push(undo) },
+        changed: () => { loadFolders() },
+      }).then(() => {
+        actionEpoch++
+        if (!getState().messages.some((m) => m.id === id)) listTotal = Math.max(0, listTotal - 1)
+      })
     })
+    void Promise.all(runs).then(() => {
+      const note = batchNote(notes)
+      if (!note) return
+      if (undos.length > 0) showActionToast(note, { label: 'Undo', run: () => { void undoMoves(undos) } })
+      else showToast(note)
+    })
+  }
+  async function undoMoves(moves: UndoMove[]) {
+    const results = await Promise.allSettled(moves.map((m) => MailAPI.move(m.uid, m.from, m.to)))
+    const errors = results.flatMap((r) => (r.status === 'rejected' ? [r.reason instanceof Error ? r.reason.message : String(r.reason)] : []))
+    loadFolders()
+    const open = getState().activeFolder
+    if (moves.some((m) => m.to === open || m.from === open)) await loadMessages(open, { background: true })
+    showToast(undoNote(moves.length, errors), errors.length ? 6000 : undefined)
   }
   function actOnSelected(action: MessageAction) {
     const id = getState().selectedMessageId
@@ -469,11 +512,11 @@
     return s.selectedMessageId ? [s.selectedMessageId] : []
   }
   function actOnAllSelected(action: MessageAction) {
-    for (const id of selectedIdsForAction()) act(id, action)
+    actMany(selectedIdsForAction(), action)
   }
   function moveMessagesTo(ids: string[], target: string) {
     if (target === getState().activeFolder) return
-    for (const id of ids) act(id, { moveTo: target })
+    actMany(ids, { moveTo: target })
   }
 
   let moveFor = $state<string | null>(null)
@@ -696,10 +739,10 @@
     <DamagedFilesNotice />
     {#if accountsLoaded && accountsReachable && $store.accounts.length === 0 && !$store.isComposing}
       <div class="first-run" data-testid="first-run">
-        <h2>Welcome to Leoposta</h2>
-        <p>No mail account is set up yet. Add your IMAP/SMTP account to read and send mail; calendar and contacts use the optional CalDAV/CardDAV address of the same account.</p>
-        <button class="first-run-btn" onclick={() => showSettings = true}>Set up an account</button>
-        <GnupgConsent mode="setup" />
+        <StatusPage icon="inbox" title="Welcome to Leoposta" description="No mail account is set up yet. Add your IMAP/SMTP account to read and send mail; calendar and contacts use the optional CalDAV/CardDAV address of the same account.">
+          <button class="first-run-btn" onclick={() => showSettings = true}>Set up an account</button>
+          <GnupgConsent mode="setup" />
+        </StatusPage>
       </div>
     {:else if $store.isComposing}
       <Compose
@@ -717,7 +760,7 @@
           onCompose={openCompose}
           onSelectMessage={(id) => handleSelectMessage(id, true)}
           onAction={act}
-          onBulkAction={(action, ids) => ids.forEach((id) => act(id, action))}
+          onBulkAction={(action, ids) => actMany(ids, action)}
           onMoveRequest={requestMove}
           onMoveSelectedTo={(folder, ids) => moveMessagesTo(ids, folder)}
           onSearch={handleSearch}
@@ -727,6 +770,7 @@
           onLoadMore={loadMore}
           isLoading={$store.isLoading}
           error={$store.error}
+          notice={offlineNote}
         />
         <div
           class="split-handle"
@@ -743,6 +787,10 @@
             onReply={handleReplyKeyboard}
             onGone={messageGone}
           />
+        {:else}
+          <div class="reading-empty">
+            <StatusPage class="no-message" compact icon="unread" title="No Message Selected" />
+          </div>
         {/if}
       </div>
     {/if}
@@ -773,7 +821,7 @@
     <AboutDialog onClose={() => showAbout = false} />
   {/if}
 
-  <Toast message={toast} />
+  <Toast message={toast} action={toastAction} onDismiss={dismissToast} />
 
   {#if showScheduled}
     <ScheduledMail onClose={() => showScheduled = false} />
@@ -844,25 +892,33 @@
   }
 
   .first-run {
-    margin: auto;
-    max-width: 440px;
-    padding: 32px;
-    text-align: center;
-    color: var(--color-text-secondary);
+    flex: 1;
+    display: flex;
+    overflow-y: auto;
   }
-  .first-run h2 { color: var(--color-text); font-size: 20px; margin-bottom: 12px; }
-  .first-run p { font-size: 14px; line-height: 1.5; margin-bottom: 20px; }
   .first-run-btn {
-    padding: 10px 18px;
+    padding: 10px 32px;
     border: none;
-    border-radius: var(--radius-sm);
+    border-radius: 9999px;
     background: var(--color-accent);
     color: var(--color-on-accent);
-    font-size: 14px;
+    font: inherit;
+    font-weight: 700;
     cursor: pointer;
+  }
+  .first-run-btn:hover {
+    background: var(--color-accent-hover);
+  }
+
+  .reading-empty {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    background: var(--color-bg);
   }
 
   @media (max-width: 640px) {
+    .reading-empty { display: none; }
     .content > .split-handle { display: none; }
     .content :global(.message-list-container) { width: 100%; min-width: 0; }
     .content.has-selection :global(.message-list-container) { display: none; }

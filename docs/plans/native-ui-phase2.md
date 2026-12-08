@@ -7,8 +7,8 @@ gate (`skills/verification.md`).
 | # | Package | Spec | State |
 |---|---|---|---|
 | 1 | Sidebar rows, message-list rows, symbolic icons instead of emoji | §4.3, §4.4, §10 | done (#29) |
-| 2 | Preferences dialog + primary menu (Preferences, Keyboard Shortcuts, About) | §3.6, §3.4 | this PR |
-| 3 | Toast queue, banners, status pages (empty states) | §3.5, §3.7 | open |
+| 2 | Preferences dialog + primary menu (Preferences, Keyboard Shortcuts, About) | §3.6, §3.4 | done (#30) |
+| 3 | Toasts with Undo, banners, status pages (empty states) | §3.5, §3.7 | this PR |
 | 4 | Popovers and menus, context-menu restyle | §3.4 | open |
 | 5 | Per-pane header bars, reading-pane toolbar icons, adaptive layout | §4.2, §4.5, §4.6 | open |
 | 6 | macOS skin and window chrome | §6–§9 | open |
@@ -53,4 +53,20 @@ gate (`skills/verification.md`).
    `tests/e2e-real/native-ui.spec.ts` "main menu …", updated journeys via
    `openPreferences()`, `tests/e2e-real/search.spec.ts` ('?' opens the
    window), `tests/e2e/mail.spec.ts`.
+7. Gate as in package 1.
+
+## Package 3 tasks
+
+1. Server answers carry the new UID. Test: `server/removal.test.js`.
+   Files: `server/lib/removal.js`, `server/routes/mail.js`.
+2. Undo info from actions. Test: `src/__tests__/messageActions.test.ts`.
+   Files: `src/lib/messageActions.ts`, `src/api/index.ts`.
+3. Batch and undo wording. Test: `src/__tests__/undo.test.ts`. File: `src/lib/undo.ts`.
+4. Toast buttons. Test: `src/__tests__/toast.test.ts`. Files:
+   `src/components/Toast.svelte`, `src/__tests__/ToastHarness.svelte`.
+5. StatusPage and Banner. Test: `src/__tests__/feedbackWidgets.test.ts`.
+   Files: `src/components/StatusPage.svelte`, `Banner.svelte`,
+   `MessageList.svelte`, `MessageView.svelte`, `App.svelte`.
+6. Journey: `tests/e2e-real/native-ui.spec.ts` "toasts: …"; empty-state
+   titles in older journeys are now "No Messages" / "No Results".
 7. Gate as in package 1.

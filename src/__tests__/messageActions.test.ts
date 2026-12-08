@@ -149,3 +149,25 @@ describe('moveTargets', () => {
     expect(moveTargets(folders, 'INBOX', 'proj').map((t) => t.path)).toEqual(['Projects/2026'])
   })
 })
+
+describe('runMessageAction: what Undo needs', () => {
+  it('a move the server reports with the new UID hands back where the message is now and where it came from', async () => {
+    respond = () => ({ status: 200, body: { success: true, trashed: true, folder: 'INBOX.Trash', uid: 42 } })
+    const h = hooks()
+    await runMessageAction('2', 'delete', h)
+    expect(h.notify).toHaveBeenCalledWith('Moved to Trash', { uid: '42', from: 'INBOX.Trash', to: 'INBOX' })
+    respond = () => ({ status: 200, body: { success: true, folder: 'INBOX.Archive', uid: 7 } })
+    await runMessageAction('3', 'archive', h)
+    expect(h.notify).toHaveBeenLastCalledWith('Archived to Archive', { uid: '7', from: 'INBOX.Archive', to: 'INBOX' })
+  })
+
+  it('no UID from the server, or a permanent delete, gives nothing to undo', async () => {
+    respond = () => ({ status: 200, body: { success: true, folder: 'INBOX.Archive' } })
+    const h = hooks()
+    await runMessageAction('2', 'archive', h)
+    expect(h.notify).toHaveBeenCalledWith('Archived to Archive')
+    respond = () => ({ status: 200, body: { success: true, trashed: false, folder: 'INBOX' } })
+    await runMessageAction('3', 'delete', h)
+    expect(h.notify).toHaveBeenLastCalledWith('Deleted permanently')
+  })
+})

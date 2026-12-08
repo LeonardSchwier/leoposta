@@ -46,8 +46,10 @@ update it as each item lands.
     symbolic icons instead of emoji (Adwaita + GNOME Icon Development Kit).
   - [x] Phase 2, package 2: primary menu (Preferences, Keyboard Shortcuts,
     About with version and build commit), Preferences dialog look.
-  - [ ] Packages 3–6: toasts, banners, status pages; popovers; per-pane
-    header bars and adaptive layout; macOS.
+  - [x] Phase 2, package 3: toasts with Undo (moves come back on the
+    server), offline banner, status pages for empty states.
+  - [ ] Packages 4–6: popovers; per-pane header bars and adaptive layout;
+    macOS.
 - [x] **Attachments on compose** — done 2026-11-07.
   - `src/lib/attachments.ts`: `encodeBase64` (chunked, browser + Node ≥ 18),
     `fileToAttachment`, `AttachmentTooLargeError` with `MAX_ATTACHMENT_BYTES`

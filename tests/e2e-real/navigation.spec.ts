@@ -162,10 +162,10 @@ test.describe('unread counts and live updates', () => {
     await expect(specialItem(app, 'Inbox').locator('.badge')).toHaveText('1')
 
     await specialItem(app, 'Sent').click()
-    await expect(app.locator('.empty-state')).toContainText('No messages')
+    await expect(app.locator('.empty-state')).toContainText('No Messages')
     await mailbox.seed('INBOX', [{ subject: 'Second arrival' }])
     await expect(specialItem(app, 'Inbox').locator('.badge')).toHaveText('2', { timeout: 20_000 })
-    await expect(app.locator('.empty-state')).toContainText('No messages')
+    await expect(app.locator('.empty-state')).toContainText('No Messages')
   })
 
   test('recovers after the IMAP server restarts, without a page reload', async ({ mailbox, app }) => {
@@ -181,7 +181,7 @@ test.describe('unread counts and live updates', () => {
     await mailbox.seed('INBOX', [{ subject: 'After restart' }])
     await expect.poll(() => listSubjects(app), { timeout: 45_000 }).toEqual(['After restart', 'Before restart'])
     await specialItem(app, 'Sent').click()
-    await expect(app.locator('.empty-state')).toContainText('No messages')
+    await expect(app.locator('.empty-state')).toContainText('No Messages')
     await specialItem(app, 'Inbox').click()
     await expectList(app, ['After restart', 'Before restart'])
   })

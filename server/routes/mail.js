@@ -6,7 +6,7 @@ import { messageRange } from '../lib/mailRange.js'
 import { processPgp, findPgpPayload, decryptFile, decryptedFileInfo } from '../lib/pgp.js'
 import { runRulesOnNewMail } from '../lib/rules.js'
 import {
-  MailActionError, MessageNotFoundError, MOVE_TARGETS, ensureSpecialUsePath, moveChecked, parseUid,
+  MailActionError, MessageNotFoundError, MOVE_TARGETS, ensureSpecialUsePath, moveChecked, withUid, parseUid,
   removeMessage, requireMessage
 } from '../lib/removal.js'
 import { addSnippets } from '../lib/snippet.js'
@@ -397,15 +397,15 @@ router.post('/message/:id/move', async (req, res) => {
         if (target === (lock.path || from)) {
           throw new MailActionError(`The message is already in ${target}`)
         }
-        await moveChecked(client, uid, target)
-        return { folder: target }
+        const moved = await moveChecked(client, uid, target)
+        return withUid({ folder: target }, moved, uid)
       } catch (err) {
         return asOutcome(err)
       } finally {
         lock.release()
       }
     })
-    answer(res, outcome, { success: true, folder: outcome.folder })
+    answer(res, outcome, { success: true, folder: outcome.folder, ...(outcome.uid ? { uid: outcome.uid } : {}) })
   } catch (err) {
     console.error('Error moving message:', err)
     res.status(500).json({ error: err.message })
