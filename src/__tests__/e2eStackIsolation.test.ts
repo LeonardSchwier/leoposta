@@ -27,7 +27,7 @@ describe('real-stack runs with different E2E_STACK_ID never touch each other\'s 
     expect(config.reporter.find((r) => r[0] === 'html')?.[1]?.outputFolder).toBe(`${dir}/report`)
     const servers = config.webServer.filter((s) => s.command.includes('server/index.js'))
     expect(servers.length).toBe(2)
-    for (const s of servers) expect(s.command).toMatch(new RegExp(`rm -rf ${dir.replace(/[.]/g, '\\.')}/data-(pwa|desktop) `))
+    expect(servers.map((s) => s.command.split(' && ')[0]).sort()).toEqual([`rm -rf ${dir}/data-desktop`, `rm -rf ${dir}/data-pwa`])
   })
 
   it('no spec, fixture or helper hard-codes a shared path under .e2e-real', () => {
