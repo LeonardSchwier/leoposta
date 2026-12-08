@@ -210,3 +210,54 @@ describe('Sidebar drop-target highlight', () => {
     expect(target.querySelector('.drop-target')).toBeNull()
   })
 })
+
+describe('Sidebar in the GNOME sidebar style (docs/design/native-ui.md §4.4)', () => {
+  const PICTOGRAPH = /\p{Extended_Pictographic}/u
+  const iconsOf = (selector: string) =>
+    [...target.querySelectorAll(selector)].map((row) => row.querySelector('[data-icon]')?.getAttribute('data-icon'))
+
+  it('mailboxes and app views carry symbolic icons, never emoji', () => {
+    expect(iconsOf('.folder-item')).toEqual(['calendar', 'contacts', 'scheduled', 'inbox', 'send', 'edit', 'archive', 'junk', 'trash'])
+    expect(iconsOf('.folder-tree .folder-open')).toEqual(['folder', 'folder'])
+    expect(target.querySelector('.sidebar')!.textContent).not.toMatch(PICTOGRAPH)
+    const add = target.querySelector('button.section-add') as HTMLButtonElement
+    expect(add.querySelector('[data-icon="add"]')).not.toBeNull()
+    expect(add.textContent!.trim()).toBe('')
+  })
+
+  it('the tree expander is the pan-end icon and turns when open', () => {
+    const t = toggleFor('Projects')
+    expect(t.querySelector('[data-icon="expander"]')).not.toBeNull()
+    expect(t.querySelector('.chevron.open')).toBeNull()
+    t.click(); flushSync()
+    expect(toggleFor('Projects').querySelector('.chevron.open [data-icon="expander"], .chevron.open[data-icon="expander"]')).not.toBeNull()
+  })
+
+  it('New Message is a named icon button in the folder header bar', () => {
+    unmount(app)
+    target.innerHTML = ''
+    let composed = 0
+    app = mount(Sidebar, { target, props: { ...handlers, onCompose: () => { composed++ }, folders, onFolderSelect: () => {} } })
+    flushSync()
+    const btn = target.querySelector('header.sidebar-headerbar button.compose-btn') as HTMLButtonElement
+    expect(btn).not.toBeNull()
+    expect(btn.getAttribute('aria-label')).toBe('New Message')
+    expect(btn.title).toMatch(/New Message/)
+    expect(btn.querySelector('[data-icon="compose"]')).not.toBeNull()
+    btn.click()
+    expect(composed).toBe(1)
+  })
+
+  it('Settings shows the gear icon and opens settings', () => {
+    unmount(app)
+    target.innerHTML = ''
+    let opened = 0
+    app = mount(Sidebar, { target, props: { ...handlers, onSettings: () => { opened++ }, folders, onFolderSelect: () => {} } })
+    flushSync()
+    const btn = target.querySelector('button.settings-btn') as HTMLButtonElement
+    expect(btn.querySelector('[data-icon="settings"]')).not.toBeNull()
+    expect(btn.textContent!.trim()).toBe('Settings')
+    btn.click()
+    expect(opened).toBe(1)
+  })
+})

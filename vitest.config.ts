@@ -15,6 +15,7 @@ const domTests = [
   'src/__tests__/dragImage.test.ts',
   'src/__tests__/editUnsent.test.ts',
   'src/__tests__/encryptedAttachmentView.test.ts',
+  'src/__tests__/messageListRow.test.ts',
   'src/__tests__/focusGuard.test.ts',
   'src/__tests__/offlineCacheWiring.test.ts',
   'src/__tests__/outbox.test.ts',

@@ -22,7 +22,7 @@ const screens: Screen[] = [
   },
   {
     name: 'compose',
-    open: async (p) => { await p.locator('.sidebar').getByRole('button', { name: /compose/i }).click() },
+    open: async (p) => { await p.locator('.sidebar').getByRole('button', { name: 'New Message' }).click() },
     ready: async (p) => { await expect(p.locator('.modal.compose, .compose').first()).toBeVisible() },
     close: async (p) => { await p.keyboard.press('Escape') }
   },
@@ -299,7 +299,7 @@ test('keyboard focus is visible on every tab stop', async ({ mailbox, app }) => 
 })
 
 test('toasts do not block clicks underneath', async ({ app }) => {
-  await app.locator('.sidebar').getByRole('button', { name: /compose/i }).click()
+  await app.locator('.sidebar').getByRole('button', { name: 'New Message' }).click()
   await app.getByPlaceholder(/subject/i).fill('Toast check')
   await app.getByRole('button', { name: 'Save Draft' }).click()
   const toast = app.getByTestId('toast')
@@ -320,7 +320,7 @@ test('modal dialogs close with Escape', async ({ app }) => {
   await app.keyboard.press('Escape')
   await expect(app.getByRole('dialog', { name: 'Settings' })).toHaveCount(0)
 
-  await app.locator('.sidebar').getByRole('button', { name: /compose/i }).click()
+  await app.locator('.sidebar').getByRole('button', { name: 'New Message' }).click()
   await expect(app.getByRole('dialog', { name: 'Compose message' })).toBeVisible()
   await app.keyboard.press('Escape')
   await expect(app.getByRole('dialog', { name: 'Compose message' })).toHaveCount(0)

@@ -71,7 +71,8 @@ test.describe('folder list', () => {
     await mailbox.with((c) => c.mailboxDelete(mbox('Ghost')))
     const ghost = (await mailbox.folders()).find((f) => f.path === mbox('Ghost'))
     expect(ghost?.flags.some((x) => /noselect|nonexistent/i.test(x))).toBeTruthy()
-    const startup = app.waitForResponse((r) => r.url().includes('/api/messages?'))
+    const reloadedAt = Date.now()
+    const startup = app.waitForResponse((r) => r.url().includes('/api/messages?') && r.request().timing().startTime >= reloadedAt)
     await app.reload()
     await startup
     const requests: string[] = []
