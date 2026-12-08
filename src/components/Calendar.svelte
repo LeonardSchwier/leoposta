@@ -14,6 +14,7 @@
     weekDays, monthGrid, isAllDay, eventRange
   } from '../lib/calendarView'
   import RecipientAutocomplete from './RecipientAutocomplete.svelte'
+  import Icon from './Icon.svelte'
 
   let { showToast } = $props()
 
@@ -150,6 +151,14 @@
     loadEvents()
   }
   function goToday() { viewDate = new Date(); loadEvents() }
+  const LIST_KEY = 'leoposta:calendarList'
+  let listHidden = $state(localStorage.getItem(LIST_KEY) === 'hidden')
+  function toggleList() {
+    listHidden = !listHidden
+    if (listHidden) localStorage.setItem(LIST_KEY, 'hidden')
+    else localStorage.removeItem(LIST_KEY)
+  }
+
   function setMode(m: 'month' | 'week') { if (viewMode !== m) { viewMode = m; loadEvents() } }
 
   function title(): string {
@@ -350,6 +359,7 @@
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape' && showEditor && !e.defaultPrevented) { e.preventDefault(); showEditor = false } }} />
 
 <section class="calendar">
+  {#if !listHidden}
   <aside class="cal-side">
     <div class="cal-side-head">
       <h2>Calendars</h2>
@@ -381,6 +391,7 @@
       </label>
     </div>
   </aside>
+  {/if}
   <div class="cal-main">
     {#if !configured}
       <div class="not-configured" data-testid="dav-not-configured">
@@ -389,6 +400,10 @@
       </div>
     {:else}
     <header class="cal-top">
+      <button type="button" class="list-toggle" aria-label={listHidden ? 'Show calendars' : 'Hide calendars'} title={listHidden ? 'Show calendars' : 'Hide calendars'} aria-expanded={!listHidden} onclick={toggleList}><Icon name="sidebar" /></button>
+      {#if listHidden}
+        <button type="button" class="top-new" onclick={() => openCreate()} disabled={!calendars.length} aria-label="New event" title="New event"><Icon name="add" /></button>
+      {/if}
       <div class="cal-nav">
         <button aria-label={viewMode === 'week' ? 'Previous week' : 'Previous month'} onclick={() => shift(-1)}>‹</button>
         <button onclick={goToday}>Today</button>
@@ -577,7 +592,11 @@
   .import-btn input { display: none; }
 
   .cal-main { flex: 1; overflow: hidden; display: flex; flex-direction: column; background: var(--color-bg); }
-  .cal-top { display: flex; align-items: center; padding: 10px 18px; border-bottom: 1px solid var(--color-border); }
+  .cal-top { display: flex; align-items: center; gap: 6px; padding: 10px 18px 10px 10px; border-bottom: 1px solid var(--color-border); }
+  .list-toggle, .top-new { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--color-text); cursor: pointer; flex: none; }
+  .list-toggle:hover, .top-new:hover:not(:disabled) { background: var(--color-hover); }
+  .list-toggle[aria-expanded="true"] { background: color-mix(in srgb, currentColor 10%, transparent); }
+  .top-new:disabled { opacity: 0.5; cursor: default; }
   .cal-nav { display: flex; align-items: center; gap: 6px; }
   .cal-nav button { background: var(--color-bg-secondary); border: 1px solid var(--color-border); color: var(--color-text); width: 28px; height: 28px; border-radius: 6px; cursor: pointer; font-size: 14px; }
   .cal-nav button:hover { background: var(--color-hover); }

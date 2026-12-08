@@ -119,6 +119,36 @@ test.describe('calendar', () => {
     await expect(cell(app, now)).toBeVisible()
   })
 
+  test('the calendar list can be hidden for more room; the choice survives a reload and New event still works', async ({ app, user }) => {
+    const dav = new Dav(user)
+    const cal = await dav.mkcalendar('personal', 'Personal')
+    await openCalendar(app)
+    const side = app.locator('.cal-side')
+    const main = app.locator('.cal-main')
+    await expect(side).toBeVisible()
+    const wide = (await main.boundingBox())!.width
+    const hide = app.getByRole('button', { name: 'Hide calendars' })
+    await expect(hide).toHaveAttribute('aria-expanded', 'true')
+    await hide.click()
+    await expect(side).toHaveCount(0)
+    await expect.poll(async () => (await main.boundingBox())!.width).toBeGreaterThan(wide + 150)
+    await expect(app.getByRole('button', { name: 'Show calendars' })).toHaveAttribute('aria-expanded', 'false')
+
+    await app.reload()
+    await openCalendar(app)
+    await expect(side).toHaveCount(0)
+    await app.locator('.cal-top').getByRole('button', { name: 'New event' }).click()
+    await expect(app.getByRole('heading', { name: 'New event' })).toBeVisible()
+    await app.getByLabel('Title', { exact: true }).fill('Room to breathe')
+    await app.getByRole('button', { name: 'Create', exact: true }).click()
+    await expect(app.locator('.chip', { hasText: 'Room to breathe' })).toBeVisible()
+    await expect.poll(async () => Object.values(await dav.list(cal)).some((b) => b.includes('SUMMARY:Room to breathe'))).toBe(true)
+
+    await app.getByRole('button', { name: 'Show calendars' }).click()
+    await expect(side).toBeVisible()
+    await expect(side.locator('.cal-item', { hasText: 'Personal' })).toBeVisible()
+  })
+
   test('creates an all-day event and edits one occurrence of a series without losing the rule', async ({ app, user }) => {
     const dav = new Dav(user)
     const cal = await dav.mkcalendar('personal', 'Personal')
