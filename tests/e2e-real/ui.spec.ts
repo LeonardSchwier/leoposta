@@ -2,8 +2,9 @@ import fs from 'node:fs'
 import { test, expect, type Mailbox } from './fixtures'
 import { openPreferences } from './helpers-actions'
 import type { Page } from '@playwright/test'
+import { STATE_DIR } from './stateDir'
 
-const SHOTS = '.e2e-real/ui'
+const SHOTS = `${STATE_DIR}/ui`
 
 async function seedSome(mailbox: Mailbox) {
   await mailbox.seed('INBOX', [

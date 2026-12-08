@@ -14,7 +14,7 @@ of a class. Fix the class.
    `tests/e2e-real/` that does what the user did and asserts what the user
    expected — on the screen *and* on the server (`mailbox.messages(...)`,
    `smtpLog()`). Run it and watch it fail for the reported reason.
-2. **Find the root cause.** Read the logs (`.e2e-real/results/`, server
+2. **Find the root cause.** Read the logs (`.e2e-real/stack-<id>/results/`, server
    stdout). Name the cause with file:line. "It works now" without a cause is
    not a fix.
 3. **Add the narrow regression test** at the layer where the cause lives

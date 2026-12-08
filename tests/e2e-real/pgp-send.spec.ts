@@ -8,6 +8,7 @@ import { openPreferences } from './helpers-actions'
 import { makeKey } from '../../server/fixtures/pgpMail.js'
 import { newRecipient, openCompose, typeRecipients, fillMessage, sentPath, unique, openMessage } from './helpers-sending'
 import { specialItem } from './helpers-folders'
+import { dataDir as projectDataDir } from './stateDir'
 
 const H = { 'x-leoposta-token': TOKEN }
 const as = (email: string) => ({ ...H, 'x-account': email })
@@ -185,7 +186,7 @@ test.describe('pgp send', () => {
 
   test('the old global key (pgp_private.asc) is moved to the account and still decrypts', async ({ app, request, baseURL, user }, info) => {
     const legacy = await makeKey({ email: user })
-    const dataDir = path.resolve(info.project.name === 'desktop' ? '.e2e-real/data-desktop' : '.e2e-real/data-pwa')
+    const dataDir = path.resolve(projectDataDir(info.project.name))
     const id = await accountId(request, baseURL!, user)
     fs.rmSync(path.join(dataDir, 'pgp-keys', `${id}.asc`), { force: true })
     fs.writeFileSync(path.join(dataDir, 'pgp_private.asc'), legacy.privateKey, { mode: 0o600 })

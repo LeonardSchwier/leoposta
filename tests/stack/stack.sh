@@ -9,7 +9,7 @@ SMTP_PORT=$((3587 + 10 * SID))
 DAV_PORT=$((5233 + 10 * SID))
 DOVECOT_NAME="leoposta-e2e-dovecot-$SID"
 RADICALE_NAME="leoposta-e2e-radicale-$SID"
-STATE=".e2e-real"
+STATE=".e2e-real/stack-$SID"
 DOVECOT_IMAGE="${DOVECOT_IMAGE:-docker.io/dovecot/dovecot:latest}"
 RADICALE_IMAGE="${RADICALE_IMAGE:-docker.io/tomsquest/docker-radicale:latest}"
 

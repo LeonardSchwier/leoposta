@@ -1,7 +1,8 @@
 import { defineConfig, devices } from '@playwright/test'
+import { STATE_DIR, stackId, dataDir } from './tests/e2e-real/stateDir'
 
 export const E2E_TOKEN = 'e2e-real-token'
-const SID = Number(process.env.E2E_STACK_ID || 0)
+const SID = stackId()
 const PWA_PORT = 3201 + 10 * SID
 const DESKTOP_PORT = 3202 + 10 * SID
 
@@ -33,15 +34,15 @@ export default defineConfig({
   retries: 0,
   timeout: 60_000,
   expect: { timeout: 15_000 },
-  reporter: [['list'], ['html', { open: 'never', outputFolder: '.e2e-real/report' }]],
-  outputDir: '.e2e-real/results',
+  reporter: [['list'], ['html', { open: 'never', outputFolder: `${STATE_DIR}/report` }]],
+  outputDir: `${STATE_DIR}/results`,
   use: { trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   projects: [
     { name: 'pwa', testIgnore: '**/desktop-shell.spec.ts', use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${PWA_PORT}`, desktop: false } },
     { name: 'desktop', grepInvert: /@service-worker/, use: { ...devices['Desktop Chrome'], viewport: { width: 1180, height: 780 }, baseURL: `http://127.0.0.1:${DESKTOP_PORT}`, desktop: true } }
   ],
   webServer: [
-    server(PWA_PORT, 'dist-e2e', '.e2e-real/data-pwa'),
-    server(DESKTOP_PORT, 'dist-e2e-desktop', '.e2e-real/data-desktop')
+    server(PWA_PORT, 'dist-e2e', dataDir('pwa')),
+    server(DESKTOP_PORT, 'dist-e2e-desktop', dataDir('desktop'))
   ]
 })

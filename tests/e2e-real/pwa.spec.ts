@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import { STATE_DIR } from './stateDir'
 
 test('service worker registers in the PWA build and not in the desktop build', async ({ app, desktop }) => {
   if (desktop) {
@@ -32,7 +33,7 @@ test.describe('offline', () => {
     await expect(app.locator('.message-row', { hasText: 'Read me offline' })).toBeVisible()
     await expect(app.locator('.message-row', { hasText: 'Second message' })).toBeVisible()
     await expect(app.getByText(/Offline — showing 2 cached messages/)).toBeVisible()
-    await app.screenshot({ path: '.e2e-real/ui/pwa/offline-list.png' })
+    await app.screenshot({ path: `${STATE_DIR}/ui/pwa/offline-list.png` })
     await app.locator('.message-row', { hasText: 'Read me offline' }).click()
     await expect(app.locator('.message-view')).toContainText('This body was cached when opened.')
 
