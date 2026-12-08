@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { beforeAll, describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,10 +7,16 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 type WebServer = { command: string, env?: Record<string, string> }
 
+const CONFIGS = ['playwright.config.ts', 'playwright.real.config.ts']
+const webServers = new Map<string, WebServer[]>()
+beforeAll(async () => {
+  for (const config of CONFIGS) webServers.set(config, (await import(path.join(root, config))).default.webServer as WebServer[])
+}, 60_000)
+
 describe('e2e servers never read the host GNOME Online Accounts', () => {
-  for (const config of ['playwright.config.ts', 'playwright.real.config.ts']) {
-    it(`${config}: every backend web server sets LEOPOSTA_GOA=off`, async () => {
-      const servers = ((await import(path.join(root, config))).default.webServer as WebServer[])
+  for (const config of CONFIGS) {
+    it(`${config}: every backend web server sets LEOPOSTA_GOA=off`, () => {
+      const servers = (webServers.get(config) ?? [])
         .filter((s) => s.command.includes('server/index.js'))
       expect(servers.length).toBeGreaterThan(0)
       for (const s of servers) expect(s.env?.LEOPOSTA_GOA, s.command).toBe('off')

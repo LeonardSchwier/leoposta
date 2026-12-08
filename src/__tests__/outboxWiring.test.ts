@@ -1,9 +1,11 @@
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach, beforeAll } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import { indexedDB as fakeIndexedDB } from 'fake-indexeddb'
 import { addQueuedMessage, getQueuedMessages } from '../lib/offlineQueue'
 import { getState, setAccounts, setMessages } from '../store'
 import { setActiveAccountEmail } from '../api'
+
+beforeAll(async () => { await import('../App.svelte') }, 60_000)
 
 class FakeEventSource {
   addEventListener() {}
