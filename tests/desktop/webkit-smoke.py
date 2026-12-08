@@ -245,6 +245,10 @@ class Smoke:
             self.steps.append(("drag", args.drag_to_folder))
             self.steps.append(("expect-drag", args.drag_to_folder))
         self.drag_proc = None
+        self.drag_plan = None
+        self.drag_stage = None
+        self.drag_deadline = None
+        self.drag_nudges = 0
 
         ctx = WebKit2.WebContext.new_ephemeral()
         ctx.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
@@ -357,8 +361,10 @@ class Smoke:
             self.eval(EXPECT_PDF_JS, self.on_expect)
             return
         if self.phase == "drag":
-            if self.drag_proc is None:
+            if self.drag_plan is None:
                 self.eval(DRAG_PREP_JS % {"subject": json.dumps(self.args.click_text), "folder": json.dumps(self.current[1])}, self.on_drag_prep)
+            elif self.drag_proc is None or self.drag_proc.poll() is not None:
+                self.eval(DRAG_CHECK_JS % {"subject": json.dumps(self.args.click_text)}, self.on_drag_progress)
             return
         if self.phase == "expect-drag":
             self.eval(DRAG_CHECK_JS % {"subject": json.dumps(self.args.click_text)}, self.on_drag_check)
@@ -395,8 +401,11 @@ class Smoke:
         else:
             self.last_view = r.get("view")
 
+    def xdotool(self, *commands):
+        self.drag_proc = subprocess.Popen(["sh", "-c", " && ".join(commands)])
+
     def on_drag_prep(self, r):
-        if self.phase != "drag" or self.drag_proc is not None:
+        if self.phase != "drag" or self.drag_plan is not None:
             return
         if not r.get("ready"):
             self.last_view = r.get("why")
@@ -405,16 +414,43 @@ class Smoke:
         _, ox, oy = self.win.get_window().get_origin()
         dev = lambda pt: (int(round((ox + pt["x"]) * scale)), int(round((oy + pt["y"]) * scale)))
         (rx, ry), (fx, fy) = dev(r["row"]), dev(r["folder"])
-        script = ["xdotool mousemove %d %d" % (rx, ry), "sleep 0.3", "xdotool mousedown 1", "sleep 0.2"]
-        for i in range(1, 13):
-            script += ["xdotool mousemove %d %d" % (rx + (fx - rx) * i // 12, ry + (fy - ry) * i // 12), "sleep 0.06"]
-        script += ["sleep 0.5"]
-        if self.args.drag_screenshot:
-            script += ["import -window root %s || true" % json.dumps(self.args.drag_screenshot)]
-        script += ["xdotool mousemove %d %d" % (fx + 2, fy), "sleep 0.3", "xdotool mouseup 1"]
+        self.drag_plan = {"row": (rx, ry), "folder": (fx, fy)}
         print("[smoke] dragging row (%d,%d) -> %r (%d,%d), scale %d, dpr %s" % (rx, ry, self.current[1], fx, fy, scale, r.get("dpr")), flush=True)
-        self.drag_proc = subprocess.Popen(["sh", "-c", " && ".join(script)])
-        self.next_step()
+        self.drag_stage = "start"
+        self.drag_deadline = time.monotonic() + 15
+        self.xdotool("xdotool mousemove %d %d" % (rx, ry), "xdotool mousedown 1",
+                     *["xdotool mousemove %d %d" % (rx + 4 * i, ry - 4 * i) for i in range(1, 6)])
+
+    def on_drag_progress(self, r):
+        if self.phase != "drag" or self.drag_plan is None or (self.drag_proc is not None and self.drag_proc.poll() is None):
+            return
+        if time.monotonic() > self.drag_deadline:
+            self.failures.append("drag stuck in stage %r: %s" % (self.drag_stage, r))
+            self.finish(1, "drag")
+            return
+        (rx, ry), (fx, fy) = self.drag_plan["row"], self.drag_plan["folder"]
+        wiggle = 2 if self.drag_nudges % 2 else -2
+        if self.drag_stage == "start":
+            if not r.get("images"):
+                self.drag_nudges += 1
+                self.xdotool("xdotool mousemove %d %d" % (rx + 24 + wiggle, ry - 24))
+                return
+            self.drag_stage = "travel"
+            self.drag_nudges = 0
+            self.xdotool(*["xdotool mousemove %d %d" % (rx + (fx - rx) * i // 12, ry + (fy - ry) * i // 12) for i in range(1, 13)])
+            return
+        if self.drag_stage == "travel":
+            if not r.get("highlighted"):
+                self.drag_nudges += 1
+                self.xdotool("xdotool mousemove %d %d" % (fx + wiggle, fy))
+                return
+            self.drag_stage = "drop"
+            shot = ["import -window root %s || true" % json.dumps(self.args.drag_screenshot)] if self.args.drag_screenshot else []
+            self.xdotool(*shot, "xdotool mousemove %d %d" % (fx + 2, fy), "xdotool mouseup 1")
+            return
+        if self.drag_stage == "drop":
+            self.drag_stage = "done"
+            self.next_step()
 
     def on_drag_check(self, r):
         if self.phase != "expect-drag" or not r.get("done"):

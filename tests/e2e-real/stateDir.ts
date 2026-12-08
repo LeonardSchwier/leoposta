@@ -1,0 +1,13 @@
+export function stackId(raw: string | undefined = process.env.E2E_STACK_ID): number {
+  return raw && /^\d{1,3}$/.test(raw) ? Number(raw) : 0
+}
+
+export function stackDir(raw: string | undefined = process.env.E2E_STACK_ID): string {
+  return `.e2e-real/stack-${stackId(raw)}`
+}
+
+export const STATE_DIR = stackDir()
+
+export function dataDir(project: string): string {
+  return `${STATE_DIR}/${project === 'desktop' ? 'data-desktop' : 'data-pwa'}`
+}

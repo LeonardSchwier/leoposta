@@ -5,7 +5,7 @@ import { ImapFlow } from 'imapflow'
 const PORT = Number(process.env.SMTP_PORT || 3587)
 const IMAP_PORT = Number(process.env.IMAP_PORT || 3143)
 const PASS = process.env.STACK_PASSWORD || 'pass'
-const LOG = process.env.SMTP_LOG || '.e2e-real/smtp.jsonl'
+const LOG = process.env.SMTP_LOG || '.e2e-real/stack-0/smtp.jsonl'
 const INBOX = process.env.STACK_INBOX || 'INBOX'
 
 async function deliver(rcpt, raw) {

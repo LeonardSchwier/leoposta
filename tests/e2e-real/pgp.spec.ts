@@ -4,6 +4,7 @@ import { test, expect, TOKEN } from './fixtures'
 import { openPreferences } from './helpers-actions'
 import { makeKey, inlineEncrypted, pgpMimeEncrypted } from '../../server/fixtures/pgpMail.js'
 import type { APIRequestContext, Page } from '@playwright/test'
+import { dataDir as projectDataDir } from './stateDir'
 
 const H = { 'x-leoposta-token': TOKEN }
 const PASS = 'correct horse battery staple'
@@ -43,7 +44,7 @@ test.describe('pgp', () => {
       await app.getByRole('button', { name: /Save PGP|Save key/i }).click()
       await expect(app.locator('.pgp-ok')).toContainText('PGP key saved and unlocked')
       await expect(app.getByTestId('pgp-state')).toContainText('unlocked')
-      const dataDir = path.resolve(info.project.name === 'desktop' ? '.e2e-real/data-desktop' : '.e2e-real/data-pwa')
+      const dataDir = path.resolve(projectDataDir(info.project.name))
       const id = (await (await request.get(`${baseURL}/api/accounts`, { headers: H })).json()).find((a: { email: string }) => a.email === user).id
       const priv = path.join(dataDir, 'pgp-keys', `${id}.asc`)
       expect(fs.existsSync(path.join(dataDir, 'pgp_private.asc'))).toBe(false)

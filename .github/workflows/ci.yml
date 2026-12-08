@@ -105,8 +105,8 @@ jobs:
         with:
           name: e2e-real-report
           path: |
-            .e2e-real/report
-            .e2e-real/results
+            .e2e-real/stack-0/report
+            .e2e-real/stack-0/results
           retention-days: 7
 
   # The desktop build in the engine the Tauri shell really uses on Linux

@@ -5,6 +5,7 @@ import { test, expect, TOKEN } from './fixtures'
 import { openPreferences } from './helpers-actions'
 import { makeKey, inlineEncrypted } from '../../server/fixtures/pgpMail.js'
 import type { APIRequestContext, Page } from '@playwright/test'
+import { dataDir as projectDataDir } from './stateDir'
 
 const H = { 'x-leoposta-token': TOKEN }
 const PASS_A = 'erste Passphrase'
@@ -89,7 +90,7 @@ test.describe('GnuPG keys of this computer', () => {
 
   test('mail only GnuPG can open asks once, then GnuPG decrypts it and the next one without asking', async ({ app, mailbox, request, baseURL, user }, info) => {
     test.setTimeout(90_000)
-    home = path.resolve(info.project.name === 'desktop' ? '.e2e-real/data-desktop/gnupg' : '.e2e-real/data-pwa/gnupg')
+    home = path.resolve(projectDataDir(info.project.name), 'gnupg')
     gpg('--passphrase', '', '--quick-gen-key', `Erika Muster <${user}>`, 'ed25519', 'cert,sign', 'never')
     const fpr = /^fpr:+([0-9A-F]{40}):/m.exec(gpg('--list-secret-keys', '--with-colons'))![1]
     gpg('--passphrase', '', '--quick-add-key', fpr, 'cv25519', 'encr', 'never')

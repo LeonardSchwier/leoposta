@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import { test as base, expect, type Page } from '@playwright/test'
 import { ImapFlow } from 'imapflow'
 import MailComposer from 'nodemailer/lib/mail-composer/index.js'
+import { STATE_DIR } from './stateDir'
 
 export const TOKEN = 'e2e-real-token'
 const SID = Number(process.env.E2E_STACK_ID || 0)
@@ -126,7 +127,7 @@ export function uniqueUser(prefix = 'u'): string {
 }
 
 export function smtpLog(): { from: string; to: string[]; raw: string }[] {
-  const f = '.e2e-real/smtp.jsonl'
+  const f = `${STATE_DIR}/smtp.jsonl`
   if (!fs.existsSync(f)) return []
   return fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
 }

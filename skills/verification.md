@@ -24,7 +24,12 @@ reach is verified end to end against the real stack** before it is pushed.
 
 The stack needs `podman` or `docker`. `tests/stack/stack.sh up|down` starts or
 stops it by hand; `KEEP_STACK=1` keeps it after a run; `E2E_STACK_ID=<n>` gives
-parallel checkouts their own ports and containers.
+parallel runs their own ports, containers and files: everything a run writes
+(server data dirs, SMTP log and pid, results, report, screenshots) lives in
+`.e2e-real/stack-<n>/`, and `stack.sh up|down` only touches that directory,
+so an e2e run and `tests/desktop/run-desktop-smoke.sh` (stack 0) can run at
+the same time in one checkout. The smoke's drag step waits for the page
+(drag started, target highlighted) before it moves on, never for a fixed time.
 
 ## Which checks apply
 
