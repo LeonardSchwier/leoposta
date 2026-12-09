@@ -7,6 +7,7 @@
   import StatusPage from './StatusPage.svelte'
   import Banner from './Banner.svelte'
   import { onMount, tick } from 'svelte'
+  import type { MenuItem } from '../lib/menuItem'
   import { computeVirtualRange, scrollToReveal } from '../lib/virtualList'
   import { hasFlag, isSpecialFolder, type MessageAction } from '../lib/messageActions'
   import { formatListDate } from '../lib/listDate'
@@ -62,7 +63,6 @@
   const virtual = $derived(computeVirtualRange({ totalItems: messages.length, viewportHeight: scrollState.viewportHeight, scrollTop: scrollState.scrollTop, itemHeight: ROW_HEIGHT }))
   const slice = $derived(messages.slice(virtual.startIndex, virtual.endIndex))
 
-  type MenuItem = { label: string; icon?: string; action?: () => void; danger?: boolean; divider?: boolean }
   let menuPos = $state({ x: 0, y: 0 })
   let menuFor = $state<any>(null)
   function showMenu(e: MouseEvent, message: any) {
@@ -91,31 +91,31 @@
     const inArchive = isSpecialFolder(folders, folder, '\\Archive', 'Archive')
     const inTrash = isSpecialFolder(folders, folder, '\\Trash', 'Trash')
     const items: MenuItem[] = [
-      { label: 'Reply', icon: '↩', action: () => void startReply(message, 'reply') },
-      { label: 'Reply All', icon: '↩↩', action: () => void startReply(message, 'replyAll') },
-      { label: 'Forward', icon: '⪡', action: () => void startReply(message, 'forward') },
+      { label: 'Reply', icon: 'reply', action: () => void startReply(message, 'reply') },
+      { label: 'Reply All', icon: 'reply-all', action: () => void startReply(message, 'replyAll') },
+      { label: 'Forward', icon: 'forward', action: () => void startReply(message, 'forward') },
       { divider: true, label: '', action: undefined },
       isRead(message)
-        ? { label: 'Mark as Unread', icon: '●', action: () => onAction?.(id, 'unread') }
-        : { label: 'Mark as Read', icon: '○', action: () => onAction?.(id, 'read') },
+        ? { label: 'Mark as Unread', icon: 'unread', action: () => onAction?.(id, 'unread') }
+        : { label: 'Mark as Read', icon: 'read', action: () => onAction?.(id, 'read') },
       isFlagged(message)
-        ? { label: 'Unstar', icon: '☆', action: () => onAction?.(id, 'unstar') }
-        : { label: 'Star', icon: '★', action: () => onAction?.(id, 'star') },
+        ? { label: 'Unstar', icon: 'unstarred', action: () => onAction?.(id, 'unstar') }
+        : { label: 'Star', icon: 'starred', action: () => onAction?.(id, 'star') },
       { divider: true, label: '', action: undefined },
-      { label: 'Move to…', icon: '📁', action: () => onMoveRequest?.(id) },
+      { label: 'Move to…', icon: 'folder', action: () => onMoveRequest?.(id) },
     ]
     if (targets.length > 1) {
       for (const f of folders) {
         if (f.id === folder) continue
-        items.push({ label: `Move${n} to ${f.name || f.id}`, icon: '📁', action: () => onMoveSelectedTo?.(f.id, targets) })
+        items.push({ label: `Move${n} to ${f.name || f.id}`, icon: 'folder', action: () => onMoveSelectedTo?.(f.id, targets) })
       }
     }
-    if (!inArchive) items.push({ label: `Archive${n}`, icon: '📦', action: bulk('archive') })
+    if (!inArchive) items.push({ label: `Archive${n}`, icon: 'archive', action: bulk('archive') })
     items.push(inJunk
-      ? { label: `Not Junk${n}`, icon: '📥', action: bulk('notJunk') }
-      : { label: `Mark as Junk${n}`, icon: '🚫', action: bulk('junk') })
+      ? { label: `Not Junk${n}`, icon: 'inbox', action: bulk('notJunk') }
+      : { label: `Mark as Junk${n}`, icon: 'junk', action: bulk('junk') })
     items.push({ divider: true, label: '', action: undefined })
-    items.push({ label: (inTrash ? 'Delete Permanently' : 'Delete') + n, icon: '✕', danger: true, action: bulk('delete') })
+    items.push({ label: (inTrash ? 'Delete Permanently' : 'Delete') + n, icon: 'trash', danger: true, action: bulk('delete') })
     return items
   }
 
