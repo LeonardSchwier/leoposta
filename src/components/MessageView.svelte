@@ -5,6 +5,7 @@
   import ContextMenu from './ContextMenu.svelte'
   import HeadersDialog from './HeadersDialog.svelte'
   import Banner from './Banner.svelte'
+  import InvitationCard from './InvitationCard.svelte'
   import { unsubscribeFor, type Unsubscribe } from '../lib/unsubscribe'
   import { openInCompose } from '../lib/reopenInCompose'
   import { startReply } from '../lib/reply'
@@ -500,6 +501,9 @@
           </div>
         {/if}
 
+        {#if msg.invitation && !msg.loadError}
+          {#key `${msg.folder}/${msg.id}`}<InvitationCard messageId={msg.id} folder={msg.folder} invitation={msg.invitation} />{/key}
+        {/if}
         {#if msg.loadError}
           <p class="load-error" role="alert">{msg.loadError}</p>
         {:else if msg.bodyHtml}

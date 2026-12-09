@@ -1,0 +1,130 @@
+<script lang="ts">
+  import { onMount, onDestroy } from 'svelte'
+  import Icon from './Icon.svelte'
+  import { CalendarAPI, DefaultsAPI, InvitationAPI, type InvitationResult } from '../api'
+  import { invitationView, pickCollection, formatWhen, type Invitation, type StoredCopy, type Partstat } from '../lib/invitation'
+
+  let { messageId, folder, invitation }: { messageId: string, folder: string, invitation: Invitation } = $props()
+
+  const ANSWER_TEXT: Record<Partstat, string> = { ACCEPTED: 'You accepted', TENTATIVE: 'You tentatively accepted', DECLINED: 'You declined' }
+  const DONE_TEXT: Record<Partstat, string> = { ACCEPTED: 'Accepted — the organizer was told.', TENTATIVE: 'Tentatively accepted — the organizer was told.', DECLINED: 'Declined — the organizer was told.' }
+
+  let calendar = $state('')
+  let calendarName = $state('')
+  let hasCalendar = $state(false)
+  let stored = $state<StoredCopy | null>(null)
+  let loading = $state(true)
+  let busy = $state(false)
+  let sent = $state<Partstat | null>(null)
+  let error = $state('')
+  let info = $state('')
+  let gone = false
+
+  const inv = $derived(invitation)
+  const view = $derived(invitationView(inv, stored, hasCalendar))
+  const chosen = $derived(sent ?? view.chosen)
+  const status = $derived(sent && !view.add ? ANSWER_TEXT[sent] : view.status)
+  const when = $derived(formatWhen(inv))
+  const organizer = $derived(inv.organizer ? (inv.organizer.name || inv.organizer.address) : '')
+
+  const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+  onMount(async () => {
+    try {
+      const [cals, defaults] = await Promise.all([
+        CalendarAPI.calendars().catch(() => ({ configured: false, calendars: [] as { uri: string, name: string }[] })),
+        DefaultsAPI.get().catch(() => ({ calendar: '', addressBook: '' }))
+      ])
+      if (gone) return
+      calendar = cals.configured ? pickCollection(cals.calendars, defaults.calendar) : ''
+      calendarName = cals.calendars.find((c: { uri: string, name: string }) => c.uri === calendar)?.name || ''
+      const state = await InvitationAPI.get(messageId, folder, calendar)
+      if (gone) return
+      stored = state.stored
+      hasCalendar = state.calendar
+    } catch (e) {
+      if (!gone) error = `The calendar could not be checked: ${message(e)}`
+    } finally {
+      if (!gone) loading = false
+    }
+  })
+  onDestroy(() => { gone = true })
+
+  async function run(action: () => Promise<InvitationResult>, done: (r: InvitationResult) => void) {
+    if (busy) return
+    busy = true
+    error = ''
+    info = ''
+    try {
+      const r = await action()
+      if (gone) return
+      stored = r.stored
+      done(r)
+    } catch (e) {
+      if (!gone) error = message(e)
+    } finally {
+      if (!gone) busy = false
+    }
+  }
+
+  const add = () => run(() => InvitationAPI.add(messageId, folder, calendar), () => { info = calendarName ? `Saved in ${calendarName}.` : 'Saved in your calendar.' })
+  const remove = () => run(() => InvitationAPI.remove(messageId, folder, calendar), () => { info = 'Removed from your calendar.' })
+  const reply = (p: Partstat) => run(() => InvitationAPI.reply(messageId, folder, hasCalendar ? calendar : '', p), (r) => {
+    sent = p
+    if (r.calendarError) error = `The reply was sent, but the calendar could not be updated: ${r.calendarError}`
+    else info = DONE_TEXT[p]
+  })
+</script>
+
+<section class="invitation" aria-label="Invitation">
+  <div class="inv-icon"><Icon name="calendar" size={20} /></div>
+  <div class="inv-main">
+    <h3 class="inv-title">{inv.summary || '(untitled)'}</h3>
+    <p class="inv-when">{when}{#if inv.recurring}{' '}· repeats{/if}{#if inv.location}{' '}· {inv.location}{/if}</p>
+    {#if organizer}<p class="inv-meta">Organizer: {organizer}</p>{/if}
+    {#if loading}
+      <p class="inv-meta" role="status">Checking your calendar…</p>
+    {:else if status}
+      <p class="inv-status" data-testid="invitation-status">{status}{#if calendarName && hasCalendar && inv.method !== 'CANCEL'}{' '}· {calendarName}{/if}</p>
+    {/if}
+    {#if !loading && (view.answer || view.add || view.remove)}
+      <div class="inv-actions">
+        {#if view.answer}
+          <div class="linked" role="group" aria-label="Answer">
+            <button type="button" aria-pressed={chosen === 'ACCEPTED'} disabled={busy} onclick={() => reply('ACCEPTED')}>Accept</button>
+            <button type="button" aria-pressed={chosen === 'TENTATIVE'} disabled={busy} onclick={() => reply('TENTATIVE')}>Maybe</button>
+            <button type="button" aria-pressed={chosen === 'DECLINED'} disabled={busy} onclick={() => reply('DECLINED')}>Decline</button>
+          </div>
+        {/if}
+        {#if view.add}<button type="button" class="pill" disabled={busy} onclick={add}>{view.add}</button>{/if}
+        {#if view.remove}<button type="button" class="pill" disabled={busy} onclick={remove}>Remove from Calendar</button>{/if}
+      </div>
+    {/if}
+    {#if !loading && view.needsSetup && inv.method !== 'CANCEL'}
+      <p class="inv-meta">Set up a calendar (CalDAV) in Preferences to add events with one click.</p>
+    {/if}
+    {#if error}<p class="inv-error" role="alert">{error}</p>{/if}
+    {#if info}<p class="inv-meta" role="status">{info}</p>{/if}
+  </div>
+</section>
+
+<style>
+  .invitation { display: flex; gap: 12px; margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: var(--card-bg-color, rgba(128,128,128,.08)); border: 1px solid var(--color-border, rgba(128,128,128,.2)); }
+  .inv-icon { flex: none; color: var(--color-accent); padding-top: 2px; }
+  .inv-main { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .inv-title { margin: 0; font-size: 15px; font-weight: 700; color: var(--color-text); }
+  .inv-when { margin: 0; font-size: 13px; color: var(--color-text); }
+  .inv-meta, .inv-status { margin: 0; font-size: 12px; color: var(--color-text-secondary); }
+  .inv-status { font-weight: 600; }
+  .inv-error { margin: 0; font-size: 12px; color: var(--error-color, #c01c28); }
+  .inv-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .linked { display: inline-flex; }
+  .linked button, .pill { min-height: 30px; padding: 0 14px; border: 1px solid var(--color-border, rgba(128,128,128,.3)); background: var(--button-bg-color, rgba(128,128,128,.1)); color: var(--color-text); font: inherit; font-size: 13px; cursor: pointer; }
+  .linked button { border-radius: 0; margin-left: -1px; }
+  .linked button:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
+  .linked button:last-child { border-radius: 0 8px 8px 0; }
+  .linked button[aria-pressed='true'] { background: var(--color-accent); color: var(--color-on-accent, #fff); border-color: var(--color-accent); }
+  .pill { border-radius: 8px; }
+  .linked button:disabled, .pill:disabled { opacity: .6; cursor: default; }
+  .linked button:not(:disabled):hover, .pill:not(:disabled):hover { filter: brightness(.95); }
+</style>

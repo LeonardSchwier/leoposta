@@ -16,6 +16,7 @@
   import { clearAccountCache } from '../lib/offlineQueue'
   import { accountHeaders } from '../lib/accountHeader'
   import type { Rule } from '../lib/rules'
+  import CollectionDefaults from './CollectionDefaults.svelte'
 
   let { onClose } = $props()
   const accounts = $derived($store.accounts)
@@ -187,6 +188,8 @@
   let pgpUnlockPass = $state('')
   let pgpPublics = $state<PgpPublicKey[]>([])
   let pgpPicked = $state<string | null>(null)
+  const editingAccountEmail = $derived(editingId ? ($store.accounts.find(a => a.id === editingId)?.email || '') : '')
+
   const pgpAccount = $derived.by(() => {
     const list = $store.accounts
     if (pgpPicked && list.some(a => a.email === pgpPicked)) return pgpPicked
@@ -589,6 +592,8 @@
          </div>
          {#if privacyError}<p class="pgp-err" role="alert">{privacyError}</p>{/if}
        </div>
+
+       {#if editingAccountEmail}{#key editingAccountEmail}<CollectionDefaults email={editingAccountEmail} />{/key}{/if}
       
       <div class="form-group">
         <label for="acct-pass">Password</label>

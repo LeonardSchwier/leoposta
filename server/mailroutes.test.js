@@ -806,3 +806,51 @@ test('GET /message/:id carries the topmost Authentication-Results and the receiv
   })
   assert.equal((await getMessage(8)).body.auth, null)
 })
+
+test('GET /message/:id carries a calendar invitation read for this account, or null', async () => {
+  const ics = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'METHOD:REQUEST', 'BEGIN:VEVENT', 'UID:plan-7@example.test', 'SEQUENCE:0',
+    'DTSTAMP:20261208T090000Z', 'DTSTART:20261215T090000Z', 'DTEND:20261215T100000Z', 'SUMMARY:Planning',
+    'ORGANIZER;CN=Max:mailto:max@example.test', `ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${EMAIL}`,
+    'END:VEVENT', 'END:VCALENDAR'
+  ].join('\r\n')
+  const source = crlf([
+    'From: Max <max@example.test>', `To: ${EMAIL}`, 'Subject: Invitation: Planning', 'MIME-Version: 1.0',
+    'Content-Type: multipart/alternative; boundary="b"', '',
+    '--b', 'Content-Type: text/plain', '', 'You are invited.',
+    '--b', 'Content-Type: text/calendar; charset=utf-8; method=REQUEST', '', ics,
+    '--b--', ''
+  ])
+  useClient({ messages: [message(7, { source }), message(8)] })
+  const res = await getMessage(7)
+  assert.equal(res.status, 200)
+  assert.equal(res.body.invitation.method, 'REQUEST')
+  assert.equal(res.body.invitation.uid, 'plan-7@example.test')
+  assert.equal(res.body.invitation.summary, 'Planning')
+  assert.deepEqual(res.body.invitation.own, { address: EMAIL.toLowerCase(), partstat: 'NEEDS-ACTION' })
+  assert.equal((await getMessage(8)).body.invitation, null)
+})
+
+test('invitation routes refuse what they cannot do, without touching mail or calendar', async () => {
+  const ics = [
+    'BEGIN:VCALENDAR', 'METHOD:REQUEST', 'BEGIN:VEVENT', 'UID:plan-8@example.test', 'DTSTART:20261215T090000Z', 'SUMMARY:Planning',
+    'ORGANIZER:mailto:max@example.test', `ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:${EMAIL}`, 'END:VEVENT', 'END:VCALENDAR'
+  ].join('\r\n')
+  const source = crlf(['From: max@example.test', 'Subject: Invite', 'MIME-Version: 1.0', 'Content-Type: text/calendar; method=REQUEST', '', ics])
+  useClient({ messages: [message(7, { source }), message(8)] })
+  const post = (path, body) => fetch(`${base}/api/message/${path}`, { method: 'POST', headers: json, body: JSON.stringify(body || {}) })
+  const reply = await post('7/invitation/reply?folder=INBOX', { partstat: 'MAYBE' })
+  assert.equal(reply.status, 400)
+  assert.match((await reply.json()).error, /partstat/)
+  assert.equal((await post('7/invitation/reply?folder=INBOX', {})).status, 400)
+  const none = await fetch(`${base}/api/message/8/invitation?folder=INBOX`, { headers: authed })
+  assert.equal(none.status, 404)
+  assert.equal((await none.json()).error, 'no_invitation')
+  const add = await post('7/invitation/add?folder=INBOX&calendar=work')
+  assert.equal(add.status, 400)
+  assert.equal((await add.json()).code, 'no_calendar')
+  assert.equal((await fetch(`${base}/api/message/7/invitation?folder=INBOX&calendar=a&calendar=b`, { headers: authed })).status, 400)
+  const read = await fetch(`${base}/api/message/7/invitation?folder=INBOX`, { headers: authed })
+  assert.equal(read.status, 200)
+  assert.deepEqual(Object.keys(await read.json()).sort(), ['calendar', 'invitation', 'stored'])
+})

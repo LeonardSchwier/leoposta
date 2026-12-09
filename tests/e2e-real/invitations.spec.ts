@@ -1,0 +1,157 @@
+import { test, expect, TOKEN } from './fixtures'
+import { Dav } from './dav'
+import { appendRaw, openMessage, rawMessage } from './helpers-reading'
+import { envelopesFor, waitParsed, unique } from './helpers-sending'
+import { openPreferences } from './helpers-actions'
+import type { Page } from '@playwright/test'
+
+test.use({ timezoneId: 'Europe/Berlin' })
+
+const ORGANIZER = 'organizer@example.test'
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+function invitationIcs(user: string, uid: string, { method = 'REQUEST', sequence = 0, summary = 'Planning' } = {}) {
+  return [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Example Corp//Planner//EN', `METHOD:${method}`,
+    'BEGIN:VEVENT', `UID:${uid}`, `SEQUENCE:${sequence}`, 'DTSTAMP:20261208T090000Z',
+    'DTSTART:20261215T090000Z', 'DTEND:20261215T103000Z', `SUMMARY:${summary}`, 'LOCATION:Room 4',
+    `ORGANIZER;CN=Olga Organizer:mailto:${ORGANIZER}`,
+    `ATTENDEE;CN=Olga Organizer;PARTSTAT=ACCEPTED:mailto:${ORGANIZER}`,
+    `ATTENDEE;CN=Erika Muster;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${user}`,
+    ...(method === 'CANCEL' ? ['STATUS:CANCELLED'] : []),
+    'END:VEVENT', 'END:VCALENDAR'
+  ].join('\r\n')
+}
+
+function invitationMail(user: string, subject: string, calendar: string, method = 'REQUEST') {
+  return rawMessage({
+    self: user, subject, from: `Olga Organizer <${ORGANIZER}>`,
+    headers: ['Content-Type: multipart/alternative; boundary="inv"'],
+    body: ['--inv', 'Content-Type: text/plain; charset=utf-8', '', 'You are invited.', '--inv', `Content-Type: text/calendar; charset=utf-8; method=${method}`, '', calendar, '--inv--', ''].join('\r\n')
+  })
+}
+
+const card = (app: Page) => app.getByRole('region', { name: 'Invitation' })
+const stored = async (dav: Dav, cal: string) => Object.values(await dav.list(cal)).map((s) => s.replace(/\r?\n[ \t]/g, ''))
+
+test('an invitation from a mail: Add to Calendar, Accept tells the organizer and keeps the answer, Decline removes it, a cancellation removes it too', async ({ app, user, mailbox, request, baseURL }) => {
+  const dav = new Dav(user)
+  const personal = await dav.mkcalendar('personal', 'Personal')
+  const work = await dav.mkcalendar('work', 'Work')
+  const calendars = await (await request.get(`${baseURL}/api/calendar/calendars`, { headers: { 'x-leoposta-token': TOKEN, 'x-account': user } })).json()
+  const workUri = calendars.calendars.find((c: { displayname: string }) => c.displayname === 'Work').href
+  const set = await request.put(`${baseURL}/api/defaults`, { headers: { 'x-leoposta-token': TOKEN, 'x-account': user }, data: { calendar: workUri } })
+  expect(set.status()).toBe(200)
+  const uid = `plan-${Date.now()}@example.test`
+  const title = unique('Planning')
+  await appendRaw(mailbox, 'INBOX', [invitationMail(user, `Invitation: ${title}`, invitationIcs(user, uid, { summary: title }))])
+
+  await openMessage(app, `Invitation: ${title}`)
+  await expect(card(app).getByRole('heading', { name: title })).toBeVisible()
+  await expect(card(app)).toContainText('10:00 – 11:30')
+  await expect(card(app)).toContainText('Room 4')
+  await expect(card(app)).toContainText('Organizer: Olga Organizer')
+  await expect(app.locator('.attachments')).toHaveCount(0)
+  await expect(app.locator('.message-row').filter({ hasText: `Invitation: ${title}` }).getByRole('img', { name: 'Has attachments' })).toHaveCount(0)
+  await expect(card(app).getByTestId('invitation-status')).toHaveText('Not in your calendar · Work')
+
+  await card(app).getByRole('button', { name: 'Add to Calendar' }).click()
+  await expect(card(app).getByTestId('invitation-status')).toHaveText('In your calendar · Work')
+  let copies = await stored(dav, work)
+  expect(copies).toHaveLength(1)
+  expect(copies[0]).toContain(`UID:${uid}`)
+  expect(copies[0]).not.toMatch(/^METHOD:/m)
+  await expect(card(app).getByRole('button', { name: 'Add to Calendar' })).toHaveCount(0)
+
+  await card(app).getByRole('button', { name: 'Accept' }).click()
+  await expect(card(app).getByRole('status').filter({ hasText: 'Accepted — the organizer was told.' })).toBeVisible()
+  await expect(card(app).getByRole('button', { name: 'Accept' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(card(app).getByTestId('invitation-status')).toHaveText('You accepted · Work')
+  await expect.poll(async () => (await envelopesFor(`Accepted: ${title}`)).length).toBe(1)
+  const [accepted] = await envelopesFor(`Accepted: ${title}`)
+  expect(accepted.to).toEqual([ORGANIZER])
+  const part = accepted.parsed.attachments.find((a) => a.contentType === 'text/calendar')
+  const reply = (part ? part.content.toString('utf8') : '').replace(/\r?\n[ \t]/g, '')
+  expect(reply).toContain('METHOD:REPLY')
+  expect(reply).toMatch(new RegExp(`^ATTENDEE[^\\r\\n]*PARTSTAT=ACCEPTED[^\\r\\n]*:mailto:${esc(user)}\\r?$`, 'im'))
+  expect(reply.match(/^ATTENDEE/gm)).toHaveLength(1)
+  copies = await stored(dav, work)
+  expect(copies).toHaveLength(1)
+  expect(copies[0]).toMatch(/PARTSTAT=ACCEPTED[^\r\n]*:mailto:/i)
+  expect(copies[0]).not.toMatch(new RegExp(`RSVP=TRUE[^\\r\\n]*${esc(user)}`, 'i'))
+  const sent = await waitParsed(mailbox, 'Sent')
+  expect(sent.map((m) => m.subject)).toContain(`Accepted: ${title}`)
+
+  await card(app).getByRole('button', { name: 'Decline' }).click()
+  await expect(card(app).getByRole('status').filter({ hasText: 'Declined — the organizer was told.' })).toBeVisible()
+  await expect.poll(async () => (await envelopesFor(`Declined: ${title}`)).length).toBe(1)
+  await expect.poll(async () => (await stored(dav, work)).length).toBe(0)
+  await expect(card(app).getByRole('button', { name: 'Decline' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(card(app).getByRole('button', { name: 'Add to Calendar' })).toBeVisible()
+
+  await card(app).getByRole('button', { name: 'Add to Calendar' }).click()
+  await expect.poll(async () => (await stored(dav, work)).length).toBe(1)
+  await appendRaw(mailbox, 'INBOX', [invitationMail(user, `Cancelled: ${title}`, invitationIcs(user, uid, { method: 'CANCEL', sequence: 1, summary: title }), 'CANCEL')])
+  await openMessage(app, `Cancelled: ${title}`)
+  await expect(card(app).getByTestId('invitation-status')).toHaveText('This event was cancelled')
+  await expect(card(app).getByRole('button', { name: /Accept|Maybe|Decline/ })).toHaveCount(0)
+  await card(app).getByRole('button', { name: 'Remove from Calendar' }).click()
+  await expect(card(app).getByRole('status').filter({ hasText: 'Removed from your calendar.' })).toBeVisible()
+  expect(await stored(dav, work)).toHaveLength(0)
+  expect(await stored(dav, personal)).toHaveLength(0)
+})
+
+test('a newer version of an invitation offers Update in Calendar and keeps the earlier answer', async ({ app, user, mailbox }) => {
+  const dav = new Dav(user)
+  const cal = await dav.mkcalendar('personal', 'Personal')
+  const uid = `update-${Date.now()}@example.test`
+  const title = unique('Review')
+  await appendRaw(mailbox, 'INBOX', [invitationMail(user, `Invitation: ${title}`, invitationIcs(user, uid, { summary: title }))])
+  await openMessage(app, `Invitation: ${title}`)
+  await card(app).getByRole('button', { name: 'Maybe' }).click()
+  await expect(card(app).getByTestId('invitation-status')).toHaveText('You tentatively accepted · Personal')
+  await expect.poll(async () => (await stored(dav, cal)).length).toBe(1)
+
+  await appendRaw(mailbox, 'INBOX', [invitationMail(user, `Updated invitation: ${title}`, invitationIcs(user, uid, { sequence: 2, summary: `${title} (moved)` }))])
+  await openMessage(app, `Updated invitation: ${title}`)
+  await expect(card(app).getByTestId('invitation-status')).toHaveText('Newer than your calendar copy · Personal')
+  await card(app).getByRole('button', { name: 'Update in Calendar' }).click()
+  await expect(card(app).getByTestId('invitation-status')).toHaveText('You tentatively accepted · Personal')
+  const [copy] = await stored(dav, cal)
+  expect(copy).toContain(`SUMMARY:${title} (moved)`)
+  expect(copy).toContain('SEQUENCE:2')
+  expect(copy).toMatch(/PARTSTAT=TENTATIVE[^\r\n]*:mailto:/i)
+  expect(await envelopesFor(`Tentative: ${title}`)).toHaveLength(1)
+})
+
+test('default calendar and address book are chosen in Preferences and used by new events and contacts', async ({ app, user }) => {
+  const dav = new Dav(user)
+  await dav.mkcalendar('personal', 'Personal')
+  await dav.mkcalendar('work', 'Work')
+  await dav.mkaddressbook('friends', 'Friends')
+  await dav.mkaddressbook('colleagues', 'Colleagues')
+  await openPreferences(app)
+  await app.getByRole('button', { name: `Edit ${user}` }).click()
+  await app.getByLabel('Default calendar').selectOption({ label: 'Work' })
+  await expect(app.getByText('Default calendar saved.')).toBeVisible()
+  await app.getByLabel('Default address book').selectOption({ label: 'Colleagues' })
+  await expect(app.getByText('Default address book saved.')).toBeVisible()
+
+  await app.reload()
+  await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
+  await expect(app.locator('.calendar')).toBeVisible()
+  await app.locator('.cell').nth(10).click()
+  await expect(app.getByRole('heading', { name: 'New event' })).toBeVisible()
+  await expect(app.getByLabel('Target calendar')).toHaveValue(/\/work\/?$/)
+  await app.getByRole('dialog', { name: 'New event' }).getByRole('button', { name: 'Cancel' }).click()
+
+  await app.locator('.sidebar').getByRole('button', { name: /Contacts/ }).click()
+  await app.getByRole('button', { name: '+ New contact' }).click()
+  await expect(app.getByLabel('Create in')).toHaveValue(/\/colleagues\/?$/)
+  await app.getByRole('dialog', { name: 'New contact' }).getByRole('button', { name: 'Cancel' }).click()
+
+  await openPreferences(app)
+  await app.getByRole('button', { name: `Edit ${user}` }).click()
+  await expect(app.getByLabel('Default calendar')).toHaveValue(/\/work\/?$/)
+  await expect(app.getByLabel('Default address book')).toHaveValue(/\/colleagues\/?$/)
+})

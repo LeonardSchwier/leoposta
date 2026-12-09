@@ -29,8 +29,12 @@ export function repairBoundary(source) {
   return Buffer.concat([Buffer.from(fixedHead, 'latin1'), source.subarray(Buffer.byteLength(head, 'latin1'))])
 }
 
+function isCalendarBodyPart(att) {
+  return String(att.contentType || '').toLowerCase() === 'text/calendar' && !att.filename && att.contentDisposition !== 'attachment'
+}
+
 function isEmbedded(att) {
-  return att.related === true && !!att.contentId && att.contentDisposition !== 'attachment'
+  return (att.related === true && !!att.contentId && att.contentDisposition !== 'attachment') || isCalendarBodyPart(att)
 }
 
 const ARMORED_MESSAGE_START = /^(?:\xef\xbb\xbf)?\s*-----BEGIN PGP MESSAGE-----/

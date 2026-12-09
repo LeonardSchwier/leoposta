@@ -1,5 +1,6 @@
 import type { UnsubscribeHeader } from '../lib/unsubscribe'
 import type { AuthInfo } from '../lib/authCheck'
+import type { Invitation } from '../lib/invitation'
 import { writable } from 'svelte/store'
 import { get } from 'svelte/store'
 import { setActiveAccountEmail } from '../api'
@@ -46,6 +47,7 @@ export interface MailMessage {
   replyTo?: string[]
   unsubscribe?: UnsubscribeHeader | null
   auth?: AuthInfo | null
+  invitation?: Invitation | null
 }
 
 export interface Attachment {

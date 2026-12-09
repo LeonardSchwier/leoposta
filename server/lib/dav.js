@@ -295,3 +295,11 @@ export function isCalendarResource(entry) {
   const rt = (entry && Array.isArray(entry.resourcetype)) ? entry.resourcetype : []
   return rt.length === 0 || rt.includes('calendar')
 }
+
+export function decodeXmlText(s) {
+  return String(s || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
+}

@@ -1,7 +1,8 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import { onMount } from 'svelte'
-  import { ContactsAPI } from '../api'
+  import { ContactsAPI, DefaultsAPI } from '../api'
+  import { pickCollection } from '../lib/invitation'
   import { contactToVCFObj } from '../lib/vcf'
 
   let { showToast } = $props()
@@ -31,13 +32,16 @@
   let fZip = $state('')
   let fBookUri = $state('')
 
+  let defaultBook = $state('')
+
   async function loadBooks() {
     try {
-      const data = await ContactsAPI.addressBooks()
+      const [data, defaults] = await Promise.all([ContactsAPI.addressBooks(), DefaultsAPI.get().catch(() => ({ addressBook: '' }))])
       configured = data.configured
       books = data.addressBooks || []
+      defaultBook = defaults.addressBook
       err = ''
-      if (books.length && !currentBook) currentBook = books[0]
+      if (books.length && !currentBook) currentBook = books.find((b) => b.uri === defaultBook) || books[0]
       if (currentBook && !books.find(b => b.uri === currentBook!.uri)) currentBook = books[0] || null
     } catch (e: any) { err = e.message; books = []; currentBook = null; contacts = [] }
   }
@@ -63,7 +67,7 @@
     fName = ''; fEmail = ''; fPhone = ''; fOrg = ''
     fNotes = ''; fWebsite = ''
     fStreet = ''; fCity = ''; fRegion = ''; fZip = ''
-    fBookUri = currentBook?.uri || books[0]?.uri || ''
+    fBookUri = pickCollection(books, defaultBook, currentBook?.uri)
     showEditor = true
   }
 

@@ -1,0 +1,170 @@
+import express, { Router } from 'express'
+import { attachmentSource } from './mail.js'
+import { buildMessageData } from './send.js'
+import { findCalendarPart, readInvitation, storedState, planAdd, planReply, planRemove, PARTSTATS } from '../lib/invitation.js'
+import { davRequest, resolveDavBase, joinDavPath, extractDataBlocks, isDavConfigured, davErrorResponse, decodeXmlText } from '../lib/dav.js'
+import { createSmtpTransporter, saveToSentFolder } from '../lib/imap.js'
+import { invalidateAccountDavCache } from '../lib/state.js'
+
+const router = Router()
+const MAX_CALENDAR = 1024
+
+function xmlEscape(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+function calendarParam(req) {
+  const c = req.query.calendar
+  if (c === undefined || c === '') return ''
+  return typeof c === 'string' && c.length <= MAX_CALENDAR ? c : null
+}
+
+async function loadInvitation(req) {
+  const src = await attachmentSource(req)
+  if (src.error) return src
+  const ics = findCalendarPart(src.parsed)
+  const inv = ics ? readInvitation(ics, [src.acct.email]) : null
+  if (!inv) return { status: 404, error: 'no_invitation' }
+  return { acct: src.acct, parsed: src.parsed, ics, inv }
+}
+
+async function findStored(acct, calendar, uid) {
+  const basePath = (await resolveDavBase(acct, 'calendar')).basePath
+  const report = `<?xml version="1.0" encoding="utf-8"?>
+<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+  <d:prop><d:getetag/><c:calendar-data/></d:prop>
+  <c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">
+    <c:prop-filter name="UID"><c:text-match collation="i;octet">${xmlEscape(uid)}</c:text-match></c:prop-filter>
+  </c:comp-filter></c:comp-filter></c:filter>
+</c:calendar-query>`
+  const r = await davRequest('REPORT', joinDavPath(basePath, calendar) + '/', report, null, acct, 1)
+  for (const b of extractDataBlocks(r.body, 'calendar-data')) {
+    const ics = decodeXmlText(b.body)
+    const found = readInvitation(ics, [acct.email])
+    if (found && found.uid === uid) return storedState({ href: b.href, etag: b.etag, ics }, acct.email)
+  }
+  return null
+}
+
+async function apply(acct, calendar, uid, plan) {
+  if (!plan) return
+  if (plan.op === 'delete') {
+    await davRequest('DELETE', plan.href, null, null, acct)
+  } else {
+    const basePath = (await resolveDavBase(acct, 'calendar')).basePath
+    const target = plan.href || joinDavPath(basePath, calendar) + `/${encodeURIComponent(uid)}.ics`
+    await davRequest('PUT', target, plan.ics, 'text/calendar; charset=utf-8', acct)
+  }
+  invalidateAccountDavCache(acct.id)
+}
+
+function davFail(res, err, acct) {
+  const r = davErrorResponse(err, acct, 'CalDAV')
+  if (r.status >= 500) console.error('[invitation] CalDAV error:', err && err.message)
+  res.status(r.status).json({ error: r.error, code: r.code })
+}
+
+async function begin(req, res, { needCalendar }) {
+  const calendar = calendarParam(req)
+  if (calendar === null) { res.status(400).json({ error: 'invalid calendar' }); return null }
+  const loaded = await loadInvitation(req)
+  if (loaded.error) { res.status(loaded.status).json({ error: loaded.error }); return null }
+  const dav = !!calendar && isDavConfigured(loaded.acct)
+  if (needCalendar && !dav) { res.status(400).json({ error: 'Set up a calendar (CalDAV) in Preferences first.', code: 'no_calendar' }); return null }
+  return { ...loaded, calendar, dav }
+}
+
+router.get('/message/:id/invitation', async (req, res) => {
+  let ctx = null
+  try {
+    ctx = await begin(req, res, { needCalendar: false })
+    if (!ctx) return
+    const stored = ctx.dav ? await findStored(ctx.acct, ctx.calendar, ctx.inv.uid) : null
+    res.json({ invitation: ctx.inv, stored, calendar: ctx.dav })
+  } catch (err) {
+    davFail(res, err, ctx && ctx.acct)
+  }
+})
+
+router.post('/message/:id/invitation/add', async (req, res) => {
+  let ctx = null
+  try {
+    ctx = await begin(req, res, { needCalendar: true })
+    if (!ctx) return
+    const stored = await findStored(ctx.acct, ctx.calendar, ctx.inv.uid)
+    const plan = planAdd({ ics: ctx.ics, ownAddress: ctx.acct.email, stored })
+    if (!plan) return res.status(400).json({ error: 'the invitation has no event to store' })
+    await apply(ctx.acct, ctx.calendar, ctx.inv.uid, plan)
+    res.json({ success: true, stored: await findStored(ctx.acct, ctx.calendar, ctx.inv.uid) })
+  } catch (err) {
+    davFail(res, err, ctx && ctx.acct)
+  }
+})
+
+router.post('/message/:id/invitation/remove', async (req, res) => {
+  let ctx = null
+  try {
+    ctx = await begin(req, res, { needCalendar: true })
+    if (!ctx) return
+    let plan
+    try {
+      plan = planRemove({ inv: ctx.inv, stored: await findStored(ctx.acct, ctx.calendar, ctx.inv.uid) })
+    } catch (e) {
+      if (e instanceof Error && /cancellation/.test(e.message)) return res.status(400).json({ error: e.message })
+      throw e
+    }
+    await apply(ctx.acct, ctx.calendar, ctx.inv.uid, plan)
+    res.json({ success: true, stored: null })
+  } catch (err) {
+    davFail(res, err, ctx && ctx.acct)
+  }
+})
+
+router.post('/message/:id/invitation/reply', express.json({ limit: '4kb' }), async (req, res) => {
+  const partstat = req.body && req.body.partstat
+  if (!PARTSTATS.includes(partstat)) return res.status(400).json({ error: 'partstat must be ACCEPTED, TENTATIVE or DECLINED' })
+  let ctx
+  try {
+    ctx = await begin(req, res, { needCalendar: false })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+  if (!ctx) return
+  const { acct, inv, ics, parsed, calendar, dav } = ctx
+  let stored = null
+  let calendarError = ''
+  if (dav) {
+    try { stored = await findStored(acct, calendar, inv.uid) } catch (err) { calendarError = davErrorResponse(err, acct, 'CalDAV').error }
+  }
+  let plan
+  try {
+    plan = planReply({ inv, ics, ownAddress: acct.email, partstat, stored, now: new Date() })
+  } catch (err) {
+    return res.status(400).json({ error: err.message })
+  }
+  try {
+    const messageData = {
+      ...buildMessageData(acct, { to: plan.mail.to, subject: plan.mail.subject, body: plan.mail.text, inReplyTo: parsed.messageId, references: parsed.messageId ? [parsed.messageId] : undefined }),
+      icalEvent: plan.mail.icalEvent
+    }
+    const date = new Date()
+    const info = await createSmtpTransporter(acct).sendMail({ ...messageData, date })
+    saveToSentFolder(acct, messageData, { messageId: info.messageId, date }).catch((err) => {
+      console.error('[invitation] saveToSentFolder failed:', err && err.message)
+    })
+  } catch (err) {
+    console.error('[invitation] reply not sent:', err && err.message)
+    return res.status(502).json({ error: `The reply could not be sent: ${err.message}` })
+  }
+  if (dav && !calendarError && plan.calendar) {
+    try {
+      await apply(acct, calendar, inv.uid, plan.calendar)
+      stored = plan.calendar.op === 'delete' ? null : await findStored(acct, calendar, inv.uid)
+    } catch (err) {
+      calendarError = davErrorResponse(err, acct, 'CalDAV').error
+    }
+  }
+  res.json({ success: true, sent: true, stored, ...(calendarError ? { calendarError } : {}) })
+})
+
+export default router

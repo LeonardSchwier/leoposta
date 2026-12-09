@@ -327,3 +327,14 @@ test('listAttachments marks encrypted files, and only those', async () => {
   assert.equal(list[0].encrypted, true)
   assert.equal('encrypted' in list[1], false)
 })
+
+test('the calendar part of an invitation is not a download; an .ics file with a name is', () => {
+  const ics = Buffer.from('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n')
+  const [part, file] = listAttachments([
+    { contentType: 'text/calendar', content: ics, contentDisposition: 'inline' },
+    { contentType: 'text/calendar', filename: 'invite.ics', content: ics, contentDisposition: 'attachment' }
+  ])
+  assert.equal(part.inline, true)
+  assert.equal(file.inline, undefined)
+  assert.equal(file.id, '1')
+})
