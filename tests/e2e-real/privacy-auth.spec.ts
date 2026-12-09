@@ -32,7 +32,9 @@ test('authentication warnings: verified shield, DMARC failure banner, a forged p
   await expect(app.getByTestId('auth-warning')).toHaveText('The name shows service@payments.test, but this mail comes from x@evil.test.')
 
   await openPreferences(app)
+  const saved = app.waitForResponse((r) => r.url().endsWith('/api/preferences') && r.request().method() === 'PUT')
   await app.getByLabel('Authentication warnings').uncheck()
+  expect((await saved).status()).toBe(200)
   await app.getByRole('button', { name: 'Close preferences' }).click()
   await openMessage(app, 'Failed check', { reload: false })
   await expect(app.locator('.message-content')).toContainText('Body of Failed check')

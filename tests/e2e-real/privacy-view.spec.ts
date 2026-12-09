@@ -34,7 +34,9 @@ test('simplified view: the mail\'s colours and hidden text are gone, "Show Origi
   await expect(app.getByText('Simplified view', { exact: true })).toBeVisible()
 
   await openPreferences(app)
+  const saved = app.waitForResponse((r) => r.url().endsWith('/api/preferences') && r.request().method() === 'PUT')
   await app.getByLabel('Simplified view').uncheck()
+  expect((await saved).status()).toBe(200)
   await app.getByRole('button', { name: 'Close preferences' }).click()
   await expect(app.getByRole('button', { name: 'Show Original Formatting' })).toHaveCount(0)
   await expect.poll(() => app.getByTestId('html-body').getByText('red text').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(255, 0, 0)')

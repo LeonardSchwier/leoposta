@@ -11,8 +11,10 @@ async function open(app: Page, subject: string) {
 async function setSwitch(app: Page, label: string, on: boolean) {
   await openPreferences(app)
   const box = app.getByLabel(label)
+  const saved = app.waitForResponse((r) => r.url().endsWith('/api/preferences') && r.request().method() === 'PUT')
   if (on) await box.check()
   else await box.uncheck()
+  expect((await saved).status()).toBe(200)
   await app.getByRole('button', { name: 'Close preferences' }).click()
 }
 
