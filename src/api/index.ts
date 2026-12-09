@@ -1,5 +1,6 @@
 import { attachmentPath, decryptedAttachmentPath } from '../lib/attachmentDownload'
 import { accountHeaders } from '../lib/accountHeader'
+import type { Invitation, StoredCopy, Partstat } from '../lib/invitation'
 
 const API_BASE = import.meta.env.VITE_API_URL || ''
 const API_TOKEN: string =
@@ -113,10 +114,12 @@ export const MailAPI = {
   },
 }
 
+const asAccount = (email?: string): RequestInit => (email ? { headers: accountHeaders(email) } : {})
+
 function toCal(e: any) { return { uri: e.href ?? e.uri, name: e.displayname ?? e.name ?? '' } }
 
 export const CalendarAPI = {
-  calendars: () => api('/calendar/calendars').then((r: any) => ({
+  calendars: (email?: string) => api('/calendar/calendars', asAccount(email)).then((r: any) => ({
     configured: r.configured !== false,
     calendars: (r.calendars || []).map(toCal)
   })),
@@ -130,6 +133,28 @@ export const CalendarAPI = {
     api('/calendar/import', { method: 'POST', body: JSON.stringify({ calendar, ics }) }),
 }
 
+export interface InvitationState { invitation: Invitation, stored: StoredCopy | null, calendar: boolean }
+export interface InvitationResult { success: boolean, stored: StoredCopy | null, sent?: boolean, calendarError?: string }
+
+const invitationPath = (id: string, folder: string, calendar: string, action = '') =>
+  `/message/${encodeURIComponent(id)}/invitation${action}?folder=${encodeURIComponent(folder)}${calendar ? `&calendar=${encodeURIComponent(calendar)}` : ''}`
+
+export const InvitationAPI = {
+  get: (id: string, folder: string, calendar: string): Promise<InvitationState> => api(invitationPath(id, folder, calendar)),
+  add: (id: string, folder: string, calendar: string): Promise<InvitationResult> => api(invitationPath(id, folder, calendar, '/add'), { method: 'POST' }),
+  remove: (id: string, folder: string, calendar: string): Promise<InvitationResult> => api(invitationPath(id, folder, calendar, '/remove'), { method: 'POST' }),
+  reply: (id: string, folder: string, calendar: string, partstat: Partstat): Promise<InvitationResult> =>
+    api(invitationPath(id, folder, calendar, '/reply'), { method: 'POST', body: JSON.stringify({ partstat }) }),
+}
+
+export interface CollectionDefaults { calendar: string, addressBook: string }
+
+export const DefaultsAPI = {
+  get: (email?: string): Promise<CollectionDefaults> => api('/defaults', asAccount(email)),
+  set: (patch: Partial<CollectionDefaults>, email?: string): Promise<CollectionDefaults> =>
+    api('/defaults', { ...asAccount(email), method: 'PUT', body: JSON.stringify(patch) }),
+}
+
 export const GoaAPI = {
   accounts: async (): Promise<{ available: boolean, accounts: any[] }> => {
     const res = await apiFetch(`${API_BASE}/api/goa/accounts`)
@@ -140,7 +165,7 @@ export const GoaAPI = {
 }
 
 export const ContactsAPI = {
-  addressBooks: () => api('/contacts/calendars').then((r: any) => ({
+  addressBooks: (email?: string) => api('/contacts/calendars', asAccount(email)).then((r: any) => ({
     configured: r.configured !== false,
     addressBooks: (r.addressBooks || r.calendars || []).map(toCal)
   })),

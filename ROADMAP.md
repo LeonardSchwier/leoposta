@@ -38,6 +38,13 @@ update it as each item lands.
 
 ## Next (P1 — in-flight or near-term)
 
+- [x] **Calendar invitations in mail** — spec `docs/design/calendar-invitations.md`.
+  Invitation card above the body: Accept / Maybe / Decline send an iTIP
+  REPLY to the organizer (saved to Sent) and keep the answer in the
+  calendar copy; Add to Calendar / Update in Calendar; a cancellation
+  removes the copy. Default calendar and default address book per account
+  (Preferences > account), used by new events, imports, invitations and
+  new contacts.
 - [ ] **Native look (GNOME, then macOS)** — spec `docs/design/native-ui.md`,
   plan `docs/plans/native-ui-phase2.md`.
   - [x] Phase 1: platform detection, GNOME tokens, header bars, window

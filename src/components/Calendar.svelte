@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { CalendarAPI } from '../api'
+  import { CalendarAPI, DefaultsAPI } from '../api'
+  import { pickCollection } from '../lib/invitation'
   import { eventToICS } from '../lib/vcf'
   import { patchEventICS, masterStartInfo, masterStartLocalDate, weeklyStartMismatch } from '../lib/icsPatch'
   import {
@@ -87,12 +88,15 @@
     else if (!calendarsLoaded) pendingCreate = dateStr
   }
 
+  let defaultCal = $state('')
+
   async function loadCalendars() {
     err = ''
     try {
-      const data = await CalendarAPI.calendars()
+      const [data, defaults] = await Promise.all([CalendarAPI.calendars(), DefaultsAPI.get().catch(() => ({ calendar: '' }))])
       configured = data.configured
       calendars = data.calendars || []
+      defaultCal = defaults.calendar
       selectedCals = loadSelection(localStorage, STORAGE_KEY, calendars)
     } catch (e: any) { err = e.message; calendars = []; selectedCals = [] }
     calendarsLoaded = true
@@ -191,7 +195,7 @@
     fDescription = ''
     fAllDay = false
     fAttendees = ''
-    fTargetCal = firstSel?.uri || (calendars[0] && calendars[0].uri) || ''
+    fTargetCal = pickCollection(calendars, defaultCal, firstSel?.uri)
     fRepeat = defaultRepeat(fStart)
     fFreq = 'NONE'
     fCustomRule = ''
@@ -335,7 +339,7 @@
   }
 
   function handleImportIcs(file: File) {
-    const target = firstSel?.uri || calendars[0]?.uri
+    const target = pickCollection(calendars, defaultCal, firstSel?.uri)
     if (!target) { showToast('No calendar to import into'); return }
     const reader = new FileReader()
     reader.onload = async () => {

@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { resolveAccount, state, invalidateAccountDavCache } from '../lib/state.js'
 import {
   davRequest, resolveDavBase, extractResponseSet, extractDataBlocks, isCalendarResource, joinDavPath, calDavTimeRange,
-  isDavConfigured, davErrorResponse, sameHref, DavNotConfiguredError
+  isDavConfigured, davErrorResponse, sameHref, DavNotConfiguredError, decodeXmlText
 } from '../lib/dav.js'
 import { expandForRange, boundToMs, splitIcsByUid, parseEvents } from '../lib/ics.js'
 import { TTL_LONG } from '../lib/davcache.js'
@@ -29,14 +29,6 @@ function eventPath(basePath, calendar, uid, href) {
 function lastSegment(href) {
   const seg = trimEndChar(String(href || ''), '/').split('/').pop() || ''
   try { return decodeURIComponent(seg) } catch { return seg }
-}
-
-function decodeXmlText(s) {
-  return String(s || '')
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
 }
 
 router.get('/calendar/calendars', async (req, res) => {

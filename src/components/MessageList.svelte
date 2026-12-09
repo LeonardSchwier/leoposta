@@ -153,7 +153,7 @@
     if (message.snippet) return message.snippet
     if (message.body) return message.body.substring(0, 100)
     if (message.bodyHtml) return stripTags(message.bodyHtml).substring(0, 100)
-    const n = message.attachments?.length ?? 0
+    const n = (message.attachments || []).filter((a: { inline?: boolean }) => !a.inline).length
     if (n) return n === 1 ? '1 attachment' : `${n} attachments`
     return ''
   }
@@ -233,7 +233,7 @@
           <div class="message-info">
             <div class="message-top">
               <span class="sender-name">{message.from || message.fromAddress || '(no sender)'}</span>
-              {#if message.hasAttachment || message.attachments?.length}
+              {#if message.hasAttachment || message.attachments?.some((a) => !a.inline)}
                 <span class="attachment-flag" role="img" aria-label="Has attachments" title="Has attachments"><Icon name="attachment" /></span>
               {/if}
               <button

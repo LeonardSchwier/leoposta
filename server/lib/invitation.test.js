@@ -1,0 +1,206 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readInvitation, storableEvent, withPartstat, buildReply, findCalendarPart, planAdd, planReply, planRemove, storedState } from './invitation.js'
+import { unfoldLines, parseProperty } from './ics.js'
+import { linearTime, describeTiming } from '../testing/linearTime.js'
+
+const TZ = [
+  'BEGIN:VTIMEZONE', 'TZID:Europe/Berlin',
+  'BEGIN:STANDARD', 'DTSTART:19701025T030000', 'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100', 'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU', 'END:STANDARD',
+  'BEGIN:DAYLIGHT', 'DTSTART:19700329T020000', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200', 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'END:DAYLIGHT',
+  'END:VTIMEZONE'
+]
+const invite = ({ method = 'REQUEST', sequence = 2, own = 'erika@example.test', partstat = 'NEEDS-ACTION', extra = [] } = {}) => [
+  'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Example Corp//Planner//EN', `METHOD:${method}`,
+  ...TZ,
+  'BEGIN:VEVENT',
+  'UID:plan-42@example.test',
+  `SEQUENCE:${sequence}`,
+  'DTSTAMP:20261208T090000Z',
+  'DTSTART;TZID=Europe/Berlin:20261215T100000',
+  'DTEND;TZID=Europe/Berlin:20261215T113000',
+  'SUMMARY:Quarterly planning\\, Q1',
+  'LOCATION:Room 4',
+  'ORGANIZER;CN="Max Muster":mailto:max@example.test',
+  'ATTENDEE;CN="Max Muster";ROLE=CHAIR;PARTSTAT=ACCEPTED:mailto:max@example.test',
+  `ATTENDEE;CN="Erika Muster";ROLE=REQ-PARTICIPANT;PARTSTAT=${partstat};RSVP=TRUE:mai`,
+  ` lto:${own}`,
+  ...extra,
+  'END:VEVENT',
+  'END:VCALENDAR', ''
+].join('\r\n')
+
+const props = (ics, comp = 'VEVENT') => {
+  const lines = unfoldLines(ics)
+  const a = lines.indexOf(`BEGIN:${comp}`)
+  const b = lines.indexOf(`END:${comp}`)
+  return lines.slice(a + 1, b).map(parseProperty).filter(Boolean)
+}
+
+test('reads an invitation: method, event, organizer, attendees and the own answer, the own address in any case', () => {
+  const inv = readInvitation(invite(), ['Erika@Example.TEST'])
+  assert.deepEqual(inv, {
+    method: 'REQUEST',
+    uid: 'plan-42@example.test',
+    sequence: 2,
+    dtstamp: '20261208T090000Z',
+    summary: 'Quarterly planning, Q1',
+    location: 'Room 4',
+    start: '20261215T090000Z',
+    end: '20261215T103000Z',
+    allDay: false,
+    recurring: false,
+    recurrenceId: '',
+    organizer: { address: 'max@example.test', name: 'Max Muster' },
+    attendees: [
+      { address: 'max@example.test', name: 'Max Muster', partstat: 'ACCEPTED' },
+      { address: 'erika@example.test', name: 'Erika Muster', partstat: 'NEEDS-ACTION' }
+    ],
+    own: { address: 'erika@example.test', partstat: 'NEEDS-ACTION' }
+  })
+})
+
+test('an all-day event, a cancel, a recurring series and a mail to someone else', () => {
+  const allDay = invite({ extra: [] }).replace('DTSTART;TZID=Europe/Berlin:20261215T100000', 'DTSTART;VALUE=DATE:20261224').replace('DTEND;TZID=Europe/Berlin:20261215T113000', 'DTEND;VALUE=DATE:20261225')
+  const a = readInvitation(allDay, ['erika@example.test'])
+  assert.equal(a.allDay, true)
+  assert.equal(a.start, '20261224')
+  assert.equal(a.end, '20261225')
+  assert.equal(readInvitation(invite({ method: 'CANCEL' }), ['erika@example.test']).method, 'CANCEL')
+  assert.equal(readInvitation(invite({ extra: ['RRULE:FREQ=WEEKLY;COUNT=4'] }), ['erika@example.test']).recurring, true)
+  assert.equal(readInvitation(invite(), ['someone@example.test']).own, null)
+  const plain = invite().replace('METHOD:REQUEST\r\n', '')
+  assert.equal(readInvitation(plain, ['erika@example.test']).method, 'PUBLISH')
+})
+
+test('nothing usable gives null', () => {
+  assert.equal(readInvitation('', ['erika@example.test']), null)
+  assert.equal(readInvitation('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n', ['erika@example.test']), null)
+  assert.equal(readInvitation('BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:no uid or start\r\nEND:VEVENT\r\nEND:VCALENDAR', ['erika@example.test']), null)
+  assert.equal(readInvitation(invite().replace('UID:plan-42@example.test\r\n', ''), ['erika@example.test']), null)
+})
+
+test('the stored copy has no METHOD (RFC 4791), keeps the time zone and the event', () => {
+  const stored = storableEvent(invite())
+  assert.equal(stored.uid, 'plan-42@example.test')
+  assert.doesNotMatch(stored.ics, /^METHOD:/m)
+  assert.match(stored.ics, /BEGIN:VTIMEZONE[\s\S]*TZID:Europe\/Berlin/)
+  assert.match(stored.ics, /SUMMARY:Quarterly planning\\, Q1/)
+  assert.equal(storableEvent('nothing'), null)
+})
+
+test('withPartstat sets the own answer, drops RSVP and leaves the other attendees alone', () => {
+  const ics = withPartstat(invite(), 'erika@example.test', 'ACCEPTED')
+  const attendees = props(ics).filter((p) => p.name === 'ATTENDEE')
+  assert.equal(attendees[0].params.PARTSTAT, 'ACCEPTED')
+  assert.equal(attendees[0].value, 'mailto:max@example.test')
+  assert.equal(attendees[1].params.PARTSTAT, 'ACCEPTED')
+  assert.equal(attendees[1].params.RSVP, undefined)
+  assert.equal(attendees[1].params.CN, 'Erika Muster')
+  assert.equal(attendees[1].value, 'mailto:erika@example.test')
+  for (const line of ics.split('\r\n')) assert.ok(Buffer.byteLength(line) <= 75, line)
+})
+
+test('buildReply: an iTIP REPLY with only the own attendee and the answer, to the organizer', () => {
+  const reply = buildReply({ ics: invite(), ownAddress: 'erika@example.test', partstat: 'DECLINED', now: new Date('2026-12-09T08:00:00Z') })
+  const cal = props(reply, 'VCALENDAR')
+  assert.ok(cal.some((p) => p.name === 'METHOD' && p.value === 'REPLY'))
+  const ev = props(reply)
+  const get = (n) => ev.filter((p) => p.name === n)
+  assert.equal(get('UID')[0].value, 'plan-42@example.test')
+  assert.equal(get('SEQUENCE')[0].value, '2')
+  assert.equal(get('DTSTAMP')[0].value, '20261209T080000Z')
+  assert.equal(get('ORGANIZER')[0].value, 'mailto:max@example.test')
+  assert.equal(get('ATTENDEE').length, 1)
+  assert.equal(get('ATTENDEE')[0].params.PARTSTAT, 'DECLINED')
+  assert.equal(get('ATTENDEE')[0].value, 'mailto:erika@example.test')
+  assert.equal(get('SUMMARY')[0].value, 'Quarterly planning\\, Q1')
+  assert.match(reply, /BEGIN:VTIMEZONE/)
+  const occurrence = buildReply({ ics: invite({ extra: ['RECURRENCE-ID;TZID=Europe/Berlin:20261222T100000'] }), ownAddress: 'erika@example.test', partstat: 'TENTATIVE', now: new Date() })
+  assert.equal(props(occurrence).find((p) => p.name === 'RECURRENCE-ID').value, '20261222T100000')
+})
+
+test('a mailto with parameters or odd spacing still matches the own address; others never do', () => {
+  const ics = invite({ own: 'ERIKA@example.test' })
+  assert.equal(readInvitation(ics, ['erika@example.test']).own.address, 'erika@example.test')
+  assert.equal(readInvitation(ics, ['rika@example.test']).own, null)
+  assert.equal(readInvitation(ics, ['erika@sample.test']).own, null)
+})
+
+test('findCalendarPart prefers the inline text/calendar part, then an .ics attachment', () => {
+  const ics = invite()
+  assert.equal(findCalendarPart({ attachments: [] }), null)
+  assert.equal(findCalendarPart({ attachments: [{ contentType: 'text/calendar', content: Buffer.from(ics), contentDisposition: 'inline' }] }), ics)
+  assert.equal(findCalendarPart({ attachments: [{ contentType: 'application/octet-stream', filename: 'invite.ICS', content: Buffer.from(ics) }] }), ics)
+  assert.equal(findCalendarPart({ attachments: [{ contentType: 'application/ics', filename: 'x', content: Buffer.from(ics) }] }), ics)
+  assert.equal(findCalendarPart({ attachments: [{ contentType: 'text/calendar', content: Buffer.alloc(3 * 1024 * 1024, 65) }] }), null)
+})
+
+test('hostile input is read in linear time', () => {
+  for (const unit of ['ATTENDEE;CN="a";PARTSTAT=X:mailto:a@example.test\r\n', 'BEGIN:VEVENT\r\n', ' x', ';"', 'ORGANIZER:mailto:' ]) {
+    const t = linearTime((n) => {
+      const ics = 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u\r\nDTSTART:20261215T100000Z\r\n' + unit.repeat(n / 10) + '\r\nEND:VEVENT\r\nEND:VCALENDAR'
+      return () => { readInvitation(ics, ['erika@example.test']); buildReply({ ics, ownAddress: 'erika@example.test', partstat: 'ACCEPTED', now: new Date() }) }
+    })
+    assert.ok(t.ok, `${JSON.stringify(unit)}: ${describeTiming(t)}`)
+  }
+})
+
+const ME = 'erika@example.test'
+const NOW = new Date('2026-12-09T08:00:00Z')
+
+test('storedState reads the calendar copy: href, etag, sequence, stamp and the own answer', () => {
+  const copy = withPartstat(storableEvent(invite({ sequence: 1 })).ics, ME, 'TENTATIVE')
+  assert.deepEqual(storedState({ href: '/cal/work/plan-42.ics', etag: '"e1"', ics: copy }, ME), { href: '/cal/work/plan-42.ics', etag: '"e1"', sequence: 1, dtstamp: '20261208T090000Z', partstat: 'TENTATIVE' })
+  assert.equal(storedState(null, ME), null)
+})
+
+test('planAdd puts the event without METHOD, to the existing copy when there is one, keeping an earlier answer', () => {
+  const fresh = planAdd({ ics: invite(), ownAddress: ME, stored: null })
+  assert.equal(fresh.op, 'put')
+  assert.equal(fresh.href, undefined)
+  assert.doesNotMatch(fresh.ics, /^METHOD:/m)
+  const update = planAdd({ ics: invite({ sequence: 3 }), ownAddress: ME, stored: { href: '/cal/work/x.ics', etag: '', sequence: 2, dtstamp: '', partstat: 'ACCEPTED' } })
+  assert.equal(update.href, '/cal/work/x.ics')
+  assert.match(update.ics, /SEQUENCE:3/)
+  assert.equal(readInvitation(update.ics, [ME]).own.partstat, 'ACCEPTED')
+  assert.equal(planAdd({ ics: 'garbage', ownAddress: ME, stored: null }), null)
+})
+
+test('planReply: the mail to the organizer and what happens in the calendar for each answer', () => {
+  const ics = invite()
+  const inv = readInvitation(ics, [ME])
+  const accepted = planReply({ inv, ics, ownAddress: ME, partstat: 'ACCEPTED', stored: null, now: NOW })
+  assert.deepEqual(accepted.mail.to, ['max@example.test'])
+  assert.equal(accepted.mail.subject, 'Accepted: Quarterly planning, Q1')
+  assert.equal(accepted.mail.icalEvent.method, 'REPLY')
+  assert.match(accepted.mail.icalEvent.content, /PARTSTAT=ACCEPTED/)
+  assert.match(accepted.mail.text, /Erika Muster has accepted the invitation/)
+  assert.equal(accepted.calendar.op, 'put')
+  assert.equal(readInvitation(accepted.calendar.ics, [ME]).own.partstat, 'ACCEPTED')
+  const maybe = planReply({ inv, ics, ownAddress: ME, partstat: 'TENTATIVE', stored: { href: '/cal/x.ics', etag: '', sequence: 2, dtstamp: '', partstat: 'NEEDS-ACTION' }, now: NOW })
+  assert.equal(maybe.mail.subject, 'Tentative: Quarterly planning, Q1')
+  assert.equal(maybe.calendar.href, '/cal/x.ics')
+  const declinedStored = planReply({ inv, ics, ownAddress: ME, partstat: 'DECLINED', stored: { href: '/cal/x.ics', etag: '', sequence: 2, dtstamp: '', partstat: 'ACCEPTED' }, now: NOW })
+  assert.equal(declinedStored.mail.subject, 'Declined: Quarterly planning, Q1')
+  assert.deepEqual(declinedStored.calendar, { op: 'delete', href: '/cal/x.ics' })
+  assert.equal(planReply({ inv, ics, ownAddress: ME, partstat: 'DECLINED', stored: null, now: NOW }).calendar, null)
+})
+
+test('planReply refuses what cannot be answered', () => {
+  const ics = invite()
+  const inv = readInvitation(ics, [ME])
+  assert.throws(() => planReply({ inv, ics, ownAddress: ME, partstat: 'MAYBE', stored: null, now: NOW }), /partstat/)
+  const cancel = invite({ method: 'CANCEL' })
+  assert.throws(() => planReply({ inv: readInvitation(cancel, [ME]), ics: cancel, ownAddress: ME, partstat: 'ACCEPTED', stored: null, now: NOW }), /not an invitation/)
+  assert.throws(() => planReply({ inv: readInvitation(ics, ['other@example.test']), ics, ownAddress: 'other@example.test', partstat: 'ACCEPTED', stored: null, now: NOW }), /not among the attendees/)
+  const noOrganizer = ics.replace(/ORGANIZER[^\r]*\r\n/, '')
+  assert.throws(() => planReply({ inv: readInvitation(noOrganizer, [ME]), ics: noOrganizer, ownAddress: ME, partstat: 'ACCEPTED', stored: null, now: NOW }), /organizer/)
+})
+
+test('planRemove deletes the stored copy of a cancelled event only', () => {
+  const cancel = invite({ method: 'CANCEL' })
+  assert.deepEqual(planRemove({ inv: readInvitation(cancel, [ME]), stored: { href: '/cal/x.ics' } }), { op: 'delete', href: '/cal/x.ics' })
+  assert.equal(planRemove({ inv: readInvitation(cancel, [ME]), stored: null }), null)
+  assert.throws(() => planRemove({ inv: readInvitation(invite(), [ME]), stored: { href: '/cal/x.ics' } }), /not a cancellation/)
+})

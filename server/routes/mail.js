@@ -12,6 +12,7 @@ import {
 import { addSnippets } from '../lib/snippet.js'
 import { listUnsubscribe } from '../lib/unsubscribe.js'
 import { authResults } from '../lib/authResults.js'
+import { findCalendarPart, readInvitation } from '../lib/invitation.js'
 import { changeFlags, parseFlagList } from '../lib/flags.js'
 import {
   childPath,
@@ -185,6 +186,7 @@ router.get('/message/:id', async (req, res) => {
     let replyTo = []
     let unsubscribe = null
     let auth = null
+    let invitation = null
 
     if (msg.source) {
       try {
@@ -192,6 +194,8 @@ router.get('/message/:id', async (req, res) => {
         if (parsed.messageId) messageId = parsed.messageId
         unsubscribe = listUnsubscribe(parsed.headerLines)
         auth = authResults(parsed.headerLines)
+        const calendarPart = findCalendarPart(parsed)
+        if (calendarPart) invitation = readInvitation(calendarPart, [acct.email])
         if (parsed.references) references = [].concat(parsed.references)
         if (parsed.replyTo) replyTo = parsed.replyTo.value.filter(a => a.address).map(a => (a.name ? `"${a.name.replace(/(["\\])/g, '\\$1')}" <${a.address}>` : a.address))
         if (parsed.html) bodyHtml = parsed.html
@@ -223,7 +227,7 @@ router.get('/message/:id', async (req, res) => {
       date: messageDate(msg),
       flags,
       attachments: finalAttachments,
-      messageId, references, replyTo, unsubscribe, auth,
+      messageId, references, replyTo, unsubscribe, auth, invitation,
       folder, headers: {}
     })
   } catch (err) {
@@ -540,7 +544,7 @@ router.delete('/folder', async (req, res) => {
   }
 })
 
-async function attachmentSource(req) {
+export async function attachmentSource(req) {
   const uid = parseUid(req.params.id)
   const folder = req.query.folder === undefined ? 'INBOX' : req.query.folder
   if (uid === null || typeof folder !== 'string' || !folder) {
