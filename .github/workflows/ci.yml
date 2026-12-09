@@ -78,9 +78,14 @@ jobs:
 
   # The app against a real Dovecot / Radicale / SMTP sink (tests/stack/),
   # both IMAP layouts, both the PWA and the desktop build.
-  e2e-real:
+  e2e-real-layout:
+    name: e2e-real (${{ matrix.layout }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        layout: [slash, dot]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -101,18 +106,30 @@ jobs:
           docker pull docker.io/dovecot/dovecot:latest
           docker pull docker.io/tomsquest/docker-radicale:latest
 
-      - name: Real-stack e2e (docker)
+      - name: Real-stack e2e (docker, ${{ matrix.layout }} layout)
         run: npm run test:e2e:real
+        env:
+          E2E_LAYOUTS: ${{ matrix.layout }}
 
       - name: Upload report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-real-report
+          name: e2e-real-report-${{ matrix.layout }}
           path: |
             .e2e-real/stack-0/report
             .e2e-real/stack-0/results
           retention-days: 7
+
+  # The required check: green only when both IMAP layouts passed.
+  e2e-real:
+    needs: e2e-real-layout
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Both layouts passed
+        run: test "${{ needs.e2e-real-layout.result }}" = success
 
   # The desktop build in the engine the Tauri shell really uses on Linux
   # (WebKitGTK), against the bundled backend started like src-tauri/src/lib.rs
