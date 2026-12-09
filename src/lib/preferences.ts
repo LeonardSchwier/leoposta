@@ -10,9 +10,11 @@ export interface Preferences {
   downloadAsk: boolean
   downloadDir: string
   dateLocale: string
+  spellcheck: boolean
+  spellLang: 'auto' | 'de' | 'en'
 }
 
-const DEFAULTS: Preferences = { undoSendSeconds: 30, trackingProtection: true, linkProtection: true, authWarnings: true, safeView: true, downloadAsk: true, downloadDir: '', dateLocale: 'auto' }
+const DEFAULTS: Preferences = { undoSendSeconds: 30, trackingProtection: true, linkProtection: true, authWarnings: true, safeView: true, downloadAsk: true, downloadDir: '', dateLocale: 'auto', spellcheck: true, spellLang: 'auto' }
 
 function fromServer(p: Partial<Preferences>): Preferences {
   return {
@@ -24,6 +26,8 @@ function fromServer(p: Partial<Preferences>): Preferences {
     downloadAsk: typeof p.downloadAsk === 'boolean' ? p.downloadAsk : DEFAULTS.downloadAsk,
     downloadDir: typeof p.downloadDir === 'string' ? p.downloadDir : DEFAULTS.downloadDir,
     dateLocale: typeof p.dateLocale === 'string' ? p.dateLocale : DEFAULTS.dateLocale,
+    spellcheck: typeof p.spellcheck === 'boolean' ? p.spellcheck : DEFAULTS.spellcheck,
+    spellLang: p.spellLang === 'de' || p.spellLang === 'en' ? p.spellLang : DEFAULTS.spellLang,
   }
 }
 

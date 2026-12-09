@@ -20,6 +20,7 @@
   import { tauriInvoke, pickFolder } from '../lib/shell'
   import { folderLabel } from '../lib/saveRequest'
   import CollectionDefaults from './CollectionDefaults.svelte'
+  import { spellAttrs } from '../lib/spell'
 
   let { onClose } = $props()
   const accounts = $derived($store.accounts)
@@ -62,6 +63,20 @@
   }
 
   let privacyError = $state('')
+  let spellError = $state('')
+  async function onSpellChange(patch: { spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en' }, e: Event) {
+    const el = e.currentTarget as HTMLInputElement | HTMLSelectElement
+    const before = $preferences
+    spellError = ''
+    try {
+      await savePreferences(patch)
+    } catch (err) {
+      spellError = `Could not save: ${err instanceof Error ? err.message : String(err)}`
+      if (el instanceof HTMLInputElement) el.checked = before.spellcheck
+      else el.value = before.spellLang
+    }
+  }
+
   async function onPrivacyChange(name: 'trackingProtection' | 'linkProtection' | 'authWarnings' | 'safeView', e: Event) {
     const box = e.currentTarget as HTMLInputElement
     const on = box.checked
@@ -617,6 +632,26 @@
        </div>
 
        <div class="form-section">
+         <h3>Writing</h3>
+         <div class="form-group checkbox">
+           <label>
+             <input type="checkbox" checked={$preferences.spellcheck} onchange={(e) => onSpellChange({ spellcheck: (e.currentTarget as HTMLInputElement).checked }, e)} />
+             Check spelling while writing
+           </label>
+         </div>
+         <div class="form-group">
+           <label for="set-spell-lang">Language</label>
+           <select id="set-spell-lang" value={$preferences.spellLang} disabled={!$preferences.spellcheck} onchange={(e) => onSpellChange({ spellLang: (e.currentTarget as HTMLSelectElement).value as 'auto' | 'de' | 'en' }, e)}>
+             <option value="auto">Automatic (system language)</option>
+             <option value="de">Deutsch</option>
+             <option value="en">English</option>
+           </select>
+           <p class="hint">Applies to the subject, the message and the signature. The dictionaries come from your system.</p>
+         </div>
+         {#if spellError}<p class="pgp-err" role="alert">{spellError}</p>{/if}
+       </div>
+
+       <div class="form-section">
          <h3>Privacy &amp; Safety</h3>
          <div class="form-group checkbox">
            <label>
@@ -682,7 +717,7 @@
         </div>
         <div class="form-group">
           <label for="sig-text">Signature text</label>
-          <textarea id="sig-text" rows="3" bind:value={sigText} placeholder="Best regards&#10;Leo" spellcheck="true"></textarea>
+          <textarea id="sig-text" rows="3" bind:value={sigText} placeholder="Best regards&#10;Leo" spellcheck={spellAttrs($preferences).spellcheck} lang={spellAttrs($preferences).lang}></textarea>
         </div>
         <div class="form-group">
           <label for="sig-pos">Position in replies</label>

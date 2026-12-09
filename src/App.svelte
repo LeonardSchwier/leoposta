@@ -20,7 +20,8 @@
   import Contacts from './components/Contacts.svelte'
   import Toast, { type ToastAction } from './components/Toast.svelte'
   import type { SentInfo } from './lib/sentInfo'
-  import { loadPreferences } from './lib/preferences'
+  import { loadPreferences, preferences } from './lib/preferences'
+  import { syncShellSpellcheck } from './lib/spell'
   import { openInCompose, recipientList } from './lib/reopenInCompose'
   import { openDownload, relaunchApp, tauriInvoke } from './lib/shell'
   import SaveDialog from './components/SaveDialog.svelte'
@@ -813,9 +814,10 @@
     window.addEventListener('keydown', handleKeydown)
     if (!tauriInvoke(window)) watchPwaUpdates()
     const stopBodies = store.subscribe(followRemovedSelection)
+    const stopSpell = syncShellSpellcheck(preferences)
     window.addEventListener('focus', checkForUpdate)
     document.addEventListener('visibilitychange', onVisible)
-    return () => { stopRefresh(); stopRememberingAccount(); stopBodies(); window.removeEventListener('focus', checkForUpdate); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { stopRefresh(); stopRememberingAccount(); stopBodies(); stopSpell(); window.removeEventListener('focus', checkForUpdate); document.removeEventListener('visibilitychange', onVisible) }
   })
 
   let prevRefreshKey = ''
