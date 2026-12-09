@@ -115,6 +115,32 @@ OPEN_ATTACHMENT_JS = r"""
 })()
 """
 
+DOWNLOAD_JS = r"""
+(() => {
+  const want = %(text)s;
+  if (document.querySelector('.preview-modal')) {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    return JSON.stringify({ found: false, closing: true });
+  }
+  const items = [...document.querySelectorAll('.attachment-item')];
+  const item = items.find((i) => (i.querySelector('.att-name') || {}).textContent === want);
+  if (!item) return JSON.stringify({ found: false, items: items.map((i) => i.textContent.trim().slice(0, 60)) });
+  item.querySelector('.att-download').click();
+  return JSON.stringify({ found: true });
+})()
+"""
+
+EXPECT_DOWNLOAD_JS = r"""
+(() => {
+  const want = %(text)s;
+  const calls = (window.__ipc || []).filter((c) => c.startsWith('save_download:')).map((c) => JSON.parse(c.slice('save_download:'.length)));
+  const call = calls.find((c) => c.name === want);
+  const toast = document.querySelector('[data-testid=toast]');
+  const toastText = toast ? toast.textContent : '';
+  return JSON.stringify({ found: !!call && toastText.includes('Saved') && toastText.includes(want), data: call ? call.data : null, calls: calls.length, toast: toastText });
+})()
+"""
+
 EXPECT_PDF_JS = r"""
 (() => {
   const modal = document.querySelector('.preview-modal');
@@ -204,7 +230,10 @@ SHELL_PAYLOAD = {
 
 def shell_script(origin):
     return ("if (location.origin === %s) { window.__LEOPOSTA_SHELL__ = %s; window.__ipc = [];"
-            " window.__TAURI_INTERNALS__ = { invoke: (cmd, args) => { window.__ipc.push(cmd + ':' + (args && args.action));"
+            " window.__TAURI_INTERNALS__ = { invoke: (cmd, args) => {"
+            " if (cmd === 'save_download') { window.__ipc.push('save_download:' + JSON.stringify({ name: args.name, data: args.data }));"
+            " return Promise.resolve({ id: 0, name: args.name }) }"
+            " window.__ipc.push(cmd + ':' + (args && args.action));"
             " return Promise.resolve(true) } }; }") % (json.dumps(origin), json.dumps(SHELL_PAYLOAD))
 
 
@@ -280,6 +309,9 @@ class Smoke:
         for name in args.open_pdf or []:
             self.steps.append(("open-attachment", name))
             self.steps.append(("expect-pdf", name))
+        if args.download:
+            self.steps.append(("download", args.download))
+            self.steps.append(("expect-download", args.download))
         if args.drag_to_folder:
             self.steps.append(("drag", args.drag_to_folder))
             self.steps.append(("expect-drag", args.drag_to_folder))
@@ -400,6 +432,12 @@ class Smoke:
         if self.phase == "expect-pdf":
             self.eval(EXPECT_PDF_JS, self.on_expect)
             return
+        if self.phase == "download":
+            self.eval(DOWNLOAD_JS % {"text": json.dumps(self.current[1])}, self.on_click)
+            return
+        if self.phase == "expect-download":
+            self.eval(EXPECT_DOWNLOAD_JS % {"text": json.dumps(self.current[1])}, self.on_download)
+            return
         if self.phase == "drag":
             if self.drag_plan is None:
                 self.eval(DRAG_PREP_JS % {"subject": json.dumps(self.args.click_text), "folder": json.dumps(self.current[1])}, self.on_drag_prep)
@@ -422,8 +460,19 @@ class Smoke:
             self.phase = "done"
             self.phase_deadline = time.monotonic() + self.args.settle
 
+    def on_download(self, r):
+        if self.phase != "expect-download" or not r.get("found"):
+            self.last_view = r
+            return
+        if r.get("data") != self.args.download_base64:
+            self.failures.append("save_download got other bytes than the attachment: %d base64 chars, want %d" % (len(r.get("data") or ""), len(self.args.download_base64 or "")))
+            self.finish(1, "download")
+            return
+        print("[smoke] download: save_download got the attachment byte for byte; toast %r" % r.get("toast"), flush=True)
+        self.next_step()
+
     def on_click(self, r):
-        if self.phase in ("click", "open-attachment") and r.get("found"):
+        if self.phase in ("click", "open-attachment", "download") and r.get("found"):
             self.next_step()
         else:
             self.last_rows = r.get("rows") or r.get("items")
@@ -615,6 +664,9 @@ def main():
     ap.add_argument("--expect-text", help="then wait for this text in .message-view")
     ap.add_argument("--open-pdf", action="append", metavar="NAME",
                     help="then open this attachment and require PDF.js to draw its page (repeatable)")
+    ap.add_argument("--download", metavar="NAME",
+                    help="then press this attachment's Download button and require the desktop save_download call and the Saved toast")
+    ap.add_argument("--download-base64", metavar="B64", help="the exact bytes --download must hand to save_download")
     ap.add_argument("--drag-to-folder", metavar="NAME",
                     help="then drag the --click-text row onto sidebar mailbox NAME with the real pointer (needs xdotool, X11)")
     ap.add_argument("--drag-screenshot", metavar="PNG", help="screen grab during that drag (needs ImageMagick import)")

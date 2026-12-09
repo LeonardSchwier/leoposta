@@ -1,3 +1,5 @@
+import { saveToDownloads, tauriInvoke } from './shell'
+
 export class AttachmentDownloadError extends Error {
   constructor(message: string) {
     super(message)
@@ -43,10 +45,14 @@ interface BrowserDeps {
 
 const REVOKE_AFTER_MS = 30_000
 
+function browserDeps(win: Window): BrowserDeps {
+  return { doc: win.document, urlApi: (win as Window & { URL: typeof URL }).URL ?? URL, schedule: (fn, ms) => setTimeout(fn, ms) }
+}
+
 export function saveBlob(
   blob: Blob,
   filename: string,
-  deps: BrowserDeps = { doc: document, urlApi: URL, schedule: (fn, ms) => setTimeout(fn, ms) },
+  deps: BrowserDeps = browserDeps(window),
 ): void {
   const { doc, urlApi, schedule } = deps
   const url = urlApi.createObjectURL(blob)
@@ -59,11 +65,31 @@ export function saveBlob(
   schedule(() => urlApi.revokeObjectURL(url), REVOKE_AFTER_MS)
 }
 
+export type Saved = { where: 'browser' } | { where: 'downloads', id: number, name: string }
+export type Saver = (blob: Blob, filename: string) => Promise<Saved>
+
+export function fileSaver(win: Window = window): Saver {
+  if (!tauriInvoke(win)) {
+    return async (blob, filename) => {
+      saveBlob(blob, filename, browserDeps(win))
+      return { where: 'browser' }
+    }
+  }
+  return async (blob, filename) => {
+    try {
+      const saved = await saveToDownloads(blob, filename, win)
+      return { where: 'downloads', ...saved }
+    } catch (e) {
+      throw new AttachmentDownloadError(`Could not save "${filename}" to Downloads: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+}
+
 export async function downloadAttachment(
   fetchBytes: () => Promise<Response>,
   filename: string,
-  save: (blob: Blob, filename: string) => void = saveBlob,
-): Promise<void> {
+  save: Saver = fileSaver(),
+): Promise<Saved> {
   let res: Response
   try {
     res = await fetchBytes()
@@ -75,5 +101,5 @@ export async function downloadAttachment(
     throw new AttachmentDownloadError(explain(res.status, detail?.error))
   }
   const bytes = await res.arrayBuffer()
-  save(new Blob([bytes], { type: 'application/octet-stream' }), filename || 'attachment')
+  return save(new Blob([bytes], { type: 'application/octet-stream' }), filename || 'attachment')
 }

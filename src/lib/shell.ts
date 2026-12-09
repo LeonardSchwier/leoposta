@@ -1,3 +1,4 @@
+import { encodeBase64 } from './attachments'
 import { writable } from 'svelte/store'
 import { detectPlatform, type Platform } from './platform'
 
@@ -138,6 +139,24 @@ export async function windowAction(action: WindowAction, win: Window = window): 
   const invoke = tauriInvoke(win)
   if (!invoke) return false
   return (await invoke('window_action', { action })) === true
+}
+
+export interface SavedDownload {
+  id: number
+  name: string
+}
+
+export async function saveToDownloads(blob: Blob, filename: string, win: Window = window): Promise<SavedDownload> {
+  const invoke = tauriInvoke(win)
+  if (!invoke) throw new Error('not in the desktop app')
+  const data = encodeBase64(new Uint8Array(await blob.arrayBuffer()))
+  const saved = await invoke('save_download', { name: filename, data }) as SavedDownload
+  return { id: saved.id, name: saved.name }
+}
+
+export async function openDownload(id: number, win: Window = window): Promise<void> {
+  const invoke = tauriInvoke(win)
+  if (invoke) await invoke('open_download', { id })
 }
 
 export interface MediaQueryLike {

@@ -10,7 +10,7 @@
   import { startReply } from '../lib/reply'
   import { sanitizeHtml, hasRemoteImages } from '../lib/sanitizeHtml'
   import { MailAPI } from '../api'
-  import { downloadAttachment, saveBlob } from '../lib/attachmentDownload'
+  import { downloadAttachment, fileSaver, type Saved } from '../lib/attachmentDownload'
   import { attachmentPreviewKind } from '../lib/attachments'
   import { fetchDecryptedAttachment, fetchDecryptedInfo, type DecryptedInfo, type DecryptedPart } from '../lib/encryptedAttachment'
   import { pgpUnlock } from '../lib/pgp'
@@ -26,13 +26,15 @@
     onMoveRequest,
     onEditDraft,
     onReply: propReply,
-    onGone
+    onGone,
+    onSaved = undefined
   }: {
     onAction?: (id: string, action: MessageAction) => void
     onMoveRequest?: (id: string) => void
     onEditDraft?: (id: string) => void
     onReply?: () => void
     onGone?: (id: string) => void
+    onSaved?: (file: { id: number, name: string }) => void
   } = $props()
 
   let imagesLoadedFor = $state<string | null>(null)
@@ -123,6 +125,17 @@
   })
 
   let attachmentError = $state<{ messageId: string; text: string } | null>(null)
+  function announce(saved: Saved) {
+    if (saved.where === 'downloads') onSaved?.({ id: saved.id, name: saved.name })
+  }
+  async function saveHere(blob: Blob, filename: string): Promise<string> {
+    try {
+      announce(await fileSaver()(blob, filename))
+      return ''
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e)
+    }
+  }
   let downloadingId = $state<string | null>(null)
 
   async function handleDownloadAttachment(att: { id?: string; filename?: string }) {
@@ -131,10 +144,10 @@
     attachmentError = null
     downloadingId = att.id
     try {
-      await downloadAttachment(
+      announce(await downloadAttachment(
         () => MailAPI.attachment(msg.id, att.id as string, msg.folder || getState().activeFolder),
         att.filename || 'attachment'
-      )
+      ))
     } catch (e) {
       attachmentError = { messageId: msg.id, text: e instanceof Error ? e.message : String(e) }
     } finally {
@@ -259,7 +272,7 @@
     try {
       const r = await fetchDecryptedAttachment(() => MailAPI.decryptedAttachment(p.messageId, p.att.id as string, msg?.folder || getState().activeFolder, part.id), part.filename)
       if (preview !== p) return
-      if (r.ok) saveBlob(r.blob, part.filename)
+      if (r.ok) partError = await saveHere(r.blob, part.filename)
       else partError = r.message
     } finally {
       partBusy = null
@@ -291,8 +304,10 @@
   function downloadFromPreview() {
     const p = preview
     if (!p) return
-    if (p.att.encrypted && p.blob) saveBlob(p.blob, p.title)
-    else void handleDownloadAttachment(p.att)
+    if (p.att.encrypted && p.blob) {
+      const blob = p.blob
+      void saveHere(blob, p.title).then((problem) => { if (problem) partError = problem })
+    } else void handleDownloadAttachment(p.att)
   }
 
   function closePreview() {

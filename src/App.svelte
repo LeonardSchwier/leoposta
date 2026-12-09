@@ -22,6 +22,7 @@
   import type { SentInfo } from './lib/sentInfo'
   import { loadPreferences } from './lib/preferences'
   import { openInCompose, recipientList } from './lib/reopenInCompose'
+  import { openDownload } from './lib/shell'
   import HeaderBar from './components/HeaderBar.svelte'
   import { type Folder, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, setUnreadCount, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
   import { startReply } from './lib/reply'
@@ -842,6 +843,7 @@
             onEditDraft={isDraftsFolder($store.activeFolder) ? (id) => openDraft(id, $store.activeFolder) : undefined}
             onReply={handleReplyKeyboard}
             onGone={messageGone}
+            onSaved={(file) => showActionToast(`Saved “${file.name}” to Downloads`, { label: 'Open', run: () => { void openDownload(file.id) } })}
           />
         {:else}
           <div class="reading-empty">
