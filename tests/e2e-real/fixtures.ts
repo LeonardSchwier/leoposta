@@ -173,7 +173,7 @@ export const test = base.extend<Fixtures>({
     for (const a of existing) await request.delete(`${baseURL}/api/accounts/${encodeURIComponent(a.email)}`, { headers: h })
     const res = await request.post(`${baseURL}/api/accounts`, { headers: h, data: accountBody(user) })
     expect(res.status(), await res.text()).toBe(200)
-    const prefs = await request.put(`${baseURL}/api/preferences`, { headers: h, data: { undoSendSeconds: 0, trackingProtection: true, linkProtection: true } })
+    const prefs = await request.put(`${baseURL}/api/preferences`, { headers: h, data: { undoSendSeconds: 0, trackingProtection: true, linkProtection: true, authWarnings: true } })
     expect(prefs.status(), await prefs.text()).toBe(200)
     await use(user)
   },

@@ -41,6 +41,7 @@ interface ListMessage {
   messageId?: unknown
   references?: unknown
   unsubscribe?: unknown
+  auth?: unknown
   bodyLoaded?: boolean
   loadError?: string
 }

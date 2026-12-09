@@ -10,6 +10,7 @@
   import { startReply } from '../lib/reply'
   import { sanitizeMail } from '../lib/sanitizeHtml'
   import { preferences } from '../lib/preferences'
+  import { authVerdict, displayNameSpoof } from '../lib/authCheck'
   import { analyzeLink, cleanUrl, type LinkAnalysis } from '../lib/cleanUrl'
   import LinkDialog from './LinkDialog.svelte'
   import { MailAPI } from '../api'
@@ -99,6 +100,18 @@
     if (e.detail > 1) return
     act(action)
   }
+
+  const auth = $derived.by(() => {
+    const m = $store.messages.find((x) => x.id === $store.selectedMessageId)
+    if (!m || m.bodyLoaded === false || !$preferences.authWarnings) return { verified: '', warnings: [] as string[] }
+    const address = m.fromAddress || ''
+    const verdict = authVerdict(m.auth, address)
+    const spoof = m.from ? displayNameSpoof(m.from, address) : null
+    const warnings: string[] = []
+    if (verdict.status === 'failed') warnings.push(`The sender could not be verified (${verdict.reason === 'dmarc' ? 'DMARC' : 'SPF'} failed). This mail may not be from ${address || 'the address shown'}.`)
+    if (spoof) warnings.push(`The name shows ${spoof}, but this mail comes from ${address}.`)
+    return { verified: verdict.status === 'verified' ? `Verified sender (${verdict.reason === 'dkim' ? 'DKIM' : 'DMARC'})` : '', warnings }
+  })
 
   const unsub = $derived.by(() => {
     const m = $store.messages.find((x) => x.id === $store.selectedMessageId)
@@ -422,13 +435,17 @@
         <div class="subject-area">
           <h2 class="message-subject">{msg.subject || '(no subject)'}</h2>
           <div class="message-meta">
-            <span class="sender">From: {msg.from || msg.fromAddress || '(no sender)'}{#if msg.fromAddress && msg.from && msg.from !== msg.fromAddress} &lt;{msg.fromAddress}&gt;{/if}</span>
+            <span class="sender">From: {msg.from || msg.fromAddress || '(no sender)'}{#if msg.fromAddress && msg.from && msg.from !== msg.fromAddress} &lt;{msg.fromAddress}&gt;{/if}{#if auth.verified}<span class="auth-verified" role="img" aria-label={auth.verified} title={auth.verified}><Icon name="secure" /></span>{/if}</span>
             <span class="recipient">To: {msg.to?.join(', ')}</span>
             <span class="date">{formatFullDate(msg.date || '')}</span>
           </div>
         </div>
       </div>
     </div>
+
+      {#if auth.warnings.length}
+        <Banner warning testId="auth-warning" title={auth.warnings.join(' ')} />
+      {/if}
 
       {#if unsub}
         {#if inJunk}
@@ -636,6 +653,7 @@
   .message-subject { font-size: 18px; font-weight: 600; color: var(--color-text); margin-bottom: 8px; word-break: break-word; }
   .message-meta { display: flex; flex-direction: column; gap: 4px; }
   .message-meta span { font-size: 13px; color: var(--color-text-secondary); }
+  .message-meta .auth-verified { display: inline-flex; vertical-align: -3px; margin-left: 6px; color: var(--success-color, #26a269); }
   .header-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
   .tool-group { display: flex; align-items: center; gap: 6px; }
   .tool-spacer { flex: 1; }

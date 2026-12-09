@@ -103,8 +103,8 @@ export const MailAPI = {
   cancelScheduled: (id: string) => api(`/scheduled/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   sendScheduledNow: (id: string): Promise<{ success: boolean, rejected?: string[] }> =>
     api(`/scheduled/${encodeURIComponent(id)}/send-now`, { method: 'POST' }),
-  preferences: (): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean }> => api('/preferences'),
-  setPreferences: (patch: { undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean }): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean }> =>
+  preferences: (): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean }> => api('/preferences'),
+  setPreferences: (patch: { undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean }): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean }> =>
     api('/preferences', { method: 'PUT', body: JSON.stringify(patch) }),
   idle: () => {
     const base = withToken(`${API_BASE}/api/idle`)

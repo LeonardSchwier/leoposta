@@ -60,8 +60,10 @@ update it as each item lands.
     from links, "N trackers blocked") and link protection (Open Link dialog
     with the real host, mismatch/IDN/IP/user-info/http warnings and the
     final target of known redirectors).
-  - [ ] Safe message rendering ("Show Original Formatting") and
-    authentication warnings (SPF/DKIM/DMARC shield and banner).
+  - [x] Authentication warnings: verified shield and failure banner from
+    the receiving server's Authentication-Results (a header the sender
+    wrote never shows "verified"), display names with another address.
+  - [ ] Safe message rendering ("Show Original Formatting").
 - [x] **Attachments on compose** — done 2026-11-07.
   - `src/lib/attachments.ts`: `encodeBase64` (chunked, browser + Node ≥ 18),
     `fileToAttachment`, `AttachmentTooLargeError` with `MAX_ATTACHMENT_BYTES`

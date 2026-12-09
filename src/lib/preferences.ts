@@ -5,15 +5,17 @@ export interface Preferences {
   undoSendSeconds: number
   trackingProtection: boolean
   linkProtection: boolean
+  authWarnings: boolean
 }
 
-const DEFAULTS: Preferences = { undoSendSeconds: 30, trackingProtection: true, linkProtection: true }
+const DEFAULTS: Preferences = { undoSendSeconds: 30, trackingProtection: true, linkProtection: true, authWarnings: true }
 
 function fromServer(p: Partial<Preferences>): Preferences {
   return {
     undoSendSeconds: typeof p.undoSendSeconds === 'number' ? p.undoSendSeconds : DEFAULTS.undoSendSeconds,
     trackingProtection: typeof p.trackingProtection === 'boolean' ? p.trackingProtection : DEFAULTS.trackingProtection,
     linkProtection: typeof p.linkProtection === 'boolean' ? p.linkProtection : DEFAULTS.linkProtection,
+    authWarnings: typeof p.authWarnings === 'boolean' ? p.authWarnings : DEFAULTS.authWarnings,
   }
 }
 

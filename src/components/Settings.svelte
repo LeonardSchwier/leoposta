@@ -58,7 +58,7 @@
   }
 
   let privacyError = $state('')
-  async function onPrivacyChange(name: 'trackingProtection' | 'linkProtection', e: Event) {
+  async function onPrivacyChange(name: 'trackingProtection' | 'linkProtection' | 'authWarnings', e: Event) {
     const box = e.currentTarget as HTMLInputElement
     const on = box.checked
     privacyError = ''
@@ -572,6 +572,13 @@
              Link protection
            </label>
            <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Show where a link really goes before it opens, with warnings for look-alike or hidden addresses.</p>
+         </div>
+         <div class="form-group checkbox">
+           <label>
+             <input type="checkbox" checked={$preferences.authWarnings} onchange={(e) => onPrivacyChange('authWarnings', e)} />
+             Authentication warnings
+           </label>
+           <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Mark senders your mail server verified (SPF, DKIM, DMARC) and warn when the check failed or the name shows another address.</p>
          </div>
          {#if privacyError}<p class="pgp-err" role="alert">{privacyError}</p>{/if}
        </div>

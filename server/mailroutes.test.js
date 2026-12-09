@@ -782,3 +782,27 @@ test('GET /message/:id carries the List-Unsubscribe choices, or null for a mail 
   })
   assert.equal((await getMessage(8)).body.unsubscribe, null)
 })
+
+test('GET /message/:id carries the topmost Authentication-Results and the receiving host, or null without the header', async () => {
+  const signed = crlf([
+    'Received: from mx.mail.example.test by imap.mail.example.test with LMTP',
+    'Authentication-Results: mx.mail.example.test; spf=pass smtp.mailfrom=shop.example.test; dkim=pass header.d=shop.example.test; dmarc=pass header.from=shop.example.test',
+    'Authentication-Results: forged.example.test; dmarc=fail',
+    'From: Shop <news@shop.example.test>',
+    'Subject: Order',
+    'Content-Type: text/plain',
+    '',
+    'hello'
+  ])
+  useClient({ messages: [message(7, { source: signed }), message(8)] })
+  const res = await getMessage(7)
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body.auth, {
+    authservId: 'mx.mail.example.test',
+    receivedBy: 'imap.mail.example.test',
+    spf: 'pass',
+    dkim: [{ result: 'pass', domain: 'shop.example.test' }],
+    dmarc: 'pass'
+  })
+  assert.equal((await getMessage(8)).body.auth, null)
+})
