@@ -101,6 +101,11 @@ export const MailAPI = {
   scheduled: () => api('/scheduled'),
   scheduledMessage: (id: string) => api(`/scheduled/${encodeURIComponent(id)}`),
   cancelScheduled: (id: string) => api(`/scheduled/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  sendScheduledNow: (id: string): Promise<{ success: boolean, rejected?: string[] }> =>
+    api(`/scheduled/${encodeURIComponent(id)}/send-now`, { method: 'POST' }),
+  preferences: (): Promise<{ undoSendSeconds: number }> => api('/preferences'),
+  setPreferences: (patch: { undoSendSeconds?: number }): Promise<{ undoSendSeconds: number }> =>
+    api('/preferences', { method: 'PUT', body: JSON.stringify(patch) }),
   idle: () => {
     const base = withToken(`${API_BASE}/api/idle`)
     if (!activeAccountEmail) return base

@@ -8,6 +8,7 @@
   import { pgpUnlock, pgpLock, pgpStatus, pgpPublicKeys, pgpRemovePublicKey, gnupgState, setGnupg, type PgpStatus, type PgpPublicKey, type GnupgState } from '../lib/pgp'
   import PgpOwnKeys from './PgpOwnKeys.svelte'
   import Icon from './Icon.svelte'
+  import { preferences, savePreferences, UNDO_SEND_CHOICES } from '../lib/preferences'
   import GnupgConsent from './GnupgConsent.svelte'
   import { accountSavePayload } from '../lib/accountForm'
   import { RULE_FIELDS, RULE_OPERATORS, RULE_ACTIONS, ruleProblem } from '../lib/rules'
@@ -54,6 +55,17 @@
     const s = a.signature
     if (s) { sigEnabled = s.enabled; sigText = s.text || ''; sigPosition = s.position === 'after_quote' ? 'after_quote' : 'standard' }
     error = ''
+  }
+
+  let undoSendError = $state('')
+  async function onUndoSendChange(e: Event) {
+    const seconds = Number((e.currentTarget as HTMLSelectElement).value)
+    undoSendError = ''
+    try {
+      await savePreferences({ undoSendSeconds: seconds })
+    } catch (err) {
+      undoSendError = `Could not save: ${err instanceof Error ? err.message : String(err)}`
+    }
   }
 
   function onRefreshIntervalChange(e: Event) {
@@ -512,6 +524,23 @@
              The list and unread badge refresh when new mail arrives — or on a
              fixed cadence. Never refreshes while you are typing.
            </p>
+         </div>
+       </div>
+
+       <div class="form-section">
+         <h3>Sending</h3>
+         <div class="form-group">
+           <label for="set-undo-send">Undo Send</label>
+           <select id="set-undo-send" value={String($preferences.undoSendSeconds)} onchange={onUndoSendChange}>
+             {#each UNDO_SEND_CHOICES as seconds (seconds)}
+               <option value={String(seconds)}>{seconds === 0 ? 'Off' : `${seconds} seconds`}</option>
+             {/each}
+           </select>
+           <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+             How long a sent message waits so you can take it back. Signed or
+             encrypted and scheduled mail is sent without waiting.
+           </p>
+           {#if undoSendError}<p class="pgp-err" role="alert">{undoSendError}</p>{/if}
          </div>
        </div>
       

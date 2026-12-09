@@ -1,0 +1,148 @@
+import { test, before, after, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { SMTPServer } from 'smtp-server'
+
+const TOKEN = 'undo-send-token-0123456789abcdef'
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-undosend-'))
+process.env.LEOPOSTA_TOKEN = TOKEN
+process.env.LEOPOSTA_DATA_DIR = DATA_DIR
+delete process.env.LEOPOSTA_IMAP_PASS
+delete process.env.LEOPOSTA_SMTP_PASS
+
+const { createApp } = await import('./index.js')
+const { state } = await import('./lib/state.js')
+const { undoTimers, processScheduledMessages } = await import('./routes/send.js')
+const { pause } = await import('./lib/timers.js')
+
+const H = { 'x-leoposta-token': TOKEN, 'content-type': 'application/json' }
+const ERIKA = 'erika@example.test'
+const MAX = 'max@example.test'
+const as = (email) => ({ ...H, 'x-account': email })
+let server, base, smtp
+const received = []
+let armed = []
+
+before(async () => {
+  smtp = new SMTPServer({
+    secure: false, authOptional: true, disabledCommands: ['STARTTLS'],
+    onAuth(_a, _s, cb) { cb(null, { user: 'x' }) },
+    onData(stream, session, cb) {
+      let raw = ''
+      stream.on('data', (c) => { raw += c })
+      stream.on('end', () => { received.push({ to: session.envelope.rcptTo.map((r) => r.address), raw }); cb() })
+    }
+  })
+  await new Promise((r) => smtp.listen(0, '127.0.0.1', r))
+  await new Promise((r) => { server = createApp().listen(0, '127.0.0.1', r) })
+  base = `http://127.0.0.1:${server.address().port}`
+  for (const email of [ERIKA, MAX]) {
+    const r = await fetch(`${base}/api/accounts`, { method: 'POST', headers: H, body: JSON.stringify({
+      email, imapHost: '127.0.0.1', imapPort: 1, imapTls: false, imapPass: 'x',
+      smtpHost: '127.0.0.1', smtpPort: smtp.server.address().port, smtpTls: false, smtpPass: 'x'
+    }) })
+    assert.equal(r.status, 200)
+  }
+  undoTimers.set = (fn, ms) => { const t = { fn, ms }; armed.push(t); return t }
+  undoTimers.clear = (t) => { armed = armed.filter((x) => x !== t) }
+})
+after(async () => {
+  await new Promise((r) => server.close(r))
+  await new Promise((r) => smtp.close(r))
+  fs.rmSync(DATA_DIR, { recursive: true, force: true })
+})
+beforeEach(() => { state.scheduledMessages = []; received.length = 0; armed = [] })
+
+const until = async (check, ms = 3000) => {
+  const end = Date.now() + ms
+  while (!check() && Date.now() < end) await pause(15)
+  return check()
+}
+const settle = () => until(() => false, 300)
+const send = (extra) => fetch(`${base}/api/send`, { method: 'POST', headers: as(ERIKA), body: JSON.stringify({ to: ['anna@example.test'], subject: 'Undo me', body: 'Text', ...extra }) })
+
+test('preferences: Undo Send defaults to 30 s; only off, 5, 10, 20, 30 or 60 s are accepted', async () => {
+  const get = async () => (await (await fetch(`${base}/api/preferences`, { headers: H })).json()).undoSendSeconds
+  assert.equal(await get(), 30)
+  for (const v of [0, 5, 60]) {
+    assert.equal((await fetch(`${base}/api/preferences`, { method: 'PUT', headers: H, body: JSON.stringify({ undoSendSeconds: v }) })).status, 200)
+    assert.equal(await get(), v)
+  }
+  for (const v of [7, -1, 'x', 600]) {
+    assert.equal((await fetch(`${base}/api/preferences`, { method: 'PUT', headers: H, body: JSON.stringify({ undoSendSeconds: v }) })).status, 400, String(v))
+  }
+  assert.equal((await fetch(`${base}/api/preferences`, { method: 'PUT', headers: H, body: JSON.stringify({ somethingElse: 1 }) })).status, 400)
+  assert.equal(await get(), 60)
+})
+
+test('send with undoDelay: nothing goes out before the timer, the timer sends it exactly once', async () => {
+  const r = await send({ undoDelay: 5 })
+  const body = await r.json()
+  assert.equal(r.status, 200)
+  assert.match(body.scheduledId, /^[0-9a-f-]{36}$/)
+  assert.ok(Math.abs(Date.parse(body.sendAt) - (Date.now() + 5000)) < 1500)
+  assert.equal(armed.length, 1)
+  assert.ok(armed[0].ms >= 5000 && armed[0].ms < 5300, String(armed[0].ms))
+  const msg = state.scheduledMessages[0]
+  assert.equal(msg.status, 'pending')
+  assert.equal(msg.undo, true)
+  assert.equal(received.length, 0)
+  msg.scheduled = new Date(Date.now() - 1).toISOString()
+  armed[0].fn()
+  assert.ok(await until(() => received.length === 1))
+  assert.deepEqual(received[0].to, ['anna@example.test'])
+  assert.ok(await until(() => msg.status === 'sent'))
+  processScheduledMessages()
+  await settle()
+  assert.equal(received.length, 1)
+})
+
+test('undoDelay must be a whole number of seconds from 1 to 120; signed or encrypted mail cannot be delayed', async () => {
+  for (const undoDelay of [0, -3, 121, 2.5, 'x']) assert.equal((await send({ undoDelay })).status, 400, String(undoDelay))
+  const pgp = await send({ undoDelay: 5, pgp: { sign: true } })
+  assert.equal(pgp.status, 400)
+  assert.equal((await pgp.json()).code, 'pgp_not_schedulable')
+  assert.equal(state.scheduledMessages.length, 0)
+  assert.equal(received.length, 0)
+})
+
+test('Undo (DELETE) before the time: the entry and its timer are gone, nothing is sent', async () => {
+  const { scheduledId } = await (await send({ undoDelay: 5 })).json()
+  const timer = armed[0]
+  const r = await fetch(`${base}/api/scheduled/${scheduledId}`, { method: 'DELETE', headers: as(ERIKA) })
+  assert.equal(r.status, 200)
+  assert.equal(armed.length, 0, 'the timer is cleared')
+  assert.equal(state.scheduledMessages.length, 0)
+  timer.fn()
+  await settle()
+  assert.equal(received.length, 0)
+})
+
+test('Undo while the mail is already being sent is refused (409), so the app never claims an undo that did not happen', async () => {
+  const { scheduledId } = await (await send({ undoDelay: 5 })).json()
+  const msg = state.scheduledMessages[0]
+  msg.scheduled = new Date(Date.now() - 1).toISOString()
+  let finish
+  processScheduledMessages(() => new Promise((r) => { finish = r }))
+  const r = await fetch(`${base}/api/scheduled/${scheduledId}`, { method: 'DELETE', headers: as(ERIKA) })
+  assert.equal(r.status, 409)
+  assert.equal((await r.json()).code, 'already_sending')
+  assert.equal(state.scheduledMessages.length, 1)
+  finish({ messageId: '<x@example.test>' })
+  assert.ok(await until(() => msg.status === 'sent'))
+})
+
+test('Send Now: sends at once and answers when it went out; unknown, foreign or already sent ids are refused', async () => {
+  const { scheduledId } = await (await send({ undoDelay: 30 })).json()
+  assert.equal((await fetch(`${base}/api/scheduled/${scheduledId}/send-now`, { method: 'POST', headers: as(MAX) })).status, 404)
+  const r = await fetch(`${base}/api/scheduled/${scheduledId}/send-now`, { method: 'POST', headers: as(ERIKA) })
+  assert.equal(r.status, 200)
+  assert.equal((await r.json()).success, true)
+  assert.equal(received.length, 1)
+  assert.equal(state.scheduledMessages[0].status, 'sent')
+  assert.equal(armed.length, 0, 'the timer is cleared')
+  assert.equal((await fetch(`${base}/api/scheduled/${scheduledId}/send-now`, { method: 'POST', headers: as(ERIKA) })).status, 409)
+  assert.equal((await fetch(`${base}/api/scheduled/nope/send-now`, { method: 'POST', headers: as(ERIKA) })).status, 404)
+})

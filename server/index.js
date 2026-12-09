@@ -13,6 +13,7 @@ import { API_TOKEN, TOKEN_FROM_ENV, ALLOWED_ORIGINS, state, damagedFiles } from 
 import accountRoutes from './routes/account.js'
 import mailRoutes from './routes/mail.js'
 import rulesRoutes from './routes/rules.js'
+import preferencesRoutes from './routes/preferences.js'
 import calendarRoutes from './routes/calendar.js'
 import carddavRoutes from './routes/carddav.js'
 import pgpRoutes from './routes/pgp.js'
@@ -54,6 +55,7 @@ app.use((req, res, next) => (OWN_JSON_PARSER.has(req.path) ? next() : defaultJso
 app.use('/api', accountRoutes)
 app.use('/api', mailRoutes)
 app.use('/api', rulesRoutes)
+app.use('/api', preferencesRoutes)
 app.use('/api', calendarRoutes)
 app.use('/api', carddavRoutes)
 app.use('/api', pgpRoutes)

@@ -1,6 +1,7 @@
 import express, { Router } from 'express'
 import { randomUUID } from 'node:crypto'
 import { state, saveScheduled, resolveAccount, getActiveAccount } from '../lib/state.js'
+import { after, cancel } from '../lib/timers.js'
 import { createSmtpTransporter, saveToSentFolder, getPoolFor } from '../lib/imap.js'
 import { buildDraftSource, ensureDraftsPath, appendDraft, discardDraft } from '../lib/drafts.js'
 import { MailActionError, parseUid } from '../lib/removal.js'
@@ -59,11 +60,30 @@ router.post('/send', express.json({ limit: '35mb' }), async (req, res) => {
     const messageData = buildMessageData(acct, req.body)
     const pgp = pgpOptions(req.body.pgp)
 
-    if (pgp && scheduled) {
+    const hasUndo = Object.hasOwn(req.body, 'undoDelay')
+    const undoDelay = req.body.undoDelay
+    if (hasUndo && !(Number.isInteger(undoDelay) && undoDelay >= 1 && undoDelay <= 120)) {
+      return res.status(400).json({ error: 'undoDelay must be a whole number of seconds from 1 to 120' })
+    }
+    if (pgp && (scheduled || hasUndo)) {
       return res.status(400).json({ error: 'Signed or encrypted mail cannot be scheduled yet. Send it now, or turn off Sign/Encrypt.', code: 'pgp_not_schedulable' })
     }
     if (pgp) return res.json(await sendPgp(acct, messageData, pgp))
 
+    if (hasUndo && !scheduled) {
+      const msg = {
+        id: randomUUID(),
+        ...messageData,
+        scheduled: new Date(Date.now() + undoDelay * 1000).toISOString(),
+        status: 'pending',
+        undo: true
+      }
+      state.scheduledMessages.push(msg)
+      saveScheduled()
+      armUndoTimer(msg)
+      console.log(`[send] HELD for ${undoDelay}s (undo send) to ${messageData.to}`)
+      return res.json({ success: true, scheduledId: msg.id, sendAt: msg.scheduled })
+    }
     if (scheduled) {
       const at = new Date(scheduled)
       if (Number.isNaN(at.getTime())) return res.status(400).json({ error: 'scheduled is not a valid date' })
@@ -226,13 +246,26 @@ router.get('/scheduled/:id', (req, res) => {
 router.delete('/scheduled/:id', (req, res) => {
   const acct = resolveAccount(req)
   const idx = state.scheduledMessages.findIndex(m => m.id === req.params.id && belongsTo(m, acct))
-  if (idx !== -1) {
-    state.scheduledMessages.splice(idx, 1)
-    saveScheduled()
-    res.json({ success: true })
-  } else {
-    res.status(404).json({ error: 'Message not found' })
+  if (idx === -1) return res.status(404).json({ error: 'Message not found' })
+  if (inFlight.has(state.scheduledMessages[idx])) {
+    return res.status(409).json({ error: 'The message is already being sent', code: 'already_sending' })
   }
+  disarmUndoTimer(req.params.id)
+  state.scheduledMessages.splice(idx, 1)
+  saveScheduled()
+  res.json({ success: true })
+})
+
+router.post('/scheduled/:id/send-now', async (req, res) => {
+  const msg = state.scheduledMessages.find(m => m.id === req.params.id && belongsTo(m, resolveAccount(req)))
+  if (!msg) return res.status(404).json({ error: 'Message not found' })
+  if (msg.status !== 'pending' || inFlight.has(msg)) {
+    return res.status(409).json({ error: 'The message is not waiting to be sent', code: 'not_pending' })
+  }
+  disarmUndoTimer(msg.id)
+  const outcome = await sendOne(msg)
+  if (outcome.ok) return res.json({ success: true, ...(msg.rejected ? { rejected: msg.rejected } : {}) })
+  res.status(502).json({ error: msg.lastError || 'The message could not be sent' })
 })
 
 export async function sendScheduledMessage(msg) {
@@ -297,45 +330,66 @@ function persistScheduled() {
   }
 }
 
+export const undoTimers = {
+  set: (fn, ms) => after(ms, fn),
+  clear: (handle) => cancel(handle)
+}
+const armedUndo = new Map()
+
+function armUndoTimer(msg) {
+  const ms = Math.max(0, dueAtMs(msg) - Date.now()) + 50
+  armedUndo.set(msg.id, undoTimers.set(() => {
+    armedUndo.delete(msg.id)
+    processScheduledMessages()
+  }, ms))
+}
+
+function disarmUndoTimer(id) {
+  if (!armedUndo.has(id)) return
+  undoTimers.clear(armedUndo.get(id))
+  armedUndo.delete(id)
+}
+
+function sendOne(msg, send = sendScheduledMessage, clock = Date.now) {
+  if (!msg.messageId) {
+    msg.messageId = newMessageId(msg.from && msg.from.address)
+    persistScheduled()
+  }
+  inFlight.add(msg)
+  return Promise.resolve().then(() => send(msg)).then((result) => {
+    msg.status = 'sent'
+    msg.sentAt = new Date(clock()).toISOString()
+    delete msg.nextAttemptAt
+    for (const key of SENT_DROPS) delete msg[key]
+    const rejected = rejectedOf(result)
+    if (rejected.length) msg.rejected = rejected
+    persistScheduled()
+    return { ok: true }
+  }, err => {
+    const outcome = afterFailedAttempt(msg, err, clock())
+    Object.assign(msg, outcome)
+    if (outcome.status === 'failed') delete msg.nextAttemptAt
+    console.error(
+      `Error sending scheduled message ${msg.id}: ${outcome.lastError} ` +
+      (outcome.status === 'pending' ? `(attempt ${outcome.attempts}, trying again at ${outcome.nextAttemptAt})` : `(attempt ${outcome.attempts}, giving up)`)
+    )
+    persistScheduled()
+    return { ok: false }
+  }).catch(err => {
+    console.error('[send] scheduled message bookkeeping failed:', err && err.message)
+    return { ok: false }
+  }).finally(() => inFlight.delete(msg))
+}
+
 export function processScheduledMessages(send = sendScheduledMessage, clock = Date.now) {
   const tickMs = clock()
   if (pruneScheduled(tickMs) > 0) persistScheduled()
   const dueMessages = state.scheduledMessages.filter(
     m => m.status === 'pending' && !inFlight.has(m) && dueAtMs(m) <= tickMs
   )
-  if (dueMessages.length === 0) return
-
-  let created = false
   for (const msg of dueMessages) {
-    if (!msg.messageId) {
-      msg.messageId = newMessageId(msg.from && msg.from.address)
-      created = true
-    }
-  }
-  if (created) persistScheduled()
-
-  for (const msg of dueMessages) {
-    inFlight.add(msg)
-    Promise.resolve().then(() => send(msg)).then((result) => {
-      msg.status = 'sent'
-      msg.sentAt = new Date(clock()).toISOString()
-      delete msg.nextAttemptAt
-      for (const key of SENT_DROPS) delete msg[key]
-      const rejected = rejectedOf(result)
-      if (rejected.length) msg.rejected = rejected
-      persistScheduled()
-    }, err => {
-      const outcome = afterFailedAttempt(msg, err, clock())
-      Object.assign(msg, outcome)
-      if (outcome.status === 'failed') delete msg.nextAttemptAt
-      console.error(
-        `Error sending scheduled message ${msg.id}: ${outcome.lastError} ` +
-        (outcome.status === 'pending' ? `(attempt ${outcome.attempts}, trying again at ${outcome.nextAttemptAt})` : `(attempt ${outcome.attempts}, giving up)`)
-      )
-      persistScheduled()
-    }).catch(err => {
-      console.error('[send] scheduled message bookkeeping failed:', err && err.message)
-    }).finally(() => inFlight.delete(msg))
+    disarmUndoTimer(msg.id)
+    sendOne(msg, send, clock)
   }
 }
 
