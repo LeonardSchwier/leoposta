@@ -863,7 +863,7 @@
       <div class="content" class:has-selection={!!$store.selectedMessageId} style:--list-w={listWidth}>
         <MessageList
           onCompose={openCompose}
-          onSelectMessage={(id) => handleSelectMessage(id, true)}
+          onSelectMessage={(id, extend) => handleSelectMessage(id, !extend, !!extend)}
           onAction={act}
           onBulkAction={(action, ids) => actMany(ids, action)}
           onMoveRequest={requestMove}
