@@ -71,3 +71,13 @@ describe('MessageList rows', () => {
     setMessages([])
   })
 })
+
+describe('Command palette', () => {
+  it('its input has the focus as soon as it is mounted, not a frame later', async () => {
+    const { default: CommandPalette } = await import('../components/CommandPalette.svelte')
+    const c = mount(CommandPalette, { target, props: { commands: [], onClose: () => {} } })
+    flushSync()
+    expect(document.activeElement?.classList.contains('palette-input')).toBe(true)
+    unmount(c)
+  })
+})

@@ -311,6 +311,15 @@ test('toasts do not block clicks underneath', async ({ app }) => {
   expect(hit, 'the toast intercepts pointer events').toBe(false)
 })
 
+test('Escape right after Ctrl+K closes the palette, before its input has the focus', async ({ app }) => {
+  await app.evaluate(async () => {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }))
+    await Promise.resolve()
+    ;(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  })
+  await expect(app.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0)
+})
+
 test('modal dialogs close with Escape', async ({ app }) => {
   await app.keyboard.press('Control+k')
   await expect(app.getByRole('dialog', { name: 'Command palette' })).toBeVisible()

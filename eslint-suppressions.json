@@ -238,9 +238,6 @@
     }
   },
   "src/components/CommandPalette.svelte": {
-    "no-restricted-globals": {
-      "count": 1
-    },
     "no-restricted-syntax": {
       "count": 1
     }

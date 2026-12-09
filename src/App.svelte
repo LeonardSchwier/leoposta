@@ -548,6 +548,11 @@
   function handleKeydown(e: KeyboardEvent) {
     const key = e.key.toLowerCase()
     const global = globalShortcut(e, isTyping(e))
+    if (e.key === 'Escape' && showPalette) {
+      e.preventDefault()
+      showPalette = false
+      return
+    }
     if (global === 'palette') {
       e.preventDefault()
       togglePalette()
