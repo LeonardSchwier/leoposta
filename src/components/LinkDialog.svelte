@@ -90,4 +90,5 @@
   }
   .actions button:hover { background: color-mix(in srgb, currentColor 15%, transparent); }
   .actions .suggested { background: var(--color-accent); color: var(--color-on-accent); }
+  .actions .suggested:hover:not(:disabled) { background: var(--color-accent-hover); }
 </style>

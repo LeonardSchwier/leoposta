@@ -81,4 +81,5 @@
   .actions button:hover, .choose:hover { background: color-mix(in srgb, currentColor 15%, transparent); }
   .actions button:disabled, .choose:disabled { opacity: .6; cursor: default; }
   .actions .suggested { background: var(--color-accent); color: var(--color-on-accent); }
+  .actions .suggested:hover:not(:disabled) { background: var(--color-accent-hover); }
 </style>
