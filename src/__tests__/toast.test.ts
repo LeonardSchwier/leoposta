@@ -105,3 +105,21 @@ describe('Toast buttons (libadwaita toast)', () => {
     expect(any()?.querySelector('button')).toBeFalsy()
   })
 })
+
+describe('Toast with a second button and a progress bar (Undo Send)', () => {
+  it('shows both buttons; each runs once and dismisses; the bar runs for the given time', () => {
+    const undo = vi.fn()
+    const now = vi.fn()
+    ;(app as unknown as { setMessage: (m: string, a?: unknown, b?: unknown, ms?: number) => void }).setMessage('Sending in 30 s', { label: 'Undo', run: undo }, { label: 'Send Now', run: now }, 30000)
+    flushSync()
+    const buttons = [...live()!.querySelectorAll('button')].map((b) => b.textContent)
+    expect(buttons.slice(0, 2)).toEqual(['Undo', 'Send Now'])
+    const bar = live()!.querySelector<HTMLElement>('.toast-progress')!
+    expect(bar.style.animationDuration).toBe('30000ms')
+    ;([...live()!.querySelectorAll('button')].find((b) => b.textContent === 'Send Now') as HTMLButtonElement).click()
+    flushSync()
+    expect(now).toHaveBeenCalledTimes(1)
+    expect(undo).not.toHaveBeenCalled()
+  })
+})
+

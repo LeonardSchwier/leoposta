@@ -10,17 +10,19 @@
   import { MOTION, exitDuration } from '../lib/motion'
   import Icon from './Icon.svelte'
 
-  let { message = '', action = null, onDismiss = undefined }: {
+  let { message = '', action = null, secondary = null, progressMs = 0, onDismiss = undefined }: {
     message?: string
     action?: ToastAction | null
+    secondary?: ToastAction | null
+    progressMs?: number
     onDismiss?: () => void
   } = $props()
 
   let used = false
-  function runAction() {
-    if (used || !action) return
+  function run(chosen: ToastAction | null) {
+    if (used || !chosen) return
     used = true
-    action.run()
+    chosen.run()
     onDismiss?.()
   }
 
@@ -64,7 +66,7 @@
     data-testid={leaving ? undefined : 'toast'}
     role={leaving ? undefined : 'status'}
     aria-hidden={leaving ? 'true' : undefined}
-  ><span class="toast-title">{shown}</span>{#if !leaving}{#if action}<button type="button" class="toast-action" onclick={runAction}>{action.label}</button>{/if}<button type="button" class="toast-close" aria-label="Close notification" title="Close" onclick={() => onDismiss?.()}><Icon name="close" /></button>{/if}</div>
+  ><span class="toast-title">{shown}</span>{#if !leaving}{#if action}<button type="button" class="toast-action" onclick={() => run(action)}>{action.label}</button>{/if}{#if secondary}<button type="button" class="toast-action" onclick={() => run(secondary)}>{secondary.label}</button>{/if}<button type="button" class="toast-close" aria-label="Close notification" title="Close" onclick={() => onDismiss?.()}><Icon name="close" /></button>{/if}{#if progressMs > 0 && !leaving}{#key shown}<span class="toast-progress" aria-hidden="true" style:animation-duration={`${progressMs}ms`}></span>{/key}{/if}</div>
 {/if}
 
 <style>
@@ -87,6 +89,29 @@
     animation: toast-in var(--motion-toast) var(--ease-out);
     z-index: 200;
     pointer-events: none;
+  }
+  .toast {
+    overflow: hidden;
+  }
+  .toast-progress {
+    position: absolute;
+    left: 18px;
+    right: 18px;
+    bottom: 4px;
+    height: 2px;
+    border-radius: 1px;
+    background: rgb(255 255 255 / 0.55);
+    transform-origin: left center;
+    animation-name: toast-countdown;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
+  }
+  @keyframes toast-countdown {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .toast-progress { animation: none; }
   }
   .toast-title {
     padding: 0 6px 0 0;

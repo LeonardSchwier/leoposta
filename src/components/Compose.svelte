@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { get } from 'svelte/store'
+  import { preferences, undoDelayFor } from '../lib/preferences'
+  import type { SentInfo } from '../lib/sentInfo'
   import { apiFetch, ApiError, MailAPI } from '../api'
   import { store, getState, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeScheduled, clearCompose, setComposing } from '../store'
   import { onMount } from 'svelte'
@@ -12,7 +15,7 @@
   import type { MailMessage } from '../store'
   import { pgpStatus, pgpLookup, pgpUnlock, pgpSendProblem, type PgpStatus } from '../lib/pgp'
 
-  let { onClose, onDraftSaved, onSent }: { onClose: () => void, onDraftSaved?: (folder: string) => void, onSent?: (info?: { rejected?: string[] }) => void } = $props()
+  let { onClose, onDraftSaved, onSent }: { onClose: () => void, onDraftSaved?: (folder: string) => void, onSent?: (info?: SentInfo) => void } = $props()
 
   const draft = getState().composeDraft
 
@@ -260,6 +263,8 @@
     }
     if (attachments.length) message.attachments = attachments
     if (usePgp) message.pgp = pgp
+    const undoDelay = undoDelayFor(get(preferences), { pgp: usePgp, scheduled: !!getState().composeScheduled })
+    if (undoDelay !== null && navigator.onLine) message.undoDelay = undoDelay
 
     const done = () => {
       clearCompose()
@@ -308,7 +313,9 @@
         }
         await settleSource()
         const rejected = Array.isArray(data.rejected) ? data.rejected.filter((r: unknown) => typeof r === 'string') : []
-        onSent?.(rejected.length ? { rejected } : undefined)
+        if (typeof data.scheduledId === 'string' && typeof message.undoDelay === 'number') {
+          onSent?.({ undo: { id: data.scheduledId, seconds: message.undoDelay, subject: subjectInput } })
+        } else onSent?.(rejected.length ? { rejected } : undefined)
         done()
       } else if (res.status === 423 && data.code === 'pgp_locked') {
         pgpAskPass = true

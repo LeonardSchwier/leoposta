@@ -32,6 +32,7 @@
   "GET /pgp/gnupg",
   "GET /pgp/publics",
   "GET /pgp/status",
+  "GET /preferences",
   "GET /rules",
   "GET /scheduled",
   "GET /scheduled/:id",
@@ -49,6 +50,7 @@
   "POST /pgp/lock",
   "POST /pgp/lookup",
   "POST /pgp/unlock",
+  "POST /scheduled/:id/send-now",
   "POST /send",
   "PUT /accounts/:email",
   "PUT /active-account",
@@ -57,5 +59,6 @@
   "PUT /pgp",
   "PUT /pgp/gnupg",
   "PUT /pgp/keys/:fingerprint/default",
+  "PUT /preferences",
   "PUT /rules"
 ]

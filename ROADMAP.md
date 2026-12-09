@@ -51,6 +51,7 @@ update it as each item lands.
   - [x] Phase 2, package 5a: reading-pane toolbar with icons and tooltips,
     More menu, Show Headers with the Received route.
   - [x] Unsubscribe banner for newsletters (`docs/design/unsubscribe.md`).
+  - [x] Undo Send (`docs/design/undo-send.md`).
   - [ ] Popovers; per-pane header bars and adaptive layout; preferences as
     sidebar + cards; README screenshots (fictional data); macOS.
 - [x] **Attachments on compose** — done 2026-11-07.

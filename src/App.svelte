@@ -19,6 +19,9 @@
   import Calendar from './components/Calendar.svelte'
   import Contacts from './components/Contacts.svelte'
   import Toast, { type ToastAction } from './components/Toast.svelte'
+  import type { SentInfo } from './lib/sentInfo'
+  import { loadPreferences } from './lib/preferences'
+  import { openInCompose, recipientList } from './lib/reopenInCompose'
   import HeaderBar from './components/HeaderBar.svelte'
   import { type Folder, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, setUnreadCount, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
   import { startReply } from './lib/reply'
@@ -147,19 +150,27 @@
   })
 
   let toastAction = $state<ToastAction | null>(null)
+  let toastSecondary = $state<ToastAction | null>(null)
+  let toastProgressMs = $state(0)
   let offlineNote = $state<string | null>(null)
-  const setToast = toastController((m) => { toast = m; if (!m) toastAction = null })
+  const setToast = toastController((m) => { toast = m; if (!m) { toastAction = null; toastSecondary = null; toastProgressMs = 0 } })
   function showToast(message: string, ms?: number) {
     toastAction = null
+    toastSecondary = null
+    toastProgressMs = 0
     setToast(message, ms)
   }
-  function showActionToast(message: string, action: ToastAction, ms = 5000) {
+  function showActionToast(message: string, action: ToastAction, ms = 5000, secondary: ToastAction | null = null, progressMs = 0) {
     toastAction = action
+    toastSecondary = secondary
+    toastProgressMs = progressMs
     setToast(message, ms)
   }
   function dismissToast() {
     toast = ''
     toastAction = null
+    toastSecondary = null
+    toastProgressMs = 0
   }
 
   function refreshQueueCount() {
@@ -405,10 +416,44 @@
     if (getState().activeFolder === folder) loadMessages(folder)
   }
 
-  function handleSent(info?: { rejected?: string[] }) {
+  function handleSent(info?: SentInfo) {
+    if (info?.undo) {
+      const { id, seconds, subject } = info.undo
+      showActionToast(`Sending “${subject.trim() || '(no subject)'}” in ${seconds} s`,
+        { label: 'Undo', run: () => { void undoSend(id) } }, seconds * 1000,
+        { label: 'Send Now', run: () => { void sendNow(id) } }, seconds * 1000)
+    }
     if (info?.rejected?.length) showToast(`Sent, but the server refused: ${info.rejected.join(', ')}`, 8000)
     loadFolders()
     if (isDraftsFolder(getState().activeFolder)) loadMessages(getState().activeFolder)
+  }
+
+  async function undoSend(id: string) {
+    try {
+      const full = await MailAPI.scheduledMessage(id)
+      await MailAPI.cancelScheduled(id)
+      openInCompose({
+        to: recipientList(full.to),
+        cc: recipientList(full.cc),
+        bcc: recipientList(full.bcc),
+        subject: full.subject === '(No Subject)' ? '' : (full.subject || ''),
+        body: full.text || '',
+        attachments: Array.isArray(full.attachments) ? full.attachments : []
+      }, full.accountId ? { account: full.accountId } : {})
+    } catch (e) {
+      showToast(e instanceof ApiError && (e.status === 409 || e.status === 404)
+        ? 'Too late to undo: the message is already on its way'
+        : `Could not undo: ${e instanceof Error ? e.message : String(e)}`, 6000)
+    }
+  }
+
+  async function sendNow(id: string) {
+    try {
+      const r = await MailAPI.sendScheduledNow(id)
+      showToast(r.rejected?.length ? `Sent, but the server refused: ${r.rejected.join(', ')}` : 'Sent', r.rejected?.length ? 8000 : undefined)
+    } catch (e) {
+      showToast(e instanceof ApiError && e.status === 409 ? 'Already sent' : `Could not send: ${e instanceof Error ? e.message : String(e)}`, 6000)
+    }
   }
 
   function isDraftsFolder(folder: string): boolean {
@@ -686,6 +731,7 @@
       stopRememberingAccount = rememberActiveAccount()
       accountsReachable = reachable
       accountsLoaded = true
+      if (reachable) loadPreferences().catch((e) => console.warn('[leoposta] preferences not loaded, using the defaults:', e))
       if (reachable && navigator.onLine) drainOutbox()
       if (accounts.length || !reachable) {
         loadFolders()
@@ -831,7 +877,7 @@
     <AboutDialog onClose={() => showAbout = false} />
   {/if}
 
-  <Toast message={toast} action={toastAction} onDismiss={dismissToast} />
+  <Toast message={toast} action={toastAction} secondary={toastSecondary} progressMs={toastProgressMs} onDismiss={dismissToast} />
 
   {#if showScheduled}
     <ScheduledMail onClose={() => showScheduled = false} />
