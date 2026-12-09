@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { onMount } from 'svelte'
   import { ContactsAPI } from '../api'
   import { contactToVCFObj } from '../lib/vcf'
@@ -169,7 +170,7 @@
     <div class="c-list">
       {#each books as book (book.uri)}
         <button class="c-item" class:active={currentBook?.uri === book.uri} onclick={() => { currentBook = book; loadContacts(q) }}>
-          <span class="c-ico">👤</span>
+          <span class="c-ico"><Icon name="contacts" /></span>
           <span class="c-name">{book.name}</span>
         </button>
       {/each}
@@ -218,7 +219,7 @@
               {#if c.notes}<div class="d3 d-notes" title={c.notes}>{c.notes}</div>{/if}
             </div>
             </button>
-            <button class="del" onclick={(e) => { e.stopPropagation(); deleteContact(c) }} title="Delete contact" aria-label={`Delete contact ${c.name || c.uid}`}>🗑</button>
+            <button class="del" onclick={(e) => { e.stopPropagation(); deleteContact(c) }} title="Delete contact" aria-label={`Delete contact ${c.name || c.uid}`}><Icon name="trash" /></button>
           </div>
         {/each}
       {/if}
@@ -295,7 +296,7 @@
   .nm { font-size: 14px; font-weight: 500; color: var(--color-text); }
   .d1, .d2 { font-size: 12px; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .d3 { font-size: 11px; color: var(--color-text-secondary); opacity: 0.7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .del { background: transparent; border: none; font-size: 14px; cursor: pointer; padding: 6px; border-radius: 6px; opacity: 0.6; }
+  .del { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; background: transparent; border: none; color: var(--color-text); cursor: pointer; padding: 0; border-radius: var(--radius-sm); opacity: 0.7; }
   .del:hover { opacity: 1; background: var(--color-hover); }
 
   .modal-back { position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 150; display: flex; align-items: center; justify-content: center; padding: 20px; }

@@ -405,9 +405,9 @@
         <button type="button" class="top-new" onclick={() => openCreate()} disabled={!calendars.length} aria-label="New event" title="New event"><Icon name="add" /></button>
       {/if}
       <div class="cal-nav">
-        <button aria-label={viewMode === 'week' ? 'Previous week' : 'Previous month'} onclick={() => shift(-1)}>‹</button>
+        <button aria-label={viewMode === 'week' ? 'Previous week' : 'Previous month'} onclick={() => shift(-1)}><Icon name="back" /></button>
         <button onclick={goToday}>Today</button>
-        <button aria-label={viewMode === 'week' ? 'Next week' : 'Next month'} onclick={() => shift(1)}>›</button>
+        <button aria-label={viewMode === 'week' ? 'Next week' : 'Next month'} onclick={() => shift(1)}><Icon name="next" /></button>
         <h3 data-testid="cal-title">{title()}</h3>
       </div>
       <div class="cal-mode" role="group" aria-label="View">
@@ -598,7 +598,7 @@
   .list-toggle[aria-expanded="true"] { background: color-mix(in srgb, currentColor 10%, transparent); }
   .top-new:disabled { opacity: 0.5; cursor: default; }
   .cal-nav { display: flex; align-items: center; gap: 6px; }
-  .cal-nav button { background: var(--color-bg-secondary); border: 1px solid var(--color-border); color: var(--color-text); width: 28px; height: 28px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  .cal-nav button { display: inline-flex; align-items: center; justify-content: center; background: var(--color-bg-secondary); border: 1px solid var(--color-border); color: var(--color-text); width: 28px; height: 28px; padding: 0; border-radius: 6px; cursor: pointer; font-size: 14px; }
   .cal-nav button:hover { background: var(--color-hover); }
   .cal-nav button:nth-child(2) { width: auto; padding: 0 12px; font-size: 12px; font-weight: 500; }
   .cal-nav h3 { font-size: 15px; font-weight: 600; margin-left: 10px; }
