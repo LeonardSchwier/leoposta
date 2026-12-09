@@ -79,6 +79,14 @@
     return { start: cells[0].date, end: cells[cells.length - 1].date }
   }
 
+  let calendarsLoaded = false
+  let pendingCreate: string | null = null
+
+  function createOn(dateStr: string) {
+    if (calendars.length) openCreate(dateStr)
+    else if (!calendarsLoaded) pendingCreate = dateStr
+  }
+
   async function loadCalendars() {
     err = ''
     try {
@@ -87,6 +95,10 @@
       calendars = data.calendars || []
       selectedCals = loadSelection(localStorage, STORAGE_KEY, calendars)
     } catch (e: any) { err = e.message; calendars = []; selectedCals = [] }
+    calendarsLoaded = true
+    const wanted = pendingCreate
+    pendingCreate = null
+    if (wanted && calendars.length && !showEditor) openCreate(wanted)
   }
 
   async function reload() {
@@ -437,11 +449,11 @@
           class:out={cell.inMonth === false}
           class:today={cell.dateStr === fmtISODate(new Date())}
           data-date={cell.dateStr}
-          onclick={() => { if (calendars.length) openCreate(cell.dateStr) }}
+          onclick={() => createOn(cell.dateStr)}
         >
           <div class="cell-head">
             <button type="button" class="daynum" aria-label={`New event on ${cell.dateStr}`}
-              onclick={(e) => { e.stopPropagation(); if (calendars.length) openCreate(cell.dateStr) }}>{cell.date.getDate()}</button>
+              onclick={(e) => { e.stopPropagation(); createOn(cell.dateStr) }}>{cell.date.getDate()}</button>
           </div>
           {#if dayEvents.length > 0}
             <div class="chips">

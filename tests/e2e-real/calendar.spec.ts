@@ -149,6 +149,21 @@ test.describe('calendar', () => {
     await expect(side.locator('.cal-item', { hasText: 'Personal' })).toBeVisible()
   })
 
+  test('a day clicked while the calendars are still loading opens the new event once they are there', async ({ app, user }) => {
+    const dav = new Dav(user)
+    await dav.mkcalendar('personal', 'Personal')
+    let release: () => void = () => {}
+    const loaded = new Promise<void>((r) => { release = r })
+    await app.route('**/api/calendar/calendars', async (route) => { await loaded; await route.continue() })
+    await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
+    const day = new Date(); day.setDate(17)
+    await cell(app, day).click()
+    await expect(app.getByRole('heading', { name: 'New event' })).toHaveCount(0)
+    release()
+    await expect(app.getByRole('heading', { name: 'New event' })).toBeVisible()
+    await expect(app.getByLabel('Start', { exact: true })).toHaveValue(iso(day))
+  })
+
   test('the Attendees field looks like the other fields and its address reaches the event on the server', async ({ app, user }) => {
     const dav = new Dav(user)
     const cal = await dav.mkcalendar('personal', 'Personal')
