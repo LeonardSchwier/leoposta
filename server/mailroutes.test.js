@@ -761,3 +761,24 @@ test('GET /message/:id/headers: a giant header block is cut at 256 KiB and says 
   useClient({ messages: [message(7, { source: RECEIVED })] })
   assert.equal((await rawHeaders(7)).body.truncated, false)
 })
+
+test('GET /message/:id carries the List-Unsubscribe choices, or null for a mail without them', async () => {
+  const newsletter = crlf([
+    'From: News <news@news.example.test>',
+    'Subject: Weekly',
+    'List-Unsubscribe: <mailto:leave@news.example.test?subject=stop>, <https://news.example.test/u/42>',
+    'List-Unsubscribe-Post: List-Unsubscribe=One-Click',
+    'Content-Type: text/plain',
+    '',
+    'hello'
+  ])
+  useClient({ messages: [message(7, { source: newsletter }), message(8)] })
+  const res = await getMessage(7)
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body.unsubscribe, {
+    url: 'https://news.example.test/u/42',
+    mailto: { to: 'leave@news.example.test', subject: 'stop', body: '' },
+    oneClick: true,
+  })
+  assert.equal((await getMessage(8)).body.unsubscribe, null)
+})

@@ -10,6 +10,7 @@ import {
   removeMessage, requireMessage
 } from '../lib/removal.js'
 import { addSnippets } from '../lib/snippet.js'
+import { listUnsubscribe } from '../lib/unsubscribe.js'
 import { changeFlags, parseFlagList } from '../lib/flags.js'
 import {
   childPath,
@@ -181,11 +182,13 @@ router.get('/message/:id', async (req, res) => {
     let messageId = msg.envelope?.messageId || ''
     let references = []
     let replyTo = []
+    let unsubscribe = null
 
     if (msg.source) {
       try {
         const parsed = await parseMessageSource(msg.source)
         if (parsed.messageId) messageId = parsed.messageId
+        unsubscribe = listUnsubscribe(parsed.headerLines)
         if (parsed.references) references = [].concat(parsed.references)
         if (parsed.replyTo) replyTo = parsed.replyTo.value.filter(a => a.address).map(a => (a.name ? `"${a.name.replace(/(["\\])/g, '\\$1')}" <${a.address}>` : a.address))
         if (parsed.html) bodyHtml = parsed.html
@@ -217,7 +220,7 @@ router.get('/message/:id', async (req, res) => {
       date: messageDate(msg),
       flags,
       attachments: finalAttachments,
-      messageId, references, replyTo,
+      messageId, references, replyTo, unsubscribe,
       folder, headers: {}
     })
   } catch (err) {

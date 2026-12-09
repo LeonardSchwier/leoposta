@@ -331,7 +331,7 @@
   },
   "src/lib/openMessage.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 4
+      "count": 3
     }
   },
   "src/lib/sanitizeHtml.ts": {
