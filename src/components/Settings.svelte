@@ -503,6 +503,11 @@
          <label for="acct-email">Email Address</label>
           <input id="acct-email" type="email" bind:value={email} placeholder="you@example.com" disabled={!!editingId} />
        </div>
+       <div class="form-group">
+         <label for="acct-pass">Password</label>
+         <input id="acct-pass" type="password" bind:value={password} placeholder={editingId ? 'leave blank to keep the current password' : '••••••••'} />
+       </div>
+
       
       <div class="form-section">
         <h3>IMAP (Incoming)</h3>
@@ -516,13 +521,11 @@
             <input id="imap-port" type="number" bind:value={imapPort} />
           </div>
         </div>
-        <div class="form-row">
-          <div class="form-group checkbox">
-            <label>
-              <input type="checkbox" bind:checked={imapTls} aria-label="IMAP SSL/TLS" />
-              <span>Use SSL/TLS</span>
-            </label>
-          </div>
+        <div class="form-group checkbox">
+          <label>
+            <input type="checkbox" bind:checked={imapTls} aria-label="IMAP SSL/TLS" />
+            <span>Use SSL/TLS</span>
+          </label>
         </div>
       </div>
       
@@ -538,32 +541,29 @@
             <input id="smtp-port" type="number" bind:value={smtpPort} />
           </div>
         </div>
-        <div class="form-row">
-           <div class="form-group checkbox">
-             <label>
-               <input type="checkbox" bind:checked={smtpTls} aria-label="SMTP SSL/TLS" />
-               <span>Use SSL/TLS</span>
-             </label>
-           </div>
-         </div>
+        <div class="form-group checkbox">
+          <label>
+            <input type="checkbox" bind:checked={smtpTls} aria-label="SMTP SSL/TLS" />
+            <span>Use SSL/TLS</span>
+          </label>
+        </div>
        </div>
 
-       <div class="mt-3 pt-3 border-t border-neutral-200 dark:border-neutral-700">
-         <p class="text-xs text-neutral-500 mb-1.5 uppercase tracking-wide font-medium">CardDAV / CalDAV</p>
-         <p class="text-xs text-neutral-400 mb-2">Optional. Calendar and Contacts use this server; leave it empty if you have none. The server address alone (e.g. https://dav.example.com/) is enough: the calendars and address books are found automatically. Clear it to switch Calendar/Contacts off.</p>
-         <label for="dav-url" class="block text-xs font-medium text-neutral-600 dark:text-neutral-300 mb-1">CalDAV/CardDAV URL</label>
-         <input id="dav-url" type="url" placeholder="https://dav.example.com/" bind:value={davUrl}
-                class="w-full px-3 py-2 text-sm rounded-lg border border-neutral-300 dark:border-neutral-600 bg-transparent focus:outline-none focus:ring-2 focus:ring-blue-500" />
-         <div class="grid grid-cols-2 gap-2 mt-2">
-           <div>
-             <label for="dav-user" class="block text-xs font-medium text-neutral-600 dark:text-neutral-300 mb-1">DAV user</label>
-             <input id="dav-user" type="text" placeholder="leave blank for IMAP user" bind:value={davUser}
-                    class="w-full px-3 py-2 text-sm rounded-lg border border-neutral-300 dark:border-neutral-600 bg-transparent focus:outline-none focus:ring-2 focus:ring-blue-500" />
+       <div class="form-section">
+         <h3>CardDAV / CalDAV</h3>
+         <p class="hint">Optional. Calendar and Contacts use this server; leave it empty if you have none. The server address alone (e.g. https://dav.example.com/) is enough: the calendars and address books are found automatically. Clear it to switch Calendar/Contacts off.</p>
+         <div class="form-group">
+           <label for="dav-url">CalDAV/CardDAV URL</label>
+           <input id="dav-url" type="url" placeholder="https://dav.example.com/" bind:value={davUrl} />
+         </div>
+         <div class="form-row">
+           <div class="form-group">
+             <label for="dav-user">DAV user</label>
+             <input id="dav-user" type="text" placeholder="leave blank for IMAP user" bind:value={davUser} />
            </div>
-           <div>
-             <label for="dav-pass" class="block text-xs font-medium text-neutral-600 dark:text-neutral-300 mb-1">DAV password</label>
-             <input id="dav-pass" type="password" placeholder={editingId ? 'leave blank to keep' : 'leave blank for IMAP pass'} bind:value={davPass}
-                    class="w-full px-3 py-2 text-sm rounded-lg border border-neutral-300 dark:border-neutral-600 bg-transparent focus:outline-none focus:ring-2 focus:ring-blue-500" />
+           <div class="form-group">
+             <label for="dav-pass">DAV password</label>
+             <input id="dav-pass" type="password" placeholder={editingId ? 'leave blank to keep' : 'leave blank for IMAP pass'} bind:value={davPass} />
            </div>
          </div>
        </div>
@@ -580,7 +580,7 @@
              <option value="60m">Every 60 minutes</option>
              <option value="off">Off</option>
            </select>
-           <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+           <p class="hint">
              The list and unread badge refresh when new mail arrives — or on a
              fixed cadence. Never refreshes while you are typing.
            </p>
@@ -596,7 +596,7 @@
                <option value={String(seconds)}>{seconds === 0 ? 'Off' : `${seconds} seconds`}</option>
              {/each}
            </select>
-           <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+           <p class="hint">
              How long a sent message waits so you can take it back. Signed or
              encrypted and scheduled mail is sent without waiting.
            </p>
@@ -623,28 +623,28 @@
              <input type="checkbox" checked={$preferences.safeView} onchange={(e) => onPrivacyChange('safeView', e)} />
              Simplified view
            </label>
-           <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Show HTML mail in the app's own fonts and colours, without the sender's layout or hidden text. "Show Original Formatting" brings the original back for one message.</p>
+           <p class="hint">Show HTML mail in the app's own fonts and colours, without the sender's layout or hidden text. "Show Original Formatting" brings the original back for one message.</p>
          </div>
          <div class="form-group checkbox">
            <label>
              <input type="checkbox" checked={$preferences.trackingProtection} onchange={(e) => onPrivacyChange('trackingProtection', e)} />
              Tracking protection
            </label>
-           <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Block tracking pixels even after "Load images" and remove tracking parameters from links.</p>
+           <p class="hint">Block tracking pixels even after "Load images" and remove tracking parameters from links.</p>
          </div>
          <div class="form-group checkbox">
            <label>
              <input type="checkbox" checked={$preferences.linkProtection} onchange={(e) => onPrivacyChange('linkProtection', e)} />
              Link protection
            </label>
-           <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Show where a link really goes before it opens, with warnings for look-alike or hidden addresses.</p>
+           <p class="hint">Show where a link really goes before it opens, with warnings for look-alike or hidden addresses.</p>
          </div>
          <div class="form-group checkbox">
            <label>
              <input type="checkbox" checked={$preferences.authWarnings} onchange={(e) => onPrivacyChange('authWarnings', e)} />
              Authentication warnings
            </label>
-           <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Mark senders your mail server verified (SPF, DKIM, DMARC) and warn when the check failed or the name shows another address.</p>
+           <p class="hint">Mark senders your mail server verified (SPF, DKIM, DMARC) and warn when the check failed or the name shows another address.</p>
          </div>
          {#if privacyError}<p class="pgp-err" role="alert">{privacyError}</p>{/if}
        </div>
@@ -672,11 +672,6 @@
 
        {#if editingAccountEmail}{#key editingAccountEmail}<CollectionDefaults email={editingAccountEmail} />{/key}{/if}
       
-      <div class="form-group">
-        <label for="acct-pass">Password</label>
-        <input id="acct-pass" type="password" bind:value={password} placeholder={editingId ? 'leave blank to keep the current password' : '••••••••'} />
-      </div>
-
       <div class="form-section">
         <h3>Signature</h3>
         <div class="form-group checkbox">
@@ -698,8 +693,8 @@
         </div>
       </div>
 
-      <div class="divider"></div>
-      <h3 class="section-title">PGP — your key for this account, and other people's public keys</h3>
+      <div class="form-section pgp-section">
+      <h3>PGP — your key for this account, and other people's public keys</h3>
       {#if accounts.length > 1}
         <div class="form-group">
           <label for="pgp-account">PGP key of account</label>
@@ -751,10 +746,13 @@
           {#if gnupg.enabled === null}
             <GnupgConsent mode="setup" onDecided={refreshGnupg} />
           {:else}
-            <label class="pgp-gnupg-toggle">
-              <input type="checkbox" checked={gnupg.enabled === true} onchange={(e) => toggleGnupg((e.currentTarget as HTMLInputElement).checked)} />
-              Use the PGP keys of GnuPG on this computer for mail Leoposta's own keys cannot open (the keys stay in GnuPG; it asks for their passphrase itself)
-            </label>
+            <div class="form-group checkbox">
+              <label>
+                <input type="checkbox" checked={gnupg.enabled === true} onchange={(e) => toggleGnupg((e.currentTarget as HTMLInputElement).checked)} />
+                <span>Use the PGP keys of GnuPG on this computer</span>
+              </label>
+              <p class="hint">For mail Leoposta's own keys cannot open. The keys stay in GnuPG; it asks for their passphrase itself.</p>
+            </div>
             {#if gnupg.enabled}<p class="hint">GnuPG keys: {gnupg.keys.flatMap((k) => k.userIds).join(', ') || gnupg.keys.map((k) => k.fingerprint.slice(-16)).join(', ')}</p>{/if}
           {/if}
         </div>
@@ -781,6 +779,7 @@
         </button>
         {#if pgpState?.hasPrivateKey}<button class="btn-secondary" onclick={handlePgpDelete}>{(pgpState.keys?.length || 1) > 1 ? 'Remove all private keys' : 'Remove private key'}</button>{/if}
       </div>
+      </div>
       {/if}
     </div>
 
@@ -804,7 +803,6 @@
 
 <style>
   .pgp-gnupg { margin: 10px 0; }
-  .pgp-gnupg-toggle { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.4; }
   .footer-error { flex: 1; min-width: 0; margin-right: 12px; color: var(--color-danger); font-size: 13px; }
   .pgp-keystate { font-size: 13px; margin: 8px 0 12px; color: var(--color-text); }
   .pgp-publics { margin: 8px 0 12px; font-size: 13px; }
@@ -903,6 +901,7 @@
   .form-group input[type="email"],
   .form-group input[type="number"],
   .form-group input[type="password"],
+  .form-group input[type="url"],
   .form-group select {
     width: 100%;
     padding: 10px 12px;
@@ -1007,18 +1006,7 @@
     cursor: not-allowed;
   }
 
-  .divider {
-    height: 1px;
-    background: var(--color-border);
-    margin: 24px 0 16px;
-  }
-
-  .section-title {
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--color-text);
-    margin-bottom: 8px;
-  }
+  .form-group .hint { margin: 6px 0 0; }
 
   .hint {
     font-size: 12px;
@@ -1115,13 +1103,16 @@
   .rule-toggle {
     display: flex;
     align-items: center;
-    gap: 6px;
-    font-size: 13px;
-    color: var(--color-text);
+    gap: 8px;
+    font-size: inherit;
+    font-weight: 400;
+    color: var(--color-text-secondary);
     cursor: pointer;
   }
 
   .rule-toggle input {
+    width: 16px;
+    height: 16px;
     accent-color: var(--color-accent);
   }
 

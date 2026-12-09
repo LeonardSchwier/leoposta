@@ -90,6 +90,6 @@
   .form-group label { display: block; font-size: 13px; font-weight: 500; color: var(--color-text-secondary); margin-bottom: 6px; }
   .form-group select { width: 100%; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); font-size: 14px; color: var(--color-text); background: var(--color-bg); }
   .form-group select:focus { outline: none; border-color: var(--color-accent); }
-  .hint { margin: 4px 0 0; font-size: 12px; color: var(--color-text-secondary); }
+  .hint { margin: 6px 0 0; font-size: 12px; color: var(--color-text-secondary); line-height: 1.5; }
   .problem { margin: 4px 0 0; font-size: 12px; color: var(--error-color, #c01c28); }
 </style>
