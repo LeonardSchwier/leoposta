@@ -146,3 +146,16 @@ test('Send Now: sends at once and answers when it went out; unknown, foreign or 
   assert.equal((await fetch(`${base}/api/scheduled/${scheduledId}/send-now`, { method: 'POST', headers: as(ERIKA) })).status, 409)
   assert.equal((await fetch(`${base}/api/scheduled/nope/send-now`, { method: 'POST', headers: as(ERIKA) })).status, 404)
 })
+
+test('preferences: tracking and link protection default on and only take true or false', async () => {
+  const get = async () => (await (await fetch(`${base}/api/preferences`, { headers: H })).json())
+  const before = await get()
+  assert.equal(before.trackingProtection, true)
+  assert.equal(before.linkProtection, true)
+  assert.equal((await fetch(`${base}/api/preferences`, { method: 'PUT', headers: H, body: JSON.stringify({ trackingProtection: false, linkProtection: false }) })).status, 200)
+  assert.deepEqual([(await get()).trackingProtection, (await get()).linkProtection], [false, false])
+  for (const v of ['no', 0, null, 1]) {
+    assert.equal((await fetch(`${base}/api/preferences`, { method: 'PUT', headers: H, body: JSON.stringify({ linkProtection: v }) })).status, 400, String(v))
+  }
+  await fetch(`${base}/api/preferences`, { method: 'PUT', headers: H, body: JSON.stringify({ trackingProtection: true, linkProtection: true }) })
+})

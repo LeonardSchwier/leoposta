@@ -8,7 +8,10 @@
   import { unsubscribeFor, type Unsubscribe } from '../lib/unsubscribe'
   import { openInCompose } from '../lib/reopenInCompose'
   import { startReply } from '../lib/reply'
-  import { sanitizeHtml, hasRemoteImages } from '../lib/sanitizeHtml'
+  import { sanitizeMail } from '../lib/sanitizeHtml'
+  import { preferences } from '../lib/preferences'
+  import { analyzeLink, cleanUrl, type LinkAnalysis } from '../lib/cleanUrl'
+  import LinkDialog from './LinkDialog.svelte'
   import { MailAPI } from '../api'
   import { downloadAttachment, fileSaver, type Saved } from '../lib/attachmentDownload'
   import { attachmentPreviewKind } from '../lib/attachments'
@@ -42,8 +45,16 @@
   const current = $derived($store.messages.find(m => m.id === $store.selectedMessageId))
   const currentHtml = $derived(current?.bodyHtml || '')
   const allowRemote = $derived(!!current && imagesLoadedFor === current.id)
-  const safeHtml = $derived(currentHtml ? sanitizeHtml(currentHtml, { allowRemoteImages: allowRemote }) : '')
-  const remoteBlocked = $derived(!!currentHtml && !allowRemote && hasRemoteImages(currentHtml))
+  const rendered = $derived(currentHtml
+    ? sanitizeMail(currentHtml, { allowRemoteImages: allowRemote, trackingProtection: $preferences.trackingProtection })
+    : { html: '', trackers: 0 })
+  const safeHtml = $derived(rendered.html)
+  const trackersBlocked = $derived(rendered.trackers)
+  const remoteBlocked = $derived(!!currentHtml && !allowRemote && safeHtml.includes('data-remote-src'))
+  let linkToOpen = $state<LinkAnalysis | null>(null)
+  function openWeb(url: string) {
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
   const plainSegments = $derived(current && !currentHtml && current.body ? linkify(current.body) : [])
   const smime = $derived((current?.attachments || []).some(a => /^application\/(x-)?pkcs7-mime$/i.test(a.contentType) || /\.p7m$/i.test(a.filename)))
   const files = $derived((current?.attachments || []).filter(a => !a.inline))
@@ -358,7 +369,16 @@
     if (!link || !(e.currentTarget as Element).contains(link)) return
     e.preventDefault()
     const href = (link.getAttribute('href') || '').trim()
-    if (/^(?:https?:|mailto:)/i.test(href)) window.open(href, '_blank', 'noopener,noreferrer')
+    if (/^mailto:/i.test(href)) {
+      window.open(href, '_blank', 'noopener,noreferrer')
+      return
+    }
+    if (!/^https?:/i.test(href)) return
+    if ($preferences.linkProtection) {
+      linkToOpen = analyzeLink(href, link.textContent || '')
+      return
+    }
+    openWeb($preferences.trackingProtection ? cleanUrl(href) : href)
   }
 
   function hasFlag(flags: string[], flag: string) {
@@ -469,6 +489,9 @@
               <button type="button" onclick={() => (imagesLoadedFor = msg.id)}>Load images</button>
             </div>
           {/if}
+          {#if trackersBlocked > 0}
+            <p class="tracker-note" data-testid="trackers-blocked">{trackersBlocked} tracker{trackersBlocked === 1 ? '' : 's'} blocked</p>
+          {/if}
           <div class="html-body">{@html safeHtml}</div>
         {:else if msg.body}
           <div class="plain-body">{#each plainSegments as seg, i (i)}{#if seg.href}<a href={seg.href} target="_blank" rel="noopener noreferrer">{seg.text}</a>{:else}{seg.text}{/if}{/each}</div>
@@ -531,6 +554,10 @@
 
 {#if moreAt && moreItems.length}
   <ContextMenu x={moreAt.x} y={moreAt.y} label="More" items={moreItems} onClose={() => { moreAt = null }} />
+{/if}
+
+{#if linkToOpen}
+  <LinkDialog link={linkToOpen} onOpen={openWeb} onCopy={(url) => navigator.clipboard.writeText(url)} onClose={() => { linkToOpen = null }} />
 {/if}
 
 {#if headersFor}
@@ -693,5 +720,6 @@
     .message-content { padding: 16px; }
     .attachments { padding: 12px; }
   }
+  .tracker-note { margin: 0 0 8px; font-size: 83.33%; color: var(--color-text-secondary); }
   .remote-images-banner { padding: 6px 10px; margin-bottom: 8px; font-size: 13px; background: rgba(128,128,128,.15); border-radius: 6px; display: flex; gap: 8px; align-items: center; }
 </style>

@@ -57,6 +57,19 @@
     error = ''
   }
 
+  let privacyError = $state('')
+  async function onPrivacyChange(name: 'trackingProtection' | 'linkProtection', e: Event) {
+    const box = e.currentTarget as HTMLInputElement
+    const on = box.checked
+    privacyError = ''
+    try {
+      await savePreferences({ [name]: on })
+    } catch (err) {
+      privacyError = `Could not save: ${err instanceof Error ? err.message : String(err)}`
+      box.checked = !on
+    }
+  }
+
   let undoSendError = $state('')
   async function onUndoSendChange(e: Event) {
     const seconds = Number((e.currentTarget as HTMLSelectElement).value)
@@ -542,6 +555,25 @@
            </p>
            {#if undoSendError}<p class="pgp-err" role="alert">{undoSendError}</p>{/if}
          </div>
+       </div>
+
+       <div class="form-section">
+         <h3>Privacy &amp; Safety</h3>
+         <div class="form-group checkbox">
+           <label>
+             <input type="checkbox" checked={$preferences.trackingProtection} onchange={(e) => onPrivacyChange('trackingProtection', e)} />
+             Tracking protection
+           </label>
+           <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Block tracking pixels even after "Load images" and remove tracking parameters from links.</p>
+         </div>
+         <div class="form-group checkbox">
+           <label>
+             <input type="checkbox" checked={$preferences.linkProtection} onchange={(e) => onPrivacyChange('linkProtection', e)} />
+             Link protection
+           </label>
+           <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Show where a link really goes before it opens, with warnings for look-alike or hidden addresses.</p>
+         </div>
+         {#if privacyError}<p class="pgp-err" role="alert">{privacyError}</p>{/if}
        </div>
       
       <div class="form-group">
