@@ -7,6 +7,8 @@ const PREFERENCES = {
   undoSendSeconds: { fallback: 30, valid: (v) => [0, 5, 10, 20, 30, 60].includes(v) },
   trackingProtection: { fallback: true, valid: (v) => typeof v === 'boolean' },
   linkProtection: { fallback: true, valid: (v) => typeof v === 'boolean' },
+  authWarnings: { fallback: true, valid: (v) => typeof v === 'boolean' },
+  safeView: { fallback: true, valid: (v) => typeof v === 'boolean' },
 }
 
 function current() {

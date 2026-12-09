@@ -1,14 +1,15 @@
 <script lang="ts">
-  let { title, actionLabel = '', actionTitle = '', onAction = undefined, warning = false }: {
+  let { title, actionLabel = '', actionTitle = '', onAction = undefined, warning = false, testId = undefined }: {
     title: string
     actionLabel?: string
     actionTitle?: string
     onAction?: () => void
     warning?: boolean
+    testId?: string
   } = $props()
 </script>
 
-<div class="banner" class:warning role="status">
+<div class="banner" class:warning role="status" data-testid={testId}>
   <span class="banner-title">{title}</span>
   {#if actionLabel && onAction}
     <button type="button" class="banner-action" title={actionTitle || actionLabel} onclick={() => onAction?.()}>{actionLabel}</button>

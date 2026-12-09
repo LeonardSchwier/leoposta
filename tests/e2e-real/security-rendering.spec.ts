@@ -1,4 +1,5 @@
-import { test, expect } from './fixtures'
+import { test, expect, type Mailbox } from './fixtures'
+import type { Page } from '@playwright/test'
 import { appendRaw, openMessage, pwned, rawMessage } from './helpers-reading'
 
 const PAYLOADS: Record<string, string> = {
@@ -20,40 +21,43 @@ const PAYLOADS: Record<string, string> = {
   'dom clobbering': '<form name="getElementById"></form><img name="cookie"><a id="__pwned" href="https://x.example.test/">clobber</a>'
 }
 
+async function payloadIsInert(mailbox: Mailbox, app: Page, name: string, html: string) {
+  const external: string[] = []
+  await app.route(/evil\.example\.test|track\.example\.test|x\.example\.test/, (r) => { external.push(r.request().url()); return r.abort() })
+  const subject = `XSS ${name}`
+  await mailbox.seed('INBOX', [{ subject, html: `<div>Payload ${name}</div>${html}<p>after payload</p>` }])
+  const content = await openMessage(app, subject)
+  await expect(content).toContainText(`Payload ${name}`)
+  await content.hover().catch(() => {})
+  const hover = content.getByText('hover target')
+  if (await hover.count()) { await hover.hover(); await hover.click() }
+  await app.waitForTimeout(800)
+  expect(await pwned(app)).toBeUndefined()
+  await expect(app).toHaveTitle('Leoposta')
+  expect(app.url()).not.toContain('evil.example.test')
+  expect(external, 'no request to a remote host before "Load images"').toEqual([])
+  const dangerous = await content.evaluate((el) => {
+    const bad: string[] = []
+    el.querySelectorAll('script,iframe,object,embed,form,input,meta,base,link,style,svg,math').forEach((n) => bad.push(n.tagName))
+    el.querySelectorAll('*').forEach((n) => {
+      for (const a of Array.from(n.attributes)) {
+        if (/^on/i.test(a.name)) bad.push(`${n.tagName}[${a.name}]`)
+        if (/^(id|name)$/i.test(a.name)) bad.push(`${n.tagName}[${a.name}]`)
+        if (/^\s*(javascript|data|vbscript):/i.test(a.value) && !(n.tagName === 'IMG' && /^data:image\//i.test(a.value))) bad.push(`${n.tagName}[${a.name}=${a.value}]`)
+      }
+    })
+    return bad
+  })
+  expect(dangerous).toEqual([])
+  await expect(app.locator('.sidebar')).toBeVisible()
+  await expect(app.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
+}
+
 test.describe('XSS payloads in HTML mail', () => {
   test.use({ allowApiErrors: [[/Executing inline event handler violates the following Content Security Policy/, /Setting the document's base URI to '[^']*' violates the following Content Security Policy directive: "base-uri 'none'"/], { scope: 'test' }] })
+  test.use({ prefs: { safeView: false } })
   for (const [name, html] of Object.entries(PAYLOADS)) {
-    test(`does not execute: ${name}`, async ({ mailbox, app }) => {
-      const external: string[] = []
-      await app.route(/evil\.example\.test|track\.example\.test|x\.example\.test/, (r) => { external.push(r.request().url()); return r.abort() })
-      const subject = `XSS ${name}`
-      await mailbox.seed('INBOX', [{ subject, html: `<div>Payload ${name}</div>${html}<p>after payload</p>` }])
-      const content = await openMessage(app, subject)
-      await expect(content).toContainText(`Payload ${name}`)
-      await content.hover().catch(() => {})
-      const hover = content.getByText('hover target')
-      if (await hover.count()) { await hover.hover(); await hover.click() }
-      await app.waitForTimeout(800)
-      expect(await pwned(app)).toBeUndefined()
-      await expect(app).toHaveTitle('Leoposta')
-      expect(app.url()).not.toContain('evil.example.test')
-      expect(external, 'no request to a remote host before "Load images"').toEqual([])
-      const dangerous = await content.evaluate((el) => {
-        const bad: string[] = []
-        el.querySelectorAll('script,iframe,object,embed,form,input,meta,base,link,style,svg,math').forEach((n) => bad.push(n.tagName))
-        el.querySelectorAll('*').forEach((n) => {
-          for (const a of Array.from(n.attributes)) {
-            if (/^on/i.test(a.name)) bad.push(`${n.tagName}[${a.name}]`)
-            if (/^(id|name)$/i.test(a.name)) bad.push(`${n.tagName}[${a.name}]`)
-            if (/^\s*(javascript|data|vbscript):/i.test(a.value) && !(n.tagName === 'IMG' && /^data:image\//i.test(a.value))) bad.push(`${n.tagName}[${a.name}=${a.value}]`)
-          }
-        })
-        return bad
-      })
-      expect(dangerous).toEqual([])
-      await expect(app.locator('.sidebar')).toBeVisible()
-      await expect(app.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
-    })
+    test(`does not execute: ${name}`, async ({ mailbox, app }) => { await payloadIsInert(mailbox, app, name, html) })
   }
 
   test('links open in a new tab with noopener and never navigate the app', async ({ mailbox, app, context }) => {
@@ -123,4 +127,15 @@ test.describe('XSS payloads in HTML mail', () => {
     await app.waitForTimeout(500)
     expect(await pwned(app)).toBeUndefined()
   })
+})
+
+test.describe('XSS payloads in the simplified view', () => {
+  test.use({ allowApiErrors: [[/Executing inline event handler violates the following Content Security Policy/, /Setting the document's base URI to '[^']*' violates the following Content Security Policy directive: "base-uri 'none'"/], { scope: 'test' }] })
+  test.use({ prefs: { safeView: true } })
+  for (const [name, html] of Object.entries(PAYLOADS)) {
+    test(`simplified view does not execute: ${name}`, async ({ mailbox, app }) => {
+      await payloadIsInert(mailbox, app, name, html)
+      await expect(app.getByText('Simplified view', { exact: true })).toBeVisible()
+    })
+  }
 })

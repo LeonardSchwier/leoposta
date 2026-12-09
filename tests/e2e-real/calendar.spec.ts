@@ -93,7 +93,7 @@ test.describe('calendar', () => {
     await expect(cell(app, d(nyDay)).locator('.chip', { hasText: 'NY call' })).toContainText('15:00')
     await expect(cell(app, d(15)).locator('.chip', { hasText: 'Late UTC' })).toContainText('00:30')
     await expect(cell(app, d(14)).locator('.chip', { hasText: 'Late UTC' })).toHaveCount(0)
-    for (const day of [1, 8, 22]) await expect(cell(app, d(day)).locator('.chip', { hasText: 'Weekly review' })).toContainText('↻')
+    for (const day of [1, 8, 22]) await expect(cell(app, d(day)).locator('.chip', { hasText: 'Weekly review' })).toContainText('Weekly review ↻')
     await expect(cell(app, d(15)).locator('.chip', { hasText: 'Weekly review' })).toHaveCount(0)
     await expect(cell(app, d(29)).locator('.chip', { hasText: 'Weekly review' })).toHaveCount(0)
 

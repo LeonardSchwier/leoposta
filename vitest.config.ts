@@ -34,6 +34,7 @@ const domTests = [
   'src/__tests__/refreshStore.test.ts',
   'src/__tests__/reply.test.ts',
   'src/__tests__/sanitizeHtml.test.ts',
+  'src/__tests__/safeView.test.ts',
   'src/__tests__/saveDraft.test.ts',
   'src/__tests__/shell.test.ts',
   'src/__tests__/splitHandle.test.ts',

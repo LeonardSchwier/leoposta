@@ -106,18 +106,19 @@ describe('loadMessageBody: a message deleted on the server (404)', () => {
 
 describe('every field of an opened message survives loading, list refreshes and merges', () => {
   const unsubscribe = { url: 'https://news.example.test/u', mailto: null, oneClick: false }
-  const full = { body: 'b', bodyHtml: '<p>b</p>', attachments: [], cc: [], bcc: [], unsubscribe, replyTo: ['r@example.test'], messageId: '<m@example.test>', references: ['<x@example.test>'] }
+  const auth = { authservId: 'mx.mailhost.test', receivedBy: 'imap.mailhost.test', spf: 'pass', dkim: [], dmarc: 'fail' }
+  const full = { body: 'b', bodyHtml: '<p>b</p>', attachments: [], cc: [], bcc: [], unsubscribe, auth, replyTo: ['r@example.test'], messageId: '<m@example.test>', references: ['<x@example.test>'] }
 
   it('loadMessageBody applies them all', async () => {
     const { update, deps } = setup(async () => full)
     await loadMessageBody('1', deps)
-    expect(update).toHaveBeenCalledWith('1', expect.objectContaining({ unsubscribe, replyTo: ['r@example.test'], messageId: '<m@example.test>', references: ['<x@example.test>'] }))
+    expect(update).toHaveBeenCalledWith('1', expect.objectContaining({ unsubscribe, auth, replyTo: ['r@example.test'], messageId: '<m@example.test>', references: ['<x@example.test>'] }))
   })
 
   it('keepLoadedBodies and mergeRefreshed keep them on a refreshed list', async () => {
     const { mergeRefreshed } = await import('../lib/listSync')
     const opened = msg('1', 'INBOX', { ...full, bodyLoaded: true })
-    expect(keepLoadedBodies([opened], [msg('1', 'INBOX')])[0]).toMatchObject({ unsubscribe, replyTo: ['r@example.test'], messageId: '<m@example.test>' })
-    expect(mergeRefreshed([opened], [msg('1', 'INBOX')])[0]).toMatchObject({ unsubscribe, replyTo: ['r@example.test'], messageId: '<m@example.test>' })
+    expect(keepLoadedBodies([opened], [msg('1', 'INBOX')])[0]).toMatchObject({ unsubscribe, auth, replyTo: ['r@example.test'], messageId: '<m@example.test>' })
+    expect(mergeRefreshed([opened], [msg('1', 'INBOX')])[0]).toMatchObject({ unsubscribe, auth, replyTo: ['r@example.test'], messageId: '<m@example.test>' })
   })
 })

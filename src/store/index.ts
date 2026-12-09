@@ -1,4 +1,5 @@
 import type { UnsubscribeHeader } from '../lib/unsubscribe'
+import type { AuthInfo } from '../lib/authCheck'
 import { writable } from 'svelte/store'
 import { get } from 'svelte/store'
 import { setActiveAccountEmail } from '../api'
@@ -44,6 +45,7 @@ export interface MailMessage {
   references?: string[]
   replyTo?: string[]
   unsubscribe?: UnsubscribeHeader | null
+  auth?: AuthInfo | null
 }
 
 export interface Attachment {

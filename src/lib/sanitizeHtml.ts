@@ -46,7 +46,7 @@ const CONFIG = {
   ALLOWED_ATTR: [
     'align','alt','bgcolor','border','cellpadding','cellspacing','colspan','color','dir',
     'face','height','href','hreflang','lang','rel','role','scope','shape','size','span',
-    'src','start','style','summary','target','title','valign','width','data-remote-src'
+    'src','start','style','summary','target','title','valign','width','data-remote-src','hidden'
   ],
   FORBID_CONTENTS: ['style'],
   ADD_ATTR: ['target', 'rel'],

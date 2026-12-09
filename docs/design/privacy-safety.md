@@ -48,17 +48,29 @@ Clicking a web link in a mail opens a small dialog first:
 ## 3. Authentication warnings (`authWarnings`)
 
 - The server reads the **topmost** `Authentication-Results` header (RFC
-  8601). That is the one the receiving mail server adds last; the lower ones
-  can come from anywhere. It extracts the `spf`, `dkim` and `dmarc` results.
-  They are returned as `auth` with the message.
-- The reading pane shows a small shield next to the sender: verified
-  (`dmarc=pass`, or `dkim=pass` when there is no DMARC result), failed
-  (`dmarc=fail`, or `spf=fail` together with `dkim=fail`), or nothing when
-  the server added no result.
-- A failed check shows a warning banner: "The sender could not be verified
+  8601) and the `by` host of the topmost `Received` header. It returns the
+  authserv-id, the `spf`, `dkim` (with `header.d`) and `dmarc` results as
+  `auth` with the message. Comments, quoted strings and folding are
+  handled; the header is read up to 8 KB, without backtracking regexes.
+- **Trust.** A sender can put its own `Authentication-Results` header into
+  a mail. A receiving server that checks mail removes foreign headers that
+  carry its own authserv-id (RFC 8601 §5), so the header is trusted only
+  when its authserv-id has the same registrable domain as the receiving
+  server (`by` of the topmost `Received`). Only a trusted header can show
+  "verified". A failure is shown from the topmost header in every case: a
+  forged "fail" only harms the forger.
+- Verdict:
+  - verified: `dmarc=pass`; without a DMARC result, `dkim=pass` with a
+    `header.d` of the same registrable domain as the From address;
+  - failed: `dmarc=fail`; without a DMARC result, `spf=fail` (or
+    `softfail`) and no `dkim=pass`;
+  - nothing otherwise (no header, `none`, `temperror`, ...).
+- The reading pane shows a small shield next to the sender when verified.
+  A failed check shows a warning banner: "The sender could not be verified
   (DMARC failed). This mail may not be from <address>."
-- Also flagged: a display name that contains a different address than the
-  real sender (`"PayPal <service@paypal.example>" <x@evil.example>`).
+- Also flagged, from the headers alone: a display name that contains a
+  different address than the real sender
+  (`"service@paypal.example" <x@evil.example>`).
 
 ## 4. Safe message rendering (`safeView`)
 
@@ -68,12 +80,20 @@ Clicking a web link in a mail opens a small dialog first:
   This keeps phishing layouts and invisible text from looking official.
 - One click on **Show Original Formatting** shows the sanitised original
   for this message; the preference switches the default.
+- Elements the mail hides (`hidden`, `display:none`, `visibility:hidden`,
+  `opacity:0`, `font-size:0`, a zero height or width with
+  `overflow:hidden`) are removed, not shown, once the styles are gone.
+- Layout tables become blocks in reading order; a table with header cells
+  (`th`) stays a plain table. Link and image URLs are read the way the
+  browser reads them (tabs and line breaks removed, outer spaces and
+  control characters trimmed) and only `http(s)`, `mailto:`, `tel:`,
+  `cid:` and `data:image/` pass.
 - Plain-text mail is unchanged.
 
 ## Order and scope
 
-Two pull requests: (1) tracking protection and link protection, (2) safe
-view and authentication warnings. Both through the full gate.
+Three pull requests: (1) tracking protection and link protection, (2)
+authentication warnings, (3) safe view. Each through the full gate.
 
 ## Tests
 

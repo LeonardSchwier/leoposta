@@ -9,7 +9,9 @@
   import { openInCompose } from '../lib/reopenInCompose'
   import { startReply } from '../lib/reply'
   import { sanitizeMail } from '../lib/sanitizeHtml'
+  import { safeView } from '../lib/safeView'
   import { preferences } from '../lib/preferences'
+  import { authVerdict, displayNameSpoof } from '../lib/authCheck'
   import { analyzeLink, cleanUrl, type LinkAnalysis } from '../lib/cleanUrl'
   import LinkDialog from './LinkDialog.svelte'
   import { MailAPI } from '../api'
@@ -41,6 +43,7 @@
   } = $props()
 
   let imagesLoadedFor = $state<string | null>(null)
+  let originalFor = $state<string | null>(null)
 
   const current = $derived($store.messages.find(m => m.id === $store.selectedMessageId))
   const currentHtml = $derived(current?.bodyHtml || '')
@@ -48,7 +51,8 @@
   const rendered = $derived(currentHtml
     ? sanitizeMail(currentHtml, { allowRemoteImages: allowRemote, trackingProtection: $preferences.trackingProtection })
     : { html: '', trackers: 0 })
-  const safeHtml = $derived(rendered.html)
+  const simplified = $derived(!!currentHtml && $preferences.safeView && !(current && originalFor === current.id))
+  const safeHtml = $derived(simplified ? safeView(rendered.html) : rendered.html)
   const trackersBlocked = $derived(rendered.trackers)
   const remoteBlocked = $derived(!!currentHtml && !allowRemote && safeHtml.includes('data-remote-src'))
   let linkToOpen = $state<LinkAnalysis | null>(null)
@@ -99,6 +103,18 @@
     if (e.detail > 1) return
     act(action)
   }
+
+  const auth = $derived.by(() => {
+    const m = $store.messages.find((x) => x.id === $store.selectedMessageId)
+    if (!m || m.bodyLoaded === false || !$preferences.authWarnings) return { verified: '', warnings: [] as string[] }
+    const address = m.fromAddress || ''
+    const verdict = authVerdict(m.auth, address)
+    const spoof = m.from ? displayNameSpoof(m.from, address) : null
+    const warnings: string[] = []
+    if (verdict.status === 'failed') warnings.push(`The sender could not be verified (${verdict.reason === 'dmarc' ? 'DMARC' : 'SPF'} failed). This mail may not be from ${address || 'the address shown'}.`)
+    if (spoof) warnings.push(`The name shows ${spoof}, but this mail comes from ${address}.`)
+    return { verified: verdict.status === 'verified' ? `Verified sender (${verdict.reason === 'dkim' ? 'DKIM' : 'DMARC'})` : '', warnings }
+  })
 
   const unsub = $derived.by(() => {
     const m = $store.messages.find((x) => x.id === $store.selectedMessageId)
@@ -422,13 +438,17 @@
         <div class="subject-area">
           <h2 class="message-subject">{msg.subject || '(no subject)'}</h2>
           <div class="message-meta">
-            <span class="sender">From: {msg.from || msg.fromAddress || '(no sender)'}{#if msg.fromAddress && msg.from && msg.from !== msg.fromAddress} &lt;{msg.fromAddress}&gt;{/if}</span>
+            <span class="sender">From: {msg.from || msg.fromAddress || '(no sender)'}{#if msg.fromAddress && msg.from && msg.from !== msg.fromAddress}{' '}&lt;{msg.fromAddress}&gt;{/if}{#if auth.verified}<span class="auth-verified" role="img" aria-label={auth.verified} title={auth.verified}><Icon name="secure" /></span>{/if}</span>
             <span class="recipient">To: {msg.to?.join(', ')}</span>
             <span class="date">{formatFullDate(msg.date || '')}</span>
           </div>
         </div>
       </div>
     </div>
+
+      {#if auth.warnings.length}
+        <Banner warning testId="auth-warning" title={auth.warnings.join(' ')} />
+      {/if}
 
       {#if unsub}
         {#if inJunk}
@@ -489,10 +509,23 @@
               <button type="button" onclick={() => (imagesLoadedFor = msg.id)}>Load images</button>
             </div>
           {/if}
-          {#if trackersBlocked > 0}
-            <p class="tracker-note" data-testid="trackers-blocked">{trackersBlocked} tracker{trackersBlocked === 1 ? '' : 's'} blocked</p>
+          {#if trackersBlocked > 0 || $preferences.safeView}
+            <p class="body-notes">
+              {#if $preferences.safeView}
+                {#if simplified}
+                  <span>Simplified view</span>
+                  <button type="button" class="link-btn" onclick={() => (originalFor = msg.id)}>Show Original Formatting</button>
+                {:else}
+                  <span>Original formatting</span>
+                  <button type="button" class="link-btn" onclick={() => (originalFor = null)}>Show Simplified View</button>
+                {/if}
+              {/if}
+              {#if trackersBlocked > 0}
+                <span data-testid="trackers-blocked">{trackersBlocked} tracker{trackersBlocked === 1 ? '' : 's'} blocked</span>
+              {/if}
+            </p>
           {/if}
-          <div class="html-body">{@html safeHtml}</div>
+          <div class="html-body" class:simplified data-testid="html-body">{@html safeHtml}</div>
         {:else if msg.body}
           <div class="plain-body">{#each plainSegments as seg, i (i)}{#if seg.href}<a href={seg.href} target="_blank" rel="noopener noreferrer">{seg.text}</a>{:else}{seg.text}{/if}{/each}</div>
         {:else if smime}
@@ -636,6 +669,7 @@
   .message-subject { font-size: 18px; font-weight: 600; color: var(--color-text); margin-bottom: 8px; word-break: break-word; }
   .message-meta { display: flex; flex-direction: column; gap: 4px; }
   .message-meta span { font-size: 13px; color: var(--color-text-secondary); }
+  .message-meta .auth-verified { display: inline-flex; vertical-align: -3px; margin-left: 6px; color: var(--success-color, #26a269); }
   .header-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
   .tool-group { display: flex; align-items: center; gap: 6px; }
   .tool-spacer { flex: 1; }
@@ -720,6 +754,22 @@
     .message-content { padding: 16px; }
     .attachments { padding: 12px; }
   }
-  .tracker-note { margin: 0 0 8px; font-size: 83.33%; color: var(--color-text-secondary); }
+  .body-notes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 8px; font-size: 83.33%; color: var(--color-text-secondary); }
+  .link-btn { padding: 0; border: 0; background: none; font: inherit; color: var(--color-accent); cursor: pointer; }
+  .link-btn:hover { text-decoration: underline; }
+  .html-body.simplified { max-width: 72ch; line-height: 1.5; color: var(--color-text); }
+  .html-body.simplified :global(img) { max-width: 100%; height: auto; }
+  .html-body.simplified :global(h1), .html-body.simplified :global(h2), .html-body.simplified :global(h3), .html-body.simplified :global(h4), .html-body.simplified :global(h5), .html-body.simplified :global(h6) { margin: 16px 0 8px; font-weight: 700; line-height: 1.25; }
+  .html-body.simplified :global(h1) { font-size: 1.5em; }
+  .html-body.simplified :global(h2) { font-size: 1.3em; }
+  .html-body.simplified :global(h3) { font-size: 1.15em; }
+  .html-body.simplified :global(p) { margin: 0 0 10px; }
+  .html-body.simplified :global(ul), .html-body.simplified :global(ol) { margin: 0 0 10px; padding-left: 24px; }
+  .html-body.simplified :global(ul) { list-style: disc; }
+  .html-body.simplified :global(ol) { list-style: decimal; }
+  .html-body.simplified :global(blockquote) { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--color-border, rgba(128,128,128,.4)); color: var(--color-text-secondary); }
+  .html-body.simplified :global(table) { border-collapse: collapse; margin: 8px 0; }
+  .html-body.simplified :global(th), .html-body.simplified :global(td) { padding: 4px 8px; border: 1px solid var(--color-border, rgba(128,128,128,.4)); text-align: left; }
+  .html-body.simplified :global(a) { color: var(--color-accent); }
   .remote-images-banner { padding: 6px 10px; margin-bottom: 8px; font-size: 13px; background: rgba(128,128,128,.15); border-radius: 6px; display: flex; gap: 8px; align-items: center; }
 </style>

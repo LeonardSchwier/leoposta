@@ -26,6 +26,7 @@ function loadedFields(data: Partial<MailMessage>): EveryLoadedField {
     messageId: data.messageId,
     references: data.references,
     unsubscribe: data.unsubscribe ?? null,
+    auth: data.auth ?? null,
     bodyLoaded: true,
     loadError: undefined
   }
