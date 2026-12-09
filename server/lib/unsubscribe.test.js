@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { listUnsubscribe } from './unsubscribe.js'
+import { linearTime, describeTiming } from '../testing/linearTime.js'
 
 const lines = (...hs) => hs.map((line) => ({ key: line.slice(0, line.indexOf(':')).toLowerCase(), line }))
 
@@ -37,10 +38,10 @@ test('a URL with credentials or an over-long one is not offered', () => {
 })
 
 test('linear on hostile input', () => {
-  const t = performance.now()
-  listUnsubscribe(lines('List-Unsubscribe: ' + '<'.repeat(200_000)))
-  listUnsubscribe(lines('List-Unsubscribe: ' + '<https://x.example.test/'.repeat(20_000)))
-  assert.ok(performance.now() - t < 300)
+  for (const [label, unit] of [['<<<<', '<'], ['unclosed links', '<https://x.example.test/']]) {
+    const r = linearTime((n) => { const l = lines('List-Unsubscribe: ' + unit.repeat(n / unit.length)); return () => listUnsubscribe(l) })
+    assert.ok(r.ok, `${label} is not linear: ${describeTiming(r)}`)
+  }
 })
 
 test('a mailto with broken percent-encoding is dropped instead of throwing', () => {
