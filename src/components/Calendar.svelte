@@ -639,8 +639,8 @@
   .modal label.chk input { display: inline-block; width: auto; margin: 0; }
   .modal select { display: block; width: 100%; margin-top: 4px; padding: 7px 8px; border: 1px solid var(--color-border); border-radius: 6px; font-size: 13px; background: var(--color-bg); color: var(--color-text); }
   .modal select:focus { outline: none; border-color: var(--color-accent); }
-  .modal input, .modal textarea { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 6px; font-size: 13px; background: var(--color-bg); color: var(--color-text); }
-  .modal input:focus, .modal textarea:focus { outline: none; border-color: var(--color-accent); }
+  .modal input, .modal textarea, .modal :global(input.ra-input) { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 6px; font-size: 13px; background: var(--color-bg); color: var(--color-text); box-sizing: border-box; }
+  .modal input:focus, .modal textarea:focus, .modal :global(input.ra-input:focus) { outline: none; border-color: var(--color-accent); }
   .modal .row { display: flex; gap: 10px; }
   .modal .row > label { flex: 1; }
   .repeat .every .inline { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
