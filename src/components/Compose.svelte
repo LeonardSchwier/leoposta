@@ -1,6 +1,7 @@
 <script lang="ts">
   import { get } from 'svelte/store'
   import { preferences, undoDelayFor } from '../lib/preferences'
+  import { formatDateTime } from '../lib/dateFormat'
   import type { SentInfo } from '../lib/sentInfo'
   import { apiFetch, ApiError, MailAPI } from '../api'
   import { store, getState, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeScheduled, clearCompose, setComposing } from '../store'
@@ -603,7 +604,7 @@
       </button>
       {#if $store.composeScheduled}
         <span class="schedule-badge">
-          Scheduled: {new Date($store.composeScheduled).toLocaleString()}
+          Scheduled: {formatDateTime(new Date($store.composeScheduled))}
           <button type="button" aria-label="Clear scheduled time" onclick={() => setComposeScheduled(null)}>✕</button>
         </span>
       {/if}

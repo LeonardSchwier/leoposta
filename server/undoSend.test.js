@@ -180,3 +180,13 @@ test('preferences: downloads ask where to save by default; the remembered folder
   assert.equal((await put({ downloadAsk: 'yes' })).status, 400)
   assert.equal((await put({ downloadAsk: true, downloadDir: '' })).status, 200)
 })
+
+test('preferences: the date and time format is automatic by default and only takes a listed locale', async () => {
+  const get = async () => (await (await fetch(`${base}/api/preferences`, { headers: H })).json())
+  const put = (body) => fetch(`${base}/api/preferences`, { method: 'PUT', headers: H, body: JSON.stringify(body) })
+  assert.equal((await get()).dateLocale, 'auto')
+  assert.equal((await put({ dateLocale: 'de-DE' })).status, 200)
+  assert.equal((await get()).dateLocale, 'de-DE')
+  for (const bad of ['de', 'xx-XX', '', 5, null, 'de-DE; x']) assert.equal((await put({ dateLocale: bad })).status, 400, String(bad))
+  assert.equal((await put({ dateLocale: 'auto' })).status, 200)
+})

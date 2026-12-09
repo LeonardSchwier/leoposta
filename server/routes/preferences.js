@@ -12,7 +12,10 @@ function absoluteDir(v) {
   return v.startsWith('/') || /^[A-Za-z]:[\\/]/.test(v)
 }
 
+const DATE_LOCALES = ['auto', 'de-DE', 'de-AT', 'de-CH', 'en-GB', 'en-US', 'fr-FR', 'es-ES', 'it-IT', 'nl-NL', 'sv-SE']
+
 const PREFERENCES = {
+  dateLocale: { fallback: 'auto', valid: (v) => DATE_LOCALES.includes(v) },
   undoSendSeconds: { fallback: 30, valid: (v) => [0, 5, 10, 20, 30, 60].includes(v) },
   trackingProtection: { fallback: true, valid: (v) => typeof v === 'boolean' },
   linkProtection: { fallback: true, valid: (v) => typeof v === 'boolean' },

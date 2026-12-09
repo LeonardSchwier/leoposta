@@ -9,9 +9,10 @@ export interface Preferences {
   safeView: boolean
   downloadAsk: boolean
   downloadDir: string
+  dateLocale: string
 }
 
-const DEFAULTS: Preferences = { undoSendSeconds: 30, trackingProtection: true, linkProtection: true, authWarnings: true, safeView: true, downloadAsk: true, downloadDir: '' }
+const DEFAULTS: Preferences = { undoSendSeconds: 30, trackingProtection: true, linkProtection: true, authWarnings: true, safeView: true, downloadAsk: true, downloadDir: '', dateLocale: 'auto' }
 
 function fromServer(p: Partial<Preferences>): Preferences {
   return {
@@ -22,6 +23,7 @@ function fromServer(p: Partial<Preferences>): Preferences {
     safeView: typeof p.safeView === 'boolean' ? p.safeView : DEFAULTS.safeView,
     downloadAsk: typeof p.downloadAsk === 'boolean' ? p.downloadAsk : DEFAULTS.downloadAsk,
     downloadDir: typeof p.downloadDir === 'string' ? p.downloadDir : DEFAULTS.downloadDir,
+    dateLocale: typeof p.dateLocale === 'string' ? p.dateLocale : DEFAULTS.dateLocale,
   }
 }
 

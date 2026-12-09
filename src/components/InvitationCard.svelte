@@ -2,6 +2,8 @@
   import { onMount, onDestroy } from 'svelte'
   import Icon from './Icon.svelte'
   import { CalendarAPI, DefaultsAPI, InvitationAPI, type InvitationResult } from '../api'
+  import { preferences } from '../lib/preferences'
+  import { localeFor } from '../lib/dateFormat'
   import { invitationView, pickCollection, formatWhen, type Invitation, type StoredCopy, type Partstat } from '../lib/invitation'
 
   let { messageId, folder, invitation }: { messageId: string, folder: string, invitation: Invitation } = $props()
@@ -24,7 +26,7 @@
   const view = $derived(invitationView(inv, stored, hasCalendar))
   const chosen = $derived(sent ?? view.chosen)
   const status = $derived(sent && !view.add ? ANSWER_TEXT[sent] : view.status)
-  const when = $derived(formatWhen(inv))
+  const when = $derived(formatWhen(inv, localeFor($preferences.dateLocale)))
   const organizer = $derived(inv.organizer ? (inv.organizer.name || inv.organizer.address) : '')
 
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e))

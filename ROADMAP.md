@@ -54,6 +54,7 @@ update it as each item lands.
   Desktop: Restart into the version the nightly update installed (shell
   command `relaunch`), Later waits for the next one. Browser: Reload when a
   new service worker is waiting.
+- [x] **Reading pane: Cc/Bcc line; date and time format** that follows this computer by default and can be set in Preferences > Date & Time (Deutsch, English, Français, …); one module (`src/lib/dateFormat.ts`) for the list, the reading pane, Compose, Outbox, Scheduled, quotes and invitations.
 - [ ] **Native look (GNOME, then macOS)** — spec `docs/design/native-ui.md`,
   plan `docs/plans/native-ui-phase2.md`.
   - [x] Phase 1: platform detection, GNOME tokens, header bars, window
