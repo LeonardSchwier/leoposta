@@ -1,3 +1,4 @@
+import { linearTime } from './linearTime'
 import { describe, it, expect } from 'vitest'
 import { receivedChain } from '../lib/receivedChain'
 
@@ -32,9 +33,9 @@ describe('receivedChain: the way a mail took, first hop first', () => {
   })
 
   it('stays linear on hostile input', () => {
-    const t = performance.now()
-    receivedChain('Received: from ' + '('.repeat(100_000) + '\r\n')
-    receivedChain('Received:' + ' by'.repeat(50_000) + '\r\n')
-    expect(performance.now() - t).toBeLessThan(300)
+    const parens = linearTime((n) => { const s = 'Received: from ' + '('.repeat(n) + '\r\n'; return () => receivedChain(s) })
+    expect(parens.ok, parens.detail).toBe(true)
+    const bys = linearTime((n) => { const s = 'Received:' + ' by'.repeat(n / 2) + '\r\n'; return () => receivedChain(s) })
+    expect(bys.ok, bys.detail).toBe(true)
   })
 })

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { findProblems, isFictionalEmail, parseDenylist } from './check-pii.mjs'
 import { armorLine, PRIVATE_KEY_BLOCK } from '../server/lib/armor.js'
+import { linearTime, describeTiming } from '../server/testing/linearTime.js'
 
 const kinds = (text, opts) => findProblems('f.txt', text, opts).map((p) => p.kind)
 
@@ -57,7 +58,7 @@ test('the denylist comes from PII_DENYLIST and the local file; comments and blan
 })
 
 test('a long run without an address is scanned in linear time', () => {
-  const t0 = performance.now()
   assert.deepEqual(kinds('9'.repeat(200_000) + '!'), [])
-  assert.ok(performance.now() - t0 < 200, 'well under the time a quadratic scan takes')
+  const r = linearTime((n) => { const s = '9'.repeat(n) + '!'; return () => kinds(s) })
+  assert.ok(r.ok, `the scan is not linear: ${describeTiming(r)}`)
 })
