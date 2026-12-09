@@ -107,6 +107,7 @@ export const MailAPI = {
   preferences: (): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string }> => api('/preferences'),
   setPreferences: (patch: { undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string }): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string }> =>
     api('/preferences', { method: 'PUT', body: JSON.stringify(patch) }),
+  version: (): Promise<{ running: string, installed: string }> => api('/version'),
   idle: () => {
     const base = withToken(`${API_BASE}/api/idle`)
     if (!activeAccountEmail) return base

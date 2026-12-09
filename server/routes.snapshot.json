@@ -39,6 +39,7 @@
   "GET /scheduled",
   "GET /scheduled/:id",
   "GET /search",
+  "GET /version",
   "POST /account",
   "POST /accounts",
   "POST /calendar/import",

@@ -468,3 +468,10 @@ test('PGP: repeated wrong passphrases lock /api/pgp/unlock with 429 and Retry-Af
     const st = await (await fetch(`${base}/api/pgp/status`, { headers: { ...authed, 'x-account': PGP_ACCT.email } })).json()
     assert.equal(st.unlocked, false)
 }))
+
+test('GET /api/version says which installed build runs and which one is installed now; empty in a checkout', async () => {
+  const res = await fetch(`${base}/api/version`, { headers: authed })
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), { running: '', installed: '' })
+  assert.equal((await fetch(`${base}/api/version`)).status, 401)
+})

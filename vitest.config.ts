@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { applyBuildInfo } from './scripts/build-info.js'
@@ -48,7 +49,8 @@ const domTests = [
 export default defineConfig({
   plugins: [svelte({ hot: false })],
   resolve: {
-    conditions: ['browser']
+    conditions: ['browser'],
+    alias: { 'virtual:pwa-register': fileURLToPath(new URL('./src/__tests__/stubs/pwaRegister.ts', import.meta.url)) }
   },
   test: {
     projects: [
