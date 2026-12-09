@@ -55,6 +55,7 @@ update it as each item lands.
   command `relaunch`), Later waits for the next one. Browser: Reload when a
   new service worker is waiting.
 - [x] **Reading pane: Cc/Bcc line; date and time format** that follows this computer by default and can be set in Preferences > Date & Time (Deutsch, English, Français, …); one module (`src/lib/dateFormat.ts`) for the list, the reading pane, Compose, Outbox, Scheduled, quotes and invitations.
+- [x] **Calendar year view** (year-planner style): Year next to Month and Week; 12 month columns by 31 day rows, weekends tinted, event titles in the day cells, a day creates an event, an event opens for editing.
 - [ ] **Native look (GNOME, then macOS)** — spec `docs/design/native-ui.md`,
   plan `docs/plans/native-ui-phase2.md`.
   - [x] Phase 1: platform detection, GNOME tokens, header bars, window

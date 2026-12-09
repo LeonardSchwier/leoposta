@@ -13,7 +13,7 @@
   import {
     fmtISODate, eventOnDay, timeLabel, icsToLocalParts, localToIcsUtc, dateToIcsDate,
     weekDays, monthGrid, isAllDay, eventRange
-  } from '../lib/calendarView'
+  , yearGrid } from '../lib/calendarView'
   import RecipientAutocomplete from './RecipientAutocomplete.svelte'
   import Icon from './Icon.svelte'
 
@@ -31,7 +31,7 @@
   let selectedCals = $state<string[]>([])
   let events = $state<Ev[]>([])
   let viewDate = $state(new Date())
-  let viewMode = $state<'month' | 'week'>('month')
+  let viewMode = $state<'month' | 'week' | 'year'>('month')
   let selectedKey = $state<string | null>(null)
   let loading = $state(false)
   let busy = $state(false)
@@ -76,6 +76,7 @@
       const days = weekDays(viewDate)
       return { start: days[0], end: days[6] }
     }
+    if (viewMode === 'year') return { start: new Date(viewDate.getFullYear(), 0, 1), end: new Date(viewDate.getFullYear(), 11, 31) }
     const cells = monthGrid(viewDate)
     return { start: cells[0].date, end: cells[cells.length - 1].date }
   }
@@ -163,7 +164,9 @@
   function shift(delta: number) {
     viewDate = viewMode === 'week'
       ? new Date(viewDate.getFullYear(), viewDate.getMonth(), viewDate.getDate() + 7 * delta)
-      : new Date(viewDate.getFullYear(), viewDate.getMonth() + delta, 1)
+      : viewMode === 'year'
+        ? new Date(viewDate.getFullYear() + delta, 0, 1)
+        : new Date(viewDate.getFullYear(), viewDate.getMonth() + delta, 1)
     loadEvents()
   }
   function goToday() { viewDate = new Date(); loadEvents() }
@@ -175,9 +178,10 @@
     else localStorage.removeItem(LIST_KEY)
   }
 
-  function setMode(m: 'month' | 'week') { if (viewMode !== m) { viewMode = m; loadEvents() } }
+  function setMode(m: 'month' | 'week' | 'year') { if (viewMode !== m) { viewMode = m; loadEvents() } }
 
   function title(): string {
+    if (viewMode === 'year') return String(viewDate.getFullYear())
     if (viewMode === 'month') return `${monthNames[viewDate.getMonth()]} ${viewDate.getFullYear()}`
     const d = weekDays(viewDate)
     const f = (x: Date) => `${x.getDate()} ${monthNames[x.getMonth()].slice(0, 3)}`
@@ -421,14 +425,15 @@
         <button type="button" class="top-new" onclick={() => openCreate()} disabled={!calendars.length} aria-label="New event" title="New event"><Icon name="add" /></button>
       {/if}
       <div class="cal-nav">
-        <button aria-label={viewMode === 'week' ? 'Previous week' : 'Previous month'} onclick={() => shift(-1)}><Icon name="back" /></button>
+        <button aria-label={viewMode === 'week' ? 'Previous week' : viewMode === 'year' ? 'Previous year' : 'Previous month'} onclick={() => shift(-1)}><Icon name="back" /></button>
         <button onclick={goToday}>Today</button>
-        <button aria-label={viewMode === 'week' ? 'Next week' : 'Next month'} onclick={() => shift(1)}><Icon name="next" /></button>
+        <button aria-label={viewMode === 'week' ? 'Next week' : viewMode === 'year' ? 'Next year' : 'Next month'} onclick={() => shift(1)}><Icon name="next" /></button>
         <h3 data-testid="cal-title">{title()}</h3>
       </div>
       <div class="cal-mode" role="group" aria-label="View">
         <button class:active={viewMode === 'month'} aria-pressed={viewMode === 'month'} onclick={() => setMode('month')}>Month</button>
         <button class:active={viewMode === 'week'} aria-pressed={viewMode === 'week'} onclick={() => setMode('week')}>Week</button>
+        <button class:active={viewMode === 'year'} aria-pressed={viewMode === 'year'} onclick={() => setMode('year')}>Year</button>
       </div>
     </header>
     {#if err}
@@ -440,6 +445,46 @@
     {#if !err && partialErrors.length}
       <div class="cal-warn">Could not load {partialErrors.length} calendar(s): {partialErrors[0]}</div>
     {/if}
+    {#if viewMode === 'year'}
+    <div class="year" data-testid="year-view">
+      <div class="year-head">
+        <div class="year-day"></div>
+        {#each monthNames as m (m)}<div class="year-month">{m.slice(0, 3)}</div>{/each}
+      </div>
+      <div class="year-body">
+        {#each yearGrid(viewDate.getFullYear()) as row, i (i)}
+          <div class="year-row">
+            <div class="year-day">{i + 1}</div>
+            {#each row as cell, m (m)}
+              {#if cell}
+                {@const dayEvents = eventsForDay(cell.dateStr)}
+                <div
+                  class="year-cell"
+                  role="presentation"
+                  class:weekend={cell.weekday === 0 || cell.weekday === 6}
+                  class:today={cell.dateStr === fmtISODate(new Date())}
+                  data-date={cell.dateStr}
+                  onclick={() => { if (calendars.length) openCreate(cell.dateStr) }}
+                >
+                  <span class="year-wd">{'SMTWTFS'[cell.weekday]}</span>
+                  {#each dayEvents.slice(0, 1) as ev (evKey(ev))}
+                    <button
+                      class="year-ev"
+                      title={ev.summary}
+                      onclick={(e) => { e.stopPropagation(); selectedKey = evKey(ev); if (!showEditor) openEdit(ev) }}
+                    >{ev.summary || '(untitled)'}</button>
+                  {/each}
+                  {#if dayEvents.length > 1}<span class="year-more" title={dayEvents.map((e) => e.summary).join(', ')}>+{dayEvents.length - 1}</span>{/if}
+                </div>
+              {:else}
+                <div class="year-cell none"></div>
+              {/if}
+            {/each}
+          </div>
+        {/each}
+      </div>
+    </div>
+    {:else}
     <div class="weekdays">
       {#each weekdayNames as wd, i}<div class="wd">{wd}</div>{/each}
     </div>
@@ -478,6 +523,7 @@
         </div>
       {/each}
     </div>
+    {/if}
     {/if}
   </div>
   {#if showEditor}
@@ -631,6 +677,20 @@
   .cell-head { display: flex; justify-content: flex-end; }
   .daynum { font: inherit; font-size: 11px; font-weight: 600; color: var(--color-text-secondary); padding: 2px 6px; border-radius: 5px; border: none; background: transparent; cursor: pointer; }
   .cell.today .daynum { background: var(--color-accent); color: var(--color-on-accent); }
+  .year { flex: 1; min-height: 0; overflow: auto; font-size: 11px; }
+  .year-head, .year-row { display: grid; grid-template-columns: 28px repeat(12, minmax(66px, 1fr)); }
+  .year-head { position: sticky; top: 0; z-index: 1; background: var(--color-bg); font-weight: 700; color: var(--color-text-secondary); }
+  .year-month { padding: 6px 4px; text-align: center; }
+  .year-day { padding: 3px 4px; text-align: right; color: var(--color-text-secondary); }
+  .year-cell { display: flex; align-items: center; gap: 3px; min-height: 22px; padding: 1px 3px; border: 1px solid var(--color-border); border-top: none; border-left: none; overflow: hidden; cursor: pointer; }
+  .year-cell.weekend { background: color-mix(in srgb, currentColor 6%, transparent); }
+  .year-cell.none { background: color-mix(in srgb, currentColor 3%, transparent); cursor: default; }
+  .year-cell.today { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+  .year-cell:not(.none):hover { background: var(--color-selected); }
+  .year-wd { flex: none; width: 9px; color: var(--color-text-secondary); font-size: 9px; }
+  .year-ev { flex: 1; min-width: 0; text-align: left; border: none; border-radius: 3px; padding: 1px 4px; background: color-mix(in srgb, var(--color-accent) 30%, transparent); color: var(--color-text); font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .year-ev:hover { background: var(--color-accent); color: var(--color-on-accent); }
+  .year-more { flex: none; color: var(--color-text-secondary); font-size: 9px; }
   .chips { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
   .chip { text-align: left; font-size: 11px; border: none; background: var(--color-selected); color: var(--color-text); padding: 3px 5px; border-radius: 4px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip:hover { background: var(--color-accent); color: var(--color-on-accent); }

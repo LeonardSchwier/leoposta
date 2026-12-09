@@ -83,3 +83,12 @@ export function monthGrid(viewDate: Date): { dateStr: string, inMonth: boolean, 
   }
   return cells
 }
+
+export interface YearCell { dateStr: string, weekday: number, date: Date }
+
+export function yearGrid(year: number): (YearCell | null)[][] {
+  return Array.from({ length: 31 }, (_, day) => Array.from({ length: 12 }, (_, month) => {
+    const d = new Date(year, month, day + 1)
+    return d.getMonth() === month ? { dateStr: fmtISODate(d), weekday: d.getDay(), date: d } : null
+  }))
+}
