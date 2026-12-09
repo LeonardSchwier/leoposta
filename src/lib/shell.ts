@@ -162,6 +162,12 @@ export async function pickFolder(start: string, win: Window = window): Promise<s
   return typeof chosen === 'string' && chosen ? chosen : null
 }
 
+export async function relaunchApp(win: Window = window): Promise<void> {
+  const invoke = tauriInvoke(win)
+  if (!invoke) throw new Error('not in the desktop app')
+  await invoke('relaunch', {})
+}
+
 export async function openDownload(id: number, win: Window = window): Promise<void> {
   const invoke = tauriInvoke(win)
   if (invoke) await invoke('open_download', { id })

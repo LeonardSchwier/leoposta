@@ -50,6 +50,10 @@ update it as each item lands.
   removes the copy. Default calendar and default address book per account
   (Preferences > account), used by new events, imports, invitations and
   new contacts.
+- [x] **"Updated, restart" banner** — spec `docs/design/update-banner.md`.
+  Desktop: Restart into the version the nightly update installed (shell
+  command `relaunch`), Later waits for the next one. Browser: Reload when a
+  new service worker is waiting.
 - [ ] **Native look (GNOME, then macOS)** — spec `docs/design/native-ui.md`,
   plan `docs/plans/native-ui-phase2.md`.
   - [x] Phase 1: platform detection, GNOME tokens, header bars, window

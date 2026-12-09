@@ -1,9 +1,11 @@
 <script lang="ts">
-  let { title, actionLabel = '', actionTitle = '', onAction = undefined, warning = false, testId = undefined }: {
+  let { title, actionLabel = '', actionTitle = '', onAction = undefined, secondaryLabel = '', onSecondary = undefined, warning = false, testId = undefined }: {
     title: string
     actionLabel?: string
     actionTitle?: string
     onAction?: () => void
+    secondaryLabel?: string
+    onSecondary?: () => void
     warning?: boolean
     testId?: string
   } = $props()
@@ -11,6 +13,9 @@
 
 <div class="banner" class:warning role="status" data-testid={testId}>
   <span class="banner-title">{title}</span>
+  {#if secondaryLabel && onSecondary}
+    <button type="button" class="banner-action" onclick={() => onSecondary?.()}>{secondaryLabel}</button>
+  {/if}
   {#if actionLabel && onAction}
     <button type="button" class="banner-action" title={actionTitle || actionLabel} onclick={() => onAction?.()}>{actionLabel}</button>
   {/if}

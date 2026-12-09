@@ -22,6 +22,7 @@ import pgpRoutes from './routes/pgp.js'
 import sendRoutes, { processScheduledMessages } from './routes/send.js'
 import idleRoutes from './routes/idle.js'
 import goaRoutes from './routes/goa.js'
+import versionRoutes from './routes/version.js'
 
 import { processPgp } from './lib/pgp.js'
 
@@ -66,6 +67,7 @@ app.use('/api', pgpRoutes)
 app.use('/api', sendRoutes)
 app.use('/api', idleRoutes)
 app.use('/api', goaRoutes)
+app.use('/api', versionRoutes)
 
 const DIST_DIR = process.env.LEOPOSTA_DIST_DIR
   ? path.resolve(process.env.LEOPOSTA_DIST_DIR)

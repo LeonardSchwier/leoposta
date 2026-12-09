@@ -22,9 +22,12 @@
   import type { SentInfo } from './lib/sentInfo'
   import { loadPreferences } from './lib/preferences'
   import { openInCompose, recipientList } from './lib/reopenInCompose'
-  import { openDownload } from './lib/shell'
+  import { openDownload, relaunchApp, tauriInvoke } from './lib/shell'
   import SaveDialog from './components/SaveDialog.svelte'
   import { saveRequest, folderLabel } from './lib/saveRequest'
+  import { restartNeeded, dueForCheck } from './lib/updateCheck'
+  import Banner from './components/Banner.svelte'
+  import { pwaUpdate, watchPwaUpdates, checkPwaUpdate } from './lib/pwaUpdate'
   import HeaderBar from './components/HeaderBar.svelte'
   import { type Folder, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, setUnreadCount, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
   import { startReply } from './lib/reply'
@@ -156,6 +159,40 @@
   let toastSecondary = $state<ToastAction | null>(null)
   let toastProgressMs = $state(0)
   let offlineNote = $state<string | null>(null)
+
+  let lastUpdateCheck: number | null = null
+  let updateReady = $state<string | null>(null)
+  let updatePutOff = ''
+  let restartProblem = $state('')
+  async function checkForUpdate() {
+    if (!dueForCheck(Date.now(), lastUpdateCheck)) return
+    lastUpdateCheck = Date.now()
+    if (!tauriInvoke(window)) {
+      checkPwaUpdate()
+      return
+    }
+    try {
+      updateReady = restartNeeded(await MailAPI.version(), updatePutOff)
+    } catch {
+      lastUpdateCheck = null
+    }
+  }
+  function putOffUpdate() {
+    updatePutOff = updateReady || ''
+    updateReady = null
+    restartProblem = ''
+  }
+  async function restartIntoUpdate() {
+    restartProblem = ''
+    try {
+      await relaunchApp()
+    } catch (e) {
+      restartProblem = e instanceof Error ? e.message : String(e)
+    }
+  }
+  function onVisible() {
+    if (document.visibilityState === 'visible') void checkForUpdate()
+  }
   const setToast = toastController((m) => { toast = m; if (!m) { toastAction = null; toastSecondary = null; toastProgressMs = 0 } })
   function showToast(message: string, ms?: number) {
     toastAction = null
@@ -747,7 +784,10 @@
     window.addEventListener('offline', () => { online = false; refreshQueueCount() })
     window.addEventListener(QUEUE_CHANGED, refreshQueueCount)
     window.addEventListener('keydown', handleKeydown)
-    return () => { stopRefresh(); stopRememberingAccount() }
+    if (!tauriInvoke(window)) watchPwaUpdates()
+    window.addEventListener('focus', checkForUpdate)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { stopRefresh(); stopRememberingAccount(); window.removeEventListener('focus', checkForUpdate); document.removeEventListener('visibilitychange', onVisible) }
   })
 
   let prevRefreshKey = ''
@@ -797,6 +837,11 @@
       {/snippet}
     </HeaderBar>
     <DamagedFilesNotice />
+    {#if updateReady}
+      <Banner testId="update-ready" title={restartProblem || 'Leoposta has been updated. Restart to use the new version.'} warning={!!restartProblem} actionLabel="Restart" onAction={restartIntoUpdate} secondaryLabel="Later" onSecondary={putOffUpdate} />
+    {:else if $pwaUpdate}
+      <Banner testId="update-ready" title="A new version of Leoposta is ready." actionLabel="Reload" onAction={() => { void $pwaUpdate?.() }} secondaryLabel="Later" onSecondary={() => pwaUpdate.set(null)} />
+    {/if}
     {#if accountsLoaded && accountsReachable && $store.accounts.length === 0 && !$store.isComposing}
       <div class="first-run" data-testid="first-run">
         <StatusPage icon="inbox" title="Welcome to Leoposta" description="No mail account is set up yet. Add your IMAP/SMTP account to read and send mail; calendar and contacts use the optional CalDAV/CardDAV address of the same account.">

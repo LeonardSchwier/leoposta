@@ -10,6 +10,7 @@ use tauri::{Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 pub mod appearance;
 mod downloads;
+mod relaunch;
 #[cfg(target_os = "linux")]
 mod appearance_linux;
 #[cfg(target_os = "linux")]
@@ -279,6 +280,7 @@ fn window_capability(origin: &str) -> tauri::ipc::CapabilityBuilder {
         .permission("allow-save-download")
         .permission("allow-open-download")
         .permission("allow-pick-folder")
+        .permission("allow-relaunch")
 }
 
 #[cfg(target_os = "linux")]
@@ -426,6 +428,34 @@ async fn pick_folder(window: WebviewWindow, start: Option<String>) -> Result<Opt
 }
 
 #[tauri::command]
+fn relaunch(window: WebviewWindow) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("not allowed".into());
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let target = relaunch::installed_launcher(&exe)
+        .ok_or("Leoposta is not installed in the usual place. Close it and start it again.")?;
+    let mut cmd = Command::new(&target);
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+    }
+    cmd.spawn().map_err(|e| e.to_string())?;
+    eprintln!("[leoposta] restarting into the installed update");
+    window.app_handle().exit(0);
+    Ok(())
+}
+
+#[tauri::command]
 fn open_download(window: WebviewWindow, saved: tauri::State<'_, downloads::Saved>, id: usize) -> Result<(), String> {
     if window.label() != "main" {
         return Err("not allowed".into());
@@ -450,7 +480,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(Mutex::new(Option::<Backend>::None))
         .manage(downloads::Saved::default())
-        .invoke_handler(tauri::generate_handler![window_action, save_download, open_download, pick_folder])
+        .invoke_handler(tauri::generate_handler![window_action, save_download, open_download, pick_folder, relaunch])
         .setup(move |app| {
             let handle = app.handle().clone();
 
@@ -567,7 +597,7 @@ mod tests {
         assert_eq!(cap["local"], false);
         assert_eq!(cap["windows"], serde_json::json!(["main"]));
         assert_eq!(cap["remote"]["urls"], serde_json::json!(["http://127.0.0.1:43123/*"]));
-        assert_eq!(cap["permissions"], serde_json::json!(["allow-window-action", "allow-save-download", "allow-open-download", "allow-pick-folder"]));
+        assert_eq!(cap["permissions"], serde_json::json!(["allow-window-action", "allow-save-download", "allow-open-download", "allow-pick-folder", "allow-relaunch"]));
     }
 
     #[test]
