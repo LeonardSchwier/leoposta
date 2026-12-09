@@ -60,3 +60,7 @@ export function globalShortcut(e: KeyInfo, typing: boolean): GlobalShortcut {
 export function isKeyRepeat(e: Pick<KeyboardEvent, 'repeat'>): boolean {
   return e.repeat === true
 }
+
+export function modalOpen(doc: Pick<Document, 'querySelector'> = document): boolean {
+  return doc.querySelector('[aria-modal="true"]') !== null
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { globalShortcut, SHORTCUT_GROUPS } from '../lib/shortcuts'
+import { globalShortcut, SHORTCUT_GROUPS, modalOpen } from '../lib/shortcuts'
 
 const k = (key: string, mods: { ctrlKey?: boolean, metaKey?: boolean, altKey?: boolean, shiftKey?: boolean } = {}) =>
   ({ key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods })
@@ -62,5 +62,13 @@ describe('SHORTCUT_GROUPS (the Keyboard Shortcuts window)', () => {
       expect(s.keys.length, s.label).toBeGreaterThan(0)
       for (const combo of s.keys) expect(combo.length, s.label).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('modalOpen', () => {
+  it('is true while any modal dialog is in the page, whoever opened it', () => {
+    const doc = (found: boolean) => ({ querySelector: (sel: string) => (found && sel === '[aria-modal="true"]' ? ({} as Element) : null) })
+    expect(modalOpen(doc(true))).toBe(true)
+    expect(modalOpen(doc(false))).toBe(false)
   })
 })

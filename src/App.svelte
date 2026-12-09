@@ -28,7 +28,7 @@
   import { startReply } from './lib/reply'
   import { startRefresh, stopRefresh } from './refresh'
   import { loadAccounts, rememberActiveAccount } from './lib/accountsBootstrap'
-  import { globalShortcut, isKeyRepeat } from './lib/shortcuts'
+  import { globalShortcut, isKeyRepeat, modalOpen } from './lib/shortcuts'
   import { loadMessageBody, keepLoadedBodies } from './lib/openMessage'
   import { ApiError, MailAPI } from './api'
   import MovePicker from './components/MovePicker.svelte'
@@ -588,6 +588,7 @@
     const t = e.target as HTMLElement
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return true
     if (getState().isComposing || showSettings || showShortcuts || showAbout || showOutbox || showScheduled) return true
+    if (modalOpen()) return true
     return false
   }
 
