@@ -31,6 +31,7 @@ export const ICONS = {
   unstarred: 'adwaita/non-starred-symbolic',
   attachment: 'adwaita/mail-attachment-symbolic',
   unread: 'adwaita/mail-unread-symbolic',
+  read: 'adwaita/mail-read-symbolic',
   warning: 'adwaita/dialog-warning-symbolic',
   offline: 'adwaita/network-offline-symbolic',
   secure: 'adwaita/channel-secure-symbolic',

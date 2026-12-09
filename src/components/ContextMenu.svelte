@@ -1,12 +1,6 @@
 <script lang="ts">
-  interface MenuItem {
-    label: string
-    icon?: string
-    action?: () => void
-    danger?: boolean
-    divider?: boolean
-    accel?: string
-  }
+  import Icon from './Icon.svelte'
+  import type { MenuItem } from '../lib/menuItem'
   let {
     x = 0,
     y = 0,
@@ -96,7 +90,7 @@
           onClose?.()
         }}
       >
-        {#if item.icon}<span class="item-icon">{item.icon}</span>{/if}
+        {#if item.icon}<span class="item-icon"><Icon name={item.icon} /></span>{/if}
         <span class="item-label">{item.label}</span>
         {#if item.accel}<span class="item-accel">{item.accel}</span>{/if}
       </button>
@@ -153,9 +147,10 @@
   }
 
   .item-icon {
-    font-size: 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: 20px;
-    text-align: center;
     flex-shrink: 0;
   }
 

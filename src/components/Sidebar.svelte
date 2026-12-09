@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { MenuItem } from '../lib/menuItem'
   import HeaderBar from './HeaderBar.svelte'
   import Icon from './Icon.svelte'
   import type { IconName } from '../lib/icons'
@@ -69,7 +70,6 @@
     if (ids && ids.length > 0) onMoveMessages?.(ids, folderId)
   }
 
-  type MenuItem = { label: string; icon?: string; action?: () => void; danger?: boolean; divider?: boolean; accel?: string }
   let menuPos = $state({ x: 0, y: 0 })
   let menuItems = $state<MenuItem[] | null>(null)
   function showMenu(e: MouseEvent, items: MenuItem[]) {
@@ -92,15 +92,15 @@
     return { x: Math.max(6, r.left + r.width / 2 - 100), y: r.bottom + 4 }
   })
 
-  const newFolderItem: MenuItem = { label: 'New Folder', icon: '📁', action: () => onNewFolder?.() }
+  const newFolderItem: MenuItem = { label: 'New Folder', icon: 'folder', action: () => onNewFolder?.() }
 
   function folderItems(folder: any): MenuItem[] {
     return [
       newFolderItem,
-      { label: 'New Subfolder', icon: '➕', action: () => newSubFolder(folder) },
-      { label: 'Rename', icon: '✎', action: () => renameFolder(folder) },
+      { label: 'New Subfolder', icon: 'add', action: () => newSubFolder(folder) },
+      { label: 'Rename', icon: 'edit', action: () => renameFolder(folder) },
       { divider: true, label: '', action: undefined },
-      { label: 'Delete Folder', icon: '🗑', danger: true, action: () => onDeleteFolder?.(folder) },
+      { label: 'Delete Folder', icon: 'trash', danger: true, action: () => onDeleteFolder?.(folder) },
     ]
   }
 

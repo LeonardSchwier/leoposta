@@ -15,6 +15,7 @@ const domTests = [
   'src/__tests__/compose.test.ts',
   'src/__tests__/composePgp.test.ts',
   'src/__tests__/contextMenuKeyboard.test.ts',
+  'src/__tests__/contextMenuIcons.test.ts',
   'src/__tests__/damagedFilesNotice.test.ts',
   'src/__tests__/desktopDownload.test.ts',
   'src/__tests__/destructiveRepeat.test.ts',
