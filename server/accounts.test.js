@@ -18,16 +18,14 @@ const { state } = await import('./lib/state.js')
 const { verifyAccount } = await import('./lib/imap.js')
 
 const json = { 'x-leoposta-token': TOKEN, 'content-type': 'application/json' }
-let server, base, closedPort
+const UNPRIVILEGED_CANNOT_LISTEN_PORT = 1
+const closedPort = UNPRIVILEGED_CANNOT_LISTEN_PORT
+let server, base
 
 let imapRejecting
 before(async () => {
   await new Promise((resolve) => { server = createApp().listen(0, '127.0.0.1', resolve) })
   base = `http://127.0.0.1:${server.address().port}`
-  const tmp = net.createServer()
-  await new Promise(r => tmp.listen(0, '127.0.0.1', r))
-  closedPort = tmp.address().port
-  await new Promise(r => tmp.close(r))
   imapRejecting = net.createServer((sock) => {
     sock.write('* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN] ready\r\n')
     sock.on('data', (d) => {

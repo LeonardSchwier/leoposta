@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import net from 'node:net'
 
 const TOKEN = 'ratelimit-token-0123456789abcdef'
 process.env.LEOPOSTA_TOKEN = TOKEN
@@ -12,15 +11,13 @@ process.env.LEOPOSTA_VERIFY_TIMEOUT_MS = '2000'
 
 const { createApp } = await import('./index.js')
 const json = { 'x-leoposta-token': TOKEN, 'content-type': 'application/json' }
-let server, base, closedPort
+const UNPRIVILEGED_CANNOT_LISTEN_PORT = 1
+const closedPort = UNPRIVILEGED_CANNOT_LISTEN_PORT
+let server, base
 
 before(async () => {
   await new Promise((resolve) => { server = createApp().listen(0, '127.0.0.1', resolve) })
   base = `http://127.0.0.1:${server.address().port}`
-  const tmp = net.createServer()
-  await new Promise(r => tmp.listen(0, '127.0.0.1', r))
-  closedPort = tmp.address().port
-  await new Promise(r => tmp.close(r))
 })
 after(() => server.close())
 
