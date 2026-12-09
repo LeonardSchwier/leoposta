@@ -54,8 +54,20 @@ test('link protection: the dialog shows the real site, warns about a different l
   await expect(dialog.locator('.link-host')).toHaveText('evil.example.test')
   await expect(dialog.locator('.link-url')).toHaveText('https://evil.example.test/login?session=7')
   await expect(dialog.locator('.link-warning')).toContainText('link text shows a different site')
+  const openButton = dialog.getByRole('button', { name: 'Open', exact: true })
+  const background = () => openButton.evaluate((el) => getComputedStyle(el).backgroundColor)
+  const accentHover = await app.evaluate(() => {
+    const probe = document.createElement('div')
+    probe.style.background = 'var(--color-accent-hover)'
+    document.body.appendChild(probe)
+    const value = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return value
+  })
+  await openButton.hover()
+  await expect.poll(background).toBe(accentHover)
   const popup = app.context().waitForEvent('page')
-  await dialog.getByRole('button', { name: 'Open', exact: true }).click()
+  await openButton.click()
   const page = await popup
   await page.waitForLoadState()
   expect(page.url()).toBe('https://evil.example.test/login?session=7')
