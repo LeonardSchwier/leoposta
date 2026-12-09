@@ -23,6 +23,8 @@
   import { loadPreferences } from './lib/preferences'
   import { openInCompose, recipientList } from './lib/reopenInCompose'
   import { openDownload } from './lib/shell'
+  import SaveDialog from './components/SaveDialog.svelte'
+  import { saveRequest, folderLabel } from './lib/saveRequest'
   import HeaderBar from './components/HeaderBar.svelte'
   import { type Folder, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, setUnreadCount, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
   import { startReply } from './lib/reply'
@@ -844,7 +846,7 @@
             onEditDraft={isDraftsFolder($store.activeFolder) ? (id) => openDraft(id, $store.activeFolder) : undefined}
             onReply={handleReplyKeyboard}
             onGone={messageGone}
-            onSaved={(file) => showActionToast(`Saved “${file.name}” to Downloads`, { label: 'Open', run: () => { void openDownload(file.id) } })}
+            onSaved={(file) => showActionToast(`Saved “${file.name}” to ${folderLabel(file.folder)}`, { label: 'Open', run: () => { void openDownload(file.id) } })}
           />
         {:else}
           <div class="reading-empty">
@@ -876,6 +878,9 @@
     <ShortcutsDialog onClose={() => showShortcuts = false} />
   {/if}
 
+  {#if $saveRequest}
+    {#key $saveRequest}<SaveDialog request={$saveRequest} />{/key}
+  {/if}
   {#if showAbout}
     <AboutDialog onClose={() => showAbout = false} />
   {/if}

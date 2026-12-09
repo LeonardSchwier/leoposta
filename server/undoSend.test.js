@@ -164,3 +164,19 @@ test('preferences: tracking protection, link protection, authentication warnings
   }
   await fetch(`${base}/api/preferences`, { method: 'PUT', headers: H, body: JSON.stringify({ trackingProtection: true, linkProtection: true, authWarnings: true, safeView: true }) })
 })
+
+test('preferences: downloads ask where to save by default; the remembered folder must be an absolute path', async () => {
+  const get = async () => (await (await fetch(`${base}/api/preferences`, { headers: H })).json())
+  const put = (body) => fetch(`${base}/api/preferences`, { method: 'PUT', headers: H, body: JSON.stringify(body) })
+  const before = await get()
+  assert.equal(before.downloadAsk, true)
+  assert.equal(before.downloadDir, '')
+  assert.equal((await put({ downloadAsk: false, downloadDir: '/srv/files/Invoices' })).status, 200)
+  assert.deepEqual([(await get()).downloadAsk, (await get()).downloadDir], [false, '/srv/files/Invoices'])
+  assert.equal((await put({ downloadDir: 'C:\\Users\\Erika\\Downloads' })).status, 200)
+  for (const bad of ['relative/dir', '../up', 5, null, '/x\u0000y', '/' + 'a'.repeat(4096)]) {
+    assert.equal((await put({ downloadDir: bad })).status, 400, JSON.stringify(bad).slice(0, 40))
+  }
+  assert.equal((await put({ downloadAsk: 'yes' })).status, 400)
+  assert.equal((await put({ downloadAsk: true, downloadDir: '' })).status, 200)
+})

@@ -16,6 +16,8 @@
   import { clearAccountCache } from '../lib/offlineQueue'
   import { accountHeaders } from '../lib/accountHeader'
   import type { Rule } from '../lib/rules'
+  import { tauriInvoke, pickFolder } from '../lib/shell'
+  import { folderLabel } from '../lib/saveRequest'
   import CollectionDefaults from './CollectionDefaults.svelte'
 
   let { onClose } = $props()
@@ -68,6 +70,34 @@
     } catch (err) {
       privacyError = `Could not save: ${err instanceof Error ? err.message : String(err)}`
       box.checked = !on
+    }
+  }
+
+  const desktopShell = tauriInvoke(window) !== null
+  let downloadError = $state('')
+  let pickingDownloadDir = $state(false)
+  async function onDownloadAskChange(e: Event) {
+    const box = e.currentTarget as HTMLInputElement
+    const on = box.checked
+    downloadError = ''
+    try {
+      await savePreferences({ downloadAsk: on })
+    } catch (err) {
+      downloadError = `Could not save: ${err instanceof Error ? err.message : String(err)}`
+      box.checked = !on
+    }
+  }
+  async function setDownloadDir(next: () => Promise<string | null>) {
+    if (pickingDownloadDir) return
+    pickingDownloadDir = true
+    downloadError = ''
+    try {
+      const dir = await next()
+      if (dir !== null) await savePreferences({ downloadDir: dir })
+    } catch (err) {
+      downloadError = `Could not change the folder: ${err instanceof Error ? err.message : String(err)}`
+    } finally {
+      pickingDownloadDir = false
     }
   }
 
@@ -593,6 +623,27 @@
          {#if privacyError}<p class="pgp-err" role="alert">{privacyError}</p>{/if}
        </div>
 
+       {#if desktopShell}
+         <div class="form-section">
+           <h3>Downloads</h3>
+           <div class="form-group checkbox">
+             <label>
+               <input type="checkbox" checked={$preferences.downloadAsk} onchange={onDownloadAskChange} />
+               Ask where to save each attachment
+             </label>
+           </div>
+           <div class="form-group">
+             <span class="download-dir-label">Save to</span>
+             <div class="download-dir">
+               <span class="download-dir-name" data-testid="download-dir" title={$preferences.downloadDir || 'Downloads'}>{folderLabel($preferences.downloadDir)}</span>
+               <button type="button" class="btn-secondary" disabled={pickingDownloadDir} onclick={() => setDownloadDir(() => pickFolder($preferences.downloadDir))}>Choose Folder…</button>
+               {#if $preferences.downloadDir}<button type="button" class="btn-secondary" disabled={pickingDownloadDir} onclick={() => setDownloadDir(async () => '')}>Use Downloads</button>{/if}
+             </div>
+           </div>
+           {#if downloadError}<p class="pgp-err" role="alert">{downloadError}</p>{/if}
+         </div>
+       {/if}
+
        {#if editingAccountEmail}{#key editingAccountEmail}<CollectionDefaults email={editingAccountEmail} />{/key}{/if}
       
       <div class="form-group">
@@ -841,6 +892,10 @@
     border-color: var(--color-accent);
   }
   
+  .download-dir-label { display: block; font-size: 13px; font-weight: 500; color: var(--color-text-secondary); margin-bottom: 6px; }
+  .download-dir { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .download-dir-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+
   .form-section {
     margin: 20px 0;
     padding-top: 16px;

@@ -3,12 +3,23 @@ import { getSetting, setSetting } from '../lib/state.js'
 
 const router = Router()
 
+const MAX_DIR = 4096
+
+function absoluteDir(v) {
+  if (typeof v !== 'string' || v.length > MAX_DIR) return false
+  if (v === '') return true
+  for (let i = 0; i < v.length; i++) if (v.charCodeAt(i) < 0x20) return false
+  return v.startsWith('/') || /^[A-Za-z]:[\\/]/.test(v)
+}
+
 const PREFERENCES = {
   undoSendSeconds: { fallback: 30, valid: (v) => [0, 5, 10, 20, 30, 60].includes(v) },
   trackingProtection: { fallback: true, valid: (v) => typeof v === 'boolean' },
   linkProtection: { fallback: true, valid: (v) => typeof v === 'boolean' },
   authWarnings: { fallback: true, valid: (v) => typeof v === 'boolean' },
   safeView: { fallback: true, valid: (v) => typeof v === 'boolean' },
+  downloadAsk: { fallback: true, valid: (v) => typeof v === 'boolean' },
+  downloadDir: { fallback: '', valid: absoluteDir },
 }
 
 function current() {

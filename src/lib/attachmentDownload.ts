@@ -65,10 +65,19 @@ export function saveBlob(
   schedule(() => urlApi.revokeObjectURL(url), REVOKE_AFTER_MS)
 }
 
-export type Saved = { where: 'browser' } | { where: 'downloads', id: number, name: string }
+export type Saved = { where: 'browser' } | { where: 'cancelled' } | { where: 'downloads', id: number, name: string, folder: string }
 export type Saver = (blob: Blob, filename: string) => Promise<Saved>
 
-export function fileSaver(win: Window = window): Saver {
+export interface SaveChoice { dir: string, remember: boolean }
+export interface SaveDeps {
+  prefs: () => { downloadAsk: boolean, downloadDir: string }
+  ask: (filename: string, dir: string) => Promise<SaveChoice | null>
+  remember: (dir: string) => Promise<void>
+}
+
+const NO_ASK: SaveDeps = { prefs: () => ({ downloadAsk: false, downloadDir: '' }), ask: async () => null, remember: async () => {} }
+
+export function fileSaver(win: Window = window, deps: SaveDeps = NO_ASK): Saver {
   if (!tauriInvoke(win)) {
     return async (blob, filename) => {
       saveBlob(blob, filename, browserDeps(win))
@@ -76,11 +85,19 @@ export function fileSaver(win: Window = window): Saver {
     }
   }
   return async (blob, filename) => {
+    const { downloadAsk, downloadDir } = deps.prefs()
+    let dir = downloadDir
+    if (downloadAsk) {
+      const choice = await deps.ask(filename, downloadDir)
+      if (!choice) return { where: 'cancelled' }
+      dir = choice.dir
+      if (choice.remember) await deps.remember(dir)
+    }
     try {
-      const saved = await saveToDownloads(blob, filename, win)
+      const saved = await saveToDownloads(blob, filename, win, dir || null)
       return { where: 'downloads', ...saved }
     } catch (e) {
-      throw new AttachmentDownloadError(`Could not save "${filename}" to Downloads: ${e instanceof Error ? e.message : String(e)}`)
+      throw new AttachmentDownloadError(`Could not save "${filename}": ${e instanceof Error ? e.message : String(e)}`)
     }
   }
 }
