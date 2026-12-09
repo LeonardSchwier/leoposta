@@ -76,3 +76,30 @@ describe('computeVirtualRange', () => {
     expect(r.endIndex).toBeGreaterThanOrEqual(Math.min(visibleLast, 500))
   })
 })
+
+import { scrollToReveal } from '../lib/virtualList'
+
+describe('scrollToReveal', () => {
+  const base = { itemHeight: 80, viewportHeight: 400, totalItems: 100 }
+  it('leaves the scroll position alone while the row is fully visible', () => {
+    expect(scrollToReveal({ ...base, index: 0, scrollTop: 0 })).toBeNull()
+    expect(scrollToReveal({ ...base, index: 4, scrollTop: 0 })).toBeNull()
+    expect(scrollToReveal({ ...base, index: 10, scrollTop: 800 })).toBeNull()
+  })
+  it('scrolls down just far enough that the row ends at the bottom edge', () => {
+    expect(scrollToReveal({ ...base, index: 5, scrollTop: 0 })).toBe(80)
+    expect(scrollToReveal({ ...base, index: 20, scrollTop: 0 })).toBe(20 * 80 + 80 - 400)
+  })
+  it('scrolls up so the row starts at the top edge, also for a row cut off at the top', () => {
+    expect(scrollToReveal({ ...base, index: 3, scrollTop: 800 })).toBe(240)
+    expect(scrollToReveal({ ...base, index: 10, scrollTop: 850 })).toBe(800)
+  })
+  it('a row cut off at the bottom is brought fully into view', () => {
+    expect(scrollToReveal({ ...base, index: 5, scrollTop: 40 })).toBe(80)
+  })
+  it('ignores a row that does not exist and a viewport without height', () => {
+    expect(scrollToReveal({ ...base, index: -1, scrollTop: 0 })).toBeNull()
+    expect(scrollToReveal({ ...base, index: 100, scrollTop: 0 })).toBeNull()
+    expect(scrollToReveal({ ...base, viewportHeight: 0, index: 5, scrollTop: 0 })).toBeNull()
+  })
+})
