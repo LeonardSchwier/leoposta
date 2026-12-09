@@ -80,6 +80,14 @@ Clicking a web link in a mail opens a small dialog first:
   This keeps phishing layouts and invisible text from looking official.
 - One click on **Show Original Formatting** shows the sanitised original
   for this message; the preference switches the default.
+- Elements the mail hides (`hidden`, `display:none`, `visibility:hidden`,
+  `opacity:0`, `font-size:0`, a zero height or width with
+  `overflow:hidden`) are removed, not shown, once the styles are gone.
+- Layout tables become blocks in reading order; a table with header cells
+  (`th`) stays a plain table. Link and image URLs are read the way the
+  browser reads them (tabs and line breaks removed, outer spaces and
+  control characters trimmed) and only `http(s)`, `mailto:`, `tel:`,
+  `cid:` and `data:image/` pass.
 - Plain-text mail is unchanged.
 
 ## Order and scope

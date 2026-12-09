@@ -54,7 +54,7 @@ update it as each item lands.
   - [x] Undo Send (`docs/design/undo-send.md`).
   - [ ] Popovers; per-pane header bars and adaptive layout; preferences as
     sidebar + cards; README screenshots (fictional data); macOS.
-- [ ] **Privacy & Safety** (after FairEmail's features of the same names,
+- [x] **Privacy & Safety** (after FairEmail's features of the same names,
   each switchable) — spec `docs/design/privacy-safety.md`.
   - [x] Tracking protection (pixels never load, tracking parameters removed
     from links, "N trackers blocked") and link protection (Open Link dialog
@@ -63,7 +63,9 @@ update it as each item lands.
   - [x] Authentication warnings: verified shield and failure banner from
     the receiving server's Authentication-Results (a header the sender
     wrote never shows "verified"), display names with another address.
-  - [ ] Safe message rendering ("Show Original Formatting").
+  - [x] Simplified view (safe message rendering): HTML mail in the app's
+    own typography, hidden text removed, layout tables flattened, data
+    tables kept; "Show Original Formatting" per message.
 - [x] **Attachments on compose** — done 2026-11-07.
   - `src/lib/attachments.ts`: `encodeBase64` (chunked, browser + Node ≥ 18),
     `fileToAttachment`, `AttachmentTooLargeError` with `MAX_ATTACHMENT_BYTES`

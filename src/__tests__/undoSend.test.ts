@@ -21,14 +21,14 @@ describe('preferences store', () => {
     globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const body = init.body ? JSON.parse(String(init.body)) : undefined
       calls.push({ url: String(input), method: init.method || 'GET', body })
-      if ((init.method || 'GET') === 'PUT') return new Response(JSON.stringify({ success: true, undoSendSeconds: body.undoSendSeconds ?? 10, trackingProtection: false, linkProtection: true, authWarnings: false }), { status: 200 })
-      return new Response(JSON.stringify({ undoSendSeconds: 10, trackingProtection: false, linkProtection: true, authWarnings: false }), { status: 200 })
+      if ((init.method || 'GET') === 'PUT') return new Response(JSON.stringify({ success: true, undoSendSeconds: body.undoSendSeconds ?? 10, trackingProtection: false, linkProtection: true, authWarnings: false, safeView: false }), { status: 200 })
+      return new Response(JSON.stringify({ undoSendSeconds: 10, trackingProtection: false, linkProtection: true, authWarnings: false, safeView: false }), { status: 200 })
     }) as typeof fetch
   })
 
   it('loads from the server and saves a change there', async () => {
     await loadPreferences()
-    expect(get(preferences)).toEqual({ undoSendSeconds: 10, trackingProtection: false, linkProtection: true, authWarnings: false })
+    expect(get(preferences)).toEqual({ undoSendSeconds: 10, trackingProtection: false, linkProtection: true, authWarnings: false, safeView: false })
     await savePreferences({ undoSendSeconds: 60 })
     expect(calls.at(-1)).toMatchObject({ method: 'PUT', body: { undoSendSeconds: 60 } })
     expect(get(preferences).undoSendSeconds).toBe(60)

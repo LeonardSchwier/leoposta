@@ -8,6 +8,7 @@ const PREFERENCES = {
   trackingProtection: { fallback: true, valid: (v) => typeof v === 'boolean' },
   linkProtection: { fallback: true, valid: (v) => typeof v === 'boolean' },
   authWarnings: { fallback: true, valid: (v) => typeof v === 'boolean' },
+  safeView: { fallback: true, valid: (v) => typeof v === 'boolean' },
 }
 
 function current() {

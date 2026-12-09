@@ -148,6 +148,7 @@ export function accountBody(email: string, extra: Record<string, unknown> = {}) 
 type Fixtures = {
   desktop: boolean
   allowApiErrors: (RegExp | string)[]
+  prefs: Record<string, boolean | number>
   user: string
   mailbox: Mailbox
   account: string
@@ -157,6 +158,7 @@ type Fixtures = {
 export const test = base.extend<Fixtures>({
   desktop: [false, { option: true }],
   allowApiErrors: [[], { option: true }],
+  prefs: [{}, { option: true }],
 
   user: async ({}, use) => { await use(uniqueUser()) },
 
@@ -166,15 +168,15 @@ export const test = base.extend<Fixtures>({
     await use(mb)
   },
 
-  account: async ({ request, baseURL, user, mailbox }, use) => {
+  account: async ({ request, baseURL, user, mailbox, prefs }, use) => {
     void mailbox
     const h = { 'x-leoposta-token': TOKEN }
     const existing = await (await request.get(`${baseURL}/api/accounts`, { headers: h })).json()
     for (const a of existing) await request.delete(`${baseURL}/api/accounts/${encodeURIComponent(a.email)}`, { headers: h })
     const res = await request.post(`${baseURL}/api/accounts`, { headers: h, data: accountBody(user) })
     expect(res.status(), await res.text()).toBe(200)
-    const prefs = await request.put(`${baseURL}/api/preferences`, { headers: h, data: { undoSendSeconds: 0, trackingProtection: true, linkProtection: true, authWarnings: true } })
-    expect(prefs.status(), await prefs.text()).toBe(200)
+    const saved = await request.put(`${baseURL}/api/preferences`, { headers: h, data: { undoSendSeconds: 0, trackingProtection: true, linkProtection: true, authWarnings: true, safeView: true, ...prefs } })
+    expect(saved.status(), await saved.text()).toBe(200)
     await use(user)
   },
 

@@ -120,3 +120,11 @@ describe('sanitizeMail: tracking protection', () => {
     expect(new DOMParser().parseFromString(r.html, 'text/html').querySelectorAll('img')).toHaveLength(4)
   })
 })
+
+describe('hidden content', () => {
+  it('keeps the hidden attribute, so text the mail hides stays hidden', () => {
+    const d = document.createElement('div')
+    d.innerHTML = sanitizeHtml('<p>shown</p><span hidden>secret</span>')
+    expect(d.querySelector('span')?.hasAttribute('hidden')).toBe(true)
+  })
+})

@@ -16,6 +16,7 @@ test('authentication warnings: verified shield, DMARC failure banner, a forged p
 
   await openMessage(app, 'Signed order')
   await expect(app.getByRole('img', { name: 'Verified sender (DMARC)' })).toBeVisible()
+  await expect(app.locator('.message-view .sender')).toHaveText('From: Shop <orders@shop.test>')
   await expect(app.getByTestId('auth-warning')).toHaveCount(0)
 
   await openMessage(app, 'Failed check')
