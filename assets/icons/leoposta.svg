@@ -1,0 +1,50 @@
+<!--
+  Leoposta icon
+  SPDX-License-Identifier: CC0-1.0
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Leoposta app icon</title>
+  <desc id="desc">A white envelope with a soft shadow on a glossy blue rounded tile.</desc>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5BB0FF"/>
+      <stop offset="0.55" stop-color="#2D7BF0"/>
+      <stop offset="1" stop-color="#1747C9"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.65"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="1" stop-color="#0A2A8A" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#DCE8FB"/>
+    </linearGradient>
+    <linearGradient id="flap" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#EAF1FD"/>
+    </linearGradient>
+    <clipPath id="tileClip"><rect x="45" y="39" width="422" height="422" rx="100"/></clipPath>
+    <filter id="tileShadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="14" stdDeviation="13" flood-color="#06236B" flood-opacity="0.45"/>
+    </filter>
+    <filter id="paperShadow" x="-20%" y="-30%" width="140%" height="170%">
+      <feDropShadow dx="0" dy="12" stdDeviation="9" flood-color="#0A2A8A" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+  <rect x="45" y="39" width="422" height="422" rx="100" fill="url(#tile)" filter="url(#tileShadow)"/>
+  <g clip-path="url(#tileClip)">
+    <ellipse cx="256" cy="-30" rx="330" ry="240" fill="url(#gloss)"/>
+  </g>
+  <rect x="46.5" y="40.5" width="419" height="419" rx="98.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  <g filter="url(#paperShadow)">
+    <rect x="116" y="165" width="280" height="196" rx="30" fill="url(#paper)"/>
+  </g>
+  <path d="M116 195a30 30 0 0 1 30-30h220a30 30 0 0 1 30 30v6L256 297 116 201z" fill="url(#flap)"/>
+  <path d="M130 186 256 285 382 186" fill="none" stroke="#2D7BF0" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>
+  <path d="M130 340 215 262M382 340 297 262" fill="none" stroke="#2D7BF0" stroke-width="10" stroke-linecap="round" opacity="0.28"/>
+</svg>

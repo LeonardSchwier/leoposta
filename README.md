@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/icons/leoposta.svg" alt="Leoposta app icon: a white envelope with a soft shadow on a glossy blue rounded tile" width="96" height="96"></p>
+
 # Leoposta
 
 A modern, web-based mail client with a clean, familiar native-mail UX.
