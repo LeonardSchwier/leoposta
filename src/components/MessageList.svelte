@@ -6,7 +6,8 @@
   import Icon from './Icon.svelte'
   import StatusPage from './StatusPage.svelte'
   import Banner from './Banner.svelte'
-  import { computeVirtualRange } from '../lib/virtualList'
+  import { onMount, tick } from 'svelte'
+  import { computeVirtualRange, scrollToReveal } from '../lib/virtualList'
   import { hasFlag, isSpecialFolder, type MessageAction } from '../lib/messageActions'
   import { formatListDate } from '../lib/listDate'
   import { MESSAGE_DND_MIME, messageDragIds, encodeDragIds } from '../lib/dragDrop'
@@ -46,6 +47,18 @@
     }
   })
   const messages = $derived($store.messages)
+  onMount(() => {
+    let shown: string | null = null
+    return store.subscribe((s) => {
+      const id = s.selectedMessageId
+      if (id === shown) return
+      shown = id
+      if (!id || !scrollEl) return
+      const to = scrollToReveal({ index: s.messages.findIndex((m) => m.id === id), itemHeight: ROW_HEIGHT, viewportHeight: scrollEl.clientHeight, scrollTop: scrollEl.scrollTop, totalItems: s.messages.length })
+      if (to !== null) scrollEl.scrollTop = to
+      void tick().then(() => scrollEl?.querySelector<HTMLElement>('.message-row.active')?.scrollIntoView({ block: 'nearest' }))
+    })
+  })
   const virtual = $derived(computeVirtualRange({ totalItems: messages.length, viewportHeight: scrollState.viewportHeight, scrollTop: scrollState.scrollTop, itemHeight: ROW_HEIGHT }))
   const slice = $derived(messages.slice(virtual.startIndex, virtual.endIndex))
 

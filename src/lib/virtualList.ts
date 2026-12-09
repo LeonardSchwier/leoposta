@@ -36,3 +36,13 @@ export function computeVirtualRange(input: VirtualRangeInput): VirtualRange {
     paddingBottom: Math.max(0, (totalItems - endIndex) * H),
   }
 }
+
+export function scrollToReveal(input: { index: number, itemHeight: number, viewportHeight: number, scrollTop: number, totalItems: number }): number | null {
+  const { index, itemHeight, viewportHeight, scrollTop, totalItems } = input
+  if (!(viewportHeight > 0) || !(itemHeight > 0) || index < 0 || index >= totalItems) return null
+  const top = index * itemHeight
+  const bottom = top + itemHeight
+  if (top < scrollTop) return top
+  if (bottom > scrollTop + viewportHeight) return bottom - viewportHeight
+  return null
+}
