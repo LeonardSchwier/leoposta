@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatDateTime } from '../lib/dateFormat'
   import { onMount, tick } from 'svelte'
   import { MailAPI } from '../api'
   import { openInCompose, recipientList } from '../lib/reopenInCompose'
@@ -31,7 +32,7 @@
   const title = (m: Scheduled) => m.subject?.trim() || '(no subject)'
   const when = (iso: string | null) => {
     const d = iso ? new Date(iso) : null
-    return d && !Number.isNaN(d.getTime()) ? d.toLocaleString() : ''
+    return d ? formatDateTime(d) : ''
   }
 
   async function load() {

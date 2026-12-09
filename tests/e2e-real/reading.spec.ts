@@ -97,7 +97,7 @@ test.describe('message list rows', () => {
     ].map((s) => Buffer.from(s, 'utf8')))
     await app.reload()
     await openMessage(app, 'Pacific time', { reload: false })
-    const expected = new Date('2026-03-03T07:30:00Z').toLocaleString()
+    const expected = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date('2026-03-03T07:30:00Z'))
     await expect(app.locator('.message-view .date')).toHaveText(expected)
   })
 })

@@ -12,6 +12,7 @@
   import { sanitizeMail } from '../lib/sanitizeHtml'
   import { safeView } from '../lib/safeView'
   import { preferences } from '../lib/preferences'
+  import { formatDateTime, localeFor } from '../lib/dateFormat'
   import { authVerdict, displayNameSpoof } from '../lib/authCheck'
   import { analyzeLink, cleanUrl, type LinkAnalysis } from '../lib/cleanUrl'
   import LinkDialog from './LinkDialog.svelte'
@@ -66,7 +67,7 @@
   const files = $derived((current?.attachments || []).filter(a => !a.inline))
 
   function formatFullDate(dateStr: string) {
-    return new Date(dateStr).toLocaleString()
+    return formatDateTime(new Date(dateStr), localeFor($preferences.dateLocale))
   }
 
   function getCurrentMessage() {
@@ -443,6 +444,8 @@
           <div class="message-meta">
             <span class="sender">From: {msg.from || msg.fromAddress || '(no sender)'}{#if msg.fromAddress && msg.from && msg.from !== msg.fromAddress}{' '}&lt;{msg.fromAddress}&gt;{/if}{#if auth.verified}<span class="auth-verified" role="img" aria-label={auth.verified} title={auth.verified}><Icon name="secure" /></span>{/if}</span>
             <span class="recipient">To: {msg.to?.join(', ')}</span>
+            {#if msg.cc?.length}<span class="recipient" data-testid="header-cc">Cc: {msg.cc.join(', ')}</span>{/if}
+            {#if msg.bcc?.length}<span class="recipient" data-testid="header-bcc">Bcc: {msg.bcc.join(', ')}</span>{/if}
             <span class="date">{formatFullDate(msg.date || '')}</span>
           </div>
         </div>

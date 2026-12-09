@@ -1,3 +1,4 @@
+import { formatDateTime } from './dateFormat'
 import type { MailMessage } from '../store'
 import { getState, clearCompose, setComposeTo, setComposeCc, setComposeSubject, setComposeReplyTo, setComposeForward, setComposeOriginalMessage, setComposing } from '../store'
 import { recipientAddress } from './recipients'
@@ -63,7 +64,7 @@ function originalText(msg: Original): string {
 
 function when(date: string): string {
   const d = new Date(date)
-  return Number.isNaN(d.getTime()) ? date : d.toLocaleString()
+  return Number.isNaN(d.getTime()) ? date : formatDateTime(d)
 }
 
 export function quoteOriginal(msg: Original, mode: ReplyMode): string {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatDateTime } from '../lib/dateFormat'
   import { onMount, tick } from 'svelte'
   import {
     getQueuedMessages, discardQueuedMessage, holdQueuedMessage, flushQueue, QUEUE_CHANGED,
@@ -87,7 +88,7 @@
 
   function written(m: QueuedMessage): string {
     const d = new Date(m.createdAt)
-    return Number.isNaN(d.getTime()) ? '' : d.toLocaleString()
+    return formatDateTime(d)
   }
 
   function onKeydown(e: KeyboardEvent) {

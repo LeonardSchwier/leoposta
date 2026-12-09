@@ -16,6 +16,7 @@
   import { clearAccountCache } from '../lib/offlineQueue'
   import { accountHeaders } from '../lib/accountHeader'
   import type { Rule } from '../lib/rules'
+  import { DATE_LOCALES } from '../lib/dateFormat'
   import { tauriInvoke, pickFolder } from '../lib/shell'
   import { folderLabel } from '../lib/saveRequest'
   import CollectionDefaults from './CollectionDefaults.svelte'
@@ -98,6 +99,19 @@
       downloadError = `Could not change the folder: ${err instanceof Error ? err.message : String(err)}`
     } finally {
       pickingDownloadDir = false
+    }
+  }
+
+  let dateError = $state('')
+  async function onDateLocaleChange(e: Event) {
+    const select = e.currentTarget as HTMLSelectElement
+    const before = $preferences.dateLocale
+    dateError = ''
+    try {
+      await savePreferences({ dateLocale: select.value })
+    } catch (err) {
+      dateError = `Could not save: ${err instanceof Error ? err.message : String(err)}`
+      select.value = before
     }
   }
 
@@ -587,6 +601,18 @@
              encrypted and scheduled mail is sent without waiting.
            </p>
            {#if undoSendError}<p class="pgp-err" role="alert">{undoSendError}</p>{/if}
+         </div>
+       </div>
+
+       <div class="form-section">
+         <h3>Date &amp; Time</h3>
+         <div class="form-group">
+           <label for="set-date-locale">Format</label>
+           <select id="set-date-locale" value={$preferences.dateLocale} onchange={onDateLocaleChange}>
+             {#each DATE_LOCALES as l (l.tag)}<option value={l.tag}>{l.label}</option>{/each}
+           </select>
+           <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">How dates and times are written in the message list, the reading pane and elsewhere. Automatic follows this computer's regional settings.</p>
+           {#if dateError}<p class="pgp-err" role="alert">{dateError}</p>{/if}
          </div>
        </div>
 

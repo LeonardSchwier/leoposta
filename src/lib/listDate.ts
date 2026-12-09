@@ -1,3 +1,5 @@
+import { activeLocale } from './dateFormat'
+
 function startOfDay(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
 }
@@ -6,7 +8,7 @@ export function calendarDaysBetween(earlier: Date, later: Date): number {
   return Math.round((startOfDay(later) - startOfDay(earlier)) / 86_400_000)
 }
 
-export function formatListDate(dateStr: string, now: Date = new Date(), locale?: string): string {
+export function formatListDate(dateStr: string, now: Date = new Date(), locale: string | undefined = activeLocale()): string {
   if (!dateStr) return ''
   const date = new Date(dateStr)
   if (isNaN(date.getTime())) return ''
