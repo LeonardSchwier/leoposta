@@ -1,7 +1,19 @@
 import DOMPurify from 'dompurify'
+import { isTrackingImage } from './trackers'
 
 const purify = DOMPurify(window)
 let allowRemote = false
+let blockTrackers = false
+let trackersRemoved = 0
+
+purify.addHook('uponSanitizeElement', (node: Node) => {
+  if (!blockTrackers || !(node instanceof Element) || node.tagName !== 'IMG') return
+  const info = { src: node.getAttribute('src') || '', width: node.getAttribute('width'), height: node.getAttribute('height'), style: node.getAttribute('style') }
+  if (isTrackingImage(info)) {
+    node.parentNode?.removeChild(node)
+    trackersRemoved++
+  }
+})
 
 const URL_IGNORED = /[\u0000-\u0020\u007f-\u009f\u00a0\u1680\u180e\u2000-\u2029\u205f\u3000\ufeff]/g
 const LOCAL_IMAGE = /^(?:cid:|data:)/i
@@ -43,12 +55,19 @@ const CONFIG = {
 }
 
 export function sanitizeHtml(html: string, opts: { allowRemoteImages?: boolean } = {}): string {
-  if (!html) return ''
+  return sanitizeMail(html, { allowRemoteImages: opts.allowRemoteImages, trackingProtection: false }).html
+}
+
+export function sanitizeMail(html: string, opts: { allowRemoteImages?: boolean, trackingProtection?: boolean } = {}): { html: string, trackers: number } {
+  if (!html) return { html: '', trackers: 0 }
   allowRemote = !!opts.allowRemoteImages
+  blockTrackers = !!opts.trackingProtection
+  trackersRemoved = 0
   try {
-    return (purify.sanitize(html, CONFIG as any) as unknown as string) || ''
+    return { html: (purify.sanitize(html, CONFIG as any) as unknown as string) || '', trackers: trackersRemoved }
   } finally {
     allowRemote = false
+    blockTrackers = false
   }
 }
 

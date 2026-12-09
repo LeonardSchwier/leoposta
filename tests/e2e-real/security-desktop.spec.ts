@@ -22,8 +22,9 @@ test('a link in a mail opens outside the app and never replaces the app window',
   await mailbox.seed('INBOX', [{ subject: 'Invoice mail', html: '<p><a href="https://phish.e2e.test/login">Open invoice</a></p>' }])
   await app.reload()
   await app.getByText('Invoice mail').first().click({ position: { x: 2, y: 2 } })
-  const popup = app.context().waitForEvent('page')
   await app.locator('.message-content').getByText('Open invoice').click()
+  const popup = app.context().waitForEvent('page')
+  await app.getByRole('dialog', { name: 'Open Link' }).getByRole('button', { name: 'Open', exact: true }).click()
   const opened = await popup
   expect(opened.url()).toContain('phish.e2e.test/login')
   expect(new URL(app.url()).origin).toBe(new URL(baseURL!).origin)

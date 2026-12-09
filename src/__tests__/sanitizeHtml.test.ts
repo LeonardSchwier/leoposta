@@ -90,3 +90,33 @@ describe('sanitizeHtml links', () => {
     expect(el('<a target="_top">x</a>').querySelector('a')!.hasAttribute('target')).toBe(false)
   })
 })
+
+describe('sanitizeMail: tracking protection', () => {
+  const mail = '<p>Hi</p><img src="https://news.example.test/logo.png" width="120" height="40" alt="Logo">' +
+    '<img src="https://news.example.test/p.gif" width="1" height="1" alt="">' +
+    '<img src="https://list.example.test/track/open.php?u=1" alt="">' +
+    '<img src="https://news.example.test/x.png" style="display:none">'
+
+  it('removes pixels and known open-trackers even when remote images are allowed, and counts them', async () => {
+    const { sanitizeMail } = await import('../lib/sanitizeHtml')
+    const r = sanitizeMail(mail, { allowRemoteImages: true, trackingProtection: true })
+    expect(r.trackers).toBe(3)
+    const doc = new DOMParser().parseFromString(r.html, 'text/html')
+    expect([...doc.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['https://news.example.test/logo.png'])
+  })
+
+  it('before "Load images" the trackers are counted too, and none of them waits to be loaded later', async () => {
+    const { sanitizeMail } = await import('../lib/sanitizeHtml')
+    const r = sanitizeMail(mail, { allowRemoteImages: false, trackingProtection: true })
+    expect(r.trackers).toBe(3)
+    const doc = new DOMParser().parseFromString(r.html, 'text/html')
+    expect([...doc.querySelectorAll('img[data-remote-src]')].map((i) => i.getAttribute('data-remote-src'))).toEqual(['https://news.example.test/logo.png'])
+  })
+
+  it('with the protection off, today\'s behaviour: all images load after "Load images"', async () => {
+    const { sanitizeMail } = await import('../lib/sanitizeHtml')
+    const r = sanitizeMail(mail, { allowRemoteImages: true, trackingProtection: false })
+    expect(r.trackers).toBe(0)
+    expect(new DOMParser().parseFromString(r.html, 'text/html').querySelectorAll('img')).toHaveLength(4)
+  })
+})

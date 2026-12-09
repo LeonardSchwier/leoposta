@@ -3,23 +3,33 @@ import { MailAPI } from '../api'
 
 export interface Preferences {
   undoSendSeconds: number
+  trackingProtection: boolean
+  linkProtection: boolean
+}
+
+const DEFAULTS: Preferences = { undoSendSeconds: 30, trackingProtection: true, linkProtection: true }
+
+function fromServer(p: Partial<Preferences>): Preferences {
+  return {
+    undoSendSeconds: typeof p.undoSendSeconds === 'number' ? p.undoSendSeconds : DEFAULTS.undoSendSeconds,
+    trackingProtection: typeof p.trackingProtection === 'boolean' ? p.trackingProtection : DEFAULTS.trackingProtection,
+    linkProtection: typeof p.linkProtection === 'boolean' ? p.linkProtection : DEFAULTS.linkProtection,
+  }
 }
 
 export const UNDO_SEND_CHOICES = [0, 5, 10, 20, 30, 60] as const
 
-export const preferences = writable<Preferences>({ undoSendSeconds: 30 })
+export const preferences = writable<Preferences>({ ...DEFAULTS })
 
 export async function loadPreferences(): Promise<void> {
-  const p = await MailAPI.preferences()
-  preferences.set({ undoSendSeconds: p.undoSendSeconds })
+  preferences.set(fromServer(await MailAPI.preferences()))
 }
 
 export async function savePreferences(patch: Partial<Preferences>): Promise<void> {
-  const p = await MailAPI.setPreferences(patch)
-  preferences.set({ undoSendSeconds: p.undoSendSeconds })
+  preferences.set(fromServer(await MailAPI.setPreferences(patch)))
 }
 
-export function undoDelayFor(p: Preferences, send: { pgp: boolean, scheduled: boolean }): number | null {
+export function undoDelayFor(p: Pick<Preferences, 'undoSendSeconds'>, send: { pgp: boolean, scheduled: boolean }): number | null {
   if (send.pgp || send.scheduled || !(p.undoSendSeconds > 0)) return null
   return p.undoSendSeconds
 }

@@ -65,7 +65,10 @@ test.describe('XSS payloads in HTML mail', () => {
       await expect(a).toHaveAttribute('rel', /noopener/)
       await expect(a).toHaveAttribute('rel', /noreferrer/)
     }
-    const [popup] = await Promise.all([context.waitForEvent('page'), content.getByText('same-tab link').click()])
+    await content.getByText('same-tab link').click()
+    const dialog = app.getByRole('dialog', { name: 'Open Link' })
+    await expect(dialog.locator('.link-url')).toHaveText('https://dest.example.test/page')
+    const [popup] = await Promise.all([context.waitForEvent('page'), dialog.getByRole('button', { name: 'Open', exact: true }).click()])
     await popup.waitForLoadState()
     expect(popup.url()).toBe('https://dest.example.test/page')
     expect(await popup.evaluate(() => window.opener)).toBeNull()
