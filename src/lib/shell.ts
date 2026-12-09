@@ -144,14 +144,22 @@ export async function windowAction(action: WindowAction, win: Window = window): 
 export interface SavedDownload {
   id: number
   name: string
+  folder: string
 }
 
-export async function saveToDownloads(blob: Blob, filename: string, win: Window = window): Promise<SavedDownload> {
+export async function saveToDownloads(blob: Blob, filename: string, win: Window = window, dir: string | null = null): Promise<SavedDownload> {
   const invoke = tauriInvoke(win)
   if (!invoke) throw new Error('not in the desktop app')
   const data = encodeBase64(new Uint8Array(await blob.arrayBuffer()))
-  const saved = await invoke('save_download', { name: filename, data }) as SavedDownload
-  return { id: saved.id, name: saved.name }
+  const saved = await invoke('save_download', { name: filename, data, dir }) as SavedDownload
+  return { id: saved.id, name: saved.name, folder: typeof saved.folder === 'string' ? saved.folder : '' }
+}
+
+export async function pickFolder(start: string, win: Window = window): Promise<string | null> {
+  const invoke = tauriInvoke(win)
+  if (!invoke) throw new Error('not in the desktop app')
+  const chosen = await invoke('pick_folder', { start: start || null })
+  return typeof chosen === 'string' && chosen ? chosen : null
 }
 
 export async function openDownload(id: number, win: Window = window): Promise<void> {

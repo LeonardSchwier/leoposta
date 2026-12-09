@@ -71,6 +71,21 @@ pub fn downloads_dir(xdg_download: Option<PathBuf>, home: Option<&str>) -> Optio
         .or_else(|| home.filter(|h| Path::new(h).is_absolute()).map(|h| Path::new(h).join("Downloads")))
 }
 
+pub fn chosen_dir(dir: &str) -> Result<PathBuf, &'static str> {
+    let path = Path::new(dir);
+    if !path.is_absolute() {
+        return Err("the folder must be an absolute path");
+    }
+    if path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return Err("the folder must not contain ..");
+    }
+    match fs::metadata(path) {
+        Ok(m) if m.is_dir() => Ok(path.to_path_buf()),
+        Ok(_) => Err("that is not a folder"),
+        Err(_) => Err("the folder does not exist"),
+    }
+}
+
 #[derive(Default)]
 pub struct Saved(Mutex<Vec<PathBuf>>);
 
@@ -94,6 +109,21 @@ mod tests {
         let d = std::env::temp_dir().join(format!("leoposta-dl-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn a_chosen_folder_must_exist_and_be_absolute() {
+        let dir = temp_dir("chosen");
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(chosen_dir(dir.to_str().unwrap()), Ok(dir.clone()));
+        assert_eq!(chosen_dir("relative/dir"), Err("the folder must be an absolute path"));
+        assert_eq!(chosen_dir(""), Err("the folder must be an absolute path"));
+        assert_eq!(chosen_dir(dir.join("missing").to_str().unwrap()), Err("the folder does not exist"));
+        assert_eq!(chosen_dir(dir.join("..").join("x").to_str().unwrap()), Err("the folder must not contain .."));
+        let file = dir.join("plain.txt");
+        fs::write(&file, b"x").unwrap();
+        assert_eq!(chosen_dir(file.to_str().unwrap()), Err("that is not a folder"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

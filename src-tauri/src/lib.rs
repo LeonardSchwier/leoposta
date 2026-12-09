@@ -278,6 +278,7 @@ fn window_capability(origin: &str) -> tauri::ipc::CapabilityBuilder {
         .permission("allow-window-action")
         .permission("allow-save-download")
         .permission("allow-open-download")
+        .permission("allow-pick-folder")
 }
 
 #[cfg(target_os = "linux")]
@@ -341,6 +342,7 @@ async fn window_action(window: WebviewWindow, action: String) -> Result<bool, St
 struct SavedFile {
     id: usize,
     name: String,
+    folder: String,
 }
 
 const MAX_DOWNLOAD_BASE64: usize = 64 * 1024 * 1024;
@@ -351,6 +353,7 @@ fn save_download(
     saved: tauri::State<'_, downloads::Saved>,
     name: String,
     data: String,
+    dir: Option<String>,
 ) -> Result<SavedFile, String> {
     use base64::Engine as _;
     if window.label() != "main" {
@@ -362,15 +365,64 @@ fn save_download(
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data.as_bytes())
         .map_err(|_| "the file data is not valid base64")?;
-    let dir = downloads::downloads_dir(
-        window.app_handle().path().download_dir().ok(),
-        std::env::var("HOME").ok().as_deref(),
-    )
-    .ok_or("no Downloads folder")?;
+    let chosen = dir.as_deref().filter(|d| !d.is_empty());
+    let dir = match chosen {
+        Some(d) => downloads::chosen_dir(d)?,
+        None => downloads::downloads_dir(
+            window.app_handle().path().download_dir().ok(),
+            std::env::var("HOME").ok().as_deref(),
+        )
+        .ok_or("no Downloads folder")?,
+    };
     let path = downloads::save_into(&dir, &name, &bytes).map_err(|e| e.to_string())?;
     let shown = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    eprintln!("[leoposta] saved a download to the Downloads folder");
-    Ok(SavedFile { id: saved.remember(path), name: shown })
+    eprintln!("[leoposta] saved a download to {}", if chosen.is_some() { "the chosen folder" } else { "the Downloads folder" });
+    Ok(SavedFile { id: saved.remember(path), name: shown, folder: dir.to_string_lossy().into_owned() })
+}
+
+#[tauri::command]
+async fn pick_folder(window: WebviewWindow, start: Option<String>) -> Result<Option<String>, String> {
+    if window.label() != "main" {
+        return Err("not allowed".into());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let w = window.clone();
+        window
+            .run_on_main_thread(move || {
+                use gtk::prelude::*;
+                let parent = w.gtk_window().ok();
+                let dialog = gtk::FileChooserNative::new(
+                    Some("Choose a Folder"),
+                    parent.as_ref(),
+                    gtk::FileChooserAction::SelectFolder,
+                    Some("Select"),
+                    Some("Cancel"),
+                );
+                dialog.set_modal(true);
+                if let Some(s) = start.as_deref().filter(|s| Path::new(s).is_absolute()) {
+                    let _ = dialog.set_current_folder(s);
+                }
+                let chosen = if dialog.run() == gtk::ResponseType::Accept {
+                    dialog.filename().map(|p| p.to_string_lossy().into_owned())
+                } else {
+                    None
+                };
+                dialog.destroy();
+                let _ = tx.send(chosen);
+            })
+            .map_err(|e| e.to_string())?;
+        tauri::async_runtime::spawn_blocking(move || rx.recv())
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = start;
+        Err("choosing a folder is not available on this system yet".into())
+    }
 }
 
 #[tauri::command]
@@ -398,7 +450,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(Mutex::new(Option::<Backend>::None))
         .manage(downloads::Saved::default())
-        .invoke_handler(tauri::generate_handler![window_action, save_download, open_download])
+        .invoke_handler(tauri::generate_handler![window_action, save_download, open_download, pick_folder])
         .setup(move |app| {
             let handle = app.handle().clone();
 
@@ -515,7 +567,7 @@ mod tests {
         assert_eq!(cap["local"], false);
         assert_eq!(cap["windows"], serde_json::json!(["main"]));
         assert_eq!(cap["remote"]["urls"], serde_json::json!(["http://127.0.0.1:43123/*"]));
-        assert_eq!(cap["permissions"], serde_json::json!(["allow-window-action", "allow-save-download", "allow-open-download"]));
+        assert_eq!(cap["permissions"], serde_json::json!(["allow-window-action", "allow-save-download", "allow-open-download", "allow-pick-folder"]));
     }
 
     #[test]

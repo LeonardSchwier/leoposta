@@ -133,11 +133,19 @@ DOWNLOAD_JS = r"""
 EXPECT_DOWNLOAD_JS = r"""
 (() => {
   const want = %(text)s;
+  const ask = document.querySelector('[role=dialog][aria-label="Save Attachment"]');
+  if (ask) {
+    const save = [...ask.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Save');
+    if (!ask.textContent.includes(want) || !save) return JSON.stringify({ found: false, view: ask.textContent.trim().slice(0, 200) });
+    window.__askedSave = true;
+    save.click();
+    return JSON.stringify({ found: false, asked: true });
+  }
   const calls = (window.__ipc || []).filter((c) => c.startsWith('save_download:')).map((c) => JSON.parse(c.slice('save_download:'.length)));
   const call = calls.find((c) => c.name === want);
   const toast = document.querySelector('[data-testid=toast]');
   const toastText = toast ? toast.textContent : '';
-  return JSON.stringify({ found: !!call && toastText.includes('Saved') && toastText.includes(want), data: call ? call.data : null, calls: calls.length, toast: toastText });
+  return JSON.stringify({ found: !!window.__askedSave && !!call && toastText.includes('Saved') && toastText.includes(want), asked: !!window.__askedSave, data: call ? call.data : null, calls: calls.length, toast: toastText });
 })()
 """
 
@@ -232,7 +240,7 @@ def shell_script(origin):
     return ("if (location.origin === %s) { window.__LEOPOSTA_SHELL__ = %s; window.__ipc = [];"
             " window.__TAURI_INTERNALS__ = { invoke: (cmd, args) => {"
             " if (cmd === 'save_download') { window.__ipc.push('save_download:' + JSON.stringify({ name: args.name, data: args.data }));"
-            " return Promise.resolve({ id: 0, name: args.name }) }"
+            " return Promise.resolve({ id: 0, name: args.name, folder: args.dir || '/tmp/leoposta-smoke/Downloads' }) }"
             " window.__ipc.push(cmd + ':' + (args && args.action));"
             " return Promise.resolve(true) } }; }") % (json.dumps(origin), json.dumps(SHELL_PAYLOAD))
 

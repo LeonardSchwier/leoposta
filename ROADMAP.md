@@ -38,6 +38,11 @@ update it as each item lands.
 
 ## Next (P1 — in-flight or near-term)
 
+- [x] **Ask where to save attachments** (desktop): Download opens "Save
+  Attachment" with the folder (Downloads first), "Choose Folder…" (native
+  GTK folder chooser, `pick_folder`) and "Remember this folder and don't
+  ask again"; Preferences > Downloads turns asking back on or resets the
+  folder. The browser keeps its own download prompt.
 - [x] **Calendar invitations in mail** — spec `docs/design/calendar-invitations.md`.
   Invitation card above the body: Accept / Maybe / Decline send an iTIP
   REPLY to the organizer (saved to Sent) and keep the answer in the

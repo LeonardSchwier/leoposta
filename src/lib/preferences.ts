@@ -7,9 +7,11 @@ export interface Preferences {
   linkProtection: boolean
   authWarnings: boolean
   safeView: boolean
+  downloadAsk: boolean
+  downloadDir: string
 }
 
-const DEFAULTS: Preferences = { undoSendSeconds: 30, trackingProtection: true, linkProtection: true, authWarnings: true, safeView: true }
+const DEFAULTS: Preferences = { undoSendSeconds: 30, trackingProtection: true, linkProtection: true, authWarnings: true, safeView: true, downloadAsk: true, downloadDir: '' }
 
 function fromServer(p: Partial<Preferences>): Preferences {
   return {
@@ -18,6 +20,8 @@ function fromServer(p: Partial<Preferences>): Preferences {
     linkProtection: typeof p.linkProtection === 'boolean' ? p.linkProtection : DEFAULTS.linkProtection,
     authWarnings: typeof p.authWarnings === 'boolean' ? p.authWarnings : DEFAULTS.authWarnings,
     safeView: typeof p.safeView === 'boolean' ? p.safeView : DEFAULTS.safeView,
+    downloadAsk: typeof p.downloadAsk === 'boolean' ? p.downloadAsk : DEFAULTS.downloadAsk,
+    downloadDir: typeof p.downloadDir === 'string' ? p.downloadDir : DEFAULTS.downloadDir,
   }
 }
 

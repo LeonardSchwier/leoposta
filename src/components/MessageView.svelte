@@ -17,6 +17,7 @@
   import LinkDialog from './LinkDialog.svelte'
   import { MailAPI } from '../api'
   import { downloadAttachment, fileSaver, type Saved } from '../lib/attachmentDownload'
+  import { desktopSaveDeps } from '../lib/saveRequest'
   import { attachmentPreviewKind } from '../lib/attachments'
   import { fetchDecryptedAttachment, fetchDecryptedInfo, type DecryptedInfo, type DecryptedPart } from '../lib/encryptedAttachment'
   import { pgpUnlock } from '../lib/pgp'
@@ -40,7 +41,7 @@
     onEditDraft?: (id: string) => void
     onReply?: () => void
     onGone?: (id: string) => void
-    onSaved?: (file: { id: number, name: string }) => void
+    onSaved?: (file: { id: number, name: string, folder: string }) => void
   } = $props()
 
   let imagesLoadedFor = $state<string | null>(null)
@@ -154,11 +155,11 @@
 
   let attachmentError = $state<{ messageId: string; text: string } | null>(null)
   function announce(saved: Saved) {
-    if (saved.where === 'downloads') onSaved?.({ id: saved.id, name: saved.name })
+    if (saved.where === 'downloads') onSaved?.({ id: saved.id, name: saved.name, folder: saved.folder })
   }
   async function saveHere(blob: Blob, filename: string): Promise<string> {
     try {
-      announce(await fileSaver()(blob, filename))
+      announce(await fileSaver(window, desktopSaveDeps)(blob, filename))
       return ''
     } catch (e) {
       return e instanceof Error ? e.message : String(e)
@@ -174,7 +175,8 @@
     try {
       announce(await downloadAttachment(
         () => MailAPI.attachment(msg.id, att.id as string, msg.folder || getState().activeFolder),
-        att.filename || 'attachment'
+        att.filename || 'attachment',
+        fileSaver(window, desktopSaveDeps)
       ))
     } catch (e) {
       attachmentError = { messageId: msg.id, text: e instanceof Error ? e.message : String(e) }
