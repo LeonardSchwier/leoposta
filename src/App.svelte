@@ -538,8 +538,15 @@
   function handleSelectMessage(id: string, open = false, extend = false) {
     const folder = getState().activeFolder
     if (open && isDraftsFolder(folder)) { void openDraft(id, folder); return }
+    bodyRequested.add(`${folder}\u0000${id}`)
     if (extend) extendSelectionTo(id)
     else selectMessage(id)
+    fetchBody(id)
+  }
+
+  const bodyRequested = new Set<string>()
+  function fetchBody(id: string) {
+    const folder = getState().activeFolder
     const opened = getState().messages.find((m) => m.id === id)
     const wasUnread = !!opened && !hasFlag(opened, '\\Seen')
     if (opened && wasUnread) {
@@ -558,7 +565,24 @@
       onGone: messageGone
     }).then(() => {
       if (wasUnread) loadFolders()
-    })
+    }).finally(() => { bodyRequested.delete(`${folder}\u0000${id}`) })
+  }
+  let shownInPane: string | null = null
+  function followRemovedSelection() {
+    const s = getState()
+    const before = shownInPane
+    const current = s.selectedMessageId ? s.messages.find((m) => m.id === s.selectedMessageId) : undefined
+    shownInPane = current && current.bodyLoaded ? current.id : null
+    if (before && before !== s.selectedMessageId && !s.messages.some((m) => m.id === before)) loadSelectedBody()
+  }
+  function loadSelectedBody() {
+    const s = getState()
+    const m = s.selectedMessageId ? s.messages.find((x) => x.id === s.selectedMessageId) : undefined
+    if (!m || m.bodyLoaded || m.loadError || isDraftsFolder(s.activeFolder)) return
+    const key = `${s.activeFolder}\u0000${m.id}`
+    if (bodyRequested.has(key)) return
+    bodyRequested.add(key)
+    fetchBody(m.id)
   }
 
   function act(id: string, action: MessageAction) {
@@ -785,9 +809,10 @@
     window.addEventListener(QUEUE_CHANGED, refreshQueueCount)
     window.addEventListener('keydown', handleKeydown)
     if (!tauriInvoke(window)) watchPwaUpdates()
+    const stopBodies = store.subscribe(followRemovedSelection)
     window.addEventListener('focus', checkForUpdate)
     document.addEventListener('visibilitychange', onVisible)
-    return () => { stopRefresh(); stopRememberingAccount(); window.removeEventListener('focus', checkForUpdate); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { stopRefresh(); stopRememberingAccount(); stopBodies(); window.removeEventListener('focus', checkForUpdate); document.removeEventListener('visibilitychange', onVisible) }
   })
 
   let prevRefreshKey = ''
