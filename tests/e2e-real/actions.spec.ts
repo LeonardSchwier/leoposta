@@ -1,5 +1,5 @@
 import { test, expect, mbox, TOKEN } from './fixtures'
-import { badge, contextAction, flagsOf, openMailbox, openRow, row, subjects, toast, openPreferences } from './helpers-actions'
+import { badge, contextAction, flagsOf, openMailbox, openRow, row, subjects, toast, openPreferences, moreMenu } from './helpers-actions'
 
 const SEEN = '\\Seen'
 const FLAGGED = '\\Flagged'
@@ -41,17 +41,19 @@ test.describe('flags', () => {
     expect(await flagsOf(mailbox, 'INBOX', 'Gamma')).not.toContain(FLAGGED)
   })
 
-  test('opening a message marks it read on the server and lowers the badge; the toolbar marks it unread again', async ({ mailbox, app }) => {
+  test('opening a message marks it read on the server and lowers the badge; the More menu marks it unread again', async ({ mailbox, app }) => {
     await mailbox.seed('INBOX', [{ subject: 'Read me', text: 'body text' }, { subject: 'Other' }])
     await app.reload()
     await expect(badge(app, 'Inbox')).toHaveText('2')
     await openRow(app, 'Read me')
     await expect.poll(() => flagsOf(mailbox, 'INBOX', 'Read me')).toContain(SEEN)
     await expect(badge(app, 'Inbox')).toHaveText('1')
-    await app.locator('.message-view').getByRole('button', { name: 'Mark as unread' }).click()
+    await moreMenu(app, /^Mark as Unread/)
     await expect.poll(() => flagsOf(mailbox, 'INBOX', 'Read me')).not.toContain(SEEN)
     await expect(badge(app, 'Inbox')).toHaveText('2')
-    await expect(app.locator('.message-view').getByRole('button', { name: 'Mark as read' })).toBeVisible()
+    await app.locator('.message-view').getByRole('button', { name: 'More' }).click()
+    await expect(app.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: /^Mark as Read/ })).toBeVisible()
+    await app.keyboard.press('Escape')
   })
 
   test('keyboard: s stars, u toggles read, on the open message', async ({ mailbox, app }) => {
@@ -164,7 +166,7 @@ test.describe('moves', () => {
     await mailbox.waitFor('Projects/2026', (m) => m.some((x) => x.subject === 'Via menu'))
 
     await openRow(app, 'Via toolbar')
-    await app.locator('.message-view').getByRole('button', { name: 'Move to folder' }).click()
+    await moreMenu(app, /^Move to…/)
     await picker.getByRole('textbox', { name: 'Filter folders' }).fill('clie')
     await picker.getByRole('textbox', { name: 'Filter folders' }).press('Enter')
     await mailbox.waitFor('Clients', (m) => m.some((x) => x.subject === 'Via toolbar'))

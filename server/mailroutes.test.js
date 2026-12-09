@@ -88,7 +88,13 @@ function makeFakeClient({ messages = [], addResult = true, removeResult = true, 
     async fetchOne(range, query, opts) {
       calls.push(['fetchOne', range, query, opts])
       const found = opts?.uid ? messages.find((m) => m.uid === Number(range)) : messages[Number(range) - 1]
-      return found ? { ...found } : false
+      if (!found) return false
+      if (query.headers === true && !query.source) {
+        const raw = found.source.toString('latin1')
+        const end = raw.indexOf('\r\n\r\n')
+        return { uid: found.uid, headers: Buffer.from(end < 0 ? raw : raw.slice(0, end + 4), 'latin1') }
+      }
+      return { ...found }
     },
     async messageFlagsAdd(range, flags, opts) { calls.push(['messageFlagsAdd', range, flags, opts]); return addResult },
     async messageFlagsRemove(range, flags, opts) { calls.push(['messageFlagsRemove', range, flags, opts]); return removeResult },
@@ -704,4 +710,54 @@ test('the folder list refreshes the selected mailbox (NOOP) before LIST-STATUS, 
   assert.equal(res.status, 200)
   assert.equal(names(c).filter((n) => n === 'noop').length, 1, 'one NOOP (the pool\'s) per request')
   assert.ok(names(c).indexOf('noop') < names(c).indexOf('list'), 'NOOP before LIST')
+})
+
+const RECEIVED = crlf([
+  'Received: from relay.example.test (relay.example.test [192.0.2.7])',
+  '\tby mx.example.test with ESMTPS id 4abc; Tue, 08 Dec 2026 10:00:01 +0000',
+  'Received: from unknown (HELO spammer.invalid) (198.51.100.9)',
+  '\tby relay.example.test; Tue, 08 Dec 2026 09:59:58 +0000',
+  'From: Win <prize@spammer.invalid>',
+  'Subject: =?UTF-8?B?R2V3aW5uIQ==?=',
+  'Content-Type: text/plain',
+  '',
+  'body that must not be sent'
+])
+async function rawHeaders(id, query = 'folder=INBOX') {
+  const res = await fetch(`${base}/api/message/${id}/headers?${query}`, { headers: authed })
+  return { status: res.status, type: res.headers.get('content-type'), body: await res.json() }
+}
+
+test('GET /message/:id/headers: the raw header block as it came, unfolded nothing, without the body, and the mail stays unread', async () => {
+  const c = useClient({ messages: [message(7, { source: RECEIVED })] })
+  const res = await rawHeaders(7)
+  assert.equal(res.status, 200)
+  assert.match(res.type, /^application\/json/)
+  assert.ok(res.body.headers.startsWith('Received: from relay.example.test (relay.example.test [192.0.2.7])\r\n\tby mx.example.test'))
+  assert.match(res.body.headers, /Subject: =\?UTF-8\?B\?R2V3aW5uIQ==\?=/)
+  assert.doesNotMatch(res.body.headers, /body that must not be sent/)
+  assert.deepEqual(find(c, 'fetchOne').slice(1), ['7', { headers: true }, { uid: true }])
+  assert.ok(!names(c).includes('messageFlagsAdd'), 'reading the headers must not mark the mail as read')
+  assert.ok(names(c).includes('release'))
+})
+
+test('GET /message/:id/headers: unknown message 404, bad id or folder 400, nothing fetched for those', async () => {
+  let c = useClient({ messages: [message(7)] })
+  assert.equal((await rawHeaders(8)).status, 404)
+  c = useClient({ messages: [message(7)] })
+  assert.equal((await rawHeaders('x7')).status, 400)
+  assert.equal((await rawHeaders(7, 'folder=')).status, 400)
+  assert.ok(!names(c).includes('fetchOne'))
+})
+
+
+test('GET /message/:id/headers: a giant header block is cut at 256 KiB and says so', async () => {
+  const huge = crlf(['X-Pad: ' + 'a'.repeat(300 * 1024), 'Subject: big', '', 'body'])
+  useClient({ messages: [message(7, { source: huge })] })
+  const res = await rawHeaders(7)
+  assert.equal(res.status, 200)
+  assert.equal(res.body.truncated, true)
+  assert.equal(Buffer.byteLength(res.body.headers), 256 * 1024)
+  useClient({ messages: [message(7, { source: RECEIVED })] })
+  assert.equal((await rawHeaders(7)).body.truncated, false)
 })

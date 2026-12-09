@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures'
-import { flagsOf, openRow, row, toast } from './helpers-actions'
+import { flagsOf, moreMenu, openRow, row, toast } from './helpers-actions'
 
 const rgb = (page: Page, selector: string, prop = 'background-color') =>
   page.locator(selector).first().evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop)
@@ -178,4 +178,58 @@ test('toasts: Delete and a two-message Archive can be undone and the mail comes 
   await expect(note).toHaveCount(0)
   await mailbox.waitFor('Trash', (m) => m.some((x) => x.subject === 'Undo gamma'))
   expect(await inbox()).toEqual(['Undo alpha', 'Undo beta'])
+})
+
+test('reading pane: icon-only toolbar with tooltips; More → Show Headers shows the raw headers from the server and the route, first hop first', async ({ app, mailbox, user }) => {
+  const raw = Buffer.from([
+    'Received: from relay.example.test (relay.example.test [192.0.2.7])',
+    '\tby mx.example.test with ESMTPS id 4abc; Tue, 08 Dec 2026 10:00:01 +0000',
+    'Received: from unknown (HELO spammer.invalid) (198.51.100.9)',
+    '\tby relay.example.test; Tue, 08 Dec 2026 09:59:58 +0000',
+    'From: Win <prize@spammer.invalid>',
+    `To: ${user}`,
+    'Subject: Route check',
+    'Message-ID: <route-check@example.test>',
+    'Date: Tue, 08 Dec 2026 10:00:01 +0000',
+    'Content-Type: text/plain',
+    '',
+    'Claim your prize',
+  ].join('\r\n'))
+  await mailbox.with(async (c) => { await c.append('INBOX', raw, [], new Date()) })
+  await app.reload()
+  await openRow(app, 'Route check')
+
+  const toolbar = app.getByRole('toolbar', { name: 'Message actions' })
+  for (const [name, tip] of [['Reply', 'Reply (r)'], ['Reply all', 'Reply all'], ['Forward', 'Forward'], ['Archive', 'Archive (a)'], ['Mark as junk', 'Mark as junk'], ['Delete', 'Delete (d)'], ['Star', 'Star (s)'], ['More', 'More']]) {
+    const b = toolbar.getByRole('button', { name, exact: true })
+    await expect(b).toBeVisible()
+    await expect(b).toHaveText('')
+    await expect(b).toHaveAttribute('title', tip)
+    await expect(b.locator('[data-icon]')).toHaveCount(1)
+  }
+  expect(await app.locator('.message-view .view-header').textContent()).not.toMatch(/\p{Extended_Pictographic}/u)
+
+  await moreMenu(app, /^Show Headers/)
+  const dlg = app.getByRole('dialog', { name: 'Message Headers' })
+  const shown = dlg.getByTestId('raw-headers')
+  await expect(shown).toContainText('Received: from unknown (HELO spammer.invalid) (198.51.100.9)')
+  await expect(shown).toContainText('Message-ID: <route-check@example.test>')
+  await expect(shown).not.toContainText('Claim your prize')
+  const onServer = await mailbox.with(async (c) => {
+    const lock = await c.getMailboxLock('INBOX')
+    try {
+      const uid = (await c.search({ header: { 'message-id': '<route-check@example.test>' } }, { uid: true }) || [])[0]
+      return (await c.fetchOne(String(uid), { headers: true }, { uid: true }))?.headers?.toString('utf-8') ?? ''
+    } finally { lock.release() }
+  })
+  expect((await shown.textContent())?.trim()).toBe(onServer.trim())
+
+  const hops = dlg.getByTestId('received-chain').locator('li')
+  await expect(hops).toHaveCount(2)
+  await expect(hops.first()).toContainText('unknown (HELO spammer.invalid)')
+  await expect(hops.first()).toContainText('198.51.100.9')
+  await expect(hops.first()).toContainText('→ relay.example.test')
+  await expect(hops.last()).toContainText('→ mx.example.test')
+  await dlg.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(dlg).toHaveCount(0)
 })

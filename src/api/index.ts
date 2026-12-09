@@ -79,6 +79,8 @@ export const MailAPI = {
   }),
   moveToSpecial: (id: string, from: string, specialUse: '\\Archive' | '\\Junk' | '\\Trash' | '\\Inbox'): Promise<{ success: boolean, folder: string, uid?: number }> =>
     api(`/message/${enc(id)}/move`, { method: 'POST', body: JSON.stringify({ from, toSpecialUse: specialUse }) }),
+  rawHeaders: (id: string, folder: string): Promise<{ headers: string, truncated: boolean }> =>
+    api(`/message/${enc(id)}/headers?folder=${enc(folder)}`),
   setFlags: (id: string, folder: string, add: string[], remove: string[]) =>
     api(`/message/${enc(id)}/flags`, {
       method: 'POST', body: JSON.stringify({ folder, add, remove })

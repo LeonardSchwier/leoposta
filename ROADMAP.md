@@ -48,8 +48,10 @@ update it as each item lands.
     About with version and build commit), Preferences dialog look.
   - [x] Phase 2, package 3: toasts with Undo (moves come back on the
     server), offline banner, status pages for empty states.
-  - [ ] Packages 4–6: popovers; per-pane header bars and adaptive layout;
-    macOS.
+  - [x] Phase 2, package 5a: reading-pane toolbar with icons and tooltips,
+    More menu, Show Headers with the Received route.
+  - [ ] Popovers; per-pane header bars and adaptive layout; preferences as
+    sidebar + cards; README screenshots (fictional data); macOS.
 - [x] **Attachments on compose** — done 2026-11-07.
   - `src/lib/attachments.ts`: `encodeBase64` (chunked, browser + Node ≥ 18),
     `fileToAttachment`, `AttachmentTooLargeError` with `MAX_ATTACHMENT_BYTES`

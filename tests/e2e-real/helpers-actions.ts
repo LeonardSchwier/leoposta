@@ -44,3 +44,8 @@ export async function openPreferences(page: Page) {
   await page.getByRole('menuitem', { name: /^Preferences/ }).click()
   await expect(page.getByRole('dialog', { name: 'Preferences' })).toBeVisible()
 }
+
+export async function moreMenu(page: Page, item: RegExp) {
+  await page.locator('.message-view').getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: item }).click()
+}

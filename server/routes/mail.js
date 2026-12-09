@@ -226,6 +226,33 @@ router.get('/message/:id', async (req, res) => {
   }
 })
 
+const MAX_HEADER_BYTES = 256 * 1024
+
+router.get('/message/:id/headers', async (req, res) => {
+  try {
+    const uid = parseUid(req.params.id)
+    if (uid === null) return res.status(400).json({ error: 'invalid message id' })
+    const folder = folderParam(req.query.folder)
+    if (folder === null) return res.status(400).json({ error: INVALID_FOLDER })
+    const acct = resolveAccount(req)
+    if (!acct) return res.status(404).json({ error: 'No account configured' })
+    const raw = await getPoolFor(acct).run(async (client) => {
+      const lock = await client.getMailboxLock(folder)
+      try {
+        const msg = await client.fetchOne(String(uid), { headers: true }, { uid: true })
+        return msg && Buffer.isBuffer(msg.headers) ? msg.headers : null
+      } finally {
+        lock.release()
+      }
+    })
+    if (!raw) return res.status(404).json({ error: 'message_not_found' })
+    res.json({ headers: raw.subarray(0, MAX_HEADER_BYTES).toString('utf-8'), truncated: raw.length > MAX_HEADER_BYTES })
+  } catch (err) {
+    console.error('Error reading message headers:', err)
+    res.status(500).json({ error: err.message })
+  }
+})
+
 router.get('/folders', async (req, res) => {
   try {
     const acct = resolveAccount(req)
