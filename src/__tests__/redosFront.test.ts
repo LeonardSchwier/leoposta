@@ -1,3 +1,4 @@
+import { linearTime } from './linearTime'
 import { describe, it, expect } from 'vitest'
 import { linkify, type Segment } from '../lib/linkify'
 import { recipientAddress } from '../lib/recipients'
@@ -45,10 +46,9 @@ function randomText(next: () => number, len: number) {
   return s
 }
 
-function fast(fn: () => unknown, label: string) {
-  const t = performance.now()
-  fn()
-  expect(performance.now() - t, label).toBeLessThan(300)
+function linear(label: string, build: (n: number) => () => unknown) {
+  const r = linearTime(build)
+  expect(r.ok, `${label} is not linear: ${r.detail}`).toBe(true)
 }
 
 describe('linkify', () => {
@@ -62,11 +62,10 @@ describe('linkify', () => {
     expect(differ).toEqual([])
   })
   it('is linear on worst-case text', () => {
-    const N = 200_000
-    fast(() => linkify('a.'.repeat(N / 2)), 'a.a.')
-    fast(() => linkify('a@' + 'a.'.repeat(N / 2) + '1'), 'a@a.')
-    fast(() => linkify('http://x/' + ')'.repeat(N) + 'a'), '))))')
-    fast(() => linkify('x@'.repeat(N / 2)), 'x@x@')
+    linear('a.a.', (n) => { const s = 'a.'.repeat(n / 2); return () => linkify(s) })
+    linear('a@a.', (n) => { const s = 'a@' + 'a.'.repeat(n / 2) + '1'; return () => linkify(s) })
+    linear('))))', (n) => { const s = 'http://x/' + ')'.repeat(n) + 'a'; return () => linkify(s) })
+    linear('x@x@', (n) => { const s = 'x@'.repeat(n / 2); return () => linkify(s) })
   })
 })
 
@@ -81,7 +80,7 @@ describe('recipientAddress', () => {
     expect(differ).toEqual([])
   })
   it('is linear on a long run of "<"', () => {
-    fast(() => recipientAddress('<'.repeat(200_000)), '<<<<')
+    linear('<<<<', (n) => { const s = '<'.repeat(n); return () => recipientAddress(s) })
   })
 })
 
@@ -106,6 +105,6 @@ describe('stripTags (list preview of HTML mail)', () => {
     expect(differ).toEqual([])
   })
   it('is linear on a mail full of "<"', () => {
-    fast(() => stripTags('<'.repeat(200_000) + '!'), '<<<<')
+    linear('<<<<', (n) => { const s = '<'.repeat(n) + '!'; return () => stripTags(s) })
   })
 })
