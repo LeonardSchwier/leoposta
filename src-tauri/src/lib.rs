@@ -9,6 +9,7 @@ use tauri::webview::NewWindowResponse;
 use tauri::{Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 pub mod appearance;
+mod downloads;
 #[cfg(target_os = "linux")]
 mod appearance_linux;
 #[cfg(target_os = "linux")]
@@ -275,6 +276,8 @@ fn window_capability(origin: &str) -> tauri::ipc::CapabilityBuilder {
         .local(false)
         .window("main")
         .permission("allow-window-action")
+        .permission("allow-save-download")
+        .permission("allow-open-download")
 }
 
 #[cfg(target_os = "linux")]
@@ -334,6 +337,56 @@ async fn window_action(window: WebviewWindow, action: String) -> Result<bool, St
     }
 }
 
+#[derive(serde::Serialize)]
+struct SavedFile {
+    id: usize,
+    name: String,
+}
+
+const MAX_DOWNLOAD_BASE64: usize = 64 * 1024 * 1024;
+
+#[tauri::command]
+fn save_download(
+    window: WebviewWindow,
+    saved: tauri::State<'_, downloads::Saved>,
+    name: String,
+    data: String,
+) -> Result<SavedFile, String> {
+    use base64::Engine as _;
+    if window.label() != "main" {
+        return Err("not allowed".into());
+    }
+    if data.len() > MAX_DOWNLOAD_BASE64 {
+        return Err("the file is too large".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.as_bytes())
+        .map_err(|_| "the file data is not valid base64")?;
+    let dir = downloads::downloads_dir(
+        window.app_handle().path().download_dir().ok(),
+        std::env::var("HOME").ok().as_deref(),
+    )
+    .ok_or("no Downloads folder")?;
+    let path = downloads::save_into(&dir, &name, &bytes).map_err(|e| e.to_string())?;
+    let shown = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    eprintln!("[leoposta] saved a download to the Downloads folder");
+    Ok(SavedFile { id: saved.remember(path), name: shown })
+}
+
+#[tauri::command]
+fn open_download(window: WebviewWindow, saved: tauri::State<'_, downloads::Saved>, id: usize) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("not allowed".into());
+    }
+    let path = saved.path(id).ok_or("unknown download")?;
+    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let mut child = Command::new(opener).arg(&path).spawn().map_err(|e| e.to_string())?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if let Some(path) = crash_log_path(
@@ -344,7 +397,8 @@ pub fn run() {
     }
     let app = tauri::Builder::default()
         .manage(Mutex::new(Option::<Backend>::None))
-        .invoke_handler(tauri::generate_handler![window_action])
+        .manage(downloads::Saved::default())
+        .invoke_handler(tauri::generate_handler![window_action, save_download, open_download])
         .setup(move |app| {
             let handle = app.handle().clone();
 
@@ -461,7 +515,7 @@ mod tests {
         assert_eq!(cap["local"], false);
         assert_eq!(cap["windows"], serde_json::json!(["main"]));
         assert_eq!(cap["remote"]["urls"], serde_json::json!(["http://127.0.0.1:43123/*"]));
-        assert_eq!(cap["permissions"], serde_json::json!(["allow-window-action"]));
+        assert_eq!(cap["permissions"], serde_json::json!(["allow-window-action", "allow-save-download", "allow-open-download"]));
     }
 
     #[test]

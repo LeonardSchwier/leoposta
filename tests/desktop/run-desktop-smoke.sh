@@ -110,6 +110,7 @@ log "account: $ACCOUNT"
 "${SMOKE[@]}" "http://127.0.0.1:$PORT/" --token "$TOKEN" --shell \
   --click-text "$SUBJECT" --expect-text "$BODY" \
   --open-pdf square.pdf --open-pdf square.pdf.gpg \
+  --download square.pdf --download-base64 "$(node --input-type=module -e "import { squarePdf } from './server/fixtures/pdf.js'; process.stdout.write(squarePdf().toString('base64'))")" \
   --screenshot "$OUT/desktop-webkit.png"
 
 if [[ ${#DRAG_SMOKE[@]} -gt 0 ]]; then
