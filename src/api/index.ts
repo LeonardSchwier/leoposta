@@ -1,6 +1,7 @@
 import { attachmentPath, decryptedAttachmentPath } from '../lib/attachmentDownload'
 import { accountHeaders } from '../lib/accountHeader'
 import type { Invitation, StoredCopy, Partstat } from '../lib/invitation'
+import { contactsFirst } from '../lib/addressBooks'
 
 const API_BASE = import.meta.env.VITE_API_URL || ''
 const API_TOKEN: string =
@@ -168,7 +169,7 @@ export const GoaAPI = {
 export const ContactsAPI = {
   addressBooks: (email?: string) => api('/contacts/calendars', asAccount(email)).then((r: any) => ({
     configured: r.configured !== false,
-    addressBooks: (r.addressBooks || r.calendars || []).map(toCal)
+    addressBooks: contactsFirst<{ uri: string, name: string }>((r.addressBooks || r.calendars || []).map(toCal))
   })),
   contacts: (book: string, q?: string) =>
     api(`/contacts?book=${encodeURIComponent(book)}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
