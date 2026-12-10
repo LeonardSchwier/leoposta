@@ -1,0 +1,112 @@
+import { simpleParser } from 'mailparser'
+
+const META_BATCH = 500
+const BODY_BATCH = 20
+const DEFAULT_MAX_BYTES = 100 * 1024 * 1024
+const BODY_BYTE_BUDGET = 25 * 1024 * 1024
+
+const addressText = (list) => (list || []).map((a) => (a.name ? `${a.name} <${a.address}>` : a.address)).filter(Boolean).join(', ')
+const chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size))
+
+async function plainText(source) {
+  try {
+    const parsed = await simpleParser(source, { skipImageLinks: true, skipHtmlToText: false })
+    return parsed.text || ''
+  } catch {
+    return ''
+  }
+}
+
+function rowOf(m) {
+  return {
+    uid: m.uid,
+    flags: [...(m.flags || [])],
+    date: m.internalDate ? new Date(m.internalDate).toISOString() : null,
+    size: m.size || 0,
+    messageId: m.envelope?.messageId || null,
+    subject: m.envelope?.subject || '',
+    from: addressText(m.envelope?.from),
+    to: addressText(m.envelope?.to),
+  }
+}
+
+async function metadataPass(client, store, folder, serverUids) {
+  const local = new Set(store.uids(folder))
+  const server = new Set(serverUids)
+  const gone = [...local].filter((u) => !server.has(u))
+  if (gone.length) store.removeUids(folder, gone)
+  const fresh = serverUids.filter((u) => !local.has(u))
+  for (const batch of chunks(fresh.slice().reverse(), META_BATCH)) {
+    const rows = []
+    for await (const m of client.fetch(batch.join(','), { uid: true, flags: true, envelope: true, size: true, internalDate: true }, { uid: true })) rows.push(rowOf(m))
+    store.putMessages(folder, rows)
+  }
+  const kept = serverUids.filter((u) => local.has(u))
+  for (const batch of chunks(kept, META_BATCH)) {
+    const rows = []
+    for await (const m of client.fetch(batch.join(','), { uid: true, flags: true }, { uid: true })) {
+      const flags = [...(m.flags || [])]
+      if (JSON.stringify(JSON.parse(store.message(folder, m.uid).flags)) !== JSON.stringify(flags)) rows.push({ uid: m.uid, flags })
+    }
+    for (const r of rows) store.setFlags(folder, r.uid, r.flags)
+  }
+}
+
+async function bodyPass(client, store, folder, { maxBytes, batch, onBody }) {
+  const wanted = store.missingBodies(folder, 1e9).filter((u) => (store.message(folder, u).size || 0) <= maxBytes)
+  let group = []
+  let budget = 0
+  const flush = async () => {
+    if (!group.length) return
+    const uids = group
+    group = []
+    budget = 0
+    for await (const m of client.fetch(uids.join(','), { uid: true, source: true }, { uid: true })) {
+      if (!m.source) continue
+      store.saveBody(folder, m.uid, m.source, await plainText(m.source))
+      onBody()
+    }
+  }
+  for (const uid of wanted) {
+    group.push(uid)
+    budget += store.message(folder, uid).size || 0
+    if (group.length >= batch || budget >= BODY_BYTE_BUDGET) await flush()
+  }
+  await flush()
+}
+
+export async function syncAccount({ client, store, onProgress = () => {}, maxBytes = DEFAULT_MAX_BYTES, batch = BODY_BATCH, shouldStop = () => false }) {
+  const failed = []
+  const boxes = await client.list()
+  const state = { folders: boxes.length, messages: 0, bodies: 0, failed, done: false }
+  const report = () => { const c = store.counts(); onProgress({ ...state, messages: c.messages, bodies: c.bodies, bytes: c.bytes, failed: [...failed] }) }
+  const opened = []
+  for (const box of boxes) {
+    if (shouldStop()) break
+    let lock
+    try {
+      lock = await client.getMailboxLock(box.path)
+    } catch (e) {
+      failed.push({ folder: box.path, error: e.message })
+      continue
+    }
+    try {
+      const validity = Number(client.mailbox.uidValidity)
+      const known = store.getFolder(box.path)
+      store.setFolder(box.path, { delimiter: box.delimiter, specialUse: box.specialUse })
+      if (known && known.uidvalidity != null && known.uidvalidity !== validity) store.resetFolder(box.path, validity)
+      store.setFolder(box.path, { uidvalidity: validity, uidnext: Number(client.mailbox.uidNext) || null })
+      const serverUids = await client.search({ all: true }, { uid: true })
+      await metadataPass(client, store, box.path, serverUids)
+      store.setFolder(box.path, { syncedAt: new Date().toISOString() })
+      opened.push(box.path)
+      report()
+      await bodyPass(client, store, box.path, { maxBytes, batch, onBody: report })
+    } finally {
+      lock.release()
+    }
+  }
+  state.done = !shouldStop()
+  report()
+  return { folders: opened }
+}

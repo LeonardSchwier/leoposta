@@ -8,6 +8,7 @@ import {
 import { dropPool, verifyAccount } from '../lib/imap.js'
 import { clearDavBaseCache } from '../lib/dav.js'
 import { removeAccountKey } from '../lib/pgp.js'
+import { offline } from '../lib/offline/index.js'
 
 const router = Router()
 
@@ -73,6 +74,7 @@ router.post('/accounts', accountWriteLimit, async (req, res) => {
     if (getAccount(email)) return res.status(409).json({ error: 'account already exists' })
     const acct = addAccount(req.body)
     dropPool(email)
+    offline.accountSaved(email)
     res.json({ success: true, id: acct.id })
   } catch (err) {
     res.status(500).json({ error: err.message })
@@ -90,6 +92,7 @@ router.put('/accounts/:email', accountWriteLimit, async (req, res) => {
     const merged = updateAccount(req.params.email, body)
     dropPool(req.params.email)
     clearDavBaseCache()
+    offline.accountSaved(merged.email || req.params.email)
     res.json({ success: true, id: merged.id })
   } catch (err) {
     res.status(500).json({ error: err.message })
@@ -102,6 +105,7 @@ router.delete('/accounts/:email', async (req, res) => {
   dropPool(req.params.email)
   clearDavBaseCache()
   if (!removed) return res.status(404).json({ error: 'account not found' })
+  await offline.removeCopy(acct).catch(() => {})
   await removeAccountKey(acct).catch(() => {})
   res.json({ success: true })
 })
@@ -134,6 +138,7 @@ router.delete('/account', async (req, res) => {
   if (!first) return res.status(404).json({ error: 'no account' })
   removeAccount(first.email)
   dropPool(first.email)
+  await offline.removeCopy(first).catch(() => {})
   await removeAccountKey(first).catch(() => {})
   res.json({ success: true })
 })

@@ -1,0 +1,60 @@
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+const TOKEN = 'offline-token-0123456789abcdef'
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-offroute-'))
+process.env.LEOPOSTA_TOKEN = TOKEN
+process.env.LEOPOSTA_DATA_DIR = DATA_DIR
+delete process.env.LEOPOSTA_IMAP_PASS
+delete process.env.LEOPOSTA_SMTP_PASS
+
+const { createApp } = await import('./index.js')
+const { pause } = await import('./lib/timers.js')
+const H = { 'x-leoposta-token': TOKEN, 'content-type': 'application/json' }
+let server, base
+
+before(async () => {
+  await new Promise((r) => { server = createApp().listen(0, '127.0.0.1', r) })
+  base = `http://127.0.0.1:${server.address().port}`
+  const r = await fetch(`${base}/api/accounts`, { method: 'POST', headers: H, body: JSON.stringify({
+    email: 'erika@example.test', imapHost: '127.0.0.1', imapPort: 1, imapTls: false, imapPass: 'secret-pass', smtpHost: '127.0.0.1', smtpPort: 1, smtpTls: false, smtpPass: 'x' }) })
+  assert.equal(r.status, 200)
+})
+after(async () => {
+  await new Promise((r) => server.close(r))
+  fs.rmSync(DATA_DIR, { recursive: true, force: true })
+})
+
+test('status needs the token and never contains credentials', async () => {
+  assert.equal((await fetch(`${base}/api/offline/status`)).status, 401)
+  const res = await fetch(`${base}/api/offline/status`, { headers: H })
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(body.accounts[0].email, 'erika@example.test')
+  assert.doesNotMatch(JSON.stringify(body), /secret-pass/)
+})
+
+test('sync needs an address; an unreachable server ends in a readable error state, not a crash', async () => {
+  assert.equal((await fetch(`${base}/api/offline/sync`, { method: 'POST', headers: H, body: '{}' })).status, 400)
+  const r = await fetch(`${base}/api/offline/sync`, { method: 'POST', headers: H, body: JSON.stringify({ email: 'erika@example.test' }) })
+  assert.equal(r.status, 202)
+  let s
+  for (let i = 0; i < 50; i++) {
+    s = (await (await fetch(`${base}/api/offline/status`, { headers: H })).json()).accounts[0]
+    if (s.state === 'error') break
+    await pause(100)
+  }
+  assert.equal(s.state, 'error')
+  assert.ok(s.error.length > 0)
+})
+
+test('removing the account removes its local copy', async () => {
+  const dir = path.join(DATA_DIR, 'offline')
+  assert.ok(fs.readdirSync(dir).length >= 1)
+  const r = await fetch(`${base}/api/accounts/erika@example.test`, { method: 'DELETE', headers: H })
+  assert.equal(r.status, 200)
+  assert.deepEqual(fs.readdirSync(dir), [])
+})

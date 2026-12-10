@@ -1,0 +1,9 @@
+import { DATA_DIR, state } from '../state.js'
+import { createImapClient } from '../imap.js'
+import { createManager } from './manager.js'
+
+export const offline = createManager({
+  dataDir: DATA_DIR,
+  accounts: () => state.accounts,
+  makeClient: createImapClient,
+})
