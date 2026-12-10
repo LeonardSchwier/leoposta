@@ -572,13 +572,15 @@
     const s = getState()
     const before = shownInPane
     const current = s.selectedMessageId ? s.messages.find((m) => m.id === s.selectedMessageId) : undefined
-    shownInPane = current && current.bodyLoaded ? current.id : null
-    if (before && before !== s.selectedMessageId && !s.messages.some((m) => m.id === before)) loadSelectedBody()
+    const followed = !!before && before !== s.selectedMessageId && !s.messages.some((m) => m.id === before)
+    shownInPane = followed ? (current?.id ?? null) : current && current.bodyLoaded ? current.id : null
+    if (followed) loadSelectedBody()
   }
+  const actingOn = new Set<string>()
   function loadSelectedBody() {
     const s = getState()
     const m = s.selectedMessageId ? s.messages.find((x) => x.id === s.selectedMessageId) : undefined
-    if (!m || m.bodyLoaded || m.loadError || isDraftsFolder(s.activeFolder)) return
+    if (!m || m.bodyLoaded || m.loadError || actingOn.has(m.id) || isDraftsFolder(s.activeFolder)) return
     const key = `${s.activeFolder}\u0000${m.id}`
     if (bodyRequested.has(key)) return
     bodyRequested.add(key)
@@ -591,6 +593,7 @@
   function actMany(ids: string[], action: MessageAction) {
     const notes: string[] = []
     const undos: UndoMove[] = []
+    for (const id of ids) actingOn.add(id)
     const runs = ids.map((id) => {
       actionEpoch++
       return runMessageAction(id, action, {
@@ -599,7 +602,7 @@
       }).then(() => {
         actionEpoch++
         if (!getState().messages.some((m) => m.id === id)) listTotal = Math.max(0, listTotal - 1)
-      })
+      }).finally(() => { actingOn.delete(id) })
     })
     void Promise.all(runs).then(() => {
       const note = batchNote(notes)
