@@ -612,9 +612,11 @@
                </div>
              {/each}
            </div>
-           <div class="acct-actions-row">
-             {#if editingId}<button class="btn-secondary btn-tiny" onclick={resetForm}>+ New account</button>{/if}
-           </div>
+            {#if editingId}
+             <div class="acct-actions-row">
+               <button class="btn-secondary btn-tiny" onclick={resetForm}>+ New account</button>
+             </div>
+           {/if}
          </div>
        {:else}
          <p class="hint">No accounts configured yet. Add one below.</p>
@@ -757,11 +759,11 @@
       <p class="hint">Paste the OpenPGP <b>private</b> key of this account (armored, <code>-----BEGIN PGP PRIVATE KEY-----</code>): it decrypts the mail of this account and signs what you send from it. Public keys of other people let you verify their signatures and encrypt to them.</p>
       <div class="form-group">
         <label for="pgp-private">Private key (armored; several keys, e.g. a GnuPG export, are all added)</label>
-        <textarea id="pgp-private" rows="6" bind:value={pgpPrivate} placeholder="-----BEGIN PGP PRIVATE KEY----- ... -----END PGP PRIVATE KEY-----" spellcheck="false"></textarea>
+        <textarea id="pgp-private" rows="6" bind:value={pgpPrivate} placeholder="-----BEGIN PGP PRIVATE KEY BLOCK-----" spellcheck="false"></textarea>
       </div>
       <div class="form-group">
         <label for="pgp-public">Public keys of other people (optional)</label>
-        <textarea id="pgp-public" rows="4" bind:value={pgpPublic} placeholder="-----BEGIN PGP PUBLIC KEY BLOCK----- ... -----END PGP PUBLIC KEY BLOCK-----" spellcheck="false"></textarea>
+        <textarea id="pgp-public" rows="4" bind:value={pgpPublic} placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----" spellcheck="false"></textarea>
       </div>
       <div class="form-group">
         <label for="pgp-passphrase">Passphrase (optional)</label>
@@ -969,12 +971,15 @@
 
   .form-section {
     margin: 0 0 16px;
-    padding: 16px 18px 2px;
+    padding: 16px 18px 18px;
     border: 1px solid var(--color-border);
     border-radius: var(--card-radius, 12px);
     background: var(--card-bg-color, var(--color-bg));
   }
   
+  .form-section > :last-child { margin-bottom: 0; }
+  .form-section > .form-group:last-child > label { margin-bottom: 0; }
+
   .form-section h3 {
     font-size: 14px;
     font-weight: 600;
@@ -1087,9 +1092,12 @@
   }
 
   .pgp-status {
+    font-size: 13px;
+  }
+
+  .pgp-status:has(span) {
     min-height: 20px;
     margin-top: 8px;
-    font-size: 13px;
   }
 
   .pgp-err {
@@ -1256,7 +1264,8 @@
     background: color-mix(in srgb, var(--color-danger, #e5534b) 10%, transparent);
   }
 
-  .acct-list-sec { display: flex; flex-direction: column; gap: 10px; padding-bottom: 14px; }
+  .acct-list-sec { display: flex; flex-direction: column; }
+  .acct-list-sec > :not(h3) + * { margin-top: 10px; }
   .acct-list {
     display: flex;
     flex-direction: column;
