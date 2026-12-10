@@ -123,9 +123,10 @@
     return typeof f?.unseen === 'number' ? f.unseen : 0
   }
   
-  const specialFolders: { id: string, name: string, icon: IconName }[] = $derived([
+  const specialFolders: { id: string, name: string, icon: IconName, view?: boolean }[] = $derived([
     { id: 'INBOX', name: 'Inbox', icon: 'inbox' },
     { id: specialFolderPath(apiFolders, '\\Sent', 'Sent'), name: 'Sent', icon: 'send' },
+    { id: 'scheduled', name: 'Scheduled', icon: 'scheduled', view: true },
     { id: specialFolderPath(apiFolders, '\\Drafts', 'Drafts'), name: 'Drafts', icon: 'edit' },
     { id: specialFolderPath(apiFolders, '\\Archive', 'Archive'), name: 'Archive', icon: 'archive' },
     { id: specialFolderPath(apiFolders, '\\Junk', 'Junk'), name: 'Junk', icon: 'junk' },
@@ -135,7 +136,6 @@
   const appItems: { id: string, name: string, icon: IconName }[] = [
     { id: 'calendar', name: 'Calendar', icon: 'calendar' },
     { id: 'contacts', name: 'Contacts', icon: 'contacts' },
-    { id: 'scheduled', name: 'Scheduled', icon: 'scheduled' },
   ]
   const activeId = $derived((activeViewProp as string) || '')
   function isAppActive(id: string) { return activeId === id }
@@ -272,16 +272,16 @@
     {#each specialFolders as folder (folder.id)}
       <button
         class="folder-item"
-        class:active={activeFolder === folder.id}
-        class:drop-target={dropTargetId === folder.id}
-        ondragover={(e) => handleFolderDragOver(e, folder.id)}
-        ondragleave={(e) => handleFolderDragLeave(e, folder.id)}
-        ondrop={(e) => handleFolderDrop(e, folder.id)}
+        class:active={folder.view ? isAppActive(folder.id) : activeFolder === folder.id}
+        class:drop-target={!folder.view && dropTargetId === folder.id}
+        ondragover={(e) => { if (!folder.view) handleFolderDragOver(e, folder.id) }}
+        ondragleave={(e) => { if (!folder.view) handleFolderDragLeave(e, folder.id) }}
+        ondrop={(e) => { if (!folder.view) handleFolderDrop(e, folder.id) }}
         onclick={() => onFolderSelect(folder.id)}
       >
         <span class="folder-icon"><Icon name={folder.icon} /></span>
         <span class="folder-name">{folder.name}</span>
-        {#if unseenOf(folder.id) > 0}
+        {#if !folder.view && unseenOf(folder.id) > 0}
           <span class="badge" aria-label="{unseenOf(folder.id)} unread">{unseenOf(folder.id)}</span>
         {/if}
       </button>

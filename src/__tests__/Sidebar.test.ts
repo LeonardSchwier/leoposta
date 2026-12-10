@@ -217,7 +217,7 @@ describe('Sidebar in the GNOME sidebar style (docs/design/native-ui.md §4.4)', 
     [...target.querySelectorAll(selector)].map((row) => row.querySelector('[data-icon]')?.getAttribute('data-icon'))
 
   it('mailboxes and app views carry symbolic icons, never emoji', () => {
-    expect(iconsOf('.folder-item')).toEqual(['calendar', 'contacts', 'scheduled', 'inbox', 'send', 'edit', 'archive', 'junk', 'trash'])
+    expect(iconsOf('.folder-item')).toEqual(['calendar', 'contacts', 'inbox', 'send', 'scheduled', 'edit', 'archive', 'junk', 'trash'])
     expect(iconsOf('.folder-tree .folder-open')).toEqual(['folder', 'folder'])
     expect(target.querySelector('.sidebar')!.textContent).not.toMatch(PICTOGRAPH)
     const add = target.querySelector('button.section-add') as HTMLButtonElement
