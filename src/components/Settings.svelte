@@ -832,21 +832,16 @@
       {/if}
     </div>
 
-    <div class="modal-footer">
-      {#if page === 'accounts'}
+    {#if page === 'accounts'}
+      <div class="modal-footer">
         {#if error}<div class="footer-error" role="alert">{error}</div>{/if}
         <div class="footer-right">
-          <button class="btn-secondary" onclick={onClose}>Done</button>
           <button class="btn-primary" onclick={handleSave} disabled={isLoading}>
             {#if isLoading}Saving...{:else}{editingId ? 'Update' : 'Add Account'}{/if}
           </button>
         </div>
-      {:else}
-        <div class="footer-right">
-          <button class="btn-secondary" onclick={onClose}>Close</button>
-        </div>
-      {/if}
-    </div>
+      </div>
+    {/if}
     </div>
   </div>
 </div>
