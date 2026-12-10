@@ -1,0 +1,60 @@
+[
+ {
+  "name": "inbox",
+  "js": "return true",
+  "until": "document.querySelectorAll('.message-row').length >= 8",
+  "settle": 1.0
+ },
+ {
+  "name": "invitation",
+  "js": "[...document.querySelectorAll('.message-row')].find((r) => r.textContent.includes('Quarterly planning')).click(); return true",
+  "until": "document.querySelector('[data-testid=invitation-status]') && document.querySelector('.message-view')",
+  "shot": "inbox-{theme}.png"
+ },
+ {
+  "name": "auth-warning",
+  "js": "[...document.querySelectorAll('.message-row')].find((r) => r.textContent.includes('Security alert')).click(); return true",
+  "until": "document.querySelector('[data-testid=auth-warning]') && document.querySelector('.html-body')",
+  "shot": "warning-{theme}.png"
+ },
+ {
+  "name": "newsletter",
+  "js": "[...document.querySelectorAll('.message-row')].find((r) => r.textContent.includes('Your order has shipped')).click(); return true",
+  "until": "document.querySelector('[data-testid=trackers-blocked]') && document.querySelector('.html-body')",
+  "shot": "newsletter-{theme}.png"
+ },
+ {
+  "name": "calendar-month",
+  "js": "[...document.querySelectorAll('.sidebar button')].find((b) => b.textContent.trim().startsWith('Calendar')).click(); return true",
+  "until": "document.querySelectorAll('.cell .chip').length >= 6",
+  "shot": "calendar-month-{theme}.png",
+  "settle": 1.2
+ },
+ {
+  "name": "calendar-year",
+  "js": "document.querySelector('button[aria-label=\"Hide calendars\"]')?.click(); [...document.querySelectorAll('.cal-mode button')].find((b) => b.textContent.trim() === 'Year').click(); return true",
+  "until": "document.querySelectorAll('[data-testid=year-view] .year-ev').length >= 6",
+  "shot": "calendar-year-{theme}.png",
+  "settle": 1.2
+ },
+ {
+  "name": "contacts",
+  "js": "[...document.querySelectorAll('.sidebar button')].find((b) => b.textContent.trim().startsWith('Contacts')).click(); return true",
+  "until": "document.querySelectorAll('.contacts .c-name, .contact-row').length >= 1 || document.body.textContent.includes('Anna Beispiel')",
+  "shot": "contacts-{theme}.png",
+  "settle": 1.2
+ },
+ {
+  "name": "preferences",
+  "js": "[...document.querySelectorAll('.sidebar button')].find((b) => b.textContent.trim().startsWith('Contacts')).click(); window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true })); return true",
+  "until": "document.querySelector('[role=dialog][aria-label=Preferences]')",
+  "settle": 1.0
+ },
+ {
+  "name": "preferences-general",
+  "js": "[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent.trim() === 'General')?.click(); return true",
+  "until": "document.querySelector('[role=tab][aria-selected=true]')?.textContent.trim() === 'General' && document.querySelector('#set-date-locale')",
+  "shot": "preferences-{theme}.png",
+  "settle": 1.0
+ }
+]

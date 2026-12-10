@@ -4,22 +4,31 @@
 
 A modern, web-based mail client with a clean, familiar native-mail UX.
 
-![Leoposta inbox in light mode](assets/screenshots/inbox-light.png)
-![Leoposta inbox in dark mode](assets/screenshots/inbox-dark.png)
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/inbox-dark.png"><img src="assets/screenshots/inbox-light.png" alt="Leoposta inbox with an invitation open: an Accept, Maybe and Decline card above the message" width="760"></picture></p>
 
-Screenshots show the real UI against a fictional fixture mailbox and are
-regenerated with `npm run screenshots`.
+<table>
+<tr>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/warning-dark.png"><img src="assets/screenshots/warning-light.png" alt="A warning banner on a mail whose sender could not be verified"></picture><br><sub>Authentication warning and simplified view</sub></td>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/newsletter-dark.png"><img src="assets/screenshots/newsletter-light.png" alt="A newsletter with a tracking pixel blocked and an Unsubscribe banner"></picture><br><sub>Tracking protection and one-click Unsubscribe</sub></td>
+</tr>
+<tr>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/calendar-year-dark.png"><img src="assets/screenshots/calendar-year-light.png" alt="The calendar in year view"></picture><br><sub>Calendar, year view</sub></td>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/preferences-dark.png"><img src="assets/screenshots/preferences-light.png" alt="Preferences with a sidebar and cards"></picture><br><sub>Preferences</sub></td>
+</tr>
+</table>
+
+The pictures show the desktop interface (GNOME style) in WebKitGTK, the engine of the desktop app, against a fictional mailbox, calendar and address book (`example.test` addresses only). They are regenerated with `npm run screenshots`; Calendar (month) and Contacts are in `assets/screenshots/` too.
 
 Documentation: [ARCHITECTURE.md](ARCHITECTURE.md), [docs index](docs/README.md), [decision records](docs/adr), [glossary](docs/glossary.md).
 
 ## Features
 
-- IMAP/SMTP with multiple accounts
-- Attachments on compose, signature, scheduled send
-- Offline cache and send queue (service worker + IndexedDB)
-- Filter rules, virtualised message list, light and dark theme
-- Sanitised HTML mail, remote images blocked by default
-- Installable PWA; a Tauri desktop wrapper is configured (see Status)
+- IMAP/SMTP with multiple accounts; attachments, signature, scheduled send, **Undo Send** (30 s by default)
+- Calendar invitations in mail (Accept, Maybe, Decline, Add to Calendar), calendar with month, week and year views, contacts (CalDAV/CardDAV)
+- **Privacy and safety**, each switchable: tracking protection, link protection, authentication warnings (SPF/DKIM/DMARC), simplified HTML view; remote images blocked by default; sanitised HTML; one-click unsubscribe for newsletters
+- OpenPGP signing and encryption (own keys, optionally the keys of GnuPG)
+- Spell check, date and time format of your choice, filter rules, virtualised list, light and dark theme
+- Offline cache and send queue (service worker + IndexedDB); installable PWA and a Tauri desktop app with a GNOME look
 
 ## Status
 
