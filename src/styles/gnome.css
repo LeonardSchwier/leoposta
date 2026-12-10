@@ -93,7 +93,7 @@
   --shade-color: rgb(0 0 6 / 0.25);
   --scrollbar-outline-color: rgb(0 0 12 / 0.95);
   --destructive-bg-color: #c01c28;
-  --destructive-color: #ff938c;
+  --destructive-color: #ffa8a2;
   --success-bg-color: #26a269;
   --success-color: #78e9ab;
   --warning-bg-color: #cd9309;
@@ -394,9 +394,14 @@
   color: var(--color-text);
 }
 :root[data-platform="gnome"] .settings-modal .form-section {
-  margin: 24px 0 12px;
-  padding-top: 0;
-  border-top: none;
+  margin: 0 0 16px;
+  padding: 16px 18px 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--card-radius, 12px);
+  background: var(--card-bg-color, var(--view-bg-color, var(--color-bg)));
+}
+:root[data-platform="gnome"] .settings-modal .form-section > h3:first-child {
+  margin-bottom: 12px;
 }
 :root[data-platform="gnome"] .settings-modal .form-group label {
   font-size: inherit;

@@ -9,7 +9,7 @@ async function open(app: Page, subject: string) {
   await expect(app.locator('.message-view .message-subject')).toHaveText(subject)
 }
 async function setSwitch(app: Page, label: string, on: boolean) {
-  await openPreferences(app)
+  await openPreferences(app, 'Privacy & Safety')
   const box = app.getByLabel(label)
   const saved = app.waitForResponse((r) => r.url().endsWith('/api/preferences') && r.request().method() === 'PUT')
   if (on) await box.check()

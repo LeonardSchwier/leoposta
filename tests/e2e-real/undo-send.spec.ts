@@ -7,7 +7,7 @@ const H = { 'x-leoposta-token': TOKEN }
 const sentTo = (address: string, subject: string) => smtpLog().filter((m) => m.to.includes(address) && m.raw.includes(subject)).length
 
 async function setUndo(app: Page, label: string) {
-  await openPreferences(app)
+  await openPreferences(app, 'General')
   await app.getByLabel('Undo Send').selectOption({ label })
   await app.getByRole('button', { name: 'Close preferences' }).click()
 }

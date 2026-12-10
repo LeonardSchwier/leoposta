@@ -33,7 +33,7 @@ test('simplified view: the mail\'s colours and hidden text are gone, "Show Origi
   await app.getByRole('button', { name: 'Show Simplified View' }).click()
   await expect(app.getByText('Simplified view', { exact: true })).toBeVisible()
 
-  await openPreferences(app)
+  await openPreferences(app, 'Privacy & Safety')
   const saved = app.waitForResponse((r) => r.url().endsWith('/api/preferences') && r.request().method() === 'PUT')
   await app.getByLabel('Simplified view').uncheck()
   expect((await saved).status()).toBe(200)

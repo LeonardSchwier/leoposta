@@ -21,20 +21,24 @@ test('spell check: on by default for subject, message and signature; language an
   expect(await fields()).toEqual([{ spellcheck: true, lang: null }, { spellcheck: true, lang: null }])
   await closeCompose()
 
-  await openPreferences(app)
+  await openPreferences(app, 'General')
   const saved = () => app.waitForResponse((r) => r.url().endsWith('/api/preferences') && r.request().method() === 'PUT' && r.ok())
   let wait = saved()
   await app.getByLabel('Language').selectOption('de')
   await wait
   expect(await prefs()).toMatchObject({ spellcheck: true, spellLang: 'de' })
+  const dialog = app.getByRole('dialog', { name: 'Preferences' })
+  await dialog.getByRole('tab', { name: 'Accounts', exact: true }).click()
   await expect(app.locator('#sig-text')).toHaveAttribute('lang', 'de')
   await expect(app.locator('#sig-text')).toHaveJSProperty('spellcheck', true)
+  await dialog.getByRole('tab', { name: 'General', exact: true }).click()
 
   wait = saved()
   await app.getByLabel('Check spelling while writing').uncheck()
   await wait
   expect(await prefs()).toMatchObject({ spellcheck: false })
   await expect(app.getByLabel('Language')).toBeDisabled()
+  await dialog.getByRole('tab', { name: 'Accounts', exact: true }).click()
   await expect(app.locator('#sig-text')).toHaveJSProperty('spellcheck', false)
   await app.getByRole('button', { name: 'Close preferences' }).click()
 
@@ -58,7 +62,7 @@ test('the desktop shell is told the spell-check switch and language at start and
   await app.reload()
   const spell = () => app.evaluate(() => (window as unknown as { __spell: string[] }).__spell)
   await expect.poll(spell).toEqual(['true:auto'])
-  await openPreferences(app)
+  await openPreferences(app, 'General')
   await app.getByLabel('Language').selectOption('de')
   await expect.poll(spell).toEqual(['true:auto', 'true:de'])
   await app.getByLabel('Check spelling while writing').uncheck()
