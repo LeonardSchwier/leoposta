@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { test, expect, type Mailbox } from './fixtures'
-import { openPreferences } from './helpers-actions'
+import { openPreferences, animationsSettled } from './helpers-actions'
 import type { Page } from '@playwright/test'
 import { STATE_DIR } from './stateDir'
 
@@ -61,12 +61,6 @@ function shot(project: string, name: string) {
   const dir = `${SHOTS}/${project}`
   fs.mkdirSync(dir, { recursive: true })
   return `${dir}/${name}.png`
-}
-
-async function animationsSettled(p: Page) {
-  await p.evaluate(() => Promise.all(document.getAnimations()
-    .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
-    .map((a) => a.finished)))
 }
 
 async function lowContrast(p: Page, min = 4.5) {
@@ -356,4 +350,11 @@ test('first load has no layout shift and no unstyled flash', async ({ mailbox, a
   })
   expect(r.firstBg, 'body background before the app mounted').toBe(r.bg)
   expect(r.cls, 'cumulative layout shift during load').toBeLessThan(0.1)
+})
+
+test('waiting for animations to settle survives one being cancelled meanwhile', async ({ app }) => {
+  await app.evaluate(() => { document.body.animate([{ opacity: 1 }, { opacity: 0.99 }], { duration: 60000 }) })
+  const outcome = animationsSettled(app).then(() => 'settled', (e: Error) => e.message)
+  await app.evaluate(() => { document.getAnimations().forEach((a) => a.cancel()) })
+  expect(await outcome).toBe('settled')
 })
