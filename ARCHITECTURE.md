@@ -9,13 +9,15 @@ a dev setup, a [container image](docs/running-in-a-container.md), and a Tauri de
 
 | Path | What lives there |
 |------|------------------|
-| `src/` | Frontend: `components/` (Svelte), `store/` (state), `api/` (typed fetch client), `lib/` (pure helpers such as `sanitizeHtml.ts`, `offlineQueue.ts`), `__tests__/` (Vitest) |
+| `src/` | Frontend: `components/` (Svelte 5), `store/` (state), `api/` (typed fetch client), `lib/` (pure helpers such as `sanitizeHtml.ts`, `mailto.ts`, `offlineQueue.ts`, `calendarView.ts`), `styles/` (design tokens, GNOME overrides), `__tests__/` (Vitest) |
 | `server/` | Backend: `index.js` (wiring), `routes/` (one file per API area), `lib/` (IMAP pools, auth, PGP, rules, sanitising, state), `*.test.js` (node:test) |
-| `src-tauri/` | Desktop shell (Rust) that starts the bundled backend on a free loopback port |
-| `tests/e2e/`, `tests/screenshots/` | Playwright journeys and README screenshot generation, both against a local fictional IMAP server |
+| `src-tauri/` | Desktop shell (Rust) that starts the bundled backend on a free loopback port; its few commands (save and open downloads, folder picker, relaunch, window actions, spell check) are listed in `src-tauri/build.rs` and pinned by a test |
+| `tests/e2e-real/` | The main end-to-end suite: Playwright drives the real UI against real Dovecot, Radicale and an SMTP sink in containers (`tests/stack/`), for the PWA and the desktop build and for two folder layouts |
+| `tests/e2e/` | Fast legacy journeys against a local fictional IMAP server |
+| `tests/desktop/` | WebKitGTK smoke test of the desktop bundle, and the README screenshots (`screenshots.sh`) |
 | `scripts/` | `dummy/imap.cjs` (test IMAP server), `bundle-backend.sh` (desktop bundle), `container-smoke.sh` (image check) |
 | `container/`, `Dockerfile` | Container image definition and entrypoint |
-| `docs/` | [Index](docs/README.md), [decision records](docs/adr), [glossary](docs/glossary.md) |
+| `docs/` | [Index](docs/README.md), [features](docs/features.md), [API reference](docs/api.md), [decision records](docs/adr), [design documents](docs/design), [glossary](docs/glossary.md) |
 | `.github/` | CI, image and release workflows, Dependabot, templates |
 
 ## Components
@@ -31,13 +33,15 @@ flowchart LR
   subgraph Server["Node.js backend (server/)"]
     Auth[Token check<br/>lib/auth.js] --> Routes[Routes<br/>routes/*.js]
     Routes --> IMAP[IMAP pools<br/>lib/imap.js]
-    Routes --> Rules[Rules, PGP, outbound scrub<br/>lib/*]
+    Routes --> Rules[Rules, PGP, invitations, outbound scrub<br/>lib/*]
+    Routes --> DAV[CalDAV and CardDAV<br/>lib/dav.js, lib/davcache.js]
     Routes --> Data[(Data dir<br/>JSON files, PGP keys)]
     Static[Static files<br/>dist/]
   end
   API -- "HTTP + x-leoposta-token" --> Auth
   IMAP -- IMAP --> Mailbox[(Mail provider)]
   Routes -- SMTP --> Mailbox
+  DAV -- "HTTP (CalDAV, CardDAV)" --> Dav[(Calendar and contacts server)]
   UI -. "page load" .-> Static
   Tauri[Tauri shell<br/>src-tauri] -. "spawns on a free loopback port" .-> Server
 ```
@@ -48,23 +52,40 @@ flowchart LR
    Vite in development). The service worker caches the app shell.
 2. The UI asks the store for a folder; the store calls the API client, which sends
    `GET /api/messages` with the `x-leoposta-token` header and an `x-account` header
-   that selects the account.
+   that selects the account ([API reference](docs/api.md)).
 3. The backend checks the token in constant time ([auth.js](server/lib/auth.js)),
    resolves the account, reuses a pooled IMAP connection and returns message summaries.
 4. Opening a message fetches the body. The frontend sanitises the HTML before rendering
-   ([sanitizeHtml.ts](src/lib/sanitizeHtml.ts)); remote images stay blocked until allowed.
+   ([sanitizeHtml.ts](src/lib/sanitizeHtml.ts), an allow-list); the page's Content-Security-Policy
+   is the second layer. Remote images stay blocked until allowed. The threat model is in
+   [SECURITY.md](SECURITY.md).
 5. Fetched messages (list rows and full bodies) are written to IndexedDB so reading works offline.
 6. Sending posts to `/api/send`; the backend scrubs outbound HTML ([sanitize.js](server/lib/sanitize.js)). Offline, the message waits in the IndexedDB outbox
    and is sent when the connection returns. Scheduled mails are stored by the backend
    (`scheduled.json`) and sent by a 30-second timer.
 7. `GET /api/idle` is a server-sent-event stream that pushes new-mail notices.
 
+## Calendar and contacts
+
+The backend speaks CalDAV and CardDAV to the server named in the account (`davUrl`) and
+keeps a short-lived cache ([davcache.js](server/lib/davcache.js)). The browser holds no
+calendar or contact data of its own today.
+
 ## Persistence and secrets
 
 All backend state is JSON plus PGP key files in one data directory
-(`LEOPOSTA_DATA_DIR`; default `~/.local/share/leoposta`, or `server/` when an older checkout already keeps its state there). Files are git-ignored and written with mode
+(`LEOPOSTA_DATA_DIR`; default `~/.local/share/leoposta`, or `server/` when an older checkout already keeps its state there). The directory is mode 0700; files are git-ignored and written with mode
 0600. Passwords can come from environment variables instead. The full table is in the
 [README](README.md#credentials).
+
+## Offline
+
+Two things exist today: the service worker keeps the app shell, and IndexedDB keeps the
+message lists and bodies you opened plus the outbox ([ADR 4](docs/adr/0004-offline-first-storage.md)).
+There is no offline data for calendars or contacts. A full local copy owned by the backend
+(SQLite and raw `.eml` files per account, a sync engine, an outbox for offline changes) is
+designed in `docs/design/offline-sync.md` and tracked in the ROADMAP; this page will describe
+it when it ships.
 
 ## Decisions
 

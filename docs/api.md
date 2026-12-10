@@ -1,0 +1,106 @@
+# API reference
+
+The backend serves a JSON API under `/api`. The set of routes is pinned by
+[`server/routes.snapshot.json`](../server/routes.snapshot.json); a test
+(`scripts/docs.test.js`) fails when a route is missing here.
+
+## Conventions
+
+- **Token.** Every route except `GET /api/health` needs the header
+  `x-leoposta-token`. `GET /api/idle` also takes `?token=` because `EventSource`
+  cannot set headers. See [SECURITY.md](../SECURITY.md).
+- **Account.** Routes that act on mail, calendar or contacts take the account in the
+  header `x-account` (its address; an address with characters outside printable
+  ASCII is sent as `u8:` plus the percent-encoded address). Without it the active
+  account is used. An unknown or damaged value is `400`, never another account.
+- **Errors.** `{ "error": "<readable text>" }` with a matching status code. The UI
+  shows the text.
+- **Message ids** are IMAP UIDs of the folder named in `?folder=`.
+
+## Status
+
+| Route | What it does |
+|-------|--------------|
+| `GET /api/health` | `{ ok: true }`, no token needed |
+| `GET /api/status` | Accounts configured, scheduled count, state files set aside |
+| `GET /api/version` | Running version and the version installed on disk (update banner) |
+| `GET /api/idle` | Server-sent events: new-mail notices for the account |
+
+## Accounts
+
+| Route | What it does |
+|-------|--------------|
+| `GET /api/accounts` | List accounts (passwords are never returned) |
+| `POST /api/accounts` | Add an account; `verify: true` tests IMAP and SMTP first |
+| `PUT /api/accounts/:email` | Change an account |
+| `DELETE /api/accounts/:email` | Remove an account and its PGP key |
+| `GET /api/active-account`, `PUT /api/active-account` | Read or set the active account |
+| `GET /api/account`, `POST /api/account`, `DELETE /api/account` | Single-account form kept for older clients |
+| `GET /api/goa/accounts`, `POST /api/goa/import` | List and import GNOME Online Accounts entries |
+
+## Folders and messages
+
+| Route | What it does |
+|-------|--------------|
+| `GET /api/folders` | Folder tree with special-use flags |
+| `POST /api/folder`, `POST /api/folder/rename`, `DELETE /api/folder` | Create, rename, delete a folder |
+| `GET /api/messages?folder=&limit=&offset=` | Message summaries, newest first |
+| `GET /api/message/:id?folder=` | One message: cleaned body, attachments, Cc/Bcc, authentication results |
+| `GET /api/message/:id/headers?folder=` | All headers |
+| `GET /api/message/:id/attachment/:attachmentId?folder=` | Download an attachment |
+| `GET /api/message/:id/attachment/:attachmentId/decrypted` | Decrypt a PGP-encrypted attachment |
+| `GET /api/message/:id/attachment/:attachmentId/decrypted/info` | Describe it without decrypting |
+| `POST /api/message/:id/flags` | Set or clear `\Seen`, `\Flagged` and other flags |
+| `POST /api/message/:id/move` | Move to another folder (copy, check, then remove) |
+| `DELETE /api/message/:id` | Move to Trash; delete for good only inside Trash |
+| `GET /api/search?q=&folder=` | Search subject, sender, recipients and body |
+
+## Writing and sending
+
+| Route | What it does |
+|-------|--------------|
+| `POST /api/send` | Send now or, with a date, schedule; applies the undo-send delay |
+| `GET /api/scheduled`, `GET /api/scheduled/:id` | List or read scheduled mail |
+| `POST /api/scheduled/:id/send-now` | Send a scheduled mail at once |
+| `DELETE /api/scheduled/:id` | Cancel a scheduled mail |
+| `POST /api/drafts`, `DELETE /api/drafts/:uid` | Save or delete a draft in the Drafts folder |
+
+## Invitations
+
+| Route | What it does |
+|-------|--------------|
+| `GET /api/message/:id/invitation?folder=` | The invitation in a message and its state in your calendar |
+| `POST /api/message/:id/invitation/reply` | Accept, Maybe or Decline: sends the reply mail |
+| `POST /api/message/:id/invitation/add` | Add the event to your calendar |
+| `POST /api/message/:id/invitation/remove` | Remove it again |
+
+## Calendar and contacts (CalDAV and CardDAV)
+
+| Route | What it does |
+|-------|--------------|
+| `GET /api/calendar/calendars`, `GET /api/calendar/events` | Calendars and their events for a time range |
+| `PUT /api/calendar/event`, `DELETE /api/calendar/event` | Create, change or delete an event |
+| `POST /api/calendar/import` | Import an `.ics` file |
+| `GET /api/contacts`, `GET /api/contacts/calendars` | Contacts and address books |
+| `PUT /api/contact`, `DELETE /api/contact` | Create, change or delete a contact |
+| `POST /api/contacts/import` | Import a `.vcf` file |
+| `GET /api/defaults`, `PUT /api/defaults` | The default calendar and address book of an account |
+
+## Rules, preferences
+
+| Route | What it does |
+|-------|--------------|
+| `GET /api/rules`, `PUT /api/rules` | Filter rules (validated; at most 200 rules) |
+| `GET /api/preferences`, `PUT /api/preferences` | Undo-send delay, privacy switches, date format, spell check, download behaviour |
+
+## OpenPGP
+
+| Route | What it does |
+|-------|--------------|
+| `GET /api/pgp/status` | Own keys of the account, lock state |
+| `PUT /api/pgp`, `DELETE /api/pgp` | Import or remove the account's own key |
+| `PUT /api/pgp/keys/:fingerprint/default`, `DELETE /api/pgp/keys/:fingerprint` | Choose or remove one of several own keys |
+| `POST /api/pgp/unlock`, `POST /api/pgp/lock` | Unlock the key for 15 minutes, or lock it now (5 wrong tries lock the route for a minute) |
+| `GET /api/pgp/publics`, `DELETE /api/pgp/publics`, `DELETE /api/pgp/publics/:fingerprint` | Public keys of other people |
+| `POST /api/pgp/lookup` | Look up a public key for an address |
+| `GET /api/pgp/gnupg`, `PUT /api/pgp/gnupg` | Use the keys of the user's GnuPG, after consent |
