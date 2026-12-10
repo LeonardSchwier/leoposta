@@ -168,6 +168,11 @@ export async function relaunchApp(win: Window = window): Promise<void> {
   await invoke('relaunch', {})
 }
 
+export async function setSpellcheck(enabled: boolean, language: string, win: Window = window): Promise<void> {
+  const invoke = tauriInvoke(win)
+  if (invoke) await invoke('set_spellcheck', { enabled, language })
+}
+
 export async function openDownload(id: number, win: Window = window): Promise<void> {
   const invoke = tauriInvoke(win)
   if (invoke) await invoke('open_download', { id })

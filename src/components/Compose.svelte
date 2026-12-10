@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { spellAttrs } from '../lib/spell'
   import { get } from 'svelte/store'
   import { preferences, undoDelayFor } from '../lib/preferences'
   import { formatDateTime } from '../lib/dateFormat'
@@ -450,6 +451,7 @@
     })
     return () => window.removeEventListener('keydown', handleKeyDown)
   })
+  const spell = $derived(spellAttrs($preferences))
 </script>
 
 <div class="modal-back lp-backdrop" onclick={onCloseBack} role="dialog" aria-modal="true" aria-label="Compose message" tabindex="-1">
@@ -507,6 +509,8 @@
           bind:value={subjectInput}
           oninput={() => setComposeSubject(subjectInput)}
           placeholder="Subject"
+          spellcheck={spell.spellcheck}
+          lang={spell.lang}
         />
       </div>
     </div>
@@ -519,6 +523,8 @@
         oninput={() => setComposeBody(bodyInput)}
         placeholder="Write your message..."
         rows="8"
+        spellcheck={spell.spellcheck}
+        lang={spell.lang}
       ></textarea>
     </div>
   </div>

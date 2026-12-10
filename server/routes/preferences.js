@@ -23,6 +23,8 @@ const PREFERENCES = {
   safeView: { fallback: true, valid: (v) => typeof v === 'boolean' },
   downloadAsk: { fallback: true, valid: (v) => typeof v === 'boolean' },
   downloadDir: { fallback: '', valid: absoluteDir },
+  spellcheck: { fallback: true, valid: (v) => typeof v === 'boolean' },
+  spellLang: { fallback: 'auto', valid: (v) => ['auto', 'de', 'en'].includes(v) },
 }
 
 function current() {

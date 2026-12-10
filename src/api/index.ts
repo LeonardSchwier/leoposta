@@ -104,8 +104,8 @@ export const MailAPI = {
   cancelScheduled: (id: string) => api(`/scheduled/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   sendScheduledNow: (id: string): Promise<{ success: boolean, rejected?: string[] }> =>
     api(`/scheduled/${encodeURIComponent(id)}/send-now`, { method: 'POST' }),
-  preferences: (): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string }> => api('/preferences'),
-  setPreferences: (patch: { undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string }): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string }> =>
+  preferences: (): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en' }> => api('/preferences'),
+  setPreferences: (patch: { undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en' }): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en' }> =>
     api('/preferences', { method: 'PUT', body: JSON.stringify(patch) }),
   version: (): Promise<{ running: string, installed: string }> => api('/version'),
   idle: () => {

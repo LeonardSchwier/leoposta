@@ -190,3 +190,17 @@ test('preferences: the date and time format is automatic by default and only tak
   for (const bad of ['de', 'xx-XX', '', 5, null, 'de-DE; x']) assert.equal((await put({ dateLocale: bad })).status, 400, String(bad))
   assert.equal((await put({ dateLocale: 'auto' })).status, 200)
 })
+
+test('preferences: spell check is on by default and the language is auto, German or English only', async () => {
+  const get = async () => (await (await fetch(`${base}/api/preferences`, { headers: H })).json())
+  const put = (body) => fetch(`${base}/api/preferences`, { method: 'PUT', headers: H, body: JSON.stringify(body) })
+  const before = await get()
+  assert.equal(before.spellcheck, true)
+  assert.equal(before.spellLang, 'auto')
+  assert.equal((await put({ spellcheck: false, spellLang: 'de' })).status, 200)
+  assert.deepEqual([(await get()).spellcheck, (await get()).spellLang], [false, 'de'])
+  assert.equal((await put({ spellLang: 'en' })).status, 200)
+  for (const bad of ['fr', 'DE', '', 5, null]) assert.equal((await put({ spellLang: bad })).status, 400, String(bad))
+  assert.equal((await put({ spellcheck: 1 })).status, 400)
+  assert.equal((await put({ spellcheck: true, spellLang: 'auto' })).status, 200)
+})

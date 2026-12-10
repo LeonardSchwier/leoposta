@@ -29,7 +29,7 @@ async function simulateShell(page: Page, opts: { probe: 'ok' | 'refused'; menu?:
   }, opts)
 }
 
-const calls = (page: Page) => page.evaluate(() => (window as unknown as Calls).__calls.map((c) => `${c.cmd}:${c.action}`))
+const calls = (page: Page) => page.evaluate(() => (window as unknown as Calls).__calls.filter((c) => c.cmd === 'window_action').map((c) => `${c.cmd}:${c.action}`))
 
 test('desktop shell: window controls and title-bar actions call the shell', async ({ page, account }) => {
   void account
