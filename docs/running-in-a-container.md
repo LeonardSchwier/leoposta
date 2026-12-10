@@ -3,26 +3,20 @@
 Leoposta ships as an OCI image that runs with `podman run` and `docker run`. It serves
 the web app and the API on one port (3001).
 
-## Download
+## Get the image
 
-Two ways, both built by [image.yml](../.github/workflows/image.yml) on every push to `main`:
-
-| Source | Needs a login | Command / URL |
-|--------|---------------|---------------|
-| GitHub release asset (amd64) | no | <https://github.com/LeonardSchwier/leoposta/releases/download/latest-image/leoposta-image-linux-amd64.tar.gz> |
-| GitHub release asset (arm64) | no | <https://github.com/LeonardSchwier/leoposta/releases/download/latest-image/leoposta-image-linux-arm64.tar.gz> |
-| Registry | only if the package is private | `ghcr.io/leonardschwier/leoposta:latest` |
-
-Version tags (`v*`) attach the same two tarballs to that tag's release and push the
-version as an image tag.
+There is no published image yet. [image.yml](../.github/workflows/image.yml) builds and
+smoke-tests it for amd64 and arm64 on every push to `main`, and publishes only when a
+version tag (`v*`) is pushed: the image goes to `ghcr.io/leonardschwier/leoposta:<version>`
+and two `docker save` tarballs are attached to that version's release. Until the first
+version exists, build it yourself.
 
 ## Fedora (podman)
 
 ```bash
-curl -LO https://github.com/LeonardSchwier/leoposta/releases/download/latest-image/leoposta-image-linux-amd64.tar.gz
-podman load -i leoposta-image-linux-amd64.tar.gz
-podman run -d --name leoposta -p 127.0.0.1:3001:3001 -v leoposta-data:/data \
-  ghcr.io/leonardschwier/leoposta:latest
+git clone https://github.com/LeonardSchwier/leoposta.git && cd leoposta
+podman build -t leoposta .
+podman run -d --name leoposta -p 127.0.0.1:3001:3001 -v leoposta-data:/data leoposta
 ```
 
 Open <http://localhost:3001>, then add your mail account under Settings.
@@ -30,13 +24,14 @@ Open <http://localhost:3001>, then add your mail account under Settings.
 ## Debian (docker or podman)
 
 ```bash
-curl -LO https://github.com/LeonardSchwier/leoposta/releases/download/latest-image/leoposta-image-linux-amd64.tar.gz
-docker load -i leoposta-image-linux-amd64.tar.gz      # or: podman load -i ...
-docker run -d --name leoposta -p 127.0.0.1:3001:3001 -v leoposta-data:/data \
-  ghcr.io/leonardschwier/leoposta:latest
+git clone https://github.com/LeonardSchwier/leoposta.git && cd leoposta
+docker build -t leoposta .
+docker run -d --name leoposta -p 127.0.0.1:3001:3001 -v leoposta-data:/data leoposta
 ```
 
-On an arm64 machine (Raspberry Pi, Apple silicon VM) download the `arm64` tarball instead.
+From the first release on, a downloaded tarball works as well:
+`docker load -i leoposta-image-linux-amd64.tar.gz` (the `arm64` tarball for a Raspberry Pi
+or an Apple-silicon VM), then run the loaded image as above.
 
 ## Configuration
 
@@ -64,10 +59,9 @@ Security note: the API token is embedded in the page the container serves, so an
 who can open the page can use the API. Publish the port on loopback as shown, or put
 it behind an authenticating proxy ([ADR 0003](adr/0003-api-token.md)).
 
-## Build it yourself
+## Check your build
 
 ```bash
-docker build -t leoposta .        # or: podman build -t leoposta .
 scripts/container-smoke.sh leoposta
 ```
 

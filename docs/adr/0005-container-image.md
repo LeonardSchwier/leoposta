@@ -14,8 +14,10 @@ The container runs as the unprivileged `node` user, keeps all state in the `/dat
 listens on port 3001 and has a healthcheck on `/api/health`. The frontend is built with a
 placeholder token; [entrypoint.sh](../../container/entrypoint.sh) replaces it at start with
 `LEOPOSTA_TOKEN` or a freshly generated random value. CI builds for amd64 and arm64,
-smoke-tests the image ([container-smoke.sh](../../scripts/container-smoke.sh)), pushes to
-ghcr.io and attaches `docker save` tarballs to a release so a plain download works.
+smoke-tests the image ([container-smoke.sh](../../scripts/container-smoke.sh)) on every push to
+`main`. Only a version tag (`v*`) pushes to ghcr.io and attaches `docker save` tarballs to that
+version's release so a plain download works. (A rolling `latest-image` release used to be
+updated on every push; it looked outdated and was removed.)
 
 ## Consequences
 - No secret in the image or its layers; the token changes per container unless set.
