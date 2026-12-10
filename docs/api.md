@@ -86,6 +86,13 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 | `POST /api/contacts/import` | Import a `.vcf` file |
 | `GET /api/defaults`, `PUT /api/defaults` | The default calendar and address book of an account |
 
+## Offline copy
+
+| Route | What it does |
+|-------|--------------|
+| `GET /api/offline/status` | Per account: `state` (`waiting`, `syncing`, `idle`, `error`), folders, messages and bodies copied so far, bytes on disk, folders that failed, `done`, the last run, the last error |
+| `POST /api/offline/sync` | Body `{ "email": "<account>" }`. Starts a copy run now (`202`); a request during a run queues exactly one more |
+
 ## Rules, preferences
 
 | Route | What it does |
