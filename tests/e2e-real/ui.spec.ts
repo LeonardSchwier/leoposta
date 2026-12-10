@@ -353,12 +353,8 @@ test('first load has no layout shift and no unstyled flash', async ({ mailbox, a
 })
 
 test('waiting for animations to settle survives one being cancelled meanwhile', async ({ app }) => {
-  await app.evaluate(() => {
-    const a = document.body.animate([{ opacity: 1 }, { opacity: 0.99 }], { duration: 60000 })
-    let frames = 0
-    const cancelLater = () => { if (++frames < 20) requestAnimationFrame(cancelLater); else a.cancel() }
-    requestAnimationFrame(cancelLater)
-  })
-  await animationsSettled(app)
-  expect(await app.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity).length)).toBe(0)
+  await app.evaluate(() => { document.body.animate([{ opacity: 1 }, { opacity: 0.99 }], { duration: 60000 }) })
+  const outcome = animationsSettled(app).then(() => 'settled', (e: Error) => e.message)
+  await app.evaluate(() => { document.getAnimations().forEach((a) => a.cancel()) })
+  expect(await outcome).toBe('settled')
 })
