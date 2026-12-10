@@ -33,6 +33,16 @@ fn split_ext(name: &str) -> (&str, &str) {
     }
 }
 
+fn private_options() -> OpenOptions {
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o644);
+    }
+    options
+}
+
 pub fn save_into(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
     fs::create_dir_all(dir)?;
     let name = safe_file_name(name);
@@ -41,10 +51,10 @@ pub fn save_into(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
         let candidate = if n == 0 { name.clone() } else { format!("{stem} ({n}){ext}") };
         let path = dir.join(&candidate);
         let part = dir.join(format!(".{candidate}.part"));
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
+        match private_options().write(true).create_new(true).open(&path) {
             Ok(placeholder) => {
                 drop(placeholder);
-                let written = OpenOptions::new()
+                let written = private_options()
                     .write(true)
                     .create(true)
                     .truncate(true)
@@ -86,6 +96,24 @@ pub fn chosen_dir(dir: &str) -> Result<PathBuf, &'static str> {
     }
 }
 
+const RUNS_AS_PROGRAM: &[&str] = &[
+    "desktop", "sh", "bash", "zsh", "fish", "csh", "ksh", "command", "run", "bin", "appimage", "app", "elf", "so",
+    "exe", "com", "scr", "bat", "cmd", "msi", "msp", "dll", "lnk", "pif", "cpl", "hta", "reg", "inf", "gadget",
+    "js", "jse", "mjs", "cjs", "vbs", "vbe", "wsf", "wsh", "ps1", "psm1", "py", "pyw", "pl", "rb", "php", "jar", "jnlp", "class",
+    "deb", "rpm", "apk", "pkg", "dmg", "flatpakref", "flatpakrepo", "flatpak", "snap", "mobileconfig", "terminal",
+    "service", "timer", "socket", "docm", "xlsm", "pptm", "dotm", "xlam", "ppam",
+];
+
+pub fn opens_a_program(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    let mut parts = lower.rsplit('.');
+    let last = parts.next().unwrap_or("");
+    if !lower.contains('.') {
+        return false;
+    }
+    RUNS_AS_PROGRAM.contains(&last)
+}
+
 #[derive(Default)]
 pub struct Saved(Mutex<Vec<PathBuf>>);
 
@@ -123,6 +151,27 @@ mod tests {
         let file = dir.join("plain.txt");
         fs::write(&file, b"x").unwrap();
         assert_eq!(chosen_dir(file.to_str().unwrap()), Err("that is not a folder"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn files_that_start_a_program_are_never_opened_from_the_app() {
+        for name in ["setup.exe", "run.SH", "x.desktop", "tool.AppImage", "a.b.c.jar", "evil.ps1", "macro.docm", "link.lnk", "unit.service", "p.py", "x.JS"] {
+            assert!(opens_a_program(name), "{name}");
+        }
+        for name in ["report.pdf", "photo.jpg", "notes.txt", "archive.zip", "sheet.xlsx", "letter.docx", "noextension", "shell", ".bashrc", "my.shell.txt"] {
+            assert!(!opens_a_program(name), "{name}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_saved_file_never_gets_the_execute_permission() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("mode");
+        let path = save_into(&dir, "script.sh", b"#!/bin/sh\necho hi\n").unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o111, 0, "mode is {mode:o}");
         let _ = fs::remove_dir_all(&dir);
     }
 

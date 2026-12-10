@@ -921,7 +921,7 @@
             onEditDraft={isDraftsFolder($store.activeFolder) ? (id) => openDraft(id, $store.activeFolder) : undefined}
             onReply={handleReplyKeyboard}
             onGone={messageGone}
-            onSaved={(file) => showActionToast(`Saved “${file.name}” to ${folderLabel(file.folder)}`, { label: 'Open', run: () => { void openDownload(file.id) } })}
+            onSaved={(file) => showActionToast(`Saved “${file.name}” to ${folderLabel(file.folder)}`, { label: 'Open', run: () => { openDownload(file.id).catch((e: unknown) => showToast(e instanceof Error ? e.message : String(e), 9000)) } })}
           />
         {:else}
           <div class="reading-empty">

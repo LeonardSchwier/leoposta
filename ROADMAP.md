@@ -64,6 +64,7 @@ update it as each item lands.
     `hunspell-de`.
   - [ ] Grammar: LanguageTool on 127.0.0.1 only (never the public service),
     own switch.
+- [x] **Mail attack surface audit (2026-12-10)**: `mailto:` is parsed in the app (recipients, subject, body only; no `attach=`), never handed to `xdg-open`; the invitation reply only goes to one plain address and has a one-line subject; "Open" on a saved file refuses program-like types and shows why; saved files never get the execute bit. Checked and unchanged: HTML sanitiser + CSP, attachment serving (`sandbox`, `nosniff`), `gpg` calls (fixed arguments, data on stdin), no server request built from mail data, PDF.js 6.5 has no eval path.
 - [ ] **Native look (GNOME, then macOS)** — spec `docs/design/native-ui.md`,
   plan `docs/plans/native-ui-phase2.md`.
   - [x] Phase 1: platform detection, GNOME tokens, header bars, window

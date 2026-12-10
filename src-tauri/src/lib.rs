@@ -183,7 +183,7 @@ fn navigation_allowed(url: &Url, app_origin: &str) -> bool {
 }
 
 fn external_link(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https" | "mailto")
+    matches!(url.scheme(), "http" | "https")
 }
 
 fn open_external(url: &Url) {
@@ -491,6 +491,10 @@ fn open_download(window: WebviewWindow, saved: tauri::State<'_, downloads::Saved
         return Err("not allowed".into());
     }
     let path = saved.path(id).ok_or("unknown download")?;
+    let shown = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if downloads::opens_a_program(&shown) {
+        return Err(format!("\"{shown}\" can start a program, so Leoposta does not open it. It is saved in your folder; open it from there only if you trust the sender."));
+    }
     let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
     let mut child = Command::new(opener).arg(&path).spawn().map_err(|e| e.to_string())?;
     std::thread::spawn(move || {
@@ -657,11 +661,11 @@ mod tests {
     }
 
     #[test]
-    fn only_web_and_mail_links_leave_the_app() {
+    fn only_web_links_leave_the_app_and_mail_links_stay_in_it() {
         let ext = |u: &str| external_link(&Url::parse(u).unwrap());
         assert!(ext("https://example.test/a"));
         assert!(ext("http://example.test/a"));
-        assert!(ext("mailto:a@example.test"));
+        assert!(!ext("mailto:a@example.test?attach=/home/user/.ssh/id_rsa"));
         assert!(!ext("file:///home/user/.ssh/id_rsa"));
         assert!(!ext("javascript:alert(1)"));
         assert!(!ext("smb://host/share"));
