@@ -8,7 +8,7 @@
 | [../ARCHITECTURE.md](../ARCHITECTURE.md) | Layout, components, data flow |
 | [running-in-a-container.md](running-in-a-container.md) | Image downloads, run commands, configuration, verification |
 | [glossary.md](glossary.md) | Project terms |
-| [adr/](adr) | Architecture decision records |
+| [adr/](adr/README.md) | Architecture decision records: why, not how; each with its status |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | One-command setup, checks, workflow |
 | [../SECURITY.md](../SECURITY.md) | Reporting, threat model, protections with the tests that prove them, known limits, dependency audit |
 | [design/](design) | Design documents and code reviews for individual features |

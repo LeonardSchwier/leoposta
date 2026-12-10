@@ -16,7 +16,7 @@ test('docs/api.md names every route the server mounts', () => {
   assert.deepEqual(missing, [])
 })
 
-const DOCS = ['README.md', 'ARCHITECTURE.md', 'SECURITY.md', 'CONTRIBUTING.md', 'docs/README.md', 'docs/api.md', 'docs/features.md']
+const DOCS = ['README.md', 'ARCHITECTURE.md', 'SECURITY.md', 'CONTRIBUTING.md', 'docs/README.md', 'docs/api.md', 'docs/features.md', 'docs/adr/README.md']
 
 test('relative links in the main documents point at files that exist', () => {
   const broken = []
