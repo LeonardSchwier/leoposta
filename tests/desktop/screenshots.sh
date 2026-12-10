@@ -12,7 +12,14 @@ command -v xvfb-run >/dev/null || { echo "xvfb-run is needed" >&2; exit 2; }
 tests/stack/stack.sh up slash
 BACKEND_PID=""; DATA_DIR=""
 cleanup() {
-  [[ -z "$BACKEND_PID" ]] || { kill "$BACKEND_PID" 2>/dev/null || true; wait "$BACKEND_PID" 2>/dev/null || true; }
+  if [[ -n "$BACKEND_PID" ]]; then
+    if kill -0 "$BACKEND_PID" 2>/dev/null; then kill "$BACKEND_PID"; fi
+    local backend_status=0
+    wait "$BACKEND_PID" || backend_status=$?
+    if [[ $backend_status -ne 0 && $backend_status -ne 143 ]]; then
+      echo "bundled backend exited with status $backend_status" >&2
+    fi
+  fi
   [[ -z "$DATA_DIR" ]] || rm -rf "$DATA_DIR"
   tests/stack/stack.sh down >/dev/null
 }
@@ -25,7 +32,7 @@ DATA_DIR="$(mktemp -d)"
   LD_LIBRARY_PATH="$BACKEND/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" LEOPOSTA_DATA_DIR="$DATA_DIR" LEOPOSTA_TOKEN="$TOKEN" \
   LEOPOSTA_GOA=off LEOPOSTA_GNUPG=off ALLOWED_ORIGINS="http://127.0.0.1:$PORT" "$BACKEND/node" "$BACKEND/server/index.js") >"$DATA_DIR/backend.log" 2>&1 &
 BACKEND_PID=$!
-for _ in $(seq 1 100); do curl -fsS "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && break; sleep 0.2; done
+curl -fsS --retry 60 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$PORT/api/health" >/dev/null
 node tests/desktop/seed-readme.mjs "http://127.0.0.1:$PORT" "$TOKEN" >/dev/null
 
 export WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_GPU=1
