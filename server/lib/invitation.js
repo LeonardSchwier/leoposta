@@ -47,8 +47,19 @@ function first(ev, name) {
   return found ? found.p : null
 }
 
+const FORBIDDEN_IN_ADDRESS = '<>"\'(),;:[]\\'
+
+function plainAddress(a) {
+  if (a.length < 3 || a.length > 254) return false
+  const at = a.indexOf('@')
+  if (at < 1 || at !== a.lastIndexOf('@') || at === a.length - 1) return false
+  for (const c of a) if (c <= ' ' || c === '\u007f' || FORBIDDEN_IN_ADDRESS.includes(c)) return false
+  return true
+}
+
 function person(p) {
-  return { address: address(p.value), name: p.params.CN ? p.params.CN.trim() : '' }
+  const a = address(p.value)
+  return { address: plainAddress(a) ? a : '', name: p.params.CN ? p.params.CN.trim().slice(0, 200) : '' }
 }
 
 export function readInvitation(ics, ownAddresses) {
@@ -81,7 +92,7 @@ export function readInvitation(ics, ownAddresses) {
     allDay: !!start.allDay,
     recurring: !!first(ev, 'RRULE'),
     recurrenceId: recurrenceParts ? formatForClient(recurrenceParts) : '',
-    organizer: organizer ? person(organizer) : null,
+    organizer: organizer && person(organizer).address ? person(organizer) : null,
     attendees,
     own: mine ? { address: mine.address, partstat: mine.partstat } : null
   }
@@ -235,7 +246,7 @@ export function planReply({ inv, ics, ownAddress, partstat, stored, now }) {
   if (!inv.organizer || !inv.organizer.address) throw new Error('the invitation names no organizer to answer')
   const me = inv.attendees.find((a) => a.address === inv.own.address)
   const who = (me && me.name) || inv.own.address
-  const title = inv.summary || '(untitled)'
+  const title = (inv.summary || '(untitled)').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 200) || '(untitled)'
   const mail = {
     to: [inv.organizer.address],
     subject: `${VERB[partstat]}: ${title}`,

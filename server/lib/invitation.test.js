@@ -204,3 +204,24 @@ test('planRemove deletes the stored copy of a cancelled event only', () => {
   assert.equal(planRemove({ inv: readInvitation(cancel, [ME]), stored: null }), null)
   assert.throws(() => planRemove({ inv: readInvitation(invite(), [ME]), stored: { href: '/cal/x.ics' } }), /not a cancellation/)
 })
+
+test('an organizer or attendee that is not a single plain address is not an address: the reply cannot go to several people or be steered', () => {
+  const hostile = ['a@example.test,b@example.test', 'a@example.test;b@example.test', '"x" <a@example.test>', 'a b@example.test', 'a@example.test>', '<a@example.test', 'a@@example.test', '@example.test', 'a@', 'a@example.test\\nBcc: c@example.test', 'a'.repeat(300) + '@example.test']
+  for (const h of hostile) {
+    const ics = invite().replace('ORGANIZER;CN="Max Muster":mailto:max@example.test', `ORGANIZER:mailto:${h}`)
+    const inv = readInvitation(ics, ['erika@example.test'])
+    assert.equal(inv.organizer, null, h)
+    assert.throws(() => planReply({ inv, ics, ownAddress: 'erika@example.test', partstat: 'ACCEPTED', stored: null, now: new Date() }), /organizer/, h)
+  }
+  const ok = readInvitation(invite(), ['erika@example.test'])
+  assert.equal(ok.organizer.address, 'max@example.test')
+})
+
+test('the reply subject is one line, whatever the invitation title contains', () => {
+  const ics = invite().replace('SUMMARY:Quarterly planning\\, Q1', 'SUMMARY:Plan\\nBcc: evil@example.test\\r\\nX-Evil: 1')
+  const inv = readInvitation(ics, ['erika@example.test'])
+  const { mail } = planReply({ inv, ics, ownAddress: 'erika@example.test', partstat: 'ACCEPTED', stored: null, now: new Date() })
+  assert.doesNotMatch(mail.subject, /[\r\n]/)
+  assert.match(mail.subject, /^Accepted: Plan Bcc: evil@example\.test/)
+  assert.doesNotMatch(mail.text.split('\n')[0], /[\r\n]/)
+})

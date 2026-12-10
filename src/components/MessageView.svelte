@@ -8,6 +8,7 @@
   import InvitationCard from './InvitationCard.svelte'
   import { unsubscribeFor, type Unsubscribe } from '../lib/unsubscribe'
   import { openInCompose } from '../lib/reopenInCompose'
+  import { parseMailto } from '../lib/mailto'
   import { startReply } from '../lib/reply'
   import { sanitizeMail } from '../lib/sanitizeHtml'
   import { safeView } from '../lib/safeView'
@@ -389,8 +390,9 @@
     if (!link || !(e.currentTarget as Element).contains(link)) return
     e.preventDefault()
     const href = (link.getAttribute('href') || '').trim()
-    if (/^mailto:/i.test(href)) {
-      window.open(href, '_blank', 'noopener,noreferrer')
+    const mail = parseMailto(href)
+    if (mail) {
+      openInCompose({ to: mail.to, cc: mail.cc, bcc: mail.bcc, subject: mail.subject, body: mail.body }, {})
       return
     }
     if (!/^https?:/i.test(href)) return
