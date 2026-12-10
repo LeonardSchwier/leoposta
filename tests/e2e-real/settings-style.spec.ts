@@ -46,7 +46,7 @@ test('Preferences: every field, label, checkbox, hint and section heading of the
 
   await app.getByText('Rules', { exact: true }).click()
   await app.getByRole('button', { name: '+ Add rule' }).click()
-  const rule = await app.locator('.rule-toggle').evaluate((label) => {
+  const rule = await app.locator('.rule-toggle').last().evaluate((label) => {
     const box = label.querySelector('input') as HTMLInputElement
     const c = getComputedStyle(box)
     const l = getComputedStyle(label)

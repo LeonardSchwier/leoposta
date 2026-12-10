@@ -611,7 +611,7 @@
            <select id="set-date-locale" value={$preferences.dateLocale} onchange={onDateLocaleChange}>
              {#each DATE_LOCALES as l (l.tag)}<option value={l.tag}>{l.label}</option>{/each}
            </select>
-           <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">How dates and times are written in the message list, the reading pane and elsewhere. Automatic follows this computer's regional settings.</p>
+           <p class="hint">How dates and times are written in the message list, the reading pane and elsewhere. Automatic follows this computer's regional settings.</p>
            {#if dateError}<p class="pgp-err" role="alert">{dateError}</p>{/if}
          </div>
        </div>
