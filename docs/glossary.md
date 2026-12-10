@@ -7,7 +7,7 @@
 | Backend | The Node.js/Express server in `server/`. Speaks IMAP/SMTP, serves the built app. |
 | Data directory | Where the backend keeps JSON state and PGP keys (`LEOPOSTA_DATA_DIR`; default `~/.local/share/leoposta`, or `server/` for an older checkout that already keeps its state there; `/data` in the container). |
 | `dist/` | Output of `npm run build`: the static PWA served by the backend. |
-| Fixture mailbox | The fictional mailbox served by `scripts/dummy/imap.cjs` for tests and screenshots. |
+| Fixture mailbox | The fictional mailbox served by `scripts/dummy/imap.cjs` for the legacy fast e2e tests. The README screenshots come from `tests/desktop/screenshots.sh`, which seeds a fictional mailbox, calendar and address book on the e2e stack. |
 | Leoforma | The shared design-token package `@leonardschwier/leoforma`; tokens appear as `--ds-*` CSS variables. |
 | Outbox | IndexedDB queue of messages composed offline, sent when the connection returns. |
 | PWA | Progressive web app: installable, with a service worker that caches the app shell. |

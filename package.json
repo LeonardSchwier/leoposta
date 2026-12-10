@@ -23,7 +23,7 @@
     "check:svelte": "svelte-check --tsconfig ./tsconfig.app.json --threshold error",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json && npm run check:svelte",
     "lint": "eslint .",
-    "screenshots": "SCREENSHOTS=1 playwright test",
+    "screenshots": "bash tests/desktop/screenshots.sh",
     "setup": "npm ci && playwright install chromium",
     "check": "npm run lint && npm run typecheck && npm test && npm run test:server && npm run check:pii && npm run build",
     "check:redos": "node scripts/check-redos.cjs",
