@@ -66,6 +66,15 @@ update it as each item lands.
     own switch.
 - [x] **Mail attack surface audit (2026-12-10)**: `mailto:` is parsed in the app (recipients, subject, body only; no `attach=`), never handed to `xdg-open`; the invitation reply only goes to one plain address and has a one-line subject; "Open" on a saved file refuses program-like types and shows why; saved files never get the execute bit. Checked and unchanged: HTML sanitiser + CSP, attachment serving (`sandbox`, `nosniff`), `gpg` calls (fixed arguments, data on stdin), no server request built from mail data, PDF.js 6.5 has no eval path.
 - [x] **Preferences as sidebar + cards**: General (date & time, writing, sending, inbox sync, downloads), Accounts (accounts, servers, defaults, signature, PGP), Privacy & Safety, Rules; each block is a card, switches sit on the right.
+- [ ] **Full offline** (P0; spec `docs/design/offline-sync.md`): a local copy of
+  all mail (every folder, all history, attachments), calendars and contacts,
+  kept up to date, readable and searchable offline, with offline changes
+  queued and replayed. Today only opened lists and mails are cached.
+  - [ ] 1. Store and sync engine (read-only)
+  - [ ] 2. Read path from the copy, offline reading, drop the IndexedDB cache
+  - [ ] 3. Offline changes for mail (outbox)
+  - [ ] 4. Calendars and contacts
+  - [ ] 5. Preferences > Offline and the status line
 - [ ] **Native look (GNOME, then macOS)** — spec `docs/design/native-ui.md`,
   plan `docs/plans/native-ui-phase2.md`.
   - [x] Phase 1: platform detection, GNOME tokens, header bars, window
