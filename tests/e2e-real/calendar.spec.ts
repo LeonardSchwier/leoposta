@@ -453,6 +453,41 @@ test.describe('calendar', () => {
     await expect(app.locator('.grid')).toBeVisible()
     await expect(year).toHaveCount(0)
   })
+
+  test('Year shows a multi-day all-day event as one box that spans its days, split at the month end, and a click on the box edits the event', async ({ app, user }) => {
+    const dav = new Dav(user)
+    const cal = await dav.mkcalendar('personal', 'Personal')
+    const y = new Date().getFullYear()
+    const day = (m: number, dd: number) => new Date(y, m, dd)
+    await dav.put(`${cal}trip.ics`, ics('yb-trip', [`DTSTART;VALUE=DATE:${ymd(day(2, 10))}`, `DTEND;VALUE=DATE:${ymd(day(2, 14))}`, 'SUMMARY:Alpine trip']), 'text/calendar')
+    await dav.put(`${cal}holiday.ics`, ics('yb-holiday', [`DTSTART;VALUE=DATE:${ymd(day(6, 30))}`, `DTEND;VALUE=DATE:${ymd(day(7, 3))}`, 'SUMMARY:Summer break']), 'text/calendar')
+    await dav.put(`${cal}single.ics`, ics('yb-single', [`DTSTART;VALUE=DATE:${ymd(day(2, 12))}`, `DTEND;VALUE=DATE:${ymd(day(2, 13))}`, 'SUMMARY:Dentist']), 'text/calendar')
+    await dav.put(`${cal}one.ics`, ics('yb-one', [`DTSTART;VALUE=DATE:${ymd(day(4, 5))}`, `DTEND;VALUE=DATE:${ymd(day(4, 6))}`, 'SUMMARY:Single day']), 'text/calendar')
+    await openCalendar(app)
+    await app.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Year' }).click()
+    const year = app.getByTestId('year-view')
+    await expect(year.getByTestId('year-bar')).toHaveCount(3)
+
+    const trip = year.getByTestId('year-bar').filter({ hasText: 'Alpine trip' })
+    await expect(trip).toHaveCount(1)
+    const cellHeight = await year.locator(`[data-date="${iso(day(2, 10))}"]`).evaluate((el) => el.getBoundingClientRect().height)
+    const box = (await trip.boundingBox())!
+    expect(box.height).toBeGreaterThan(4 * cellHeight - 6)
+    expect(box.height).toBeLessThan(4 * cellHeight + 6)
+    const first = (await year.locator(`[data-date="${iso(day(2, 10))}"]`).boundingBox())!
+    const last = (await year.locator(`[data-date="${iso(day(2, 13))}"]`).boundingBox())!
+    expect(box.y).toBeGreaterThanOrEqual(first.y - 2)
+    expect(box.y + box.height).toBeLessThanOrEqual(last.y + last.height + 2)
+    for (const d of [10, 11, 12, 13]) await expect(year.locator(`[data-date="${iso(day(2, d))}"] .year-ev`).filter({ hasText: 'Alpine trip' })).toHaveCount(0)
+
+    await expect(year.getByTestId('year-bar').filter({ hasText: 'Summer break' })).toHaveCount(2)
+    await expect(year.locator(`[data-date="${iso(day(2, 12))}"] .year-more`)).toHaveText('+1')
+    await expect(year.locator(`[data-date="${iso(day(4, 5))}"] .year-ev`)).toHaveText('Single day')
+
+    await trip.click()
+    await expect(app.getByRole('heading', { name: 'Edit event' })).toBeVisible()
+    await expect(app.getByLabel('Title')).toHaveValue('Alpine trip')
+  })
 })
 
 function berlinOffsetMin(day: Date): number {
