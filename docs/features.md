@@ -1,0 +1,88 @@
+# What Leoposta can do
+
+This page lists what is built and works today. What is still open is in
+[ROADMAP.md](../ROADMAP.md). How it is built: [ARCHITECTURE.md](../ARCHITECTURE.md).
+How it protects you: [SECURITY.md](../SECURITY.md).
+
+## Mail
+
+- IMAP and SMTP with any number of accounts; an account can be added by hand or
+  imported from GNOME Online Accounts. TLS is required for every server except the
+  local machine.
+- Folder tree with the usual special folders and your own; create, rename, delete,
+  drag mail onto a folder. **Scheduled** (mail waiting to be sent) sits under Sent.
+- Message list with sender, subject, preview, date, unread dot and star; a virtual
+  list keeps large folders fast. Click, Ctrl/Shift-click and Shift+arrow select
+  several messages; the list follows the selection.
+- Reading pane with cleaned HTML, inline images (`cid:`), attachments (save with a
+  dialog, image and PDF preview), all headers, the chain of servers a message passed.
+- Reply, Reply all, Forward with threading headers; Compose with rich text, Cc/Bcc,
+  priority, signature, drafts, recipient autocomplete from your contacts.
+- Send now, **Undo send** (30 seconds by default, 0 turns it off), or schedule for a
+  date and time. A scheduled mail that fails for a temporary reason is retried.
+- Archive, delete (to Trash, for good only from Trash), move, star, mark read or unread.
+- Search in subject, sender, recipients and body; command palette (Ctrl+K).
+- Filter rules (move, mark, label by conditions, including regular expressions with a
+  time limit).
+- One-click unsubscribe for newsletters that offer it.
+- Spell check in the editor (language chosen automatically or by you).
+
+## Privacy and safety (Preferences, each can be switched)
+
+Tracking protection, link protection, authentication warnings (SPF/DKIM/DMARC),
+simplified view. Remote images are blocked until you allow them. Details and tests:
+[SECURITY.md](../SECURITY.md).
+
+## OpenPGP
+
+Sign and encrypt with your own keys or, after you agree, with the keys of GnuPG.
+Several own keys per account, a passphrase unlock that lasts 15 minutes, encrypted
+attachments, public keys of others with lookup.
+
+## Calendar and contacts (CalDAV and CardDAV)
+
+- Calendar with month, week and year views; events that span several days;
+  repeating events (daily, weekly, monthly, yearly); several calendars.
+- Invitations in mail show a card: Accept, Maybe, Decline (the reply is sent for you)
+  and Add to calendar.
+- Contacts with several address books; you choose the default calendar and address book.
+- Import of `.ics` and `.vcf` files.
+
+## Offline
+
+Today: the lists and mails you opened are kept in the browser's IndexedDB, and mail you
+write offline waits in an outbox and is sent when the connection returns (a panel lists
+what is waiting). The service worker keeps the app itself. A full local copy of all mail,
+calendars and contacts is being built: `docs/design/offline-sync.md`, ROADMAP "Full offline".
+
+## The app
+
+- Web app that installs as a PWA, and a Tauri desktop app with a GNOME look
+  (header bar, window controls, light and dark follow the system).
+- Preferences: General (date and time format, writing, sending, inbox sync), Accounts,
+  Privacy & Safety, Rules. Dialogs close with the X in their header or with Esc.
+- Update banner in the desktop app when a new version was installed: Restart or Later.
+
+## Keyboard
+
+| Key | Does |
+|-----|------|
+| Ctrl+K | Command palette |
+| `/` | Search |
+| Ctrl+, | Preferences |
+| `?` or Ctrl+? | List of shortcuts |
+| F10 | Main menu |
+| N, C or Ctrl+N | New message |
+| J / K or ↓ / ↑ | Next / previous message |
+| Shift+↓ / Shift+↑ | Extend the selection |
+| R | Reply |
+| A | Archive |
+| D or Delete | Delete |
+| S | Star or unstar |
+| U | Mark read or unread |
+| V | Move to a folder |
+| Ctrl+Enter | Send (in Compose) |
+| Esc | Close the dialog, or deselect |
+
+The list in the app (`?`) is the source; this table copies
+[`shortcuts.ts`](../src/lib/shortcuts.ts).

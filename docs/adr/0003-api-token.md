@@ -12,7 +12,8 @@ value comes from `LEOPOSTA_TOKEN` or is generated randomly at start. The compari
 `crypto.timingSafeEqual` ([auth.js](../../server/lib/auth.js)). `EventSource` cannot set
 headers, so `GET /api/idle` also accepts `?token=` (attachment downloads did too until
 2026-11-13; the client now fetches them with the header and saves a Blob). CORS only
-allows the origins in `ALLOWED_ORIGINS`.
+allows the origins in `ALLOWED_ORIGINS`, and a request whose `Host` header is not a loopback
+name or a configured host is refused (DNS-rebinding guard, [hostcheck.js](../../server/lib/hostcheck.js)).
 
 ## Consequences
 - The frontend must know the token. It receives it at build time (`VITE_LEOPOSTA_TOKEN`);
