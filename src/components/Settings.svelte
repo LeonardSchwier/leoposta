@@ -157,7 +157,13 @@
   let pgpMsg = $state('')
   let pgpErr = $state('')
 
-  let activeTab = $state<'account' | 'rules'>('account')
+  const PAGES = [
+    { id: 'general', label: 'General', icon: 'general' },
+    { id: 'accounts', label: 'Accounts', icon: 'accounts' },
+    { id: 'privacy', label: 'Privacy & Safety', icon: 'secure' },
+    { id: 'rules', label: 'Rules', icon: 'rules' },
+  ] as const
+  let page = $state<'accounts' | 'general' | 'privacy' | 'rules'>('accounts')
 
   let rules: Rule[] = $state([])
   let rulesMsg = $state('')
@@ -202,7 +208,7 @@
   }
 
   $effect(() => {
-    if (activeTab === 'rules') loadRules().catch(() => {})
+    if (page === 'rules') loadRules().catch(() => {})
   })
 
   async function loadAccounts() {
@@ -227,7 +233,7 @@
       goaAccounts = Array.isArray(list) ? list : []
     } catch { goaAvailable = false; goaAccounts = [] }
   }
-  $effect(() => { if (activeTab === 'account') loadGoaAccounts().catch(() => {}) })
+  $effect(() => { if (page === 'accounts') loadGoaAccounts().catch(() => {}) })
 
   async function handleGoaImport(goaId: string) {
     goaImporting = goaId; goaError = ''; goaMsg = ''
@@ -393,16 +399,22 @@
 
 <div class="settings-overlay lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose() }}>
   <div class="settings-modal lp-dialog" role="dialog" aria-modal="true" aria-label="Preferences" tabindex="-1">
+    <div class="settings-nav" role="tablist" aria-orientation="vertical" aria-label="Preferences pages">
+      {#each PAGES as item (item.id)}
+        <button type="button" role="tab" id={`prefs-tab-${item.id}`} aria-selected={page === item.id} aria-controls="prefs-page" class={page === item.id ? 'nav-item active' : 'nav-item'} onclick={() => page = item.id}>
+          <Icon name={item.icon} />
+          <span>{item.label}</span>
+        </button>
+      {/each}
+    </div>
+    <div class="settings-main">
     <div class="modal-header">
-      <div class="settings-tabs" role="tablist" aria-label="Preferences pages">
-        <button type="button" role="tab" aria-selected={activeTab === 'account'} class={activeTab === 'account' ? 'tab active' : 'tab'} onclick={() => activeTab = 'account'}>Account</button>
-        <button type="button" role="tab" aria-selected={activeTab === 'rules'} class={activeTab === 'rules' ? 'tab active' : 'tab'} onclick={() => activeTab = 'rules'}>Rules</button>
-      </div>
+      <h2 class="settings-title">{PAGES.find((x) => x.id === page)?.label}</h2>
       <button type="button" class="close-btn" aria-label="Close preferences" title="Close" onclick={onClose}><Icon name="close" /></button>
     </div>
     
-    <div class="modal-body">
-      {#if activeTab === 'rules'}
+    <div class="modal-body" id="prefs-page" role="tabpanel" aria-labelledby={`prefs-tab-${page}`}>
+      {#if page === 'rules'}
         <p class="hint">Rules run on the server for new mail arriving in the Inbox. The first matching rule wins.</p>
         {#if rulesMsg}<div class="error-banner" style="background:rgba(52,199,89,0.1);border-color:var(--color-success);color:var(--color-success)">{rulesMsg}</div>{/if}
         {#if rulesErr}<div class="error-banner">{rulesErr}</div>{/if}
@@ -457,10 +469,134 @@
             {#if rulesLoading}Saving...{:else}Save rules{/if}
           </button>
         </div>
-       {:else if activeTab === 'account'}
+       {:else if page === 'general'}
+       <div class="form-section">
+         <h3>Date &amp; Time</h3>
+         <div class="form-group">
+           <label for="set-date-locale">Format</label>
+           <select id="set-date-locale" value={$preferences.dateLocale} onchange={onDateLocaleChange}>
+             {#each DATE_LOCALES as l (l.tag)}<option value={l.tag}>{l.label}</option>{/each}
+           </select>
+           <p class="hint">How dates and times are written in the message list, the reading pane and elsewhere. Automatic follows this computer's regional settings.</p>
+           {#if dateError}<p class="pgp-err" role="alert">{dateError}</p>{/if}
+         </div>
+       </div>
+
+       <div class="form-section">
+         <h3>Writing</h3>
+         <div class="form-group checkbox">
+           <label>
+             <input type="checkbox" checked={$preferences.spellcheck} onchange={(e) => onSpellChange({ spellcheck: (e.currentTarget as HTMLInputElement).checked }, e)} />
+             Check spelling while writing
+           </label>
+         </div>
+         <div class="form-group">
+           <label for="set-spell-lang">Language</label>
+           <select id="set-spell-lang" value={$preferences.spellLang} disabled={!$preferences.spellcheck} onchange={(e) => onSpellChange({ spellLang: (e.currentTarget as HTMLSelectElement).value as 'auto' | 'de' | 'en' }, e)}>
+             <option value="auto">Automatic (system language)</option>
+             <option value="de">Deutsch</option>
+             <option value="en">English</option>
+           </select>
+           <p class="hint">Applies to the subject, the message and the signature. The dictionaries come from your system.</p>
+         </div>
+         {#if spellError}<p class="pgp-err" role="alert">{spellError}</p>{/if}
+       </div>
+
+       <div class="form-section">
+         <h3>Sending</h3>
+         <div class="form-group">
+           <label for="set-undo-send">Undo Send</label>
+           <select id="set-undo-send" value={String($preferences.undoSendSeconds)} onchange={onUndoSendChange}>
+             {#each UNDO_SEND_CHOICES as seconds (seconds)}
+               <option value={String(seconds)}>{seconds === 0 ? 'Off' : `${seconds} seconds`}</option>
+             {/each}
+           </select>
+           <p class="hint">
+             How long a sent message waits so you can take it back. Signed or
+             encrypted and scheduled mail is sent without waiting.
+           </p>
+           {#if undoSendError}<p class="pgp-err" role="alert">{undoSendError}</p>{/if}
+         </div>
+       </div>
+
+       <div class="form-section">
+         <h3>Inbox sync</h3>
+         <div class="form-group">
+           <label for="set-inbox-auto-refresh">Inbox auto-refresh</label>
+           <select id="set-inbox-auto-refresh" value={$store.refreshInterval}
+                   onchange={onRefreshIntervalChange}>
+             <option value="instant">Instant (push)</option>
+             <option value="5m">Every 5 minutes</option>
+             <option value="15m">Every 15 minutes</option>
+             <option value="60m">Every 60 minutes</option>
+             <option value="off">Off</option>
+           </select>
+           <p class="hint">
+             The list and unread badge refresh when new mail arrives — or on a
+             fixed cadence. Never refreshes while you are typing.
+           </p>
+         </div>
+       </div>
+
+       {#if desktopShell}
+         <div class="form-section">
+           <h3>Downloads</h3>
+           <div class="form-group checkbox">
+             <label>
+               <input type="checkbox" checked={$preferences.downloadAsk} onchange={onDownloadAskChange} />
+               Ask where to save each attachment
+             </label>
+           </div>
+           <div class="form-group">
+             <span class="download-dir-label">Save to</span>
+             <div class="download-dir">
+               <span class="download-dir-name" data-testid="download-dir" title={$preferences.downloadDir || 'Downloads'}>{folderLabel($preferences.downloadDir)}</span>
+               <button type="button" class="btn-secondary" disabled={pickingDownloadDir} onclick={() => setDownloadDir(() => pickFolder($preferences.downloadDir))}>Choose Folder…</button>
+               {#if $preferences.downloadDir}<button type="button" class="btn-secondary" disabled={pickingDownloadDir} onclick={() => setDownloadDir(async () => '')}>Use Downloads</button>{/if}
+             </div>
+           </div>
+           {#if downloadError}<p class="pgp-err" role="alert">{downloadError}</p>{/if}
+         </div>
+       {/if}
+
+       {:else if page === 'privacy'}
+       <div class="form-section">
+         <h3>Reading mail</h3>
+         <div class="form-group checkbox">
+           <label>
+             <input type="checkbox" checked={$preferences.safeView} onchange={(e) => onPrivacyChange('safeView', e)} />
+             Simplified view
+           </label>
+           <p class="hint">Show HTML mail in the app's own fonts and colours, without the sender's layout or hidden text. "Show Original Formatting" brings the original back for one message.</p>
+         </div>
+         <div class="form-group checkbox">
+           <label>
+             <input type="checkbox" checked={$preferences.trackingProtection} onchange={(e) => onPrivacyChange('trackingProtection', e)} />
+             Tracking protection
+           </label>
+           <p class="hint">Block tracking pixels even after "Load images" and remove tracking parameters from links.</p>
+         </div>
+         <div class="form-group checkbox">
+           <label>
+             <input type="checkbox" checked={$preferences.linkProtection} onchange={(e) => onPrivacyChange('linkProtection', e)} />
+             Link protection
+           </label>
+           <p class="hint">Show where a link really goes before it opens, with warnings for look-alike or hidden addresses.</p>
+         </div>
+         <div class="form-group checkbox">
+           <label>
+             <input type="checkbox" checked={$preferences.authWarnings} onchange={(e) => onPrivacyChange('authWarnings', e)} />
+             Authentication warnings
+           </label>
+           <p class="hint">Mark senders your mail server verified (SPF, DKIM, DMARC) and warn when the check failed or the name shows another address.</p>
+         </div>
+         {#if privacyError}<p class="pgp-err" role="alert">{privacyError}</p>{/if}
+       </div>
+
+       {:else if page === 'accounts'}
        {#if accounts.length}
-         <div class="acct-list-sec">
-           <h3>Accounts</h3>
+         <div class="form-section acct-list-sec">
+           <h3>Your accounts</h3>
            <div class="acct-list">
              {#each accounts as a (a.id)}
                <div class="acct-row" class:active={a.id === $store.activeAccountId}>
@@ -485,7 +621,7 @@
        {/if}
 
        {#if goaAvailable && goaAccounts.length && !editingId}
-         <div class="acct-list-sec goa-import-sec">
+         <div class="form-section acct-list-sec goa-import-sec">
            <h3>Import from GNOME Online Accounts</h3>
            <div class="acct-list">
              {#each goaAccounts as g (g.goaId)}
@@ -509,7 +645,6 @@
 
        <div class="form-section">
          <h3>{editingId ? 'Edit account' : 'Add account'}</h3>
-       </div>
        <div class="form-group">
          <label for="acct-name">Account Name</label>
          <input id="acct-name" type="text" bind:value={accountName} placeholder="My Mail" />
@@ -521,6 +656,7 @@
        <div class="form-group">
          <label for="acct-pass">Password</label>
          <input id="acct-pass" type="password" bind:value={password} placeholder={editingId ? 'leave blank to keep the current password' : '••••••••'} />
+       </div>
        </div>
 
       
@@ -582,128 +718,6 @@
            </div>
          </div>
        </div>
-
-       <div class="form-section">
-         <h3>Inbox sync</h3>
-         <div class="form-group">
-           <label for="set-inbox-auto-refresh">Inbox auto-refresh</label>
-           <select id="set-inbox-auto-refresh" value={$store.refreshInterval}
-                   onchange={onRefreshIntervalChange}>
-             <option value="instant">Instant (push)</option>
-             <option value="5m">Every 5 minutes</option>
-             <option value="15m">Every 15 minutes</option>
-             <option value="60m">Every 60 minutes</option>
-             <option value="off">Off</option>
-           </select>
-           <p class="hint">
-             The list and unread badge refresh when new mail arrives — or on a
-             fixed cadence. Never refreshes while you are typing.
-           </p>
-         </div>
-       </div>
-
-       <div class="form-section">
-         <h3>Sending</h3>
-         <div class="form-group">
-           <label for="set-undo-send">Undo Send</label>
-           <select id="set-undo-send" value={String($preferences.undoSendSeconds)} onchange={onUndoSendChange}>
-             {#each UNDO_SEND_CHOICES as seconds (seconds)}
-               <option value={String(seconds)}>{seconds === 0 ? 'Off' : `${seconds} seconds`}</option>
-             {/each}
-           </select>
-           <p class="hint">
-             How long a sent message waits so you can take it back. Signed or
-             encrypted and scheduled mail is sent without waiting.
-           </p>
-           {#if undoSendError}<p class="pgp-err" role="alert">{undoSendError}</p>{/if}
-         </div>
-       </div>
-
-       <div class="form-section">
-         <h3>Date &amp; Time</h3>
-         <div class="form-group">
-           <label for="set-date-locale">Format</label>
-           <select id="set-date-locale" value={$preferences.dateLocale} onchange={onDateLocaleChange}>
-             {#each DATE_LOCALES as l (l.tag)}<option value={l.tag}>{l.label}</option>{/each}
-           </select>
-           <p class="hint">How dates and times are written in the message list, the reading pane and elsewhere. Automatic follows this computer's regional settings.</p>
-           {#if dateError}<p class="pgp-err" role="alert">{dateError}</p>{/if}
-         </div>
-       </div>
-
-       <div class="form-section">
-         <h3>Writing</h3>
-         <div class="form-group checkbox">
-           <label>
-             <input type="checkbox" checked={$preferences.spellcheck} onchange={(e) => onSpellChange({ spellcheck: (e.currentTarget as HTMLInputElement).checked }, e)} />
-             Check spelling while writing
-           </label>
-         </div>
-         <div class="form-group">
-           <label for="set-spell-lang">Language</label>
-           <select id="set-spell-lang" value={$preferences.spellLang} disabled={!$preferences.spellcheck} onchange={(e) => onSpellChange({ spellLang: (e.currentTarget as HTMLSelectElement).value as 'auto' | 'de' | 'en' }, e)}>
-             <option value="auto">Automatic (system language)</option>
-             <option value="de">Deutsch</option>
-             <option value="en">English</option>
-           </select>
-           <p class="hint">Applies to the subject, the message and the signature. The dictionaries come from your system.</p>
-         </div>
-         {#if spellError}<p class="pgp-err" role="alert">{spellError}</p>{/if}
-       </div>
-
-       <div class="form-section">
-         <h3>Privacy &amp; Safety</h3>
-         <div class="form-group checkbox">
-           <label>
-             <input type="checkbox" checked={$preferences.safeView} onchange={(e) => onPrivacyChange('safeView', e)} />
-             Simplified view
-           </label>
-           <p class="hint">Show HTML mail in the app's own fonts and colours, without the sender's layout or hidden text. "Show Original Formatting" brings the original back for one message.</p>
-         </div>
-         <div class="form-group checkbox">
-           <label>
-             <input type="checkbox" checked={$preferences.trackingProtection} onchange={(e) => onPrivacyChange('trackingProtection', e)} />
-             Tracking protection
-           </label>
-           <p class="hint">Block tracking pixels even after "Load images" and remove tracking parameters from links.</p>
-         </div>
-         <div class="form-group checkbox">
-           <label>
-             <input type="checkbox" checked={$preferences.linkProtection} onchange={(e) => onPrivacyChange('linkProtection', e)} />
-             Link protection
-           </label>
-           <p class="hint">Show where a link really goes before it opens, with warnings for look-alike or hidden addresses.</p>
-         </div>
-         <div class="form-group checkbox">
-           <label>
-             <input type="checkbox" checked={$preferences.authWarnings} onchange={(e) => onPrivacyChange('authWarnings', e)} />
-             Authentication warnings
-           </label>
-           <p class="hint">Mark senders your mail server verified (SPF, DKIM, DMARC) and warn when the check failed or the name shows another address.</p>
-         </div>
-         {#if privacyError}<p class="pgp-err" role="alert">{privacyError}</p>{/if}
-       </div>
-
-       {#if desktopShell}
-         <div class="form-section">
-           <h3>Downloads</h3>
-           <div class="form-group checkbox">
-             <label>
-               <input type="checkbox" checked={$preferences.downloadAsk} onchange={onDownloadAskChange} />
-               Ask where to save each attachment
-             </label>
-           </div>
-           <div class="form-group">
-             <span class="download-dir-label">Save to</span>
-             <div class="download-dir">
-               <span class="download-dir-name" data-testid="download-dir" title={$preferences.downloadDir || 'Downloads'}>{folderLabel($preferences.downloadDir)}</span>
-               <button type="button" class="btn-secondary" disabled={pickingDownloadDir} onclick={() => setDownloadDir(() => pickFolder($preferences.downloadDir))}>Choose Folder…</button>
-               {#if $preferences.downloadDir}<button type="button" class="btn-secondary" disabled={pickingDownloadDir} onclick={() => setDownloadDir(async () => '')}>Use Downloads</button>{/if}
-             </div>
-           </div>
-           {#if downloadError}<p class="pgp-err" role="alert">{downloadError}</p>{/if}
-         </div>
-       {/if}
 
        {#if editingAccountEmail}{#key editingAccountEmail}<CollectionDefaults email={editingAccountEmail} />{/key}{/if}
       
@@ -819,7 +833,7 @@
     </div>
 
     <div class="modal-footer">
-      {#if activeTab === 'account'}
+      {#if page === 'accounts'}
         {#if error}<div class="footer-error" role="alert">{error}</div>{/if}
         <div class="footer-right">
           <button class="btn-secondary" onclick={onClose}>Done</button>
@@ -832,6 +846,7 @@
           <button class="btn-secondary" onclick={onClose}>Close</button>
         </div>
       {/if}
+    </div>
     </div>
   </div>
 </div>
@@ -861,8 +876,9 @@
   }
   
   .settings-modal {
-    width: min(640px, calc(100vw - 24px));
-    max-height: min(85vh, 900px);
+    width: min(900px, calc(100vw - 24px));
+    height: min(85vh, 760px);
+    flex-direction: row !important;
     background: var(--dialog-bg-color, var(--color-bg));
     border-radius: var(--dialog-radius, var(--radius-lg));
     box-shadow: var(--dialog-shadow, var(--shadow-lg)), inset 0 0 0 1px rgb(255 255 255 / 0.07);
@@ -907,7 +923,7 @@
   .modal-body {
     flex: 1;
     overflow-y: auto;
-    padding: 12px 24px 24px;
+    padding: 4px 24px 24px;
   }
   
   .error-banner {
@@ -957,9 +973,11 @@
   .download-dir-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 
   .form-section {
-    margin: 20px 0;
-    padding-top: 16px;
-    border-top: 1px solid var(--color-border);
+    margin: 0 0 16px;
+    padding: 16px 18px 2px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--card-radius, 12px);
+    background: var(--card-bg-color, var(--color-bg));
   }
   
   .form-section h3 {
@@ -979,9 +997,12 @@
   }
   
   .form-group.checkbox label {
+    color: var(--color-text);
     display: flex;
     align-items: center;
-    gap: 8px;
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    gap: 12px;
     cursor: pointer;
   }
   
@@ -1090,33 +1111,50 @@
     margin-top: 12px;
   }
 
-  .settings-tabs {
-    flex: 1;
+  .settings-nav {
+    flex: none;
+    width: 220px;
     display: flex;
-    justify-content: center;
-    gap: 6px;
-    padding-left: 34px;
+    flex-direction: column;
+    gap: 2px;
+    padding: 14px 10px;
+    box-sizing: border-box;
+    background: var(--secondary-sidebar-bg-color, var(--color-bg-secondary));
+    border-right: 1px solid var(--color-border);
   }
 
-  .settings-tabs .tab {
-    min-height: 34px;
-    padding: 0 14px;
-    background: transparent;
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 38px;
+    padding: 0 12px;
     border: none;
     border-radius: var(--radius-sm);
+    background: transparent;
     color: inherit;
     font: inherit;
-    font-weight: 700;
+    text-align: left;
     cursor: pointer;
     transition: background-color var(--motion-hover, 200ms) ease-out;
   }
 
-  .settings-tabs .tab:hover {
-    background: color-mix(in srgb, currentColor 7%, transparent);
+  .nav-item:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
+  .nav-item.active { background: color-mix(in srgb, currentColor 12%, transparent); font-weight: 700; }
+
+  .settings-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
   }
 
-  .settings-tabs .tab.active {
-    background: color-mix(in srgb, currentColor 10%, transparent);
+  .settings-title {
+    flex: 1;
+    margin: 0;
+    padding-left: 17px;
+    font-size: 1.15em;
+    font-weight: 800;
   }
 
   .rule-card {
@@ -1138,10 +1176,10 @@
   .rule-toggle {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 12px;
     font-size: inherit;
     font-weight: 400;
-    color: var(--color-text-secondary);
+    color: var(--color-text);
     cursor: pointer;
   }
 
@@ -1223,12 +1261,7 @@
     background: color-mix(in srgb, var(--color-danger, #e5534b) 10%, transparent);
   }
 
-  .acct-list-sec {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin-bottom: 16px;
-  }
+  .acct-list-sec { display: flex; flex-direction: column; gap: 10px; padding-bottom: 14px; }
   .acct-list {
     display: flex;
     flex-direction: column;

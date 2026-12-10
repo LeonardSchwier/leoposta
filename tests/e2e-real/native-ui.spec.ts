@@ -110,7 +110,7 @@ test('main menu: Preferences, Keyboard Shortcuts and About open from the menu an
   await menu.getByRole('menuitem', { name: /^Preferences/ }).click()
   const prefs = app.getByRole('dialog', { name: 'Preferences' })
   await expect(prefs).toBeVisible()
-  await expect(prefs.getByRole('tab', { name: 'Account' })).toHaveAttribute('aria-selected', 'true')
+  await expect(prefs.getByRole('tab', { name: 'Accounts' })).toHaveAttribute('aria-selected', 'true')
   await prefs.getByRole('tab', { name: 'Rules' }).click()
   await expect(prefs.getByRole('tab', { name: 'Rules' })).toHaveAttribute('aria-selected', 'true')
   await prefs.getByRole('button', { name: 'Close preferences' }).click()

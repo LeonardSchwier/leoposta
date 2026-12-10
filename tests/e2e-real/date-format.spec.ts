@@ -17,7 +17,7 @@ test('the reading pane shows Cc, and dates follow the format chosen in Preferenc
   await app.locator('.message-row').filter({ hasText: 'No copy' }).locator('.message-subject').click()
   await expect(header.getByTestId('header-cc')).toHaveCount(0)
 
-  await openPreferences(app)
+  await openPreferences(app, 'General')
   const saved = app.waitForResponse((r) => r.url().endsWith('/api/preferences') && r.request().method() === 'PUT' && r.ok())
   await app.getByLabel('Format').selectOption('de-DE')
   await saved

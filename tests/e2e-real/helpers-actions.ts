@@ -39,10 +39,17 @@ export async function subjects(mailbox: Mailbox, folder: string): Promise<string
   return (await mailbox.messages(folder)).map((m) => m.subject).sort()
 }
 
-export async function openPreferences(page: Page) {
+export type PreferencesPage = 'General' | 'Accounts' | 'Privacy & Safety' | 'Rules'
+
+export async function openPreferences(page: Page, section?: PreferencesPage) {
   await page.getByRole('button', { name: 'Main Menu' }).click()
   await page.getByRole('menuitem', { name: /^Preferences/ }).click()
-  await expect(page.getByRole('dialog', { name: 'Preferences' })).toBeVisible()
+  const dialog = page.getByRole('dialog', { name: 'Preferences' })
+  await expect(dialog).toBeVisible()
+  if (section) {
+    await dialog.getByRole('tab', { name: section, exact: true }).click()
+    await expect(dialog.getByRole('tab', { name: section, exact: true })).toHaveAttribute('aria-selected', 'true')
+  }
 }
 
 export async function moreMenu(page: Page, item: RegExp) {

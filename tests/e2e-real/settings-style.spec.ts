@@ -8,12 +8,12 @@ test('Preferences: every field, label, checkbox, hint and section heading of the
     ? route.fulfill({ json: { available: true, enabled: true, keys: [{ fingerprint: 'AAAABBBBCCCCDDDD', userIds: ['Erika Muster <erika@example.test>'] }] } })
     : route.fulfill({ json: { success: true } }))
   await app.reload()
-  await openPreferences(app)
+  await openPreferences(app, 'Accounts')
   await app.getByRole('button', { name: `Edit ${user}` }).click()
   await expect(app.locator('#acct-email')).toBeVisible()
   await expect(app.getByTestId('pgp-gnupg')).toBeVisible()
 
-  const looks = await app.locator('.settings-modal').evaluate((root) => {
+  const collect = () => app.locator('.settings-modal').evaluate((root) => {
     const pick = (el: Element, props: string[]): Look => { const c = getComputedStyle(el); return Object.fromEntries(props.map((p) => [p, c.getPropertyValue(p)])) }
     const visible = (el: Element) => (el as HTMLElement).offsetParent !== null
     const all = (sel: string) => Array.from(root.querySelectorAll(sel)).filter(visible)
@@ -26,9 +26,21 @@ test('Preferences: every field, label, checkbox, hint and section heading of the
       .map((el) => ({ name: name(el), look: pick(el, ['width', 'height', 'accent-color']), label: pick(el.closest('label') as Element, ['font-size', 'color', 'display', 'gap']) }))
     const hints = all('.hint').map((el) => ({ name: name(el), look: pick(el, ['font-size', 'color', 'line-height']) }))
     const headings = all('h3').map((el) => ({ name: name(el), look: pick(el, ['font-size', 'font-weight', 'color']), above: pick((el.closest('.form-section') ?? el.parentElement) as Element, ['border-top-width', 'padding-top']) }))
+    const cards = all('.form-section').map((el) => ({ name: name(el.querySelector('h3') ?? el), look: pick(el, ['border-top-left-radius', 'border-top-width', 'border-top-color', 'padding-left', 'padding-top', 'background-color', 'margin-bottom']) }))
     const tailwind = Array.from(root.querySelectorAll('[class]')).filter((el) => /(^|\s)(text-(xs|sm|neutral)|rounded-lg|border-neutral|uppercase|tracking-wide|dark:)/.test(el.getAttribute('class') ?? '')).map(name)
-    return { fields, labels, checks, hints, headings, tailwind }
+    return { fields, labels, checks, hints, headings, cards, tailwind }
   })
+  const pages = []
+  pages.push(await collect())
+  for (const page of ['General', 'Privacy & Safety'] as const) {
+    await app.getByRole('tab', { name: page, exact: true }).click()
+    await expect(app.getByRole('tab', { name: page, exact: true })).toHaveAttribute('aria-selected', 'true')
+    pages.push(await collect())
+  }
+  const looks = {
+    fields: pages.flatMap((p) => p.fields), labels: pages.flatMap((p) => p.labels), checks: pages.flatMap((p) => p.checks),
+    hints: pages.flatMap((p) => p.hints), headings: pages.flatMap((p) => p.headings), cards: pages.flatMap((p) => p.cards), tailwind: pages.flatMap((p) => p.tailwind),
+  }
 
   const same = (kind: string, items: { name: string, look: Look }[]) => {
     expect(items.length, `${kind} found`).toBeGreaterThan(1)
@@ -42,9 +54,10 @@ test('Preferences: every field, label, checkbox, hint and section heading of the
   same('hint', looks.hints)
   same('heading', looks.headings)
   same('heading section edge', looks.headings.map((h) => ({ name: h.name, look: h.above })))
+  same('card', looks.cards)
   expect(looks.tailwind, 'elements styled with leftover utility classes').toEqual([])
 
-  await app.getByText('Rules', { exact: true }).click()
+  await app.getByRole('tab', { name: 'Rules', exact: true }).click()
   await app.getByRole('button', { name: '+ Add rule' }).click()
   const rule = await app.locator('.rule-toggle').last().evaluate((label) => {
     const box = label.querySelector('input') as HTMLInputElement
@@ -55,4 +68,27 @@ test('Preferences: every field, label, checkbox, hint and section heading of the
   const account = looks.checks[0]
   expect({ width: rule.width, height: rule.height, accent: rule.accent }).toEqual({ width: account.look.width, height: account.look.height, accent: account.look['accent-color'] })
   expect({ fontSize: rule.fontSize, color: rule.color, gap: rule.gap }).toEqual({ fontSize: account.label['font-size'], color: account.label.color, gap: account.label.gap })
+})
+
+test('Preferences has a sidebar with General, Accounts, Privacy & Safety and Rules; each page shows only its own cards', async ({ app }) => {
+  await openPreferences(app)
+  const dialog = app.getByRole('dialog', { name: 'Preferences' })
+  const tabs = dialog.getByRole('tablist', { name: 'Preferences pages' }).getByRole('tab')
+  await expect(tabs).toHaveText(['General', 'Accounts', 'Privacy & Safety', 'Rules'])
+  await expect(dialog.getByRole('tab', { name: 'Accounts', exact: true })).toHaveAttribute('aria-selected', 'true')
+  const cards = async () => (await dialog.locator('.modal-body h3').allTextContents()).map((t) => t.trim())
+
+  expect(await cards()).toContain('Your accounts')
+  await expect(dialog.getByRole('heading', { name: 'Accounts', level: 2 })).toBeVisible()
+  await dialog.getByRole('tab', { name: 'General', exact: true }).click()
+  expect(await cards()).toEqual(expect.arrayContaining(['Date & Time', 'Writing', 'Sending', 'Inbox sync']))
+  expect(await cards()).not.toContain('Your accounts')
+  await dialog.getByRole('tab', { name: 'Privacy & Safety', exact: true }).click()
+  expect(await cards()).toEqual(['Reading mail'])
+  await expect(dialog.getByRole('tabpanel')).toBeVisible()
+  await dialog.getByRole('tab', { name: 'Rules', exact: true }).click()
+  await expect(dialog.getByRole('button', { name: '+ Add rule' })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
+  await app.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
 })

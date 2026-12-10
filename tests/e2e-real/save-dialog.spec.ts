@@ -1,4 +1,5 @@
 import { test, expect, TOKEN } from './fixtures'
+import { openPreferences } from './helpers-actions'
 import type { Page } from '@playwright/test'
 
 type Call = { cmd: string, name?: string, data?: string, dir?: string | null, start?: string | null }
@@ -60,8 +61,7 @@ test('Download asks where to save; Remember keeps the folder and stops asking; P
   await expect(dialog).toHaveCount(0)
   expect((await saves(app))[1].dir).toBe('/srv/files/Invoices')
 
-  await app.getByRole('button', { name: 'Main Menu' }).click()
-  await app.getByRole('menuitem', { name: /^Preferences/ }).click()
+  await openPreferences(app, 'General')
   await expect(app.getByTestId('download-dir')).toHaveText('Invoices')
   await app.getByLabel('Ask where to save each attachment').check()
   await expect.poll(async () => (await prefs()).downloadAsk).toBe(true)
