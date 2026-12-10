@@ -13,7 +13,7 @@
   import {
     fmtISODate, eventOnDay, timeLabel, icsToLocalParts, localToIcsUtc, dateToIcsDate,
     weekDays, monthGrid, isAllDay, eventRange
-  , yearGrid } from '../lib/calendarView'
+  , yearGrid, yearBars } from '../lib/calendarView'
   import RecipientAutocomplete from './RecipientAutocomplete.svelte'
   import Icon from './Icon.svelte'
 
@@ -154,6 +154,10 @@
       else err = ''
     } finally { if (seq === loadSeq) loading = false }
   }
+
+  const yearBarList = $derived(viewMode === 'year' ? yearBars(events, viewDate.getFullYear()) : [])
+  const barDays = $derived(new Set(yearBarList.flatMap((b) => Array.from({ length: b.endDay - b.startDay + 1 }, (_, k) => `${b.month}|${b.startDay + k}`))))
+  const barOwn = $derived(new Set(yearBarList.flatMap((b) => Array.from({ length: b.endDay - b.startDay + 1 }, (_, k) => `${evKey(b.ev)}|${b.month}|${b.startDay + k}`))))
 
   function eventsForDay(dateStr: string): Ev[] {
     return events
@@ -453,20 +457,26 @@
       </div>
       <div class="year-body">
         {#each yearGrid(viewDate.getFullYear()) as row, i (i)}
-          <div class="year-row">
-            <div class="year-day">{i + 1}</div>
-            {#each row as cell, m (m)}
-              {#if cell}
-                {@const dayEvents = eventsForDay(cell.dateStr)}
-                <div
-                  class="year-cell"
-                  role="presentation"
-                  class:weekend={cell.weekday === 0 || cell.weekday === 6}
-                  class:today={cell.dateStr === fmtISODate(new Date())}
-                  data-date={cell.dateStr}
-                  onclick={() => { if (calendars.length) openCreate(cell.dateStr) }}
-                >
-                  <span class="year-wd">{'SMTWTFS'[cell.weekday]}</span>
+          <div class="year-day" style:grid-row={i + 1} style:grid-column="1">{i + 1}</div>
+          {#each row as cell, m (m)}
+            {#if cell}
+              {@const covered = barDays.has(`${m}|${i + 1}`)}
+              {@const dayEvents = eventsForDay(cell.dateStr).filter((ev) => !barOwn.has(`${evKey(ev)}|${m}|${i + 1}`))}
+              <div
+                class="year-cell"
+                role="presentation"
+                class:weekend={cell.weekday === 0 || cell.weekday === 6}
+                class:today={cell.dateStr === fmtISODate(new Date())}
+                class:covered
+                data-date={cell.dateStr}
+                style:grid-row={i + 1}
+                style:grid-column={m + 2}
+                onclick={() => { if (calendars.length) openCreate(cell.dateStr) }}
+              >
+                <span class="year-wd">{'SMTWTFS'[cell.weekday]}</span>
+                {#if covered}
+                  {#if dayEvents.length > 0}<span class="year-more" title={dayEvents.map((e) => e.summary).join(', ')}>+{dayEvents.length}</span>{/if}
+                {:else}
                   {#each dayEvents.slice(0, 1) as ev (evKey(ev))}
                     <button
                       class="year-ev"
@@ -475,12 +485,24 @@
                     >{ev.summary || '(untitled)'}</button>
                   {/each}
                   {#if dayEvents.length > 1}<span class="year-more" title={dayEvents.map((e) => e.summary).join(', ')}>+{dayEvents.length - 1}</span>{/if}
-                </div>
-              {:else}
-                <div class="year-cell none"></div>
-              {/if}
-            {/each}
-          </div>
+                {/if}
+              </div>
+            {:else}
+              <div class="year-cell none" style:grid-row={i + 1} style:grid-column={m + 2}></div>
+            {/if}
+          {/each}
+        {/each}
+        {#each yearBarList as bar (`${evKey(bar.ev)}|${bar.month}|${bar.startDay}`)}
+          <button
+            class="year-bar"
+            data-testid="year-bar"
+            title={bar.ev.summary || '(untitled)'}
+            style:grid-column={bar.month + 2}
+            style:grid-row={`${bar.startDay} / span ${bar.endDay - bar.startDay + 1}`}
+            style:--lane={bar.lane}
+            style:--lanes={bar.lanes}
+            onclick={(e) => { e.stopPropagation(); selectedKey = evKey(bar.ev); if (!showEditor) openEdit(bar.ev) }}
+          >{bar.ev.summary || '(untitled)'}</button>
         {/each}
       </div>
     </div>
@@ -678,7 +700,8 @@
   .daynum { font: inherit; font-size: 11px; font-weight: 600; color: var(--color-text-secondary); padding: 2px 6px; border-radius: 5px; border: none; background: transparent; cursor: pointer; }
   .cell.today .daynum { background: var(--color-accent); color: var(--color-on-accent); }
   .year { flex: 1; min-height: 0; overflow: auto; font-size: 11px; }
-  .year-head, .year-row { display: grid; grid-template-columns: 28px repeat(12, minmax(66px, 1fr)); }
+  .year-head, .year-body { display: grid; grid-template-columns: 28px repeat(12, minmax(66px, 1fr)); }
+  .year-body { grid-auto-rows: minmax(22px, auto); }
   .year-head { position: sticky; top: 0; z-index: 1; background: var(--color-bg); font-weight: 700; color: var(--color-text-secondary); }
   .year-month { padding: 6px 4px; text-align: center; }
   .year-day { padding: 3px 4px; text-align: right; color: var(--color-text-secondary); }
@@ -691,6 +714,30 @@
   .year-ev { flex: 1; min-width: 0; text-align: left; border: none; border-radius: 3px; padding: 1px 4px; background: color-mix(in srgb, var(--color-accent) 30%, transparent); color: var(--color-text); font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
   .year-ev:hover { background: var(--color-accent); color: var(--color-on-accent); }
   .year-more { flex: none; color: var(--color-text-secondary); font-size: 9px; }
+  .year-cell.covered { justify-content: space-between; }
+  .year-bar {
+    z-index: 1;
+    align-self: stretch;
+    justify-self: start;
+    margin: 1px 0 1px calc(12px + (100% - 28px) * var(--lane, 0) / var(--lanes, 1));
+    width: calc((100% - 28px) / var(--lanes, 1));
+    min-width: 0;
+    padding: 2px 5px;
+    border: none;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--color-accent) 38%, var(--color-bg));
+    color: var(--color-text);
+    font: inherit;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.15;
+    text-align: left;
+    overflow: hidden;
+    overflow-wrap: break-word;
+    white-space: normal;
+    cursor: pointer;
+  }
+  .year-bar:hover { background: var(--color-accent); color: var(--color-on-accent); }
   .chips { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
   .chip { text-align: left; font-size: 11px; border: none; background: var(--color-selected); color: var(--color-text); padding: 3px 5px; border-radius: 4px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip:hover { background: var(--color-accent); color: var(--color-on-accent); }

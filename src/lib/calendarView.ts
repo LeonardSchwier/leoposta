@@ -92,3 +92,47 @@ export function yearGrid(year: number): (YearCell | null)[][] {
     return d.getMonth() === month ? { dateStr: fmtISODate(d), weekday: d.getDay(), date: d } : null
   }))
 }
+
+export interface YearBar<T> { ev: T, month: number, startDay: number, endDay: number, lane: number, lanes: number }
+
+const MAX_BAR_LANES = 3
+
+export function yearBars<T extends CalEventLike>(events: T[], year: number): YearBar<T>[] {
+  const segments: { ev: T, month: number, startDay: number, endDay: number, order: number }[] = []
+  events.forEach((ev, order) => {
+    if (!isAllDay(ev)) return
+    const r = eventRange(ev)
+    if (!r) return
+    const first = new Date(r.start.getFullYear(), r.start.getMonth(), r.start.getDate())
+    const last = new Date(r.end.getFullYear(), r.end.getMonth(), r.end.getDate() - 1)
+    if (last <= first) return
+    const from = first < new Date(year, 0, 1) ? new Date(year, 0, 1) : first
+    const to = last > new Date(year, 11, 31) ? new Date(year, 11, 31) : last
+    if (to < from) return
+    for (let m = from.getMonth(); m <= to.getMonth(); m++) {
+      const startDay = m === from.getMonth() ? from.getDate() : 1
+      const endDay = m === to.getMonth() ? to.getDate() : new Date(year, m + 1, 0).getDate()
+      segments.push({ ev, month: m, startDay, endDay, order })
+    }
+  })
+  segments.sort((a, b) => a.month - b.month || a.startDay - b.startDay || a.order - b.order)
+  const out: YearBar<T>[] = []
+  let month = -1
+  let laneEnds: number[] = []
+  let monthStart = 0
+  const close = () => {
+    for (let i = monthStart; i < out.length; i++) out[i].lanes = laneEnds.length
+  }
+  for (const s of segments) {
+    if (s.month !== month) { close(); month = s.month; laneEnds = []; monthStart = out.length }
+    let lane = laneEnds.findIndex((end) => end < s.startDay)
+    if (lane < 0) {
+      if (laneEnds.length >= MAX_BAR_LANES) continue
+      lane = laneEnds.length
+      laneEnds.push(s.endDay)
+    } else laneEnds[lane] = s.endDay
+    out.push({ ev: s.ev, month: s.month, startDay: s.startDay, endDay: s.endDay, lane, lanes: 0 })
+  }
+  close()
+  return out
+}
