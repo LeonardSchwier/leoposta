@@ -46,19 +46,17 @@ Verified on the current default branch by running the commands in the last colum
 
 ## Run it on Fedora and Debian
 
-A container image is built by [CI](.github/workflows/image.yml) for amd64 and arm64
-and attached to the `latest-image` release, so no registry login is needed.
+There is no published container image yet; it is built and tested on every push and
+published with the first version tag. Until then, build it from a clone:
 
 ```bash
-curl -LO https://github.com/LeonardSchwier/leoposta/releases/download/latest-image/leoposta-image-linux-amd64.tar.gz
-podman load -i leoposta-image-linux-amd64.tar.gz      # Fedora; on Debian: docker load -i ...
-podman run -d --name leoposta -p 127.0.0.1:3001:3001 -v leoposta-data:/data \
-  ghcr.io/leonardschwier/leoposta:latest               # on Debian: docker run ...
+git clone https://github.com/LeonardSchwier/leoposta.git && cd leoposta
+podman build -t leoposta .                              # on Debian: docker build ...
+podman run -d --name leoposta -p 127.0.0.1:3001:3001 -v leoposta-data:/data leoposta
 ```
 
-Then open <http://localhost:3001>. Ports, volume, environment variables, the arm64
-download and the verification record are in
-[docs/running-in-a-container.md](docs/running-in-a-container.md).
+Then open <http://localhost:3001>. Ports, volume, environment variables and the
+verification record are in [docs/running-in-a-container.md](docs/running-in-a-container.md).
 
 ## Tech Stack
 
