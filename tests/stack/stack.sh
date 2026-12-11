@@ -79,10 +79,27 @@ start_imap() {
   echo "imap started"
 }
 
+wait_dav_response() {
+  local line
+  for _ in $(seq 1 60); do
+    if exec 3<>"/dev/tcp/127.0.0.1/$DAV_PORT" 2>/dev/null; then
+      line=""
+      printf 'GET / HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n' >&3
+      read -r -t 2 -u 3 line || true
+      exec 3<&- 3>&-
+      if [[ "$line" == HTTP/* ]]; then return 0; fi
+    fi
+    sleep 0.5
+  done
+  echo "error: Radicale did not answer on 127.0.0.1:$DAV_PORT" >&2; return 1
+}
+
 case "${1:-}" in
   up) up "${2:-slash}" ;;
   down) down; echo "stack down" ;;
   stop-imap) stop_imap ;;
   start-imap) start_imap ;;
-  *) echo "usage: $0 up [slash|dot] | down | stop-imap | start-imap" >&2; exit 2 ;;
+  stop-dav) "$ENGINE" stop -t 1 "$RADICALE_NAME" >/dev/null; echo "dav stopped" ;;
+  start-dav) "$ENGINE" start "$RADICALE_NAME" >/dev/null; wait_dav_response; echo "dav started" ;;
+  *) echo "usage: $0 up [slash|dot] | down | stop-imap | start-imap | stop-dav | start-dav" >&2; exit 2 ;;
 esac

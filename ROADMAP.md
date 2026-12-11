@@ -73,7 +73,8 @@ update it as each item lands.
   - [x] 1. Store and sync engine (read-only)
   - [x] 2. Read path from the copy when the mail server cannot be reached (list, message, headers, attachments, folders, search)
   - [x] 3. Offline changes for mail (outbox): flags, move, delete; drafts and send still use the browser's outbox
-  - [ ] 4. Calendars and contacts
+  - [x] 4a. Calendars and contacts: copy and read offline
+  - [ ] 4b. Calendars and contacts: offline edits (events, contacts) with `If-Match`, conflicts keep the local edit
   - [ ] 5. Preferences > Offline and the status line
   - [ ] 6. Drop the IndexedDB message cache once the copy's coverage is visible (package 5); read from the copy while online too
   - [ ] 7. Hardening from the design: integrity check that moves a damaged database aside and rebuilds it, low-disk pause, bandwidth ceiling, CONDSTORE/QRESYNC

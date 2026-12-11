@@ -99,8 +99,12 @@ go into an ordered outbox table with the `UIDVALIDITY` of their folder
 same functions the routes use ([`mailOps.js`](server/lib/mailOps.js)): in order, each once; a message that
 is gone fails a flag change and satisfies a move or delete; a change refused by the server, or made under another
 `UIDVALIDITY` (its uid could name another message), is kept as failed with its reason and does not block
-the ones behind it. Drafts and sending offline still use the browser's outbox. The next parts (calendars and
-contacts, a Preferences page that shows failed changes) are tracked in the ROADMAP.
+the ones behind it. Drafts and sending offline still use the browser's outbox. Calendars and contacts: after the mail, the same run copies every calendar, event, address book and contact
+([`davSync.js`](server/lib/offline/davSync.js), independent of the mail result): the object lists are compared by ETag, only
+changed objects are fetched (`multiget`), objects and collections that are gone on the server are removed. When the
+CalDAV/CardDAV server cannot be reached the four read routes answer from this copy (`offline: true`; events are expanded
+for the asked range by the same code as online). Editing events and contacts offline, and a Preferences page that shows
+failed changes, are tracked in the ROADMAP.
 
 **Browser side (what the app uses today).** The service worker keeps the app shell, and
 IndexedDB keeps the message lists and bodies you opened plus the outbox

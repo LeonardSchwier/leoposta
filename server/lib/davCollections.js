@@ -31,6 +31,17 @@ const OBJECT_PROPS = `<?xml version="1.0" encoding="utf-8"?>
   </d:prop>
 </d:propfind>`
 
+export function extractEtags(xml) {
+  const out = new Map()
+  const responses = String(xml).matchAll(/<(?:\w+:)?response[^>]*>([\s\S]*?)<\/(?:\w+:)?response>/gi)
+  for (const m of responses) {
+    const href = /<(?:\w+:)?href[^>]*>([\s\S]*?)<\/(?:\w+:)?href>/i.exec(m[1])
+    const etag = /<(?:\w+:)?getetag[^>]*>([\s\S]*?)<\/(?:\w+:)?getetag>/i.exec(m[1])
+    if (href && etag) out.set(href[1].trim(), etag[1].trim().replace(/^W\//, '').replace(/"/g, ''))
+  }
+  return out
+}
+
 export function lastSegment(href) {
   const seg = trimEndChar(String(href || ''), '/').split('/').pop() || ''
   try { return decodeURIComponent(seg) } catch { return seg }
@@ -58,6 +69,9 @@ export async function listObjects(acct, kind, collection, dav = realDav) {
   const basePath = (await dav.resolveBase(acct, kind === 'calendar' ? 'calendar' : 'cards')).basePath
   const urlPath = joinDavPath(basePath, collection) + '/'
   const r = await dav.request('PROPFIND', urlPath, OBJECT_PROPS, null, acct, 1)
-  const entries = extractResponseSet(r.body).filter((e) => !sameHref(e.href, urlPath) && !e.resourcetype.includes('collection'))
+  const etags = extractEtags(r.body)
+  const entries = extractResponseSet(r.body)
+    .filter((e) => !sameHref(e.href, urlPath) && !e.resourcetype.includes('collection'))
+    .map((e) => ({ ...e, etag: etags.get(e.href) || e.etag }))
   return { urlPath, entries }
 }

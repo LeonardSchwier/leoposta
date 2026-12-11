@@ -90,12 +90,14 @@
   }
 
   let defaultCal = $state('')
+  let offlineCopy = $state(false)
 
   async function loadCalendars() {
     err = ''
     try {
       const [data, defaults] = await Promise.all([CalendarAPI.calendars(), DefaultsAPI.get().catch(() => ({ calendar: '' }))])
       configured = data.configured
+      offlineCopy = data.offline
       calendars = data.calendars || []
       defaultCal = defaults.calendar
       selectedCals = loadSelection(localStorage, STORAGE_KEY, calendars)
@@ -149,6 +151,7 @@
         }
       })
       partialErrors = errors
+      offlineCopy = results.some((res) => res.status === 'fulfilled' && res.value.offline === true)
       events = Array.from(byKey.values())
       if (errors.length && errors.length === results.length) err = errors[0]
       else err = ''
@@ -440,6 +443,7 @@
         <button class:active={viewMode === 'year'} aria-pressed={viewMode === 'year'} onclick={() => setMode('year')}>Year</button>
       </div>
     </header>
+    {#if offlineCopy}<p class="offline-copy" role="status">Offline — showing the copy on this computer</p>{/if}
     {#if err}
       <div class="cal-err" role="alert">
         <span>{err}</span>
@@ -676,6 +680,7 @@
   .import-btn input { display: none; }
 
   .cal-main { flex: 1; overflow: hidden; display: flex; flex-direction: column; background: var(--color-bg); }
+  .offline-copy { margin: 0; padding: 6px 18px; font-size: 12px; text-align: center; color: var(--color-text-secondary, #666); background: var(--color-bg-secondary, #f3f3f3); border-bottom: 1px solid var(--color-border, #ddd); }
   .cal-top { display: flex; align-items: center; gap: 6px; padding: 10px 18px 10px 10px; border-bottom: 1px solid var(--color-border); }
   .list-toggle, .top-new { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--color-text); cursor: pointer; flex: none; }
   .list-toggle:hover, .top-new:hover:not(:disabled) { background: var(--color-hover); }

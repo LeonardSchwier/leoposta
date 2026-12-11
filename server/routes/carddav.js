@@ -8,6 +8,8 @@ import { parseVcf, parseCard } from '../lib/vcf.js'
 import { TTL_LONG } from '../lib/davcache.js'
 import { trimEndChar } from '../lib/trim.js'
 import { listAddressBooks } from '../lib/davCollections.js'
+import { davFromCopy } from '../lib/offline/davFallback.js'
+import { copyBooks, copyContacts } from '../lib/offline/read.js'
 
 const router = Router()
 
@@ -44,6 +46,7 @@ router.get('/contacts/calendars', async (req, res) => {
     state.davCache.set(cacheKey, payload, TTL_LONG)
     res.json(payload)
   } catch (err) {
+    if (await davFromCopy(res, err, acct, copyBooks)) return
     fail(res, err, acct, 'address books')
   }
 })
@@ -133,6 +136,8 @@ router.get('/contacts', async (req, res) => {
     filtered = [...filtered].sort((a, b) => a.name.localeCompare(b.name))
     res.json({ contacts: filtered, total: contacts.length })
   } catch (err) {
+    const { book, q } = req.query
+    if (typeof book === 'string' && await davFromCopy(res, err, acct, (store) => copyContacts(store, { book, q }))) return
     fail(res, err, acct, 'contacts')
   }
 })

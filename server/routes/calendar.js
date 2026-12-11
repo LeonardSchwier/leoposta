@@ -8,6 +8,8 @@ import { expandForRange, boundToMs, splitIcsByUid, parseEvents } from '../lib/ic
 import { TTL_LONG } from '../lib/davcache.js'
 import { trimEndChar } from '../lib/trim.js'
 import { listCalendars } from '../lib/davCollections.js'
+import { davFromCopy } from '../lib/offline/davFallback.js'
+import { copyCalendars, copyEvents } from '../lib/offline/read.js'
 
 const router = Router()
 
@@ -39,6 +41,7 @@ router.get('/calendar/calendars', async (req, res) => {
     const calendars = await listCalendars(acct)
     res.json({ configured: true, calendars })
   } catch (err) {
+    if (await davFromCopy(res, err, acct, copyCalendars)) return
     fail(res, err, acct, 'calendars')
   }
 })
@@ -83,6 +86,8 @@ router.get('/calendar/events', async (req, res) => {
     state.davCache.set(cacheKey, payload, TTL_LONG)
     res.json(payload)
   } catch (err) {
+    const { calendar, start, end } = req.query
+    if (typeof calendar === 'string' && await davFromCopy(res, err, acct, (store) => copyEvents(store, { calendar, start, end }))) return
     fail(res, err, acct, 'events')
   }
 })
