@@ -120,3 +120,43 @@ test('a refusal or a wrong password is shown, never hidden behind the copy', asy
   failWith(Object.assign(new Error('Invalid credentials'), { authenticationFailed: true }))
   assert.equal((await get('/api/messages?folder=INBOX')).status, 500)
 })
+
+const post = (p, body) => fetch(`${base}${p}`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+const del = (p) => fetch(`${base}${p}`, { method: 'DELETE', headers: H })
+const peek = async (fn) => {
+  const store = openStore(path.join(DATA_DIR, 'offline', 'acct-test'))
+  try { return fn(store) } finally { store.close() }
+}
+
+test('offline, flags change the copy at once and are queued for the server', async () => {
+  down()
+  const r = await post('/api/message/1/flags', { folder: 'INBOX', add: ['\\Seen', '\\Flagged'], remove: [] })
+  assert.equal(r.status, 200)
+  assert.deepEqual(await r.json(), { success: true, queued: true })
+  const list = await get('/api/messages?folder=INBOX')
+  assert.deepEqual(list.body.messages.find((m) => m.id === '1').flags, ['\\Seen', '\\Flagged'])
+  assert.deepEqual(await peek((s) => s.pending().map((o) => [o.kind, o.folder, o.uid, o.payload])), [['flags', 'INBOX', 1, { add: ['\\Seen', '\\Flagged'], remove: [] }]])
+})
+
+test('offline, delete and move take the message out of its folder and are queued in order', async () => {
+  down()
+  const d = await del('/api/message/2?folder=INBOX')
+  assert.equal(d.status, 200)
+  assert.equal((await d.json()).queued, true)
+  const m = await post('/api/message/3/move', { from: 'INBOX', toSpecialUse: '\\Archive' })
+  assert.equal(m.status, 200)
+  assert.equal((await m.json()).queued, true)
+  const list = await get('/api/messages?folder=INBOX')
+  assert.deepEqual(list.body.messages.map((x) => x.id), ['1'])
+  const ops = await peek((s) => s.pending().map((o) => [o.kind, o.uid, o.payload]))
+  assert.deepEqual(ops.slice(1), [['delete', 2, {}], ['move', 3, { special: '\\Archive' }]])
+})
+
+test('a message that is not in the copy, a refusal and a missing copy are not queued', async () => {
+  down()
+  assert.equal((await post('/api/message/99/flags', { folder: 'INBOX', add: ['\\Seen'] })).status, 500)
+  failWith(Object.assign(new Error('Command failed'), { responseStatus: 'NO', responseText: 'no access' }))
+  assert.equal((await post('/api/message/1/flags', { folder: 'INBOX', add: ['\\Seen'] })).status, 500)
+  const before = await peek((s) => s.pending().length)
+  assert.equal(before, 3)
+})

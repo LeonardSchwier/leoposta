@@ -48,6 +48,24 @@ async function fromCopy(req, res, err, answer) {
   return true
 }
 
+async function queueOffline(req, res, err) {
+  const change = req.queuedChange
+  if (!change || !isUnreachable(err)) return false
+  const acct = resolveAccount(req)
+  if (!acct) return false
+  const queued = await offline.withCopy(acct, (store) => {
+    if (!store.getFolder(change.folder) || !store.message(change.folder, change.uid)) return null
+    store.transaction(() => {
+      change.local(store)
+      store.enqueue({ kind: change.kind, folder: change.folder, uid: change.uid, payload: change.payload })
+    })
+    return { success: true, queued: true }
+  }).catch(() => null)
+  if (!queued) return false
+  res.json(queued)
+  return true
+}
+
 const answer = (res, outcome, ok) =>
   outcome.error ? res.status(outcome.status || 500).json({ error: outcome.error }) : res.json(ok)
 
@@ -288,9 +306,11 @@ router.post('/message/:id/flags', async (req, res) => {
     if (add.length === 0 && remove.length === 0) return res.json({ success: true })
     const pool = getPoolFor(acct)
 
+    req.queuedChange = { kind: 'flags', folder, uid, payload: { add, remove }, local: (store) => store.applyFlags(folder, uid, add, remove) }
     const outcome = await pool.run((client) => runFlags(client, { folder, uid, add, remove }).catch(asOutcome))
     answer(res, outcome, { success: true })
   } catch (err) {
+    if (await queueOffline(req, res, err)) return
     console.error('Error updating flags:', err)
     res.status(500).json({ error: err.message })
   }
@@ -306,9 +326,11 @@ router.delete('/message/:id', async (req, res) => {
     if (!acct) return res.status(400).json({ error: 'No account configured' })
     const pool = getPoolFor(acct)
 
+    req.queuedChange = { kind: 'delete', folder, uid, payload: {}, local: (store) => store.removeUids(folder, [uid]) }
     const outcome = await pool.run((client) => runDelete(client, { folder, uid }).catch(asOutcome))
     answer(res, outcome, { success: true, ...outcome })
   } catch (err) {
+    if (await queueOffline(req, res, err)) return
     console.error('Error deleting message:', err)
     res.status(500).json({ error: err.message })
   }
@@ -330,9 +352,11 @@ router.post('/message/:id/move', async (req, res) => {
     if (!acct) return res.status(400).json({ error: 'No account configured' })
     const pool = getPoolFor(acct)
 
+    req.queuedChange = { kind: 'move', folder: from, uid, payload: special !== undefined ? { special } : { to }, local: (store) => store.removeUids(from, [uid]) }
     const outcome = await pool.run((client) => runMove(client, { from, uid, to, special }).catch(asOutcome))
     answer(res, outcome, { success: true, folder: outcome.folder, ...(outcome.uid ? { uid: outcome.uid } : {}) })
   } catch (err) {
+    if (await queueOffline(req, res, err)) return
     console.error('Error moving message:', err)
     res.status(500).json({ error: err.message })
   }

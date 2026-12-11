@@ -47,3 +47,16 @@ test('delete moves to Trash, and removes for good only inside Trash', async () =
   assert.deepEqual(await runDelete(inTrash, { folder: 'Trash', uid: 5 }), { trashed: false, folder: 'Trash' })
   assert.deepEqual(inTrash.calls.find((x) => x[0] === 'expunge'), ['expunge', 5])
 })
+
+test('a change made under another UIDVALIDITY is refused, because its uid may now name a different message', async () => {
+  const c = fakeClient()
+  c.mailbox = { uidValidity: 8n }
+  await assert.rejects(runFlags(c, { folder: 'INBOX', uid: 5, add: ['\\Seen'], uidvalidity: 7 }), /reset on the server/)
+  assert.equal(c.calls.some((x) => x[0] === 'add'), false)
+  assert.deepEqual(c.calls.at(-1), ['release', 'INBOX'])
+  c.mailbox = { uidValidity: 7n }
+  await runFlags(c, { folder: 'INBOX', uid: 5, add: ['\\Seen'], uidvalidity: 7 })
+  assert.equal(c.calls.some((x) => x[0] === 'add'), true)
+  await assert.rejects(runDelete(Object.assign(fakeClient(), { mailbox: { uidValidity: 9n } }), { folder: 'INBOX', uid: 5, uidvalidity: 7 }), /reset on the server/)
+  await assert.rejects(runMove(Object.assign(fakeClient(), { mailbox: { uidValidity: 9n } }), { from: 'INBOX', uid: 5, to: 'X', uidvalidity: 7 }), /reset on the server/)
+})

@@ -1,0 +1,39 @@
+import { MailActionError, MessageNotFoundError } from '../removal.js'
+import { runFlags, runMove, runDelete } from '../mailOps.js'
+import { isUnreachable } from './read.js'
+
+const GONE = 'The message is no longer on the server'
+
+function run(client, op) {
+  const base = { uid: op.uid, uidvalidity: op.uidvalidity }
+  if (op.kind === 'flags') return runFlags(client, { folder: op.folder, add: op.payload.add, remove: op.payload.remove, ...base })
+  if (op.kind === 'move') return runMove(client, { from: op.folder, to: op.payload.to, special: op.payload.special, ...base })
+  if (op.kind === 'delete') return runDelete(client, { folder: op.folder, ...base })
+  throw new MailActionError(`Unknown change: ${op.kind}`)
+}
+
+export async function flushOutbox({ client, store, shouldStop = () => false }) {
+  let done = 0
+  let failed = 0
+  for (const op of store.pending()) {
+    if (shouldStop()) break
+    try {
+      await run(client, op)
+      store.completeOp(op.id)
+      done++
+    } catch (err) {
+      if (isUnreachable(err)) {
+        store.noteAttempt(op.id, err.message)
+        throw err
+      }
+      if (err instanceof MessageNotFoundError && op.kind !== 'flags') {
+        store.completeOp(op.id)
+        done++
+      } else {
+        store.failOp(op.id, err instanceof MessageNotFoundError ? GONE : (err && err.message) || 'The change could not be applied')
+        failed++
+      }
+    }
+  }
+  return { done, failed }
+}

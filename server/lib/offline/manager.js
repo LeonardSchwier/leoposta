@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { openStore } from './store.js'
 import { syncAccount } from './sync.js'
+import { flushOutbox } from './outbox.js'
 import { after, cancel } from '../timers.js'
 
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
@@ -37,6 +38,7 @@ export function createManager({ dataDir, accounts, makeClient, intervalMs = 5 * 
       store.repair()
       client = makeClient(acct)
       await client.connect()
+      await flushOutbox({ client, store, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
       await syncAccount({
         client, store, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)),
         onProgress: (p) => Object.assign(e, { folders: p.folders, messages: p.messages, bodies: p.bodies, bytes: p.bytes, failed: p.failed, done: p.done }),
@@ -53,6 +55,20 @@ export function createManager({ dataDir, accounts, makeClient, intervalMs = 5 * 
   }
 
   const again = new Set()
+
+  function peekChanges(acct) {
+    const none = { pending: 0, failed: 0, failedList: [] }
+    let dir
+    try { dir = dirOf(acct) } catch { return none }
+    if (!fs.existsSync(path.join(dir, 'store.sqlite'))) return none
+    const store = openStore(dir)
+    try {
+      const c = store.outboxCounts()
+      return { ...c, failedList: store.failedOps().map((o) => ({ kind: o.kind, folder: o.folder, uid: o.uid, error: o.error })) }
+    } finally {
+      store.close()
+    }
+  }
 
   function syncNow(email) {
     const acct = accounts().find((a) => keyOf(a.email) === keyOf(email))
@@ -94,7 +110,7 @@ export function createManager({ dataDir, accounts, makeClient, intervalMs = 5 * 
       try { return await fn(store) } finally { store.close() }
     },
     accountSaved(email) { if (started && !stopped) syncNow(email) },
-    status: () => ({ accounts: accounts().map((a) => ({ ...entry(a) })) }),
+    status: () => ({ accounts: accounts().map((a) => ({ ...entry(a), changes: peekChanges(a) })) }),
     async removeCopy(acct) {
       const k = keyOf(acct.email)
       cancelled.add(k)

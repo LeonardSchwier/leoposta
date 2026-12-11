@@ -94,3 +94,47 @@ test('a request during a running sync queues exactly one more run, so late mail 
   assert.equal(connects, 2)
   m.stop()
 })
+
+function clientWithOps(calls) {
+  const base = client()
+  return {
+    ...base,
+    mailbox: { uidValidity: 1n, uidNext: 2 },
+    getMailboxLock: async (p) => { calls.push(['lock', p]); return { path: p, release() {} } },
+    fetchOne: async (uid) => ({ uid: Number(uid) }),
+    messageFlagsAdd: async (u, f) => { calls.push(['add', u, f]); return true },
+    messageFlagsRemove: async () => true,
+  }
+}
+
+test('queued changes are replayed before the copy is refreshed, and the status shows what waits and what failed', async () => {
+  const dir = tmp()
+  const { openStore } = await import('./store.js')
+  const st = openStore(path.join(dir, 'offline', 'acct-1'))
+  st.setFolder('INBOX', { uidvalidity: 1, uidnext: 2 })
+  st.enqueue({ kind: 'flags', folder: 'INBOX', uid: 1, payload: { add: ['\\Seen'], remove: [] } })
+  st.close()
+  const calls = []
+  const m = createManager({ dataDir: dir, accounts: () => [acct], makeClient: () => clientWithOps(calls) })
+  assert.deepEqual(m.status().accounts[0].changes, { pending: 1, failed: 0, failedList: [] })
+  await m.syncNow(acct.email)
+  assert.deepEqual(calls.find((c) => c[0] === 'add'), ['add', 1, ['\\Seen']])
+  assert.deepEqual(m.status().accounts[0].changes, { pending: 0, failed: 0, failedList: [] })
+  m.stop()
+})
+
+test('a change that cannot be applied is reported with its reason in the status', async () => {
+  const dir = tmp()
+  const { openStore } = await import('./store.js')
+  const st = openStore(path.join(dir, 'offline', 'acct-1'))
+  st.setFolder('INBOX', { uidvalidity: 1, uidnext: 2 })
+  st.enqueue({ kind: 'flags', folder: 'INBOX', uid: 1, payload: { add: ['\\Seen'], remove: [] } })
+  st.close()
+  const m = createManager({ dataDir: dir, accounts: () => [acct], makeClient: () => ({ ...clientWithOps([]), fetchOne: async () => false }) })
+  await m.syncNow(acct.email)
+  const c = m.status().accounts[0].changes
+  assert.equal(c.pending, 0)
+  assert.equal(c.failed, 1)
+  assert.deepEqual(c.failedList.map((f) => [f.kind, f.folder, f.error]), [['flags', 'INBOX', 'The message is no longer on the server']])
+  m.stop()
+})
