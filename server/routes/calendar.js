@@ -7,6 +7,7 @@ import {
 import { expandForRange, boundToMs, splitIcsByUid, parseEvents } from '../lib/ics.js'
 import { TTL_LONG } from '../lib/davcache.js'
 import { trimEndChar } from '../lib/trim.js'
+import { listCalendars } from '../lib/davCollections.js'
 
 const router = Router()
 
@@ -35,21 +36,7 @@ router.get('/calendar/calendars', async (req, res) => {
   const acct = davAccount(req)
   if (!acct) return res.json({ configured: false, calendars: [] })
   try {
-    const basePath = (await resolveDavBase(acct, 'calendar')).basePath
-    const profindXml = `<?xml version="1.0" encoding="utf-8"?>
-<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
-  <d:prop>
-    <d:displayname/>
-    <d:resourcetype/>
-    <c:calendar-timezone/>
-  </d:prop>
-</d:propfind>`
-    const r = await davRequest('PROPFIND', basePath, profindXml, null, acct)
-    const entries = extractResponseSet(r.body)
-    const calendars = entries
-      .filter(e => !sameHref(e.href, basePath))
-      .filter(e => e.resourcetype.length ? e.resourcetype.includes('calendar') : (e.displayname && isCalendarResource(e)))
-      .map(e => ({ ...e, displayname: e.displayname || lastSegment(e.href) }))
+    const calendars = await listCalendars(acct)
     res.json({ configured: true, calendars })
   } catch (err) {
     fail(res, err, acct, 'calendars')

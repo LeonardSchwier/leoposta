@@ -7,6 +7,7 @@ import {
 import { parseVcf, parseCard } from '../lib/vcf.js'
 import { TTL_LONG } from '../lib/davcache.js'
 import { trimEndChar } from '../lib/trim.js'
+import { listAddressBooks } from '../lib/davCollections.js'
 
 const router = Router()
 
@@ -38,20 +39,7 @@ router.get('/contacts/calendars', async (req, res) => {
     const cacheKey = `books|${acct.id}`
     const cached = state.davCache.get(cacheKey)
     if (cached) return res.json(cached)
-    const basePath = (await resolveDavBase(acct, 'cards')).basePath
-    const profindXml = `<?xml version="1.0" encoding="utf-8"?>
-<d:propfind xmlns:d="DAV:" xmlns:crd="urn:ietf:params:xml:ns:carddav">
-  <d:prop>
-    <d:displayname/>
-    <d:resourcetype/>
-  </d:prop>
-</d:propfind>`
-    const r = await davRequest('PROPFIND', basePath, profindXml, null, acct)
-    const entries = extractResponseSet(r.body)
-    const books = entries
-      .filter(e => !sameHref(e.href, basePath))
-      .filter(e => e.resourcetype.includes('addressbook') || (e.resourcetype.length === 0 && e.displayname))
-      .map(e => ({ ...e, displayname: e.displayname || lastSegment(e.href) }))
+    const books = await listAddressBooks(acct)
     const payload = { configured: true, addressBooks: books }
     state.davCache.set(cacheKey, payload, TTL_LONG)
     res.json(payload)
