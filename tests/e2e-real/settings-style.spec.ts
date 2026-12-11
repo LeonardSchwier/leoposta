@@ -77,7 +77,7 @@ test('Preferences has a sidebar with General, Accounts, Privacy & Safety and Rul
   await openPreferences(app)
   const dialog = app.getByRole('dialog', { name: 'Preferences' })
   const tabs = dialog.getByRole('tablist', { name: 'Preferences pages' }).getByRole('tab')
-  await expect(tabs).toHaveText(['General', 'Accounts', 'Privacy & Safety', 'Rules'])
+  await expect(tabs).toHaveText(['General', 'Accounts', 'Privacy & Safety', 'Offline', 'Rules'])
   await expect(dialog.getByRole('tab', { name: 'Accounts', exact: true })).toHaveAttribute('aria-selected', 'true')
   const cards = async () => (await dialog.locator('.modal-body h3').allTextContents()).map((t) => t.trim())
 
@@ -98,7 +98,7 @@ test('Preferences has a sidebar with General, Accounts, Privacy & Safety and Rul
 test('every settings page has exactly one way to close it: the X; Escape works too', async ({ app }) => {
   await openPreferences(app)
   const dialog = app.getByRole('dialog', { name: 'Preferences' })
-  for (const name of ['General', 'Accounts', 'Privacy & Safety', 'Rules']) {
+  for (const name of ['General', 'Accounts', 'Privacy & Safety', 'Offline', 'Rules']) {
     await dialog.getByRole('tab', { name, exact: true }).click()
     await expect(dialog.getByRole('button', { name: 'Close preferences' })).toHaveCount(1)
     await expect(dialog.getByRole('button', { name: /^(Close|Done)$/ })).toHaveCount(0)
