@@ -100,7 +100,8 @@ When the mail server cannot be reached (connection refused, timeout, DNS failure
 | Route | What it does |
 |-------|--------------|
 | `GET /api/rules`, `PUT /api/rules` | Filter rules (validated; at most 200 rules) |
-| `GET /api/preferences`, `PUT /api/preferences` | Undo-send delay, privacy switches, date format, spell check, download behaviour |
+| `GET /api/preferences`, `PUT /api/preferences` | Undo-send delay, privacy switches, date format, spell check, grammar check (`grammarCheck`, `grammarPort`), download behaviour |
+| `POST /api/grammar/check` | Body `{ "text", "lang": "auto"\|"de"\|"en" }`. Only if the grammar switch is on. Sends the text (at most 20000 characters) to a LanguageTool server on `127.0.0.1` at the configured port (no other host, no redirects, 5 s timeout) and answers `{ matches: [{ offset, length, message, replacements, rule }] }`. `409` switch off, `413` too long, `503` no server running, `504` no answer in time, `502` bad answer |
 
 ## OpenPGP
 

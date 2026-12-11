@@ -49,6 +49,7 @@
   "POST /folder",
   "POST /folder/rename",
   "POST /goa/import",
+  "POST /grammar/check",
   "POST /message/:id/flags",
   "POST /message/:id/invitation/add",
   "POST /message/:id/invitation/remove",
