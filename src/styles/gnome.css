@@ -395,7 +395,7 @@
 }
 :root[data-platform="gnome"] .settings-modal .form-section {
   margin: 0 0 16px;
-  padding: 16px 18px 2px;
+  padding: 16px 18px 18px;
   border: 1px solid var(--color-border);
   border-radius: var(--card-radius, 12px);
   background: var(--card-bg-color, var(--view-bg-color, var(--color-bg)));
@@ -417,8 +417,9 @@
   font: inherit;
   box-shadow: none;
 }
-:root[data-platform="gnome"] .settings-modal textarea {
-  padding: 6px 9px;
+:root[data-platform="gnome"] .settings-modal textarea:not([hidden]) {
+  padding: 7px 9px;
+  line-height: 1.4;
 }
 :root[data-platform="gnome"] .settings-modal :is(input, select, textarea):focus {
   border: none;

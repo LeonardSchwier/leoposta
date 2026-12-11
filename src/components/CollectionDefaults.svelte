@@ -84,7 +84,14 @@
 </div>
 
 <style>
-  .form-section { margin: 20px 0; padding-top: 16px; border-top: 1px solid var(--color-border); }
+  .form-section {
+    margin: 0 0 16px;
+    padding: 16px 18px 18px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--card-radius, 12px);
+    background: var(--card-bg-color, var(--color-bg));
+  }
+  .form-section > :last-child { margin-bottom: 0; }
   .form-section h3 { font-size: 14px; font-weight: 600; color: var(--color-text); margin-bottom: 12px; }
   .form-group { margin-bottom: 16px; }
   .form-group label { display: block; font-size: 13px; font-weight: 500; color: var(--color-text-secondary); margin-bottom: 6px; }
