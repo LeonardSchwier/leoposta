@@ -88,3 +88,42 @@ test('counts report copied and total per account', () => {
   assert.deepEqual(s.counts(), { folders: 1, messages: 2, bodies: 1, bytes: 3 })
   s.close()
 })
+
+const entry = (uid, extra = {}) => ({ id: String(uid), threadId: String(uid), from: 'Erika', fromAddress: 'erika@example.test', to: ['b@example.test'], cc: [], bcc: [], subject: `s${uid}`, body: '', bodyHtml: '', snippet: '', date: `2024-01-${String(uid).padStart(2, '0')}T10:00:00.000Z`, flags: [], hasAttachment: false, attachmentCount: 0, attachments: [], folder: 'INBOX', headers: {}, ...extra })
+
+test('the list comes back as the UI reads it: newest first, paged, with unread count and total', () => {
+  const s = openStore(tmp())
+  s.setFolder('INBOX', { uidvalidity: 1, uidnext: 6 })
+  s.putMessages('INBOX', [1, 2, 3, 4, 5].map((u) => row(u, { entry: entry(u), flags: u === 5 ? ['\\Seen'] : [] })))
+  const page = s.listMessages('INBOX', 2, 0)
+  assert.deepEqual(page.messages.map((m) => m.id), ['5', '4'])
+  assert.equal(page.total, 5)
+  assert.equal(page.unreadCount, 4)
+  assert.deepEqual(s.listMessages('INBOX', 2, 2).messages.map((m) => m.id), ['3', '2'])
+  assert.deepEqual(s.listMessages('INBOX', 2, 4).messages.map((m) => m.id), ['1'])
+  assert.deepEqual(page.messages[0].flags, ['\\Seen'])
+  s.close()
+})
+
+test('flag changes show in the entry, and a saved body fills the snippet', () => {
+  const s = openStore(tmp())
+  s.setFolder('INBOX', { uidvalidity: 1, uidnext: 2 })
+  s.putMessages('INBOX', [row(1, { entry: entry(1) })])
+  s.setFlags('INBOX', 1, ['\\Seen', '\\Flagged'])
+  s.saveBody('INBOX', 1, Buffer.from('x'), 'text', 'a short preview')
+  const m = s.entry('INBOX', 1)
+  assert.deepEqual(m.flags, ['\\Seen', '\\Flagged'])
+  assert.equal(m.snippet, 'a short preview')
+  assert.equal(s.entry('INBOX', 99), null)
+  s.close()
+})
+
+test('folder entries carry counts from the copy', () => {
+  const s = openStore(tmp())
+  s.setFolder('INBOX', { uidvalidity: 1, uidnext: 3, delimiter: '/' })
+  s.setFolder('Sent', { uidvalidity: 1, uidnext: 2, delimiter: '/', specialUse: '\\Sent' })
+  s.putMessages('INBOX', [row(1, { entry: entry(1) }), row(2, { entry: entry(2), flags: ['\\Seen'] })])
+  const list = s.folderList()
+  assert.deepEqual(list.map((f) => [f.path, f.messages, f.unseen, f.specialUse || null]), [['INBOX', 2, 1, null], ['Sent', 0, 0, '\\Sent']])
+  s.close()
+})

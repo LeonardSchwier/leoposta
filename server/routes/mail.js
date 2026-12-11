@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { state, resolveAccount, saveRuleCursors } from '../lib/state.js'
 import { getPoolFor } from '../lib/imap.js'
-import { normalizeFlags, parseFromAddr, toISO, messageDate } from '../lib/address.js'
+import { normalizeFlags, parseFromAddr, messageDate } from '../lib/address.js'
 import { messageRange } from '../lib/mailRange.js'
 import { processPgp, findPgpPayload, decryptFile, decryptedFileInfo } from '../lib/pgp.js'
 import { runRulesOnNewMail } from '../lib/rules.js'
@@ -10,9 +10,8 @@ import {
   removeMessage, requireMessage
 } from '../lib/removal.js'
 import { addSnippets } from '../lib/snippet.js'
-import { listUnsubscribe } from '../lib/unsubscribe.js'
-import { authResults } from '../lib/authResults.js'
-import { findCalendarPart, readInvitation } from '../lib/invitation.js'
+import { listEntry, LIST_QUERY } from '../lib/messageEntry.js'
+import { messageView, headOfFetch } from '../lib/messageView.js'
 import { changeFlags, parseFlagList } from '../lib/flags.js'
 import {
   childPath,
@@ -26,10 +25,7 @@ import {
 import {
   attachmentAt,
   isEncryptedFile,
-  bodyStructureAttachments,
   contentDispositionHeader,
-  listAttachments,
-  mergePgpAttachments,
   parseMessageSource,
   safeContentType
 } from '../lib/attachments.js'
@@ -84,44 +80,12 @@ router.get('/messages', async (req, res) => {
 
         const messages = []
         const previews = []
-        const result = client.fetch(
-          `${start}:${end}`,
-          {
-            uid: true, internalDate: true, from: true, to: true, cc: true,
-            subject: true, flags: true, envelope: true,
-            bodyStructure: true, 'in-reply-to': true, 'references': true
-          },
-          { op: 'FETCH' }
-        )
+        const result = client.fetch(`${start}:${end}`, LIST_QUERY, { op: 'FETCH' })
 
         for await (const msg of result) {
-          const from = parseFromAddr(msg.from?.[0] || msg.envelope?.from?.[0])
-          const to = (msg.to || msg.envelope?.to || []).map(t => t.address)
-          const cc = (msg.cc || msg.envelope?.cc || []).map(c => c.address)
-          const bcc = (msg.bcc || []).map(b => b.address)
-
-          const attachments = bodyStructureAttachments(msg.bodyStructure)
-
-          const inReplyTo = msg['in-reply-to'] || msg['In-Reply-To'] || ''
-          const references = msg['references'] || msg['References'] || ''
-          const refIds = references.split('<').filter(Boolean)
-          const threadId = inReplyTo || (refIds.length > 0 ? '<' + refIds[refIds.length - 1] : '') || (msg.uid?.toString() || Date.now().toString())
-
-          messages.push({
-            id: msg.uid?.toString() || Date.now().toString(),
-            threadId,
-            from: from.name || from.address || '',
-            fromAddress: from.address || '',
-            to, cc, bcc,
-            subject: msg.subject || msg.envelope?.subject || '(No Subject)',
-            body: '', bodyHtml: '', snippet: '',
-            date: messageDate(msg),
-            flags: normalizeFlags(msg.flags),
-            hasAttachment: attachments.length > 0,
-            attachmentCount: attachments.length,
-            attachments, folder, headers: {}
-          })
-          previews.push({ entry: messages[messages.length - 1], uid: msg.uid, bodyStructure: msg.bodyStructure })
+          const { entry } = listEntry(msg, folder)
+          messages.push(entry)
+          previews.push({ entry, uid: msg.uid, bodyStructure: msg.bodyStructure })
         }
         await addSnippets(client, previews)
 
@@ -171,65 +135,7 @@ router.get('/message/:id', async (req, res) => {
     })
     if (fetched.error) return res.status(fetched.status).json({ error: fetched.error })
     const { msg, flags } = fetched
-
-    const from = parseFromAddr(msg.from?.[0] || msg.envelope?.from?.[0])
-    const to = (msg.to || msg.envelope?.to || []).map(t => t.address)
-    const cc = (msg.cc || msg.envelope?.cc || []).map(c => c.address)
-    const bcc = (msg.bcc || msg.envelope?.bcc || []).map(b => b.address)
-
-    let body = ''
-    let bodyHtml = ''
-    let attachments = []
-    let pgpPayload = null
-    let messageId = msg.envelope?.messageId || ''
-    let references = []
-    let replyTo = []
-    let unsubscribe = null
-    let auth = null
-    let invitation = null
-
-    if (msg.source) {
-      try {
-        const parsed = await parseMessageSource(msg.source)
-        if (parsed.messageId) messageId = parsed.messageId
-        unsubscribe = listUnsubscribe(parsed.headerLines)
-        auth = authResults(parsed.headerLines)
-        const calendarPart = findCalendarPart(parsed)
-        if (calendarPart) invitation = readInvitation(calendarPart, [acct.email])
-        if (parsed.references) references = [].concat(parsed.references)
-        if (parsed.replyTo) replyTo = parsed.replyTo.value.filter(a => a.address).map(a => (a.name ? `"${a.name.replace(/(["\\])/g, '\\$1')}" <${a.address}>` : a.address))
-        if (parsed.html) bodyHtml = parsed.html
-        if (parsed.text) body = parsed.text
-        attachments.push(...listAttachments(parsed.attachments))
-        pgpPayload = findPgpPayload(parsed, msg.source)
-        if (pgpPayload && pgpPayload.hide.length) attachments = attachments.filter((_, i) => !pgpPayload.hide.includes(i))
-      } catch (parseErr) {
-        body = msg.source.toString('utf-8')
-      }
-    }
-
-    const pgpResult = pgpPayload ? await processPgp(pgpPayload, acct) : await processPgp(body, acct)
-    const { parts: _parts, ...pgp } = pgpResult || {}
-    const locked = !!(pgpResult && pgpResult.encrypted && !pgpResult.decrypted)
-    const finalBody = pgpResult?.decrypted ? pgp.text : (locked ? '' : body)
-    const finalHtml = pgpResult?.decrypted ? (pgp.html || '') : (locked ? '' : bodyHtml)
-    const finalAttachments = pgpResult?.decrypted && pgp.attachments?.length
-      ? mergePgpAttachments(attachments, pgp.attachments)
-      : attachments
-    res.json({
-      id: msg.uid?.toString() || String(uid),
-      from: from.name || from.address || '',
-      fromAddress: from.address || '',
-      to, cc, bcc,
-      subject: msg.subject || msg.envelope?.subject || '(No Subject)',
-      body: finalBody, bodyHtml: finalHtml,
-      pgp: pgpResult ? pgp : null,
-      date: messageDate(msg),
-      flags,
-      attachments: finalAttachments,
-      messageId, references, replyTo, unsubscribe, auth, invitation,
-      folder, headers: {}
-    })
+    res.json(await messageView({ head: headOfFetch(msg), source: msg.source, flags, acct, folder, uid }))
   } catch (err) {
     console.error('Error fetching message:', err)
     res.status(500).json({ error: err.message })

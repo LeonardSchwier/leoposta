@@ -1,4 +1,6 @@
 import { simpleParser } from 'mailparser'
+import { listEntry, LIST_QUERY } from '../messageEntry.js'
+import { cleanSnippet } from '../snippet.js'
 
 const META_BATCH = 500
 const BODY_BATCH = 20
@@ -17,16 +19,19 @@ async function plainText(source) {
   }
 }
 
-function rowOf(m) {
+function rowOf(m, folder) {
+  const { entry } = listEntry(m, folder)
   return {
     uid: m.uid,
     flags: [...(m.flags || [])],
     date: m.internalDate ? new Date(m.internalDate).toISOString() : null,
     size: m.size || 0,
     messageId: m.envelope?.messageId || null,
-    subject: m.envelope?.subject || '',
+    subject: entry.subject,
     from: addressText(m.envelope?.from),
     to: addressText(m.envelope?.to),
+    hasAttachment: entry.hasAttachment,
+    entry,
   }
 }
 
@@ -38,7 +43,7 @@ async function metadataPass(client, store, folder, serverUids) {
   const fresh = serverUids.filter((u) => !local.has(u))
   for (const batch of chunks(fresh.slice().reverse(), META_BATCH)) {
     const rows = []
-    for await (const m of client.fetch(batch.join(','), { uid: true, flags: true, envelope: true, size: true, internalDate: true }, { uid: true })) rows.push(rowOf(m))
+    for await (const m of client.fetch(batch.join(','), { ...LIST_QUERY, size: true }, { uid: true })) rows.push(rowOf(m, folder))
     store.putMessages(folder, rows)
   }
   const kept = serverUids.filter((u) => local.has(u))
@@ -63,7 +68,8 @@ async function bodyPass(client, store, folder, { maxBytes, batch, onBody }) {
     budget = 0
     for await (const m of client.fetch(uids.join(','), { uid: true, source: true }, { uid: true })) {
       if (!m.source) continue
-      store.saveBody(folder, m.uid, m.source, await plainText(m.source))
+      const text = await plainText(m.source)
+      store.saveBody(folder, m.uid, m.source, text, cleanSnippet(text))
       onBody()
     }
   }

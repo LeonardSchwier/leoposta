@@ -7,6 +7,7 @@ const SCHEMA_VERSION = 1
 const FTS_TEXT_LIMIT = 200000
 
 const folderKey = (p) => crypto.createHash('sha1').update(String(p)).digest('hex').slice(0, 20)
+const asEntry = (m) => ({ ...JSON.parse(m.entry), flags: JSON.parse(m.flags) })
 const quote = (term) => `"${term.replace(/"/g, '""')}"`
 
 export function openStore(dir) {
@@ -26,7 +27,7 @@ export function openStore(dir) {
       id INTEGER PRIMARY KEY, folder TEXT NOT NULL REFERENCES folders(path) ON DELETE CASCADE,
       uid INTEGER NOT NULL, flags TEXT NOT NULL DEFAULT '[]', date TEXT, size INTEGER DEFAULT 0,
       message_id TEXT, subject TEXT, sender TEXT, recipients TEXT, has_attachment INTEGER DEFAULT 0,
-      raw_path TEXT, UNIQUE (folder, uid)
+      raw_path TEXT, entry TEXT, UNIQUE (folder, uid)
     );
     CREATE INDEX IF NOT EXISTS messages_by_date ON messages (folder, date);
     CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(subject, sender, recipients, body, tokenize = 'unicode61 remove_diacritics 2');
@@ -41,9 +42,17 @@ export function openStore(dir) {
       ON CONFLICT(path) DO UPDATE SET delimiter = @delimiter, special_use = @special_use, uidvalidity = @uidvalidity,
         uidnext = @uidnext, highestmodseq = @highestmodseq, synced_at = @synced_at`),
     folders: db.prepare('SELECT * FROM folders ORDER BY path'),
-    putMessage: db.prepare(`INSERT INTO messages (folder, uid, flags, date, size, message_id, subject, sender, recipients, has_attachment)
-      VALUES (@folder, @uid, @flags, @date, @size, @message_id, @subject, @sender, @recipients, @has_attachment)
+    putMessage: db.prepare(`INSERT INTO messages (folder, uid, flags, date, size, message_id, subject, sender, recipients, has_attachment, entry)
+      VALUES (@folder, @uid, @flags, @date, @size, @message_id, @subject, @sender, @recipients, @has_attachment, @entry)
       ON CONFLICT(folder, uid) DO UPDATE SET flags = @flags`),
+    page: db.prepare('SELECT uid, flags, entry FROM messages WHERE folder = ? ORDER BY uid DESC LIMIT ? OFFSET ?'),
+    unread: db.prepare(`SELECT COUNT(*) AS n FROM messages WHERE folder = ? AND flags NOT LIKE '%\\\\Seen%'`),
+    total: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE folder = ?'),
+    setEntry: db.prepare('UPDATE messages SET entry = ? WHERE id = ?'),
+    folderCounts: db.prepare(`SELECT f.path, f.delimiter, f.special_use,
+      (SELECT COUNT(*) FROM messages m WHERE m.folder = f.path) AS messages,
+      (SELECT COUNT(*) FROM messages m WHERE m.folder = f.path AND m.flags NOT LIKE '%\\\\Seen%') AS unseen
+      FROM folders f ORDER BY f.path`),
     uids: db.prepare('SELECT uid FROM messages WHERE folder = ? ORDER BY uid'),
     missing: db.prepare('SELECT uid FROM messages WHERE folder = ? AND raw_path IS NULL ORDER BY uid DESC LIMIT ?'),
     one: db.prepare('SELECT * FROM messages WHERE folder = ? AND uid = ?'),
@@ -105,6 +114,7 @@ export function openStore(dir) {
             folder, uid: r.uid, flags: JSON.stringify(r.flags || []), date: r.date || null, size: r.size || 0,
             message_id: r.messageId || null, subject: r.subject || '', sender: r.from || '', recipients: r.to || '',
             has_attachment: r.hasAttachment ? 1 : 0,
+            entry: r.entry ? JSON.stringify(r.entry) : null,
           })
         }
       })
@@ -114,7 +124,7 @@ export function openStore(dir) {
     setFlags: (folder, uid, flags) => q.setFlags.run(JSON.stringify(flags), folder, uid),
     missingBodies: (folder, limit) => q.missing.all(folder, limit).map((r) => r.uid),
     bodyPath,
-    saveBody(folder, uid, buffer, text = '') {
+    saveBody(folder, uid, buffer, text = '', snippet = '') {
       const m = q.one.get(folder, uid)
       if (!m) return false
       const target = bodyPath(folder, uid)
@@ -126,9 +136,20 @@ export function openStore(dir) {
         q.setBody.run(target, m.id)
         q.ftsDel.run(m.id)
         q.ftsPut.run(m.id, m.subject || '', m.sender || '', m.recipients || '', String(text).slice(0, FTS_TEXT_LIMIT))
+        if (m.entry && snippet) q.setEntry.run(JSON.stringify({ ...JSON.parse(m.entry), snippet }), m.id)
       })
       return true
     },
+    entry(folder, uid) {
+      const m = q.one.get(folder, uid)
+      return m && m.entry ? asEntry(m) : null
+    },
+    listMessages(folder, limit, offset = 0) {
+      const messages = q.page.all(folder, limit, offset).filter((m) => m.entry).map(asEntry)
+      messages.sort((a, b) => new Date(b.date) - new Date(a.date))
+      return { messages, total: q.total.get(folder).n, unreadCount: q.unread.get(folder).n }
+    },
+    folderList: () => q.folderCounts.all().map((f) => ({ path: f.path, delimiter: f.delimiter, specialUse: f.special_use, messages: f.messages, unseen: f.unseen })),
     removeUids: removeRows,
     resetFolder(folder, uidvalidity) {
       removeRows(folder, q.uids.all(folder).map((r) => r.uid))

@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { openStore } from './store.js'
 import { syncAccount } from './sync.js'
+import { LIST_QUERY } from '../messageEntry.js'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-sync-'))
 
@@ -136,5 +137,33 @@ test('a message over the size limit keeps its row but is not downloaded', async 
   await syncAccount({ client, store, maxBytes: 1 })
   assert.deepEqual(store.uids('INBOX'), [1, 2])
   assert.equal(store.counts().bodies, 0)
+  store.close()
+})
+
+test('rows keep the list entry the UI shows, with a preview once the body is there', async () => {
+  const store = openStore(tmp())
+  const client = fakeClient({ INBOX: { uidValidity: 1, messages: mk([1, 2]) } })
+  await syncAccount({ client, store })
+  const page = store.listMessages('INBOX', 10, 0)
+  assert.equal(page.total, 2)
+  const m = store.entry('INBOX', 2)
+  assert.equal(m.id, '2')
+  assert.equal(m.fromAddress, 'erika@example.test')
+  assert.deepEqual(m.to, ['max@example.test'])
+  assert.equal(m.subject, 'Mail 2')
+  assert.equal(m.snippet, 'body 2')
+  assert.equal(m.folder, 'INBOX')
+  store.close()
+})
+
+test('the metadata pass asks for the same fields as the list route', async () => {
+  const store = openStore(tmp())
+  const client = fakeClient({ INBOX: { uidValidity: 1, messages: mk([1]) } })
+  const queries = []
+  const real = client.fetch
+  client.fetch = (range, query, opts) => { queries.push(query); return real.call(client, range, query, opts) }
+  await syncAccount({ client, store })
+  const meta = queries.find((q) => q.envelope)
+  for (const k of Object.keys(LIST_QUERY)) assert.ok(meta[k], k)
   store.close()
 })
