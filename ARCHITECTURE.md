@@ -103,8 +103,11 @@ the ones behind it. Drafts and sending offline still use the browser's outbox. C
 ([`davSync.js`](server/lib/offline/davSync.js), independent of the mail result): the object lists are compared by ETag, only
 changed objects are fetched (`multiget`), objects and collections that are gone on the server are removed. When the
 CalDAV/CardDAV server cannot be reached the four read routes answer from this copy (`offline: true`; events are expanded
-for the asked range by the same code as online). Editing events and contacts offline, and a Preferences page that shows
-failed changes, are tracked in the ROADMAP.
+for the asked range by the same code as online). Creating, changing and deleting an event or a contact offline changes the copy at once and queues the change in the same
+outbox ([`davOps.js`](server/lib/offline/davOps.js)); the replay runs before the DAV copy is refreshed and sends a create with
+`If-None-Match: *` and a change or delete with `If-Match` on the stored ETag. A change made elsewhere meanwhile (`412`) or an
+object deleted elsewhere keeps the edit as a separate copy under a new UID and reports it; a delete of something already
+gone counts as done. A Preferences page that shows failed changes is tracked in the ROADMAP.
 
 **Browser side (what the app uses today).** The service worker keeps the app shell, and
 IndexedDB keeps the message lists and bodies you opened plus the outbox
