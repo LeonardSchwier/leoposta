@@ -170,4 +170,35 @@ describe('runMessageAction: what Undo needs', () => {
     await runMessageAction('3', 'delete', h)
     expect(h.notify).toHaveBeenLastCalledWith('Deleted permanently')
   })
+
+  describe('while the mail server cannot be reached', () => {
+    const NOTE = 'Saved on this computer. It will reach the server when it can be reached.'
+
+    it('a queued flag change keeps the new flag and says it is saved on this computer', async () => {
+      respond = () => ({ status: 200, body: { success: true, queued: true } })
+      const h = hooks()
+      expect(await runMessageAction('2', 'star', h)).toBe(true)
+      expect(getState().messages.find((m) => m.id === '2')!.flags).toContain('\\Flagged')
+      expect(h.notify).toHaveBeenCalledWith(NOTE)
+    })
+
+    it('a queued delete or move takes the message out of the list without claiming it was deleted for good or archived', async () => {
+      respond = () => ({ status: 200, body: { success: true, queued: true } })
+      for (const action of ['delete', 'archive', { moveTo: 'INBOX.Junk' }] as const) {
+        setMessages([msg('1', ['\\Seen']), msg('2'), msg('3')])
+        const h = hooks()
+        expect(await runMessageAction('2', action, h)).toBe(true)
+        expect(ids()).toEqual(['1', '3'])
+        expect(h.notify).toHaveBeenCalledTimes(1)
+        expect(h.notify).toHaveBeenCalledWith(NOTE)
+      }
+    })
+
+    it('an answer that is not queued still reports what happened', async () => {
+      respond = () => ({ status: 200, body: { success: true, trashed: true, folder: 'INBOX.Trash' } })
+      const h = hooks()
+      await runMessageAction('2', 'delete', h)
+      expect(h.notify).toHaveBeenCalledWith('Moved to Trash')
+    })
+  })
 })

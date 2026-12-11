@@ -7,6 +7,7 @@ const SCHEMA_VERSION = 1
 const FTS_TEXT_LIMIT = 200000
 
 const folderKey = (p) => crypto.createHash('sha1').update(String(p)).digest('hex').slice(0, 20)
+const asOp = (o) => ({ id: o.id, kind: o.kind, folder: o.folder, uid: o.uid, uidvalidity: o.uidvalidity, payload: JSON.parse(o.payload), attempts: o.attempts, lastError: o.last_error, error: o.last_error, created: o.created })
 const asEntry = (m) => ({ ...JSON.parse(m.entry), flags: JSON.parse(m.flags) })
 const quote = (term) => `"${term.replace(/"/g, '""')}"*`
 
@@ -30,6 +31,11 @@ export function openStore(dir) {
       raw_path TEXT, entry TEXT, UNIQUE (folder, uid)
     );
     CREATE INDEX IF NOT EXISTS messages_by_date ON messages (folder, date);
+    CREATE TABLE IF NOT EXISTS outbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, folder TEXT NOT NULL, uid INTEGER NOT NULL,
+      uidvalidity INTEGER, payload TEXT NOT NULL DEFAULT '{}', attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT, failed INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL
+    );
     CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(subject, sender, recipients, body, tokenize = 'unicode61 remove_diacritics 2');
   `)
   db.prepare('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)').run('schema', String(SCHEMA_VERSION))
@@ -49,6 +55,13 @@ export function openStore(dir) {
     unread: db.prepare(`SELECT COUNT(*) AS n FROM messages WHERE folder = ? AND flags NOT LIKE '%\\\\Seen%'`),
     total: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE folder = ?'),
     setEntry: db.prepare('UPDATE messages SET entry = ? WHERE id = ?'),
+    addOp: db.prepare('INSERT INTO outbox (kind, folder, uid, uidvalidity, payload, created) VALUES (?, ?, ?, ?, ?, ?)'),
+    pendingOps: db.prepare('SELECT * FROM outbox WHERE failed = 0 ORDER BY id'),
+    failedOps: db.prepare('SELECT * FROM outbox WHERE failed = 1 ORDER BY id'),
+    doneOp: db.prepare('DELETE FROM outbox WHERE id = ?'),
+    failOp: db.prepare('UPDATE outbox SET failed = 1, last_error = ? WHERE id = ?'),
+    tryOp: db.prepare('UPDATE outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?'),
+    opCounts: db.prepare('SELECT COALESCE(SUM(failed = 0), 0) AS pending, COALESCE(SUM(failed = 1), 0) AS failed FROM outbox'),
     folderCounts: db.prepare(`SELECT f.path, f.delimiter, f.special_use,
       (SELECT COUNT(*) FROM messages m WHERE m.folder = f.path) AS messages,
       (SELECT COUNT(*) FROM messages m WHERE m.folder = f.path AND m.flags NOT LIKE '%\\\\Seen%') AS unseen
@@ -75,9 +88,21 @@ export function openStore(dir) {
 
   const bodyPath = (folder, uid) => path.join(mailDir, folderKey(folder), `${uid}.eml`)
 
+  let depth = 0
   const inTransaction = (fn) => {
+    if (depth > 0) return fn()
     db.exec('BEGIN')
-    try { const out = fn(); db.exec('COMMIT'); return out } catch (e) { db.exec('ROLLBACK'); throw e }
+    depth = 1
+    try {
+      const out = fn()
+      db.exec('COMMIT')
+      return out
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw e
+    } finally {
+      depth = 0
+    }
   }
 
   const dropFile = (p) => { try { fs.rmSync(p, { force: true }) } catch { return undefined } }
@@ -160,6 +185,24 @@ export function openStore(dir) {
       return { messages, total: q.total.get(folder).n, unreadCount: q.unread.get(folder).n }
     },
     folderList: () => q.folderCounts.all().map((f) => ({ path: f.path, delimiter: f.delimiter, specialUse: f.special_use, messages: f.messages, unseen: f.unseen })),
+    transaction: (fn) => inTransaction(fn),
+    enqueue({ kind, folder, uid, payload = {} }) {
+      const f = q.getFolder.get(folder)
+      return Number(q.addOp.run(kind, folder, uid, f ? f.uidvalidity : null, JSON.stringify(payload), new Date().toISOString()).lastInsertRowid)
+    },
+    pending: () => q.pendingOps.all().map(asOp),
+    failedOps: () => q.failedOps.all().map(asOp),
+    completeOp: (id) => { q.doneOp.run(id) },
+    failOp: (id, error) => { q.failOp.run(String(error).slice(0, 300), id) },
+    noteAttempt: (id, error) => { q.tryOp.run(String(error).slice(0, 300), id) },
+    outboxCounts() { const c = q.opCounts.get(); return { pending: Number(c.pending), failed: Number(c.failed) } },
+    applyFlags(folder, uid, add = [], remove = []) {
+      const m = q.one.get(folder, uid)
+      if (!m) return null
+      const next = [...new Set([...JSON.parse(m.flags), ...add])].filter((f) => !remove.includes(f))
+      q.setFlags.run(JSON.stringify(next), folder, uid)
+      return next
+    },
     removeUids: removeRows,
     resetFolder(folder, uidvalidity) {
       removeRows(folder, q.uids.all(folder).map((r) => r.uid))

@@ -202,8 +202,17 @@ export function getActiveAccount(): MailAccount | null {
   const s = get(store)
   return s.accounts.find(a => a.id === s.activeAccountId) ?? null
 }
+function uniqueById<T extends { id: string, folder?: string }>(list: T[], what: string, source = 'unknown'): T[] {
+  const seen = new Set<string>()
+  const unique = list.filter((item) => (seen.has(item.id) ? false : (seen.add(item.id), true)))
+  if (unique.length === list.length) return list
+  const repeated = list.filter((item, i) => list.findIndex((o) => o.id === item.id) !== i)
+  console.error(`duplicate ${what} ids: ${repeated.map((d) => `${d.id} (${d.folder ?? '?'})`).join(', ')}; active folder ${getState().activeFolder}; from ${source}`, new Error().stack)
+  return unique
+}
+
 export function setFolders(folders: Folder[]) {
-  store.update(s => ({ ...s, folders }))
+  store.update(s => ({ ...s, folders: uniqueById(folders, 'folder') }))
 }
 export function adjustUnseen(folderId: string, delta: number) {
   store.update(s => ({
@@ -232,8 +241,8 @@ export function extendSelectionTo(id: string) {
     return { ...s, selectedMessageId: id, selectedIds: ids.slice(lo, hi + 1) }
   })
 }
-export function setMessages(messages: MailMessage[]) {
-  store.update(s => ({ ...s, messages }))
+export function setMessages(messages: MailMessage[], source = 'unknown') {
+  store.update(s => ({ ...s, messages: uniqueById(messages, 'message', source) }))
 }
 export function addMessage(message: MailMessage) {
   store.update(s => ({ ...s, messages: [message, ...s.messages] }))

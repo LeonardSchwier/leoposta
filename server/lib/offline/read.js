@@ -36,6 +36,16 @@ export async function copyMessage(store, { folder, uid, acct }) {
   return { ...view, offline: true }
 }
 
+export function markSeenInCopy(store, folder, uid) {
+  const entry = store.entry(folder, uid)
+  if (!entry || entry.flags.includes('\\Seen')) return false
+  store.transaction(() => {
+    store.applyFlags(folder, uid, ['\\Seen'], [])
+    store.enqueue({ kind: 'flags', folder, uid, payload: { add: ['\\Seen'], remove: [] } })
+  })
+  return true
+}
+
 export function copyHeaders(store, folder, uid) {
   const source = copySource(store, folder, uid)
   if (!source) return null

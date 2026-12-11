@@ -61,7 +61,7 @@ stop_imap() { "$ENGINE" stop -t 1 "$DOVECOT_NAME" >/dev/null; echo "imap stopped
 
 start_imap() {
   "$ENGINE" start "$DOVECOT_NAME" >/dev/null
-  wait_tcp 127.0.0.1 "$IMAP_PORT" "Dovecot"
+  node tests/stack/wait-greeting.mjs imap "$IMAP_PORT"
   echo "imap started"
 }
 

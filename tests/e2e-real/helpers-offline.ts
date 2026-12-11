@@ -3,7 +3,10 @@ import { TOKEN } from './fixtures'
 
 const H = { 'x-leoposta-token': TOKEN }
 
-export type OfflineStatus = { email: string; state: string; folders: number; messages: number; bodies: number; bytes: number; done: boolean; failed: unknown[]; error: string }
+export type OfflineStatus = {
+  email: string; state: string; folders: number; messages: number; bodies: number; bytes: number; done: boolean; failed: unknown[]; error: string
+  changes: { pending: number; failed: number; failedList: { kind: string; folder: string; uid: number; error: string }[] }
+}
 
 export async function offlineStatus(request: APIRequestContext, baseURL: string, email: string): Promise<OfflineStatus> {
   const body = (await (await request.get(`${baseURL}/api/offline/status`, { headers: H })).json()) as { accounts: OfflineStatus[] }

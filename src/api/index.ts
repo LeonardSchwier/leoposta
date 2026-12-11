@@ -68,6 +68,7 @@ export const MailAPI = {
     api(`/messages?folder=${enc(folder)}&limit=${limit}${offset ? `&offset=${offset}` : ''}`),
   message: (id: string, folder: string) => api(`/message/${enc(id)}?folder=${enc(folder)}`),
   folders: () => api('/folders'),
+  offlineSync: (): Promise<{ started: boolean }> => api('/offline/sync', { method: 'POST', body: '{}' }),
   search: (query: string, folder = 'INBOX') => api(`/search?q=${enc(query)}&folder=${enc(folder)}`),
   send: (data: any) => api('/send', { method: 'POST', body: JSON.stringify(data) }),
   saveDraft: (data: any): Promise<{ success: boolean, folder: string, uid?: number, replaced?: boolean }> =>
