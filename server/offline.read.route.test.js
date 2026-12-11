@@ -120,3 +120,11 @@ test('a refusal or a wrong password is shown, never hidden behind the copy', asy
   failWith(Object.assign(new Error('Invalid credentials'), { authenticationFailed: true }))
   assert.equal((await get('/api/messages?folder=INBOX')).status, 500)
 })
+
+test('a connection that drops while the pool holds it is answered from the copy, not with a 500', async () => {
+  failWith(new Error('Unexpected close'))
+  const list = await get('/api/messages?folder=INBOX')
+  assert.equal(list.status, 200)
+  assert.equal(list.body.offline, true)
+  assert.equal((await get('/api/folders')).status, 200)
+})
