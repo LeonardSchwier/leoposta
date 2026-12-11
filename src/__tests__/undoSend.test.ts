@@ -28,7 +28,7 @@ describe('preferences store', () => {
 
   it('loads from the server and saves a change there', async () => {
     await loadPreferences()
-    expect(get(preferences)).toEqual({ undoSendSeconds: 10, trackingProtection: false, linkProtection: true, authWarnings: false, safeView: false, downloadAsk: true, downloadDir: '/srv/files', dateLocale: 'de-DE', spellcheck: false, spellLang: 'de' })
+    expect(get(preferences)).toEqual({ undoSendSeconds: 10, trackingProtection: false, linkProtection: true, authWarnings: false, safeView: false, downloadAsk: true, downloadDir: '/srv/files', dateLocale: 'de-DE', spellcheck: false, spellLang: 'de', grammarCheck: false, grammarPort: 8081 })
     await savePreferences({ undoSendSeconds: 60 })
     expect(calls.at(-1)).toMatchObject({ method: 'PUT', body: { undoSendSeconds: 60 } })
     expect(get(preferences).undoSendSeconds).toBe(60)

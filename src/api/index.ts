@@ -106,15 +106,23 @@ export const MailAPI = {
   cancelScheduled: (id: string) => api(`/scheduled/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   sendScheduledNow: (id: string): Promise<{ success: boolean, rejected?: string[] }> =>
     api(`/scheduled/${encodeURIComponent(id)}/send-now`, { method: 'POST' }),
-  preferences: (): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en' }> => api('/preferences'),
-  setPreferences: (patch: { undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en' }): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en' }> =>
+  preferences: (): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }> => api('/preferences'),
+  setPreferences: (patch: { undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }> =>
     api('/preferences', { method: 'PUT', body: JSON.stringify(patch) }),
+  checkGrammar: (text: string, lang: 'auto' | 'de' | 'en'): Promise<{ matches: { offset: number, length: number, message: string, replacements: string[], rule: string }[] }> =>
+    api('/grammar/check', { method: 'POST', body: JSON.stringify({ text, lang }) }),
   version: (): Promise<{ running: string, installed: string }> => api('/version'),
   idle: () => {
     const base = withToken(`${API_BASE}/api/idle`)
     if (!activeAccountEmail) return base
     return `${base}${base.includes('?') ? '&' : '?'}account=${encodeURIComponent(activeAccountEmail)}`
   },
+}
+
+export const OfflineAPI = {
+  events: (signal: AbortSignal) => apiFetch(`${API_BASE}/api/offline/events`, { signal }),
+  sync: (email: string): Promise<{ started: boolean }> => api('/offline/sync', { method: 'POST', body: JSON.stringify({ email }) }),
+  dismissFailed: (email: string): Promise<{ dismissed: number }> => api('/offline/dismiss-failed', { method: 'POST', body: JSON.stringify({ email }) }),
 }
 
 const asAccount = (email?: string): RequestInit => (email ? { headers: accountHeaders(email) } : {})
@@ -124,7 +132,8 @@ function toCal(e: any) { return { uri: e.href ?? e.uri, name: e.displayname ?? e
 export const CalendarAPI = {
   calendars: (email?: string) => api('/calendar/calendars', asAccount(email)).then((r: any) => ({
     configured: r.configured !== false,
-    calendars: (r.calendars || []).map(toCal)
+    calendars: (r.calendars || []).map(toCal),
+    offline: r.offline === true
   })),
   events: (calendar: string, start: string, end: string) =>
     api(`/calendar/events?calendar=${encodeURIComponent(calendar)}&start=${start}&end=${end}`),
@@ -170,7 +179,8 @@ export const GoaAPI = {
 export const ContactsAPI = {
   addressBooks: (email?: string) => api('/contacts/calendars', asAccount(email)).then((r: any) => ({
     configured: r.configured !== false,
-    addressBooks: contactsFirst<{ uri: string, name: string }>((r.addressBooks || r.calendars || []).map(toCal))
+    addressBooks: contactsFirst<{ uri: string, name: string }>((r.addressBooks || r.calendars || []).map(toCal)),
+    offline: r.offline === true
   })),
   contacts: (book: string, q?: string) =>
     api(`/contacts?book=${encodeURIComponent(book)}${q ? `&q=${encodeURIComponent(q)}` : ''}`),

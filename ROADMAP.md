@@ -56,14 +56,19 @@ update it as each item lands.
   new service worker is waiting.
 - [x] **Reading pane: Cc/Bcc line; date and time format** that follows this computer by default and can be set in Preferences > Date & Time (Deutsch, English, Français, …); one module (`src/lib/dateFormat.ts`) for the list, the reading pane, Compose, Outbox, Scheduled, quotes and invitations.
 - [x] **Calendar year view** (year-planner style): Year next to Month and Week; 12 month columns by 31 day rows, weekends tinted, event titles in the day cells, a day creates an event, an event opens for editing.
-- [ ] **Spell and grammar check** (German, English)
+- [x] **Spell and grammar check** (German, English)
   - [x] Spell check while writing (subject, message, signature), switch and
     language (automatic / Deutsch / English) in Preferences > Writing. Browser:
     the browser's own checker. Desktop: the shell enables WebKitGTK's checker
     (`set_spellcheck`) with the system's Hunspell dictionaries; German needs
     `hunspell-de`.
-  - [ ] Grammar: LanguageTool on 127.0.0.1 only (never the public service),
-    own switch.
+  - [x] Grammar: optional, off by default, own switch and port in
+    Preferences > General. LanguageTool on 127.0.0.1 only (fixed host, port
+    1024-65535, no redirects, never the public service); the backend proxies
+    `POST /api/grammar/check` (text only, 20000 characters, 5 s). Hints list
+    under the message in Compose (on leaving the field and on "Check
+    grammar"), never blocks sending; a stopped server is said once. Hints
+    do not apply fixes yet and the check is not live while typing.
 - [x] **Mail attack surface audit (2026-12-10)**: `mailto:` is parsed in the app (recipients, subject, body only; no `attach=`), never handed to `xdg-open`; the invitation reply only goes to one plain address and has a one-line subject; "Open" on a saved file refuses program-like types and shows why; saved files never get the execute bit. Checked and unchanged: HTML sanitiser + CSP, attachment serving (`sandbox`, `nosniff`), `gpg` calls (fixed arguments, data on stdin), no server request built from mail data, PDF.js 6.5 has no eval path.
 - [x] **Preferences as sidebar + cards**: General (date & time, writing, sending, inbox sync, downloads), Accounts (accounts, servers, defaults, signature, PGP), Privacy & Safety, Rules; each block is a card, switches sit on the right.
 - [ ] **Full offline** (P0; spec `docs/design/offline-sync.md`): a local copy of
@@ -73,8 +78,9 @@ update it as each item lands.
   - [x] 1. Store and sync engine (read-only)
   - [x] 2. Read path from the copy when the mail server cannot be reached (list, message, headers, attachments, folders, search)
   - [x] 3. Offline changes for mail (outbox): flags, move, delete; drafts and send still use the browser's outbox
-  - [ ] 4. Calendars and contacts
-  - [ ] 5. Preferences > Offline and the status line
+  - [x] 4a. Calendars and contacts: copy and read offline
+  - [x] 4b. Calendars and contacts: offline edits (events, contacts) with `If-Match`; a conflict keeps the edit as a copy. Imports still need the server
+  - [x] 5. Preferences > Offline and the status line: progress per account, calendars and contacts, changes that wait or failed (with the reason, Dismiss), Sync now. Scope and folder choice, pause and a bandwidth limit are not built, so they are not shown
   - [ ] 6. Drop the IndexedDB message cache once the copy's coverage is visible (package 5); read from the copy while online too
   - [ ] 7. Hardening from the design: integrity check that moves a damaged database aside and rebuilds it, low-disk pause, bandwidth ceiling, CONDSTORE/QRESYNC
 - [ ] **Native look (GNOME, then macOS)** — spec `docs/design/native-ui.md`,
