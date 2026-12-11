@@ -9,6 +9,12 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 - **Token.** Every route except `GET /api/health` needs the header
   `x-leoposta-token`. `GET /api/idle` also takes `?token=` because `EventSource`
   cannot set headers. See [SECURITY.md](../SECURITY.md).
+- **Rate limit.** Per client address (the socket address; `x-forwarded-for` is
+  ignored), per minute: 20 requests with a missing or wrong token, 3000 with the
+  right token. `GET /api/idle` and `GET /api/offline/status` are not counted, and
+  `GET /api/health` is open. Over the limit the answer is `429` with a
+  `Retry-After` header (seconds) and
+  `{ "error": "Too many requests. Wait N seconds and try again." }`.
 - **Account.** Routes that act on mail, calendar or contacts take the account in the
   header `x-account` (its address; an address with characters outside printable
   ASCII is sent as `u8:` plus the percent-encoded address). Without it the active
