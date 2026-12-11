@@ -978,7 +978,7 @@
   }
   
   .form-section > :last-child { margin-bottom: 0; }
-  .form-section > .form-group:last-child > label { margin-bottom: 0; }
+  .form-section > .form-group.checkbox:last-child > label { margin-bottom: 0; }
 
   .form-section h3 {
     font-size: 14px;
