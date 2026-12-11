@@ -86,7 +86,7 @@ search text) and `mail/<folder>/<uid>.eml` (the raw message, mode 0600). The syn
 ([`server/lib/offline/`](server/lib/offline)) runs on its own IMAP connection, copies
 metadata first and then bodies newest first with `BODY.PEEK[]` reads that never set
 `\Seen`, follows new, changed and expunged mail, re-copies a folder when its `UIDVALIDITY`
-changes and resumes after a lost connection. Status: `GET /api/offline/status` ([API](docs/api.md)). Reading: when the IMAP connection
+changes and resumes after a lost connection. Robustness: on every run the database is checked (`PRAGMA quick_check`); a damaged or unreadable one is moved to `store.sqlite.corrupt-<time>` and rebuilt from the server, after the waiting changes were read out of it. Below 2 GB of free disk space (`LEOPOSTA_OFFLINE_MIN_FREE_BYTES`) the copy of message bodies pauses, the status says `paused: "low-disk"`, and the app shows it. Status: `GET /api/offline/status` ([API](docs/api.md)). Reading: when the IMAP connection
 fails for a network reason, the list, a message, its headers, attachments, folders and search
 are answered from this copy (`offline: true`, [`read.js`](server/lib/offline/read.js)); the
 list entry and the message view come from the same functions as the online answers
