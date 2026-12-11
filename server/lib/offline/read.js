@@ -1,0 +1,65 @@
+import fs from 'node:fs'
+import { messageView, headOfEntry } from '../messageView.js'
+import { toFolderEntry } from '../folders.js'
+
+const CODES = new Set([
+  'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ETIMEOUT', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH', 'EPIPE',
+  'NoConnection', 'EConnectionClosed',
+])
+const TEXT = /connection (closed|not available|timeout)|socket (closed|hang up|was closed)|unexpected close|getaddrinfo|network is unreachable/i
+const HEADER_LIMIT = 256 * 1024
+
+export function isUnreachable(err) {
+  if (!err) return false
+  if (err.authenticationFailed || err.responseStatus) return false
+  return CODES.has(err.code) || TEXT.test(String(err.message || ''))
+}
+
+export function copyList(store, { folder, limit, offset }) {
+  if (!store.getFolder(folder)) return null
+  const page = store.listMessages(folder, limit, offset)
+  return { messages: page.messages, unreadCount: page.unreadCount, ruleActions: 0, total: page.total, offline: true }
+}
+
+export function copySource(store, folder, uid) {
+  const row = store.message(folder, uid)
+  if (!row || !row.raw_path) return null
+  try { return fs.readFileSync(row.raw_path) } catch { return null }
+}
+
+export async function copyMessage(store, { folder, uid, acct }) {
+  const entry = store.entry(folder, uid)
+  if (!entry) return { status: 404, error: 'message_not_found' }
+  const source = copySource(store, folder, uid)
+  if (!source) return { status: 503, code: 'offline_not_copied', error: 'This message has not been copied to this computer yet, and the mail server cannot be reached.' }
+  const view = await messageView({ head: headOfEntry(entry), source, flags: entry.flags, acct, folder, uid })
+  return { ...view, offline: true }
+}
+
+export function copyHeaders(store, folder, uid) {
+  const source = copySource(store, folder, uid)
+  if (!source) return null
+  const end = source.indexOf('\r\n\r\n')
+  const head = end < 0 ? source : source.subarray(0, end + 4)
+  return { headers: head.subarray(0, HEADER_LIMIT).toString('utf-8'), truncated: head.length > HEADER_LIMIT, offline: true }
+}
+
+export function copyFolders(store) {
+  return store.folderList().map((f) => {
+    const d = f.delimiter || '/'
+    const parts = f.path.split(d)
+    return toFolderEntry({
+      path: f.path,
+      name: parts[parts.length - 1],
+      parentPath: parts.length > 1 ? parts.slice(0, -1).join(d) : null,
+      delimiter: f.delimiter,
+      specialUse: f.specialUse,
+      status: { messages: f.messages, unseen: f.unseen },
+    })
+  })
+}
+
+export function copySearch(store, { folder, q, limit }) {
+  const messages = store.searchEntries(folder, q, limit)
+  return { messages, total: messages.length, offline: true }
+}

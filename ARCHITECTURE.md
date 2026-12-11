@@ -86,10 +86,15 @@ search text) and `mail/<folder>/<uid>.eml` (the raw message, mode 0600). The syn
 ([`server/lib/offline/`](server/lib/offline)) runs on its own IMAP connection, copies
 metadata first and then bodies newest first with `BODY.PEEK[]` reads that never set
 `\Seen`, follows new, changed and expunged mail, re-copies a folder when its `UIDVALIDITY`
-changes and resumes after a lost connection. Status: `GET /api/offline/status`
-([API](docs/api.md)). Nothing reads from this copy yet: lists, messages and search still come
-from the server, and there is no screen for it. The next parts (reading from the copy,
-offline changes, calendars and contacts, a Preferences page) are tracked in the ROADMAP.
+changes and resumes after a lost connection. Status: `GET /api/offline/status` ([API](docs/api.md)). Reading: when the IMAP connection
+fails for a network reason, the list, a message, its headers, attachments, folders and search
+are answered from this copy (`offline: true`, [`read.js`](server/lib/offline/read.js)); the
+list entry and the message view come from the same functions as the online answers
+([`messageEntry.js`](server/lib/messageEntry.js), [`messageView.js`](server/lib/messageView.js)),
+so both look the same. Search uses SQLite FTS5 over subject, sender, recipients and the text of
+every copied body. The app shows "Offline — showing the copy on this computer". While the server
+is reachable, the app still reads from the server. The next parts (offline changes,
+calendars and contacts, a Preferences page) are tracked in the ROADMAP.
 
 **Browser side (what the app uses today).** The service worker keeps the app shell, and
 IndexedDB keeps the message lists and bodies you opened plus the outbox

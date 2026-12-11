@@ -88,6 +88,8 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 
 ## Offline copy
 
+When the mail server cannot be reached (connection refused, timeout, DNS failure, closed connection), these routes answer from the local copy and add `"offline": true`: `GET /api/messages`, `GET /api/message/:id`, `GET /api/message/:id/headers`, attachment downloads (also decrypted ones), `GET /api/folders` and `GET /api/search`. A refusal by the server and a wrong password are still errors. A message whose body has not been copied yet answers `503` with `code: "offline_not_copied"`. Without a copy the error is the same as before. Changes (flags, move, delete, send) are not available offline yet.
+
 | Route | What it does |
 |-------|--------------|
 | `GET /api/offline/status` | Per account: `state` (`waiting`, `syncing`, `idle`, `error`), folders, messages and bodies copied so far, bytes on disk, folders that failed, `done`, the last run, the last error |
