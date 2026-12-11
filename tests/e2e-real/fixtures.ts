@@ -187,7 +187,7 @@ export const test = base.extend<Fixtures>({
     const problems: string[] = []
     const allowed = (s: string) => allowApiErrors.some((p) => (typeof p === 'string' ? s.includes(p) : p.test(s)))
     page.on('console', (m) => { if (m.type() === 'error' && !allowed(m.text())) problems.push(`console.error: ${m.text()}`) })
-    page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`))
+    page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}\n${(e.stack || '').split('\n').slice(0, 8).join('\n')}`))
     page.on('response', async (r) => {
       const u = r.url()
       if (!u.includes('/api/') || r.status() < 400) return
