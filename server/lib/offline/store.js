@@ -8,7 +8,7 @@ const FTS_TEXT_LIMIT = 200000
 
 const folderKey = (p) => crypto.createHash('sha1').update(String(p)).digest('hex').slice(0, 20)
 const asEntry = (m) => ({ ...JSON.parse(m.entry), flags: JSON.parse(m.flags) })
-const quote = (term) => `"${term.replace(/"/g, '""')}"`
+const quote = (term) => `"${term.replace(/"/g, '""')}"*`
 
 export function openStore(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -63,6 +63,10 @@ export function openStore(dir) {
     ftsPut: db.prepare('INSERT INTO search (rowid, subject, sender, recipients, body) VALUES (?, ?, ?, ?, ?)'),
     withFile: db.prepare('SELECT id, folder, uid, raw_path FROM messages WHERE raw_path IS NOT NULL'),
     clearBody: db.prepare('UPDATE messages SET raw_path = NULL WHERE id = ?'),
+    findIn: db.prepare(`SELECT m.uid, m.flags, m.entry FROM search JOIN messages m ON m.id = search.rowid
+      WHERE search MATCH ? AND m.folder = ? ORDER BY m.date DESC LIMIT ?`),
+    ftsHas: db.prepare('SELECT 1 AS x FROM search WHERE rowid = ?'),
+    idOf: db.prepare('SELECT id, subject, sender, recipients FROM messages WHERE folder = ? AND uid = ?'),
     find: db.prepare(`SELECT m.folder, m.uid, m.subject, m.sender FROM search JOIN messages m ON m.id = search.rowid
       WHERE search MATCH ? ORDER BY m.date DESC LIMIT ?`),
     counts: db.prepare(`SELECT (SELECT COUNT(*) FROM folders) AS folders, COUNT(*) AS messages,
@@ -110,12 +114,17 @@ export function openStore(dir) {
     putMessages(folder, rows) {
       inTransaction(() => {
         for (const r of rows) {
+          const known = q.one.get(folder, r.uid)
           q.putMessage.run({
             folder, uid: r.uid, flags: JSON.stringify(r.flags || []), date: r.date || null, size: r.size || 0,
             message_id: r.messageId || null, subject: r.subject || '', sender: r.from || '', recipients: r.to || '',
             has_attachment: r.hasAttachment ? 1 : 0,
             entry: r.entry ? JSON.stringify(r.entry) : null,
           })
+          if (!known) {
+            const m = q.one.get(folder, r.uid)
+            q.ftsPut.run(m.id, m.subject || '', m.sender || '', m.recipients || '', '')
+          }
         }
       })
     },
@@ -157,6 +166,11 @@ export function openStore(dir) {
       q.putFolder.run({ path: folder, delimiter: cur.delimiter ?? null, special_use: cur.special_use ?? null,
         uidvalidity, uidnext: null, highestmodseq: null, synced_at: null })
     },
+    searchEntries(folder, text, limit = 50) {
+      const terms = String(text).split(/\s+/).filter(Boolean).slice(0, 12).map(quote)
+      if (!terms.length) return []
+      return q.findIn.all(terms.join(' '), folder, limit).filter((m) => m.entry).map(asEntry)
+    },
     search(text, limit = 50) {
       const terms = String(text).split(/\s+/).filter(Boolean).slice(0, 12).map(quote)
       if (!terms.length) return []
@@ -168,7 +182,13 @@ export function openStore(dir) {
       const known = new Set()
       for (const m of q.withFile.all()) {
         if (fs.existsSync(m.raw_path)) known.add(m.raw_path)
-        else { q.clearBody.run(m.id); q.ftsDel.run(m.id); requeued++ }
+        else {
+          q.clearBody.run(m.id)
+          q.ftsDel.run(m.id)
+          const meta = q.idOf.get(m.folder, m.uid)
+          q.ftsPut.run(m.id, meta.subject || '', meta.sender || '', meta.recipients || '', '')
+          requeued++
+        }
       }
       for (const sub of fs.readdirSync(mailDir)) {
         const d = path.join(mailDir, sub)

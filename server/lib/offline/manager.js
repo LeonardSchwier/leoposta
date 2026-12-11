@@ -86,6 +86,13 @@ export function createManager({ dataDir, accounts, makeClient, intervalMs = 5 * 
       timer = null
     },
     syncNow,
+    async withCopy(acct, fn) {
+      let dir
+      try { dir = dirOf(acct) } catch { return undefined }
+      if (!fs.existsSync(path.join(dir, 'store.sqlite'))) return undefined
+      const store = openStore(dir)
+      try { return await fn(store) } finally { store.close() }
+    },
     accountSaved(email) { if (started && !stopped) syncNow(email) },
     status: () => ({ accounts: accounts().map((a) => ({ ...entry(a) })) }),
     async removeCopy(acct) {

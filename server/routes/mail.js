@@ -12,6 +12,8 @@ import {
 import { addSnippets } from '../lib/snippet.js'
 import { listEntry, LIST_QUERY } from '../lib/messageEntry.js'
 import { messageView, headOfFetch } from '../lib/messageView.js'
+import { offline } from '../lib/offline/index.js'
+import { isUnreachable, copyList, copyMessage, copyHeaders, copySource, copyFolders, copySearch } from '../lib/offline/read.js'
 import { changeFlags, parseFlagList } from '../lib/flags.js'
 import {
   childPath,
@@ -37,6 +39,17 @@ function asOutcome(err) {
   if (err instanceof MailActionError) return { status: 500, error: err.message }
   throw err
 }
+async function fromCopy(req, res, err, answer) {
+  if (!isUnreachable(err)) return false
+  const acct = resolveAccount(req)
+  if (!acct) return false
+  const out = await offline.withCopy(acct, answer).catch(() => undefined)
+  if (out === undefined || out === null) return false
+  if (out.error) res.status(out.status || 500).json({ error: out.error })
+  else res.json(out)
+  return true
+}
+
 const answer = (res, outcome, ok) =>
   outcome.error ? res.status(outcome.status || 500).json({ error: outcome.error }) : res.json(ok)
 
@@ -47,6 +60,7 @@ router.get('/messages', async (req, res) => {
     if (folder === null) return res.status(400).json({ error: INVALID_FOLDER })
     const limitN = Math.min(Math.max(1, Number(limit) || 100), 200)
     const offsetN = Math.max(0, Number(offset) || 0)
+    req.copyAnswer = (store) => copyList(store, { folder, limit: limitN, offset: offsetN })
 
     const acct = resolveAccount(req)
     if (!acct) {
@@ -96,6 +110,7 @@ router.get('/messages', async (req, res) => {
       }
     })
   } catch (err) {
+    if (await fromCopy(req, res, err, req.copyAnswer || (() => null))) return
     console.error('Error fetching messages:', err)
     res.status(500).json({ error: err.message })
   }
@@ -113,6 +128,7 @@ router.get('/message/:id', async (req, res) => {
       return res.status(404).json({ error: 'No account configured' })
     }
     const pool = getPoolFor(acct)
+    req.copyAnswer = (store) => copyMessage(store, { folder, uid, acct })
 
     const fetched = await pool.run(async (client) => {
       const lock = await client.getMailboxLock(folder)
@@ -137,6 +153,7 @@ router.get('/message/:id', async (req, res) => {
     const { msg, flags } = fetched
     res.json(await messageView({ head: headOfFetch(msg), source: msg.source, flags, acct, folder, uid }))
   } catch (err) {
+    if (await fromCopy(req, res, err, req.copyAnswer || (() => null))) return
     console.error('Error fetching message:', err)
     res.status(500).json({ error: err.message })
   }
@@ -152,6 +169,7 @@ router.get('/message/:id/headers', async (req, res) => {
     if (folder === null) return res.status(400).json({ error: INVALID_FOLDER })
     const acct = resolveAccount(req)
     if (!acct) return res.status(404).json({ error: 'No account configured' })
+    req.copyAnswer = (store) => copyHeaders(store, folder, uid)
     const raw = await getPoolFor(acct).run(async (client) => {
       const lock = await client.getMailboxLock(folder)
       try {
@@ -164,6 +182,7 @@ router.get('/message/:id/headers', async (req, res) => {
     if (!raw) return res.status(404).json({ error: 'message_not_found' })
     res.json({ headers: raw.subarray(0, MAX_HEADER_BYTES).toString('utf-8'), truncated: raw.length > MAX_HEADER_BYTES })
   } catch (err) {
+    if (await fromCopy(req, res, err, req.copyAnswer || (() => null))) return
     console.error('Error reading message headers:', err)
     res.status(500).json({ error: err.message })
   }
@@ -176,6 +195,7 @@ router.get('/folders', async (req, res) => {
       return res.json({ folders: [] })
     }
     const pool = getPoolFor(acct)
+    req.copyAnswer = (store) => ({ folders: copyFolders(store), offline: true })
 
     const folders = await pool.run(async (client) => {
       const mailboxes = await client.list({ statusQuery: { messages: true, unseen: true } })
@@ -183,6 +203,7 @@ router.get('/folders', async (req, res) => {
     })
     res.json({ folders })
   } catch (err) {
+    if (await fromCopy(req, res, err, req.copyAnswer || (() => null))) return
     console.error('Error listing folders:', err)
     res.status(500).json({ error: err.message })
   }
@@ -203,6 +224,7 @@ router.get('/search', async (req, res) => {
       return res.json({ messages: [], total: 0 })
     }
     const pool = getPoolFor(acct)
+    req.copyAnswer = (store) => copySearch(store, { folder, q: String(q), limit: Math.min(Math.max(1, Number(limit) || 50), 200) })
 
     await pool.run(async (client) => {
       const lock = await client.getMailboxLock(folder)
@@ -247,6 +269,7 @@ router.get('/search', async (req, res) => {
       }
     })
   } catch (err) {
+    if (await fromCopy(req, res, err, req.copyAnswer || (() => null))) return
     console.error('Error searching:', err)
     res.status(500).json({ error: err.message })
   }
@@ -458,16 +481,24 @@ export async function attachmentSource(req) {
   }
   const acct = resolveAccount(req)
   if (!acct) return { status: 404, error: 'No account configured' }
-  const fetched = await getPoolFor(acct).run(async (client) => {
-    const lock = await client.getMailboxLock(folder)
-    try {
-      const msg = await client.fetchOne(uid, { source: true }, { uid: true })
-      if (!msg || !msg.source) return { status: 404, error: 'message_not_found' }
-      return { source: msg.source }
-    } finally {
-      lock.release()
-    }
-  })
+  let fetched
+  try {
+    fetched = await getPoolFor(acct).run(async (client) => {
+      const lock = await client.getMailboxLock(folder)
+      try {
+        const msg = await client.fetchOne(uid, { source: true }, { uid: true })
+        if (!msg || !msg.source) return { status: 404, error: 'message_not_found' }
+        return { source: msg.source }
+      } finally {
+        lock.release()
+      }
+    })
+  } catch (err) {
+    if (!isUnreachable(err)) throw err
+    const source = await offline.withCopy(acct, (store) => copySource(store, folder, uid)).catch(() => null)
+    if (!source) throw err
+    fetched = { source }
+  }
   if (fetched.error) return fetched
   return { acct, parsed: await parseMessageSource(fetched.source) }
 }
