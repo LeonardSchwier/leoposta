@@ -31,6 +31,9 @@ test('connection problems are told apart from refusals and bad passwords', () =>
     assert.equal(isUnreachable(Object.assign(new Error('x'), { code })), true, code)
   }
   assert.equal(isUnreachable(new Error('Connection not available')), true)
+  assert.equal(isUnreachable(new Error('Unexpected close')), true)
+  assert.equal(isUnreachable(new Error('Socket closed unexpectedly')), true)
+  assert.equal(isUnreachable(new Error('The socket was closed unexpectedly')), true)
   assert.equal(isUnreachable(new Error('getaddrinfo ENOTFOUND imap.example.test')), true)
   assert.equal(isUnreachable(Object.assign(new Error('Invalid credentials'), { authenticationFailed: true })), false)
   assert.equal(isUnreachable(Object.assign(new Error('Command failed'), { responseStatus: 'NO' })), false)

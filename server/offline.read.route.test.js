@@ -177,3 +177,11 @@ test('opening an unread message offline marks it read in the copy and queues tha
   assert.equal((await get('/api/message/3?folder=INBOX')).status, 404)
   assert.equal(await peek((s) => s.pending().length), before + 1)
 })
+
+test('a connection that drops while the pool holds it is answered from the copy, not with a 500', async () => {
+  failWith(new Error('Unexpected close'))
+  const list = await get('/api/messages?folder=INBOX')
+  assert.equal(list.status, 200)
+  assert.equal(list.body.offline, true)
+  assert.equal((await get('/api/folders')).status, 200)
+})
