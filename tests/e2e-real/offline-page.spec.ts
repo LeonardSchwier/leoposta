@@ -31,6 +31,10 @@ test('the header and Preferences > Offline show what is copied, what waits and w
   await app.getByRole('button', { name: 'Close preferences' }).click()
   await expect(app.getByTestId('offline-line')).toHaveCount(0)
 
+  await mailbox.with(async (c) => {
+    const lock = await c.getMailboxLock('INBOX')
+    try { await c.messageDelete({ subject: 'Bravo' }, { uid: false }) } finally { lock.release() }
+  })
   imap('stop-imap')
   try {
     await app.reload()
@@ -48,10 +52,6 @@ test('the header and Preferences > Offline show what is copied, what waits and w
     imap('start-imap')
   }
 
-  await mailbox.with(async (c) => {
-    const lock = await c.getMailboxLock('INBOX')
-    try { await c.messageDelete({ subject: 'Bravo' }, { uid: false }) } finally { lock.release() }
-  })
   await specialItem(app, 'Sent').click()
   await specialItem(app, 'Inbox').click()
   await expect.poll(async () => (await offlineStatus(request, base, user)).changes, { timeout: 30_000 }).toMatchObject({ pending: 0, failed: 2 })
