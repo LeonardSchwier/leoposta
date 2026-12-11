@@ -5,6 +5,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { requireToken } from './lib/auth.js'
+import { apiRateLimit } from './lib/apiRateLimit.js'
 import { requireAllowedHost } from './lib/hostcheck.js'
 import { appCsp } from './lib/csp.js'
 import { apiErrorHandler, originNotAllowedError } from './lib/errors.js'
@@ -41,6 +42,7 @@ app.use(cors({
 }))
 
 app.get('/api/health', (req, res) => res.json({ ok: true }))
+app.use('/api', apiRateLimit(API_TOKEN))
 app.use('/api', requireToken(API_TOKEN))
 
 app.get('/api/status', (req, res) => {
