@@ -23,6 +23,8 @@ import sendRoutes, { processScheduledMessages } from './routes/send.js'
 import idleRoutes from './routes/idle.js'
 import goaRoutes from './routes/goa.js'
 import versionRoutes from './routes/version.js'
+import offlineRoutes from './routes/offline.js'
+import { offline } from './lib/offline/index.js'
 
 import { processPgp } from './lib/pgp.js'
 
@@ -68,6 +70,7 @@ app.use('/api', sendRoutes)
 app.use('/api', idleRoutes)
 app.use('/api', goaRoutes)
 app.use('/api', versionRoutes)
+app.use('/api', offlineRoutes)
 
 const DIST_DIR = process.env.LEOPOSTA_DIST_DIR
   ? path.resolve(process.env.LEOPOSTA_DIST_DIR)
@@ -91,6 +94,7 @@ export function createApp() {
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
 if (isMain) {
   setInterval(processScheduledMessages, 30000)
+  if (process.env.LEOPOSTA_OFFLINE !== '0') offline.start()
 
   const PORT = parseInt(process.env.PORT || '3001', 10)
   const HOST = process.env.HOST || '127.0.0.1'

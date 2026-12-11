@@ -1,0 +1,102 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { openStore } from './store.js'
+import { syncAccount } from './sync.js'
+import { after, cancel } from '../timers.js'
+
+const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+
+export function createManager({ dataDir, accounts, makeClient, intervalMs = 5 * 60 * 1000 }) {
+  const root = path.join(dataDir, 'offline')
+  const runs = new Map()
+  const info = new Map()
+  let timer = null
+  let stopped = false
+  let started = false
+  const cancelled = new Set()
+
+  const keyOf = (email) => String(email).toLowerCase()
+  const dirOf = (acct) => {
+    if (!SAFE_ID.test(String(acct.id || ''))) throw new Error('account id is not usable as a folder name')
+    return path.join(root, acct.id)
+  }
+  const entry = (acct) => {
+    const k = keyOf(acct.email)
+    if (!info.has(k)) info.set(k, { email: acct.email, state: 'waiting', folders: 0, messages: 0, bodies: 0, bytes: 0, failed: [], done: false, lastRun: null, error: '' })
+    return info.get(k)
+  }
+
+  async function run(acct) {
+    const e = entry(acct)
+    e.state = 'syncing'
+    e.error = ''
+    let store
+    let client
+    try {
+      store = openStore(dirOf(acct))
+      store.repair()
+      client = makeClient(acct)
+      await client.connect()
+      await syncAccount({
+        client, store, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)),
+        onProgress: (p) => Object.assign(e, { folders: p.folders, messages: p.messages, bodies: p.bodies, bytes: p.bytes, failed: p.failed, done: p.done }),
+      })
+      e.state = 'idle'
+      e.lastRun = new Date().toISOString()
+    } catch (err) {
+      e.state = 'error'
+      e.error = String((err && err.message) || err).slice(0, 300)
+    } finally {
+      if (client && typeof client.logout === 'function') await Promise.resolve(client.logout()).catch(() => {})
+      if (store) store.close()
+    }
+  }
+
+  const again = new Set()
+
+  function syncNow(email) {
+    const acct = accounts().find((a) => keyOf(a.email) === keyOf(email))
+    if (!acct) return Promise.resolve(false)
+    const k = keyOf(acct.email)
+    if (runs.has(k)) { again.add(k); return runs.get(k) }
+    const p = run(acct).then(() => {
+      runs.delete(k)
+      if (again.delete(k) && !stopped && !cancelled.has(k)) return syncNow(acct.email)
+      return undefined
+    }, (e) => { runs.delete(k); throw e })
+    runs.set(k, p)
+    return p
+  }
+
+  const syncAll = () => Promise.all(accounts().map((a) => syncNow(a.email)))
+
+  return {
+    start() {
+      stopped = false
+      started = true
+      const tick = () => {
+        timer = null
+        syncAll().finally(() => { if (!stopped) { timer = after(intervalMs, tick); if (timer.unref) timer.unref() } })
+      }
+      tick()
+    },
+    stop() {
+      stopped = true
+      if (timer) cancel(timer)
+      timer = null
+    },
+    syncNow,
+    accountSaved(email) { if (started && !stopped) syncNow(email) },
+    status: () => ({ accounts: accounts().map((a) => ({ ...entry(a) })) }),
+    async removeCopy(acct) {
+      const k = keyOf(acct.email)
+      cancelled.add(k)
+      if (runs.has(k)) await runs.get(k).catch(() => {})
+      cancelled.delete(k)
+      info.delete(k)
+      let dir
+      try { dir = dirOf(acct) } catch { return }
+      fs.rmSync(dir, { recursive: true, force: true })
+    },
+  }
+}

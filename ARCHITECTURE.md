@@ -80,12 +80,22 @@ All backend state is JSON plus PGP key files in one data directory
 
 ## Offline
 
-Two things exist today: the service worker keeps the app shell, and IndexedDB keeps the
-message lists and bodies you opened plus the outbox ([ADR 4](docs/adr/0004-offline-first-storage.md)).
-There is no offline data for calendars or contacts. A full local copy owned by the backend
-(SQLite and raw `.eml` files per account, a sync engine, an outbox for offline changes) is
-designed in `docs/design/offline-sync.md` and tracked in the ROADMAP; this page will describe
-it when it ships.
+**Backend copy (first part built).** Per account the backend keeps a local copy in
+`DATA_DIR/offline/<account id>/`: `store.sqlite` (SQLite with FTS5: folders, message rows,
+search text) and `mail/<folder>/<uid>.eml` (the raw message, mode 0600). The sync engine
+([`server/lib/offline/`](server/lib/offline)) runs on its own IMAP connection, copies
+metadata first and then bodies newest first with `BODY.PEEK[]` reads that never set
+`\Seen`, follows new, changed and expunged mail, re-copies a folder when its `UIDVALIDITY`
+changes and resumes after a lost connection. Status: `GET /api/offline/status`
+([API](docs/api.md)). Nothing reads from this copy yet: lists, messages and search still come
+from the server, and there is no screen for it. The next parts (reading from the copy,
+offline changes, calendars and contacts, a Preferences page) are tracked in the ROADMAP.
+
+**Browser side (what the app uses today).** The service worker keeps the app shell, and
+IndexedDB keeps the message lists and bodies you opened plus the outbox
+([ADR 4](docs/adr/0004-offline-first-storage.md)). There is no offline data for calendars or
+contacts yet. The full plan, including how reading switches to the backend copy and the
+IndexedDB message cache goes away, is in `docs/design/offline-sync.md`.
 
 ## Decisions
 

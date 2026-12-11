@@ -70,7 +70,7 @@ update it as each item lands.
   all mail (every folder, all history, attachments), calendars and contacts,
   kept up to date, readable and searchable offline, with offline changes
   queued and replayed. Today only opened lists and mails are cached.
-  - [ ] 1. Store and sync engine (read-only)
+  - [x] 1. Store and sync engine (read-only)
   - [ ] 2. Read path from the copy, offline reading, drop the IndexedDB cache
   - [ ] 3. Offline changes for mail (outbox)
   - [ ] 4. Calendars and contacts

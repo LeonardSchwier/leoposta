@@ -53,7 +53,9 @@ attachments, public keys of others with lookup.
 Today: the lists and mails you opened are kept in the browser's IndexedDB, and mail you
 write offline waits in an outbox and is sent when the connection returns (a panel lists
 what is waiting). The service worker keeps the app itself. A full local copy of all mail,
-calendars and contacts is being built: `docs/design/offline-sync.md`, ROADMAP "Full offline".
+calendars and contacts is being built: the backend already copies every folder of every
+account in the background (visible through `GET /api/offline/status`); reading from that copy,
+offline changes, calendars and contacts and a settings page are still to come (`docs/design/offline-sync.md`, ROADMAP "Full offline").
 
 ## The app
 
