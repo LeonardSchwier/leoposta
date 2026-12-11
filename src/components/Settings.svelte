@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { apiFetch, AccountAPI, GoaAPI, setActiveAccountEmail } from '../api'
+  import { apiFetch, AccountAPI, GoaAPI, OfflineAPI, setActiveAccountEmail } from '../api'
   import {
     store, getState, setAccounts, setActiveAccount, setRefreshInterval
   } from '../store'
@@ -21,6 +21,7 @@
   import { folderLabel } from '../lib/saveRequest'
   import CollectionDefaults from './CollectionDefaults.svelte'
   import { spellAttrs } from '../lib/spell'
+  import { offlineStatus, connectOfflineStatus, accountLines } from '../lib/offlineStatus'
 
   let { onClose } = $props()
   const accounts = $derived($store.accounts)
@@ -161,9 +162,27 @@
     { id: 'general', label: 'General', icon: 'general' },
     { id: 'accounts', label: 'Accounts', icon: 'accounts' },
     { id: 'privacy', label: 'Privacy & Safety', icon: 'secure' },
+    { id: 'offline', label: 'Offline', icon: 'offline' },
     { id: 'rules', label: 'Rules', icon: 'rules' },
   ] as const
-  let page = $state<'accounts' | 'general' | 'privacy' | 'rules'>('accounts')
+  let page = $state<'accounts' | 'general' | 'privacy' | 'rules' | 'offline'>('accounts')
+
+  connectOfflineStatus()
+
+  const CHANGE_LABEL: Record<string, string> = {
+    flags: 'Mark or star a message', move: 'Move a message', delete: 'Delete a message',
+    'dav-put': 'Save an event or contact', 'dav-delete': 'Delete an event or contact',
+  }
+  let offlineBusy = $state('')
+  let offlineError = $state('')
+  async function syncNow(email: string) {
+    offlineBusy = email; offlineError = ''
+    try { await OfflineAPI.sync(email) } catch (e) { offlineError = e instanceof Error ? e.message : String(e) } finally { offlineBusy = '' }
+  }
+  async function dismissFailed(email: string) {
+    offlineBusy = email; offlineError = ''
+    try { await OfflineAPI.dismissFailed(email) } catch (e) { offlineError = e instanceof Error ? e.message : String(e) } finally { offlineBusy = '' }
+  }
 
   let rules: Rule[] = $state([])
   let rulesMsg = $state('')
@@ -559,6 +578,41 @@
          </div>
        {/if}
 
+       {:else if page === 'offline'}
+        {#if !$offlineStatus || !$offlineStatus.accounts.length}
+          <div class="form-section"><p class="hint">No account is set up, so there is nothing to copy.</p></div>
+        {/if}
+        {#each $offlineStatus?.accounts ?? [] as acct (acct.email)}
+          {@const lines = accountLines(acct)}
+          <div class="form-section" data-testid="offline-account">
+            <h3>{acct.email}</h3>
+            <p class="offline-line"><span class="offline-what">Mail</span><span data-testid="offline-mail">{lines.mail}</span></p>
+            <p class="offline-line"><span class="offline-what">Calendars and contacts</span><span data-testid="offline-dav">{lines.dav}</span></p>
+            {#each lines.problems as problem (problem)}<p class="hint">{problem}</p>{/each}
+            {#if acct.changes.pending > 0}
+              <p class="offline-line"><span class="offline-what">Waiting for the server</span><span data-testid="offline-pending">{acct.changes.pending} {acct.changes.pending === 1 ? 'change' : 'changes'}</span></p>
+            {/if}
+            {#if acct.changes.failed > 0}
+              <div class="offline-failed" data-testid="offline-failed">
+                <p class="offline-what">Could not be sent</p>
+                <ul>
+                  {#each acct.changes.failedList as change, i (i)}
+                    <li><strong>{CHANGE_LABEL[change.kind] ?? change.kind}</strong> in {change.folder}: {change.error}</li>
+                  {/each}
+                </ul>
+                <button class="btn-secondary btn-tiny" disabled={offlineBusy === acct.email} onclick={() => dismissFailed(acct.email)}>Dismiss</button>
+              </div>
+            {/if}
+            <div class="offline-actions">
+              <button class="btn-secondary" disabled={offlineBusy === acct.email || acct.state === 'syncing'} onclick={() => syncNow(acct.email)}>Sync now</button>
+            </div>
+          </div>
+        {/each}
+        {#if offlineError}<div class="error-banner" role="alert">{offlineError}</div>{/if}
+        <div class="form-section">
+          <h3>Where it is kept</h3>
+          <p class="hint">The copy lives on this computer, in the data folder of Leoposta. Leoposta does not encrypt it: use full-disk encryption to protect it.</p>
+        </div>
        {:else if page === 'privacy'}
        <div class="form-section">
          <h3>Reading mail</h3>
@@ -1309,6 +1363,11 @@
     gap: 6px;
     flex-shrink: 0;
   }
+  .offline-line { display: flex; gap: 12px; margin: 0 0 8px; font-size: 14px; }
+  .offline-what { flex: 0 0 11em; font-size: 13px; font-weight: 500; color: var(--color-text-secondary); }
+  .offline-failed { margin: 0 0 12px; font-size: 13px; }
+  .offline-failed ul { margin: 4px 0 8px; padding-left: 18px; }
+  .offline-actions { display: flex; justify-content: flex-end; margin: 4px 0 0; }
   .acct-actions-row {
     display: flex;
     justify-content: flex-start;

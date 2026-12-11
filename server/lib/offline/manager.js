@@ -35,6 +35,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, in
     const e = entry(acct)
     e.state = 'syncing'
     e.error = ''
+    emit()
     let store
     let client
     try {
@@ -45,7 +46,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, in
       await flushOutbox({ client, store, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
       await syncAccount({
         client, store, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)),
-        onProgress: (p) => Object.assign(e, { folders: p.folders, messages: p.messages, bodies: p.bodies, bytes: p.bytes, failed: p.failed, done: p.done }),
+        onProgress: (p) => { Object.assign(e, { folders: p.folders, messages: p.messages, bodies: p.bodies, bytes: p.bytes, failed: p.failed, done: p.done }); notify() },
       })
       e.state = 'idle'
       e.lastRun = new Date().toISOString()
@@ -56,10 +57,25 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, in
       if (client && typeof client.logout === 'function') await Promise.resolve(client.logout()).catch(() => {})
       if (store && !stopped && !cancelled.has(keyOf(acct.email))) await runDav(acct, store, e)
       if (store) store.close()
+      emit()
     }
   }
 
   const again = new Set()
+  const listeners = new Set()
+  let pendingEmit = null
+
+  const emit = () => {
+    if (pendingEmit) { cancel(pendingEmit); pendingEmit = null }
+    if (!listeners.size) return
+    const status = api.status()
+    for (const listener of listeners) listener(status)
+  }
+  const notify = () => {
+    if (pendingEmit || !listeners.size) return
+    pendingEmit = after(300, () => { pendingEmit = null; emit() })
+    if (pendingEmit.unref) pendingEmit.unref()
+  }
 
   async function runDav(acct, store, e) {
     if (!isDavConfigured(acct)) { e.dav = { ...e.dav, state: 'off' }; return }
@@ -103,7 +119,11 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, in
 
   const syncAll = () => Promise.all(accounts().map((a) => syncNow(a.email)))
 
-  return {
+  const api = {
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
     start() {
       stopped = false
       started = true
@@ -119,12 +139,23 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, in
       timer = null
     },
     syncNow,
+    async dismissFailed(acct) {
+      const done = await this.withCopy(acct, (store) => store.dismissFailed())
+      return done ?? 0
+    },
     async withCopy(acct, fn) {
       let dir
       try { dir = dirOf(acct) } catch { return undefined }
       if (!fs.existsSync(path.join(dir, 'store.sqlite'))) return undefined
       const store = openStore(dir)
-      try { return await fn(store) } finally { store.close() }
+      const before = store.outboxCounts()
+      try {
+        return await fn(store)
+      } finally {
+        const after = store.outboxCounts()
+        store.close()
+        if (after.pending !== before.pending || after.failed !== before.failed) notify()
+      }
     },
     accountSaved(email) { if (started && !stopped) syncNow(email) },
     status: () => ({ accounts: accounts().map((a) => ({ ...entry(a), changes: peekChanges(a) })) }),
@@ -139,4 +170,5 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, in
       fs.rmSync(dir, { recursive: true, force: true })
     },
   }
+  return api
 }

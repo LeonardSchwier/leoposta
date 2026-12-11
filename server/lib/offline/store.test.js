@@ -239,3 +239,15 @@ test('collections and their objects are kept per kind; replacing the collections
   assert.deepEqual(s.davCounts(), { calendars: 1, events: 1, books: 1, contacts: 1 })
   s.close()
 })
+
+test('failed changes can be dismissed without touching the ones still waiting', () => {
+  const s = openStore(tmp())
+  s.setFolder('INBOX', { uidvalidity: 1, uidnext: 3 })
+  const a = s.enqueue({ kind: 'flags', folder: 'INBOX', uid: 1, payload: { add: ['\\Seen'], remove: [] } })
+  s.enqueue({ kind: 'flags', folder: 'INBOX', uid: 2, payload: { add: ['\\Seen'], remove: [] } })
+  s.failOp(a, 'gone')
+  assert.equal(s.dismissFailed(), 1)
+  assert.deepEqual(s.outboxCounts(), { pending: 1, failed: 0 })
+  assert.equal(s.dismissFailed(), 0)
+  s.close()
+})

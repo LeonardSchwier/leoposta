@@ -67,7 +67,7 @@ script out. This is the first place to look when reviewing a change to rendering
 - PGP private keys stay passphrase-protected; the passphrase is never stored and is
   kept in memory for 15 minutes after unlock.
 - Mail and calendar data kept for offline use is **not encrypted by Leoposta**. Use
-  full-disk encryption. Details: `docs/design/offline-sync.md`.
+  full-disk encryption. The files are mode 0600 in the 0700 data directory, and the status stream `GET /api/offline/events` needs the API token in the header like every other route. Details: `docs/design/offline-sync.md`.
 
 ## Reviews and scanners
 
