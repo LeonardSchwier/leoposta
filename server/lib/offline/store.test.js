@@ -214,3 +214,28 @@ test('transactions nest: a change applied inside one that also removes messages 
   assert.deepEqual(s.uids('INBOX'), [2])
   s.close()
 })
+
+test('collections and their objects are kept per kind; replacing the collections drops the objects of removed ones', () => {
+  const s = openStore(tmp())
+  s.setCollections('calendar', [{ href: '/dav/cal/work/', name: 'Work' }, { href: '/dav/cal/home/', name: 'Home' }])
+  s.upsertObjects('calendar', '/dav/cal/work/', [
+    { href: '/dav/cal/work/a.ics', etag: 'e1', uid: 'a', data: 'BEGIN:VCALENDAR\r\nEND:VCALENDAR' },
+    { href: '/dav/cal/work/b.ics', etag: 'e2', uid: 'b', data: 'x' },
+  ])
+  s.upsertObjects('calendar', '/dav/cal/home/', [{ href: '/dav/cal/home/c.ics', etag: 'e3', uid: 'c', data: 'y' }])
+  s.setCollections('card', [{ href: '/dav/card/main/', name: 'Contacts' }])
+  s.upsertObjects('card', '/dav/card/main/', [{ href: '/dav/card/main/p.vcf', etag: 'v1', uid: 'p', data: 'BEGIN:VCARD' }])
+  assert.deepEqual(s.collections('calendar').map((c) => [c.href, c.name]), [['/dav/cal/home/', 'Home'], ['/dav/cal/work/', 'Work']])
+  assert.deepEqual(s.davObjects('calendar', '/dav/cal/work/').map((o) => o.href).sort(), ['/dav/cal/work/a.ics', '/dav/cal/work/b.ics'])
+  assert.deepEqual([...s.objectEtags('calendar', '/dav/cal/work/')], [['/dav/cal/work/a.ics', 'e1'], ['/dav/cal/work/b.ics', 'e2']])
+  s.upsertObjects('calendar', '/dav/cal/work/', [{ href: '/dav/cal/work/a.ics', etag: 'e9', uid: 'a', data: 'changed' }])
+  assert.equal(s.davObjects('calendar', '/dav/cal/work/').find((o) => o.href.endsWith('a.ics')).data, 'changed')
+  s.removeObjects('calendar', ['/dav/cal/work/b.ics'])
+  assert.equal(s.davObjects('calendar', '/dav/cal/work/').length, 1)
+  s.setCollections('calendar', [{ href: '/dav/cal/work/', name: 'Work renamed' }])
+  assert.deepEqual(s.collections('calendar').map((c) => c.name), ['Work renamed'])
+  assert.equal(s.davObjects('calendar', '/dav/cal/home/').length, 0)
+  assert.equal(s.davObjects('card', '/dav/card/main/').length, 1)
+  assert.deepEqual(s.davCounts(), { calendars: 1, events: 1, books: 1, contacts: 1 })
+  s.close()
+})

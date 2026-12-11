@@ -54,7 +54,7 @@ Today: the lists and mails you opened are kept in the browser's IndexedDB, and m
 write offline waits in an outbox and is sent when the connection returns (a panel lists
 what is waiting). The service worker keeps the app itself. A full local copy of all mail,
 calendars and contacts is being built: the backend already copies every folder of every
-account in the background (status: `GET /api/offline/status`). With the mail server unreachable, folders, lists, mail, attachments and search (including the text of mails) work from that copy and the app says so. Marking read or starred, archiving, moving and deleting also work offline and are sent when the server is back. Calendars and contacts offline and a settings page for all of this are still to come (`docs/design/offline-sync.md`, ROADMAP "Full offline").
+account in the background (status: `GET /api/offline/status`). With the mail server unreachable, folders, lists, mail, attachments and search (including the text of mails) work from that copy and the app says so. Marking read or starred, archiving, moving and deleting also work offline and are sent when the server is back. Calendars and events (including old ones) and contacts can be read offline too. Creating, changing and deleting them offline works too and is sent when the server is back; if the same item was changed elsewhere meanwhile, your edit is kept as a separate copy. A settings page for all of this is still to come (`docs/design/offline-sync.md`, ROADMAP "Full offline").
 
 ## The app
 

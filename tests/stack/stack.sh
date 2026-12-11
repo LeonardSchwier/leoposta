@@ -70,5 +70,7 @@ case "${1:-}" in
   down) down; echo "stack down" ;;
   stop-imap) stop_imap ;;
   start-imap) start_imap ;;
-  *) echo "usage: $0 up [slash|dot] | down | stop-imap | start-imap" >&2; exit 2 ;;
+  stop-dav) "$ENGINE" stop -t 1 "$RADICALE_NAME" >/dev/null; echo "dav stopped" ;;
+  start-dav) "$ENGINE" start "$RADICALE_NAME" >/dev/null; node tests/stack/wait-greeting.mjs http "$DAV_PORT"; echo "dav started" ;;
+  *) echo "usage: $0 up [slash|dot] | down | stop-imap | start-imap | stop-dav | start-dav" >&2; exit 2 ;;
 esac

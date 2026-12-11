@@ -58,7 +58,7 @@ export function davErrorResponse(err, acct, kind = 'DAV') {
   return { status: 500, error: String((err && err.message) || err), code: 'dav_error' }
 }
 
-export function davRequest(method, urlPath, body, contentType, acct, depth) {
+export function davRequest(method, urlPath, body, contentType, acct, depth, extraHeaders = {}) {
   return new Promise((resolve, reject) => {
     const t = resolveDavTarget(acct)
     if (!t) return reject(new DavNotConfiguredError())
@@ -75,6 +75,7 @@ export function davRequest(method, urlPath, body, contentType, acct, depth) {
       }
     }
     if (contentType === 'text/xml') opts.headers['Content-Type'] = contentType
+    Object.assign(opts.headers, extraHeaders)
     const payload = body ? Buffer.from(body, 'utf8') : null
     opts.headers['Content-Length'] = String(payload ? payload.length : 0)
     const lib = t.tls ? https : http

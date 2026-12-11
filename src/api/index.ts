@@ -124,7 +124,8 @@ function toCal(e: any) { return { uri: e.href ?? e.uri, name: e.displayname ?? e
 export const CalendarAPI = {
   calendars: (email?: string) => api('/calendar/calendars', asAccount(email)).then((r: any) => ({
     configured: r.configured !== false,
-    calendars: (r.calendars || []).map(toCal)
+    calendars: (r.calendars || []).map(toCal),
+    offline: r.offline === true
   })),
   events: (calendar: string, start: string, end: string) =>
     api(`/calendar/events?calendar=${encodeURIComponent(calendar)}&start=${start}&end=${end}`),
@@ -170,7 +171,8 @@ export const GoaAPI = {
 export const ContactsAPI = {
   addressBooks: (email?: string) => api('/contacts/calendars', asAccount(email)).then((r: any) => ({
     configured: r.configured !== false,
-    addressBooks: contactsFirst<{ uri: string, name: string }>((r.addressBooks || r.calendars || []).map(toCal))
+    addressBooks: contactsFirst<{ uri: string, name: string }>((r.addressBooks || r.calendars || []).map(toCal)),
+    offline: r.offline === true
   })),
   contacts: (book: string, q?: string) =>
     api(`/contacts?book=${encodeURIComponent(book)}${q ? `&q=${encodeURIComponent(q)}` : ''}`),

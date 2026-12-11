@@ -7,6 +7,10 @@ import {
 import { parseVcf, parseCard } from '../lib/vcf.js'
 import { TTL_LONG } from '../lib/davcache.js'
 import { trimEndChar } from '../lib/trim.js'
+import { listAddressBooks } from '../lib/davCollections.js'
+import { davFromCopy } from '../lib/offline/davFallback.js'
+import { copyBooks, copyContacts } from '../lib/offline/read.js'
+import { queueSave, queueRemove } from '../lib/offline/davQueue.js'
 
 const router = Router()
 
@@ -38,24 +42,12 @@ router.get('/contacts/calendars', async (req, res) => {
     const cacheKey = `books|${acct.id}`
     const cached = state.davCache.get(cacheKey)
     if (cached) return res.json(cached)
-    const basePath = (await resolveDavBase(acct, 'cards')).basePath
-    const profindXml = `<?xml version="1.0" encoding="utf-8"?>
-<d:propfind xmlns:d="DAV:" xmlns:crd="urn:ietf:params:xml:ns:carddav">
-  <d:prop>
-    <d:displayname/>
-    <d:resourcetype/>
-  </d:prop>
-</d:propfind>`
-    const r = await davRequest('PROPFIND', basePath, profindXml, null, acct)
-    const entries = extractResponseSet(r.body)
-    const books = entries
-      .filter(e => !sameHref(e.href, basePath))
-      .filter(e => e.resourcetype.includes('addressbook') || (e.resourcetype.length === 0 && e.displayname))
-      .map(e => ({ ...e, displayname: e.displayname || lastSegment(e.href) }))
+    const books = await listAddressBooks(acct)
     const payload = { configured: true, addressBooks: books }
     state.davCache.set(cacheKey, payload, TTL_LONG)
     res.json(payload)
   } catch (err) {
+    if (await davFromCopy(res, err, acct, copyBooks)) return
     fail(res, err, acct, 'address books')
   }
 })
@@ -145,6 +137,8 @@ router.get('/contacts', async (req, res) => {
     filtered = [...filtered].sort((a, b) => a.name.localeCompare(b.name))
     res.json({ contacts: filtered, total: contacts.length })
   } catch (err) {
+    const { book, q } = req.query
+    if (typeof book === 'string' && await davFromCopy(res, err, acct, (store) => copyContacts(store, { book, q }))) return
     fail(res, err, acct, 'contacts')
   }
 })
@@ -168,10 +162,12 @@ router.put('/contact', async (req, res) => {
     if (cards.length !== 1) return res.status(400).json({ error: 'PUT /contact accepts exactly one card' })
     const basePath = (await resolveDavBase(acct, 'cards')).basePath
     const card = cards[0]
+    req.offlineQueue = (store) => queueSave(store, { kind: 'card', collection: book, uid: card.uid, href, data: card.raw })
     const r = await davRequest('PUT', cardPath(basePath, book, card.uid, href), card.raw, 'text/vcard; charset=utf-8', acct)
     invalidateAccountDavCache(acct.id)
     res.json({ success: true, uid: card.uid, etag: r.headers.etag || '' })
   } catch (err) {
+    if (req.offlineQueue && await davFromCopy(res, err, acct, req.offlineQueue)) return
     fail(res, err, acct, 'contact PUT')
   }
 })
@@ -182,11 +178,13 @@ router.delete('/contact', async (req, res) => {
   try {
     const { book, uid, href } = req.query
     if (!book || (!uid && !href)) return res.status(400).json({ error: 'book and uid (or href) required' })
+    req.offlineQueue = (store) => queueRemove(store, { kind: 'card', collection: book, uid, href })
     const basePath = (await resolveDavBase(acct, 'cards')).basePath
     await davRequest('DELETE', cardPath(basePath, book, uid, href), null, null, acct)
     invalidateAccountDavCache(acct.id)
     res.json({ success: true })
   } catch (err) {
+    if (req.offlineQueue && await davFromCopy(res, err, acct, req.offlineQueue)) return
     fail(res, err, acct, 'contact DELETE')
   }
 })

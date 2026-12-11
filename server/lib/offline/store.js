@@ -36,6 +36,14 @@ export function openStore(dir) {
       uidvalidity INTEGER, payload TEXT NOT NULL DEFAULT '{}', attempts INTEGER NOT NULL DEFAULT 0,
       last_error TEXT, failed INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS dav_collections (
+      kind TEXT NOT NULL, href TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', PRIMARY KEY (kind, href)
+    );
+    CREATE TABLE IF NOT EXISTS dav_objects (
+      kind TEXT NOT NULL, collection TEXT NOT NULL, href TEXT NOT NULL, etag TEXT NOT NULL DEFAULT '',
+      uid TEXT NOT NULL DEFAULT '', data TEXT NOT NULL, PRIMARY KEY (kind, href)
+    );
+    CREATE INDEX IF NOT EXISTS dav_objects_by_collection ON dav_objects (kind, collection);
     CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(subject, sender, recipients, body, tokenize = 'unicode61 remove_diacritics 2');
   `)
   db.prepare('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)').run('schema', String(SCHEMA_VERSION))
@@ -62,6 +70,17 @@ export function openStore(dir) {
     failOp: db.prepare('UPDATE outbox SET failed = 1, last_error = ? WHERE id = ?'),
     tryOp: db.prepare('UPDATE outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?'),
     opCounts: db.prepare('SELECT COALESCE(SUM(failed = 0), 0) AS pending, COALESCE(SUM(failed = 1), 0) AS failed FROM outbox'),
+    davCollections: db.prepare('SELECT href, name FROM dav_collections WHERE kind = ? ORDER BY href'),
+    davPutCollection: db.prepare('INSERT INTO dav_collections (kind, href, name) VALUES (?, ?, ?) ON CONFLICT(kind, href) DO UPDATE SET name = excluded.name'),
+    davDropCollections: db.prepare('DELETE FROM dav_collections WHERE kind = ? AND href NOT IN (SELECT value FROM json_each(?))'),
+    davDropObjectsOf: db.prepare('DELETE FROM dav_objects WHERE kind = ? AND collection NOT IN (SELECT href FROM dav_collections WHERE kind = ?)'),
+    davObjects: db.prepare('SELECT collection, href, etag, uid, data FROM dav_objects WHERE kind = ? AND collection = ? ORDER BY href'),
+    davPutObject: db.prepare(`INSERT INTO dav_objects (kind, collection, href, etag, uid, data) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(kind, href) DO UPDATE SET collection = excluded.collection, etag = excluded.etag, uid = excluded.uid, data = excluded.data`),
+    davDelObject: db.prepare('DELETE FROM dav_objects WHERE kind = ? AND href = ?'),
+    davEtags: db.prepare('SELECT href, etag FROM dav_objects WHERE kind = ? AND collection = ? ORDER BY href'),
+    davCount: db.prepare('SELECT COUNT(*) AS n FROM dav_collections WHERE kind = ?'),
+    davObjectCount: db.prepare('SELECT COUNT(*) AS n FROM dav_objects WHERE kind = ?'),
     folderCounts: db.prepare(`SELECT f.path, f.delimiter, f.special_use,
       (SELECT COUNT(*) FROM messages m WHERE m.folder = f.path) AS messages,
       (SELECT COUNT(*) FROM messages m WHERE m.folder = f.path AND m.flags NOT LIKE '%\\\\Seen%') AS unseen
@@ -186,6 +205,26 @@ export function openStore(dir) {
     },
     folderList: () => q.folderCounts.all().map((f) => ({ path: f.path, delimiter: f.delimiter, specialUse: f.special_use, messages: f.messages, unseen: f.unseen })),
     transaction: (fn) => inTransaction(fn),
+    setCollections(kind, list) {
+      inTransaction(() => {
+        for (const c of list) q.davPutCollection.run(kind, c.href, c.name || '')
+        q.davDropCollections.run(kind, JSON.stringify(list.map((c) => c.href)))
+        q.davDropObjectsOf.run(kind, kind)
+      })
+    },
+    collections: (kind) => q.davCollections.all(kind),
+    upsertObjects(kind, collection, objects) {
+      inTransaction(() => { for (const o of objects) q.davPutObject.run(kind, collection, o.href, o.etag || '', o.uid || '', o.data) })
+    },
+    removeObjects(kind, hrefs) {
+      inTransaction(() => { for (const h of hrefs) q.davDelObject.run(kind, h) })
+    },
+    davObjects: (kind, collection) => q.davObjects.all(kind, collection),
+    objectEtags: (kind, collection) => new Map(q.davEtags.all(kind, collection).map((r) => [r.href, r.etag])),
+    davCounts: () => ({
+      calendars: q.davCount.get('calendar').n, events: q.davObjectCount.get('calendar').n,
+      books: q.davCount.get('card').n, contacts: q.davObjectCount.get('card').n,
+    }),
     enqueue({ kind, folder, uid, payload = {} }) {
       const f = q.getFolder.get(folder)
       return Number(q.addOp.run(kind, folder, uid, f ? f.uidvalidity : null, JSON.stringify(payload), new Date().toISOString()).lastInsertRowid)

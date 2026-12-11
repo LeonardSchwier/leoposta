@@ -138,3 +138,67 @@ test('a change that cannot be applied is reported with its reason in the status'
   assert.deepEqual(c.failedList.map((f) => [f.kind, f.folder, f.error]), [['flags', 'INBOX', 'The message is no longer on the server']])
   m.stop()
 })
+
+const davAcct = { ...acct, davUrl: 'http://dav.example.test/dav/' }
+const emptyMultistatus = '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"></d:multistatus>'
+
+test('calendars and contacts are copied after the mail, and a DAV problem does not turn the mail copy into an error', async () => {
+  const dir = tmp()
+  const requests = []
+  const dav = { resolveBase: async (_a, kind) => ({ basePath: kind === 'calendar' ? '/dav/cal/' : '/dav/card/' }), request: async (method, p) => { requests.push([method, p]); return { body: emptyMultistatus } } }
+  const m = createManager({ dataDir: dir, accounts: () => [davAcct], makeClient: () => client(), dav })
+  await m.syncNow(davAcct.email)
+  const s = m.status().accounts[0]
+  assert.equal(s.state, 'idle')
+  assert.equal(s.dav.state, 'idle')
+  assert.deepEqual([s.dav.calendars, s.dav.events, s.dav.books, s.dav.contacts], [0, 0, 0, 0])
+  assert.deepEqual(requests.map((r) => r[1]), ['/dav/cal/', '/dav/card/'])
+
+  const down = { ...dav, request: async () => { throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) } }
+  const m2 = createManager({ dataDir: dir, accounts: () => [davAcct], makeClient: () => client(), dav: down })
+  await m2.syncNow(davAcct.email)
+  const s2 = m2.status().accounts[0]
+  assert.equal(s2.state, 'idle')
+  assert.equal(s2.dav.state, 'error')
+  assert.match(s2.dav.error, /ECONNREFUSED/)
+  m.stop()
+  m2.stop()
+})
+
+test('an account without a CalDAV/CardDAV address has no DAV copy', async () => {
+  const requests = []
+  const dav = { resolveBase: async () => ({ basePath: '/' }), request: async (...a) => { requests.push(a); return { body: emptyMultistatus } } }
+  const m = createManager({ dataDir: tmp(), accounts: () => [acct], makeClient: () => client(), dav })
+  await m.syncNow(acct.email)
+  assert.equal(m.status().accounts[0].dav.state, 'off')
+  assert.equal(requests.length, 0)
+  m.stop()
+})
+
+test('the calendar and contact copy runs even when the mail server cannot be reached', async () => {
+  const dav = { resolveBase: async (_a, kind) => ({ basePath: kind === 'calendar' ? '/dav/cal/' : '/dav/card/' }), request: async () => ({ body: emptyMultistatus }) }
+  const m = createManager({ dataDir: tmp(), accounts: () => [davAcct], makeClient: () => client(undefined, { connectError: 'connect ECONNREFUSED' }), dav })
+  await m.syncNow(davAcct.email)
+  const s = m.status().accounts[0]
+  assert.equal(s.state, 'error')
+  assert.equal(s.dav.state, 'idle')
+  m.stop()
+})
+
+test('queued calendar and contact changes are replayed before the DAV copy is refreshed', async () => {
+  const dir = tmp()
+  const { openStore } = await import('./store.js')
+  const st = openStore(path.join(dir, 'offline', 'acct-1'))
+  st.enqueue({ kind: 'dav-put', folder: '/dav/cal/work/', uid: 0, payload: { type: 'calendar', href: '/dav/cal/work/n.ics', uid: 'n', data: 'BEGIN:VCALENDAR\r\nEND:VCALENDAR', etag: '' } })
+  st.close()
+  const calls = []
+  const dav = {
+    resolveBase: async (_a, kind) => ({ basePath: kind === 'calendar' ? '/dav/cal/' : '/dav/card/' }),
+    request: async (method, p, _b, _c, _a, _d, headers) => { calls.push([method, p, headers && headers['If-None-Match']]); return { body: emptyMultistatus, headers: { etag: '"x"' } } },
+  }
+  const m = createManager({ dataDir: dir, accounts: () => [davAcct], makeClient: () => client(), dav })
+  await m.syncNow(davAcct.email)
+  assert.deepEqual(calls[0], ['PUT', '/dav/cal/work/n.ics', '*'])
+  assert.deepEqual(m.status().accounts[0].changes, { pending: 0, failed: 0, failedList: [] })
+  m.stop()
+})

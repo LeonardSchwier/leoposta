@@ -3,11 +3,15 @@ import path from 'node:path'
 import { openStore } from './store.js'
 import { syncAccount } from './sync.js'
 import { flushOutbox } from './outbox.js'
+import { syncDav } from './davSync.js'
+import { flushDavOutbox } from './davOps.js'
+import { isDavConfigured } from '../dav.js'
+import { realDav } from '../davCollections.js'
 import { after, cancel } from '../timers.js'
 
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
-export function createManager({ dataDir, accounts, makeClient, intervalMs = 5 * 60 * 1000 }) {
+export function createManager({ dataDir, accounts, makeClient, dav = realDav, intervalMs = 5 * 60 * 1000 }) {
   const root = path.join(dataDir, 'offline')
   const runs = new Map()
   const info = new Map()
@@ -23,7 +27,7 @@ export function createManager({ dataDir, accounts, makeClient, intervalMs = 5 * 
   }
   const entry = (acct) => {
     const k = keyOf(acct.email)
-    if (!info.has(k)) info.set(k, { email: acct.email, state: 'waiting', folders: 0, messages: 0, bodies: 0, bytes: 0, failed: [], done: false, lastRun: null, error: '' })
+    if (!info.has(k)) info.set(k, { email: acct.email, state: 'waiting', folders: 0, messages: 0, bodies: 0, bytes: 0, failed: [], done: false, lastRun: null, error: '', dav: { state: 'off', calendars: 0, events: 0, books: 0, contacts: 0, failed: [], error: '' } })
     return info.get(k)
   }
 
@@ -50,11 +54,24 @@ export function createManager({ dataDir, accounts, makeClient, intervalMs = 5 * 
       e.error = String((err && err.message) || err).slice(0, 300)
     } finally {
       if (client && typeof client.logout === 'function') await Promise.resolve(client.logout()).catch(() => {})
+      if (store && !stopped && !cancelled.has(keyOf(acct.email))) await runDav(acct, store, e)
       if (store) store.close()
     }
   }
 
   const again = new Set()
+
+  async function runDav(acct, store, e) {
+    if (!isDavConfigured(acct)) { e.dav = { ...e.dav, state: 'off' }; return }
+    e.dav = { ...e.dav, state: 'syncing', error: '' }
+    try {
+      await flushDavOutbox({ acct, store, dav, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
+      const r = await syncDav({ acct, store, dav, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
+      e.dav = { state: 'idle', calendars: r.calendars, events: r.events, books: r.books, contacts: r.contacts, failed: r.failed, error: '' }
+    } catch (err) {
+      e.dav = { ...e.dav, state: 'error', error: String((err && err.message) || err).slice(0, 300) }
+    }
+  }
 
   function peekChanges(acct) {
     const none = { pending: 0, failed: 0, failedList: [] }
