@@ -12,7 +12,13 @@ describe('the store never holds two entries with the same id', () => {
     setMessages([msg('1', 'first'), msg('2'), msg('1', 'again'), msg('3')])
     expect(getState().messages.map((m) => [m.id, m.subject])).toEqual([['1', 'first'], ['2', '2'], ['3', '3']])
     expect(report).toHaveBeenCalledTimes(1)
-    expect(String(report.mock.calls[0][0])).toContain('duplicate message ids')
+    expect(String(report.mock.calls[0][0])).toContain('duplicate message ids: 1 (INBOX)')
+    expect(String(report.mock.calls[0][0])).toContain('from unknown')
+  })
+
+  it('says where a duplicate came from', () => {
+    setMessages([msg('1'), msg('1')], 'list refresh')
+    expect(String(report.mock.calls[0][0])).toContain('from list refresh')
   })
 
   it('does not report or copy a list that is already unique', () => {

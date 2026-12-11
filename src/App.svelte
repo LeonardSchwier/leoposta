@@ -296,7 +296,7 @@
         if (data.ruleActions > 0) loadFolders()
         const total = typeof data.total === 'number' ? data.total : data.messages.length
         const prev = getState().messages
-        setMessages(background ? mergeRefreshed(prev, keepOlderPages(prev, data.messages, total)) : keepLoadedBodies(prev, data.messages))
+        setMessages(background ? mergeRefreshed(prev, keepOlderPages(prev, data.messages, total)) : keepLoadedBodies(prev, data.messages), background ? 'list refresh' : 'list load')
         listTotal = total
         setUnreadCount(data.messages.filter((m: any) =>
           !m.flags?.includes('\\Seen') && !m.flags?.includes('Seen')
@@ -313,7 +313,7 @@
       if (!current()) return
       listTotal = 0
       if (cached.length) {
-        setMessages(cached)
+        setMessages(cached, 'browser cache')
         setUnreadCount(0)
         offlineServing = true
         setError(null)
@@ -337,7 +337,7 @@
     try {
       const data = await MailAPI.messages(folder, PAGE, getState().messages.length)
       if (!current() || !data.messages) return
-      setMessages(appendPage(getState().messages, data.messages))
+      setMessages(appendPage(getState().messages, data.messages), 'next page')
       listTotal = data.messages.length === 0 ? getState().messages.length
         : typeof data.total === 'number' ? data.total : listTotal
     } catch (e) {
@@ -370,7 +370,7 @@
       const data = await MailAPI.search(query, getState().activeFolder)
       if (!current() || searchQuery !== query) return
       if (data.messages) {
-        setMessages(data.messages)
+        setMessages(data.messages, 'search')
         if (getState().selectedMessageId && !data.messages.some((m: any) => m.id === getState().selectedMessageId)) selectMessage(null)
       }
       setError(null)
