@@ -4,7 +4,8 @@ import { loadPersistedRefreshMode, saveRefreshMode } from '../refresh'
 
 class FakeEs {
   static instances: FakeEs[] = []
-  close = vi.fn()
+  readyState = 0
+  close = vi.fn(() => { this.readyState = 2 })
   listeners: Record<string, Array<(...a: unknown[]) => void>> = {}
   addEventListener = vi.fn((type: string, fn: (...a: unknown[]) => void) => {
     ;(this.listeners[type] ??= []).push(fn)
@@ -128,5 +129,59 @@ describe('persistence', () => {
   it('returns default for unknown values', () => {
     globalThis.localStorage.setItem('leoposta:refreshInterval', 'bogus')
     expect(loadPersistedRefreshMode()).toBe('instant')
+  })
+})
+
+describe('instant stream after a suspend and resume', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('opens a new stream when the browser gave up on the old one (readyState closed)', () => {
+    const onTick = vi.fn()
+    startRefresh('instant', onTick)
+    FakeEs.instances[0].readyState = 2
+    vi.advanceTimersByTime(15_000)
+    expect(FakeEs.instances).toHaveLength(2)
+    FakeEs.instances[1].emit('ready')
+    expect(onTick).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a healthy stream alone', () => {
+    startRefresh('instant', () => {})
+    FakeEs.instances[0].readyState = 1
+    vi.advanceTimersByTime(60_000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('focus'))
+    expect(FakeEs.instances).toHaveLength(1)
+  })
+
+  it('replaces a stream that looks open but is half dead after the clock jumped (suspend)', () => {
+    startRefresh('instant', () => {})
+    FakeEs.instances[0].readyState = 1
+    vi.setSystemTime(Date.now() + 3_600_000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(FakeEs.instances).toHaveLength(2)
+    expect(FakeEs.instances[0].close).toHaveBeenCalled()
+  })
+
+  it('replaces the stream when the network comes back, and on focus after a suspend', () => {
+    startRefresh('instant', () => {})
+    FakeEs.instances[0].readyState = 1
+    window.dispatchEvent(new Event('online'))
+    expect(FakeEs.instances).toHaveLength(2)
+    FakeEs.instances[1].readyState = 1
+    vi.setSystemTime(Date.now() + 3_600_000)
+    window.dispatchEvent(new Event('focus'))
+    expect(FakeEs.instances).toHaveLength(3)
+  })
+
+  it('stops watching on stopRefresh and in the other modes', () => {
+    startRefresh('instant', () => {})
+    startRefresh('5m', () => {})
+    window.dispatchEvent(new Event('online'))
+    stopRefresh()
+    window.dispatchEvent(new Event('online'))
+    vi.advanceTimersByTime(60_000)
+    expect(FakeEs.instances).toHaveLength(1)
   })
 })
