@@ -759,11 +759,11 @@
       <p class="hint">Paste the OpenPGP <b>private</b> key of this account (armored, <code>-----BEGIN PGP PRIVATE KEY-----</code>): it decrypts the mail of this account and signs what you send from it. Public keys of other people let you verify their signatures and encrypt to them.</p>
       <div class="form-group">
         <label for="pgp-private">Private key (armored; several keys, e.g. a GnuPG export, are all added)</label>
-        <textarea id="pgp-private" rows="6" bind:value={pgpPrivate} placeholder="-----BEGIN PGP PRIVATE KEY BLOCK-----" spellcheck="false"></textarea>
+        <textarea id="pgp-private" rows="6" bind:value={pgpPrivate} placeholder="Paste the armored private key" spellcheck="false"></textarea>
       </div>
       <div class="form-group">
         <label for="pgp-public">Public keys of other people (optional)</label>
-        <textarea id="pgp-public" rows="4" bind:value={pgpPublic} placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----" spellcheck="false"></textarea>
+        <textarea id="pgp-public" rows="4" bind:value={pgpPublic} placeholder="Paste the armored public keys" spellcheck="false"></textarea>
       </div>
       <div class="form-group">
         <label for="pgp-passphrase">Passphrase (optional)</label>
