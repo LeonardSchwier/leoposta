@@ -3,6 +3,7 @@ import { messageView, headOfEntry } from '../messageView.js'
 import { toFolderEntry } from '../folders.js'
 import { expandForRange, boundToMs } from '../ics.js'
 import { parseCard } from '../vcf.js'
+import { trimEndChar } from '../trim.js'
 
 const CODES = new Set([
   'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ETIMEOUT', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH', 'EPIPE',
@@ -79,7 +80,7 @@ export function copySearch(store, { folder, q, limit }) {
 const NO_ETAG = ''
 
 function lastName(href) {
-  const seg = String(href).replace(/\/+$/, '').split('/').pop() || ''
+  const seg = trimEndChar(String(href), '/').split('/').pop() || ''
   try { return decodeURIComponent(seg) } catch { return seg }
 }
 
