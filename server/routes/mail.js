@@ -11,7 +11,7 @@ import { listEntry, LIST_QUERY } from '../lib/messageEntry.js'
 import { messageView, headOfFetch } from '../lib/messageView.js'
 import { offline } from '../lib/offline/index.js'
 import { runFlags, runMove, runDelete } from '../lib/mailOps.js'
-import { isUnreachable, copyList, copyMessage, copyHeaders, copySource, copyFolders, copySearch } from '../lib/offline/read.js'
+import { isUnreachable, copyList, copyMessage, copyHeaders, copySource, copyFolders, copySearch, markSeenInCopy } from '../lib/offline/read.js'
 import { parseFlagList } from '../lib/flags.js'
 import {
   childPath,
@@ -144,7 +144,11 @@ router.get('/message/:id', async (req, res) => {
       return res.status(404).json({ error: 'No account configured' })
     }
     const pool = getPoolFor(acct)
-    req.copyAnswer = (store) => copyMessage(store, { folder, uid, acct })
+    req.copyAnswer = async (store) => {
+      const view = await copyMessage(store, { folder, uid, acct })
+      if (!view.error && markSeenInCopy(store, folder, uid)) view.flags = [...view.flags, '\\Seen']
+      return view
+    }
 
     const fetched = await pool.run(async (client) => {
       const lock = await client.getMailboxLock(folder)

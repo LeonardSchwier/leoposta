@@ -19,6 +19,8 @@ export interface ActionHooks {
   changed: () => void
 }
 
+export const QUEUED_NOTE = 'Saved on this computer. It will reach the server when it can be reached.'
+
 const SEEN = '\\Seen'
 const FLAGGED = '\\Flagged'
 
@@ -83,7 +85,8 @@ export async function runMessageAction(id: string, action: MessageAction, hooks:
   try {
     if (change) {
       updateMessage(id, { flags: withFlags(before, change) })
-      await MailAPI.setFlags(id, folder, change.add, change.remove)
+      const saved = await MailAPI.setFlags(id, folder, change.add, change.remove)
+      if (saved && saved.queued === true) hooks.notify(QUEUED_NOTE)
       hooks.changed()
       return true
     }
@@ -91,7 +94,7 @@ export async function runMessageAction(id: string, action: MessageAction, hooks:
     const folders = s.folders
     deleteMessage(id)
     let note: string
-    let moved: { folder?: string, uid?: number, trashed?: boolean }
+    let moved: { folder?: string, uid?: number, trashed?: boolean, queued?: boolean }
     if (action === 'delete') {
       moved = await MailAPI.delete(id, folder)
       note = moved.trashed ? 'Moved to Trash' : 'Deleted permanently'
@@ -109,6 +112,11 @@ export async function runMessageAction(id: string, action: MessageAction, hooks:
       note = `Moved to ${folderLabel(folders, moved.folder || action.moveTo)}`
     } else {
       throw new Error(`Unknown action ${JSON.stringify(action)}`)
+    }
+    if (moved.queued === true) {
+      hooks.notify(QUEUED_NOTE)
+      hooks.changed()
+      return true
     }
     if (moved.uid && moved.folder && moved.trashed !== false) hooks.notify(note, { uid: String(moved.uid), from: moved.folder, to: folder })
     else hooks.notify(note)

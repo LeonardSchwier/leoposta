@@ -37,6 +37,11 @@ test('status needs the token and never contains credentials', async () => {
   assert.doesNotMatch(JSON.stringify(body), /secret-pass/)
 })
 
+test('sync without a body uses the account of the request', async () => {
+  const r = await fetch(`${base}/api/offline/sync`, { method: 'POST', headers: { ...H, 'x-account': 'erika@example.test' }, body: '{}' })
+  assert.equal(r.status, 202)
+})
+
 test('sync needs an address; an unreachable server ends in a readable error state, not a crash', async () => {
   assert.equal((await fetch(`${base}/api/offline/sync`, { method: 'POST', headers: H, body: '{}' })).status, 400)
   const r = await fetch(`${base}/api/offline/sync`, { method: 'POST', headers: H, body: JSON.stringify({ email: 'erika@example.test' }) })

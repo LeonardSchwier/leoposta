@@ -303,6 +303,7 @@
         ).length)
         if (data.offline !== true) cacheFolderList(folder, data.messages, cacheAccount).catch(() => {})
       }
+      if (offlineServing && data.offline !== true) MailAPI.offlineSync().catch(() => {})
       offlineServing = data.offline === true
       offlineNote = data.offline === true ? 'Offline — showing the copy on this computer' : null
       setError(null)
