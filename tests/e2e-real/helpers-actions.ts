@@ -56,3 +56,9 @@ export async function moreMenu(page: Page, item: RegExp) {
   await page.locator('.message-view').getByRole('button', { name: 'More' }).click()
   await page.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: item }).click()
 }
+
+export async function animationsSettled(p: Page) {
+  await p.evaluate(() => Promise.all(document.getAnimations()
+    .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+    .map((a) => a.finished.catch(() => undefined))))
+}

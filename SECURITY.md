@@ -6,12 +6,86 @@ Please report vulnerabilities privately through GitHub's "Report a vulnerability
 button on the Security tab of this repository. Do not open a public issue for
 a security problem. Include steps to reproduce and the affected commit.
 
-## Scope and design
+## Threat model
 
-Leoposta handles three trust boundaries: HTML mail rendering, IMAP/SMTP
-credentials on the backend, and the local REST API. The [README](README.md)
-documents what is stored where and how the API token works, and `ROADMAP.md`
-lists open `needs_validation` items.
+Leoposta is a mail client. Mail is written by strangers, so everything in it is
+untrusted: HTML, links, attachments, headers, calendar invitations and addresses.
+The backend holds the account passwords and listens on the local machine only.
+Three boundaries matter:
+
+1. **Mail content to the user's machine** (HTML rendering, links, attachments, invitations).
+2. **The local API** (who may talk to the backend, and from which web page).
+3. **Secrets at rest** (account passwords, PGP keys, the offline copy).
+
+Out of scope: an attacker who already controls the user account on the computer
+(they can read the data directory), and bugs in the platform (WebKitGTK, the
+browser, Node.js, the operating system). Those are handled by updates, see
+[Dependency audit status](#dependency-audit-status).
+
+## What protects the user, and the test that proves it
+
+### Hostile mail
+
+| Protection | Where | Proven by |
+|------------|-------|-----------|
+| HTML is cleaned with an allow-list of tags, attributes and URL schemes (`http`, `https`, `mailto`, `tel`, `cid`). No scripts, forms, iframes, objects, `srcset`; inline styles with `url()`, `@import` or `expression()` are removed | [`sanitizeHtml.ts`](src/lib/sanitizeHtml.ts) (DOMPurify) | [`sanitizeHtml.test.ts`](src/__tests__/sanitizeHtml.test.ts), [`security-rendering.spec.ts`](tests/e2e-real/security-rendering.spec.ts) |
+| Content-Security-Policy as a second layer: `script-src 'self'`, no frames, no objects, no `base`, no form posts | [`csp.js`](server/lib/csp.js) (browser), [`tauri.conf.json`](src-tauri/tauri.conf.json) (desktop) | [`tauriConf.test.ts`](src/__tests__/tauriConf.test.ts), `security-rendering.spec.ts` |
+| Remote images are blocked until the user allows them; known tracking pixels are removed (Privacy & Safety) | `sanitizeHtml.ts`, [`trackers.ts`](src/lib/trackers.ts) | [`privacy.spec.ts`](tests/e2e-real/privacy.spec.ts) |
+| Links ask before leaving the app and show the real target; links open only as `http` or `https` in the desktop shell | [`LinkDialog.svelte`](src/components/LinkDialog.svelte), `external_link` in [`lib.rs`](src-tauri/src/lib.rs) | [`privacy-view.spec.ts`](tests/e2e-real/privacy-view.spec.ts), [`security-desktop.spec.ts`](tests/e2e-real/security-desktop.spec.ts); the `http`/`https` rule in `external_link` has no direct Rust test yet |
+| `mailto:` links fill only To, Cc, Bcc, Subject and Body; at most 20 recipients, length limits, control characters removed. They never attach files or add headers | [`mailto.ts`](src/lib/mailto.ts) | [`mailto.test.ts`](src/__tests__/mailto.test.ts), [`security-mailto.spec.ts`](tests/e2e-real/security-mailto.spec.ts) |
+| Saved attachments are never made executable (mode 0644). "Open" refuses files that run as a program (scripts, binaries, installers, desktop entries, macro documents) | [`downloads.rs`](src-tauri/src/downloads.rs) | Rust unit tests (`opens_a_program`), [`security-open-download.spec.ts`](tests/e2e-real/security-open-download.spec.ts) |
+| The user chooses where an attachment goes (Save dialog, optionally remembered) | [`SaveDialog.svelte`](src/components/SaveDialog.svelte) | [`save-dialog.spec.ts`](tests/e2e-real/save-dialog.spec.ts) |
+| Sender checks: SPF, DKIM and DMARC results of the receiving server are shown as a warning when they fail | [`authResults.js`](server/lib/authResults.js), [`authCheck.ts`](src/lib/authCheck.ts) | [`privacy-auth.spec.ts`](tests/e2e-real/privacy-auth.spec.ts) |
+| "Simplified view" shows a message as plain text | [`safeView.ts`](src/lib/safeView.ts) | [`privacy-view.spec.ts`](tests/e2e-real/privacy-view.spec.ts) |
+| Invitations are parsed in linear time, with size limits; the organizer address must be one plain address; the reply title is one line | [`invitation.js`](server/lib/invitation.js) | [`invitation.test.js`](server/lib/invitation.test.js), [`invitations.spec.ts`](tests/e2e-real/invitations.spec.ts) |
+| Filter-rule regular expressions run with a time limit and a budget, so a pattern cannot freeze the server | [`safeRegex.js`](server/lib/safeRegex.js) | `rulesroute.test.js`, [`safeRegex.test.js`](server/lib/safeRegex.test.js) |
+| Outgoing HTML is cleaned again on the server | [`sanitize.js`](server/lib/sanitize.js) | `sending.test.js` |
+
+The message body is cleaned HTML shown in the app's own page, **not** in a
+sandboxed iframe. The allow-list and the Content-Security-Policy are what keep
+script out. This is the first place to look when reviewing a change to rendering.
+
+### The local API
+
+| Protection | Where | Proven by |
+|------------|-------|-----------|
+| The backend listens on `127.0.0.1` by default | `HOST` in [`index.js`](server/index.js) | `server.test.js` |
+| Every `/api` route except `/api/health` needs the `x-leoposta-token` header; the comparison takes constant time | [`auth.js`](server/lib/auth.js) | [`security-api.spec.ts`](tests/e2e-real/security-api.spec.ts) (foreign `Host`, foreign origin, strict CSP), `security.test.js`, `cors.test.js` |
+| Requests must carry an allowed `Host` header (protects against DNS rebinding) and an allowed `Origin` (CORS) | [`hostcheck.js`](server/lib/hostcheck.js), `cors` in `index.js` | `cors.test.js`, `security.test.js` |
+| The desktop app receives its token from the shell at start; it is not in the built files | `src-tauri/`, `VITE_LEOPOSTA_TOKEN` | `tests/desktop/run-desktop-smoke.sh` (WebKitGTK); no browser journey asserts that the built files lack the token |
+| The desktop shell exposes only a short list of commands to the page (`window_action`, `save_download`, `open_download`, `pick_folder`, `relaunch`, `set_spellcheck`) | `window_capability()` in `lib.rs`, `src-tauri/build.rs` | a Rust test pins the list |
+| Account and PGP-unlock routes limit attempts (5 wrong PGP passphrases lock the route for a minute) | [`throttle.js`](server/lib/throttle.js), `routes/pgp.js`, `routes/account.js` | `accounts.ratelimit.test.js`, `server.test.js` (`too_many_attempts`) |
+| The set of routes is pinned, so a new route cannot appear unnoticed | [`routes.snapshot.json`](server/routes.snapshot.json) | `routes.snapshot.test.js` |
+
+### Secrets at rest
+
+- The data directory is created with mode 0700, files inside with 0600
+  (see [README, Credentials](README.md#credentials)). Passwords can come from
+  environment variables and are then never written.
+- TLS is required for IMAP and SMTP to every host except the local machine
+  (`mustStartTls` in [`imap.js`](server/lib/imap.js)).
+- PGP private keys stay passphrase-protected; the passphrase is never stored and is
+  kept in memory for 15 minutes after unlock.
+- Mail and calendar data kept for offline use is **not encrypted by Leoposta**. Use
+  full-disk encryption. Details: `docs/design/offline-sync.md`.
+
+## Reviews and scanners
+
+- CI runs CodeQL, Semgrep, gitleaks, `npm audit`, `cargo audit` and a check that no
+  personal data is committed ([security.yml](.github/workflows/security.yml),
+  `scripts/check-pii.mjs`).
+- Security reviews of the code are recorded in [docs/design](docs/design)
+  (`review-*.md`). How to run one: [skills/security-review.md](skills/security-review.md).
+- Open security work is in [ROADMAP.md](ROADMAP.md).
+
+## Known limits
+
+- A flaw in WebKitGTK, the browser, PDF.js or a parser library can bypass the
+  checks above. The answer is to update; the nightly update installs new versions
+  after the test suite passes.
+- The API token protects against other web pages and other users. It does not
+  protect against a program that runs as the same user and reads the token.
+- No limit on the request rate for the whole API yet (only for the routes above).
 
 ## Dependency audit status
 

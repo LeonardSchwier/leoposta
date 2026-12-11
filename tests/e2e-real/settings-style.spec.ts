@@ -88,7 +88,18 @@ test('Preferences has a sidebar with General, Accounts, Privacy & Safety and Rul
   await expect(dialog.getByRole('tabpanel')).toBeVisible()
   await dialog.getByRole('tab', { name: 'Rules', exact: true }).click()
   await expect(dialog.getByRole('button', { name: '+ Add rule' })).toBeVisible()
-  await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
   await app.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+})
+
+test('every settings page has exactly one way to close it: the X; Escape works too', async ({ app }) => {
+  await openPreferences(app)
+  const dialog = app.getByRole('dialog', { name: 'Preferences' })
+  for (const name of ['General', 'Accounts', 'Privacy & Safety', 'Rules']) {
+    await dialog.getByRole('tab', { name, exact: true }).click()
+    await expect(dialog.getByRole('button', { name: 'Close preferences' })).toHaveCount(1)
+    await expect(dialog.getByRole('button', { name: /^(Close|Done)$/ })).toHaveCount(0)
+  }
+  await dialog.getByRole('button', { name: 'Close preferences' }).click()
   await expect(dialog).toHaveCount(0)
 })

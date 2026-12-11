@@ -28,37 +28,38 @@ Documentation: [ARCHITECTURE.md](ARCHITECTURE.md), [docs index](docs/README.md),
 - **Privacy and safety**, each switchable: tracking protection, link protection, authentication warnings (SPF/DKIM/DMARC), simplified HTML view; remote images blocked by default; sanitised HTML; one-click unsubscribe for newsletters
 - OpenPGP signing and encryption (own keys, optionally the keys of GnuPG)
 - Spell check, date and time format of your choice, filter rules, virtualised list, light and dark theme
-- Offline cache and send queue (service worker + IndexedDB); installable PWA and a Tauri desktop app with a GNOME look
+- Offline reading of what you opened, and a send queue (service worker + IndexedDB); a full local copy is in progress (design: `docs/design/offline-sync.md`); installable PWA and a Tauri desktop app with a GNOME look
 
 ## Status
 
-Verified on the current default branch by running the commands in the last column.
+Measured on 2026-12-10 on the default branch with the command in the last column.
 
 | Area | State | Verified by |
 |------|-------|-------------|
-| Unit tests (Vitest) | 66 passing | `npm test` |
-| Server tests (node:test) | 54 passing | `npm run test:server` |
-| End-to-end (Playwright, Chromium) | 3 passing | `npm run test:e2e` |
-| Typecheck, production build | clean | `npm run typecheck`, `npm run build` |
+| Unit and component tests (Vitest) | 796 passing in 98 files | `npm test` |
+| Server tests (node:test) | 649 passing | `npm run test:server` |
+| End-to-end against real Dovecot, Radicale and an SMTP sink (Playwright) | 457 test cases in 47 files, run for the PWA and the desktop build and for both folder layouts | `npm run test:e2e:real` |
+| Fast end-to-end against a fake IMAP server | 3 passing | `npm run test:e2e` |
+| Typecheck, lint, production build | clean | `npm run typecheck`, `npm run lint`, `npm run build` |
 | Dependency audit | runtime clean; build-time findings documented | [SECURITY.md](SECURITY.md) |
-| Desktop (Tauri) builds | release workflow exists, not verified here | [release.yml](.github/workflows/release.yml) |
+| Desktop (Tauri) | built and smoke-tested under WebKitGTK in CI | `tests/desktop/run-desktop-smoke.sh` |
 | Published releases | none yet | [CHANGELOG.md](CHANGELOG.md) |
+
+What the app does: [docs/features.md](docs/features.md). Open work: [ROADMAP.md](ROADMAP.md).
 
 ## Run it on Fedora and Debian
 
-A container image is built by [CI](.github/workflows/image.yml) for amd64 and arm64
-and attached to the `latest-image` release, so no registry login is needed.
+There is no published container image yet; it is built and tested on every push and
+published with the first version tag. Until then, build it from a clone:
 
 ```bash
-curl -LO https://github.com/LeonardSchwier/leoposta/releases/download/latest-image/leoposta-image-linux-amd64.tar.gz
-podman load -i leoposta-image-linux-amd64.tar.gz      # Fedora; on Debian: docker load -i ...
-podman run -d --name leoposta -p 127.0.0.1:3001:3001 -v leoposta-data:/data \
-  ghcr.io/leonardschwier/leoposta:latest               # on Debian: docker run ...
+git clone https://github.com/LeonardSchwier/leoposta.git && cd leoposta
+podman build -t leoposta .                              # on Debian: docker build ...
+podman run -d --name leoposta -p 127.0.0.1:3001:3001 -v leoposta-data:/data leoposta
 ```
 
-Then open <http://localhost:3001>. Ports, volume, environment variables, the arm64
-download and the verification record are in
-[docs/running-in-a-container.md](docs/running-in-a-container.md).
+Then open <http://localhost:3001>. Ports, volume, environment variables and the
+verification record are in [docs/running-in-a-container.md](docs/running-in-a-container.md).
 
 ## Tech Stack
 
@@ -102,14 +103,18 @@ npm run preview
 
 ## Credentials
 
-What is stored where (all files live in `server/`, are git-ignored and written with mode 0600):
+What is stored where. All files live in the data directory, which is created with mode 0700; files are written with mode 0600 and are git-ignored. The directory is `LEOPOSTA_DATA_DIR` if set, else `$XDG_DATA_HOME/leoposta` (default `~/.local/share/leoposta`); a checkout that already keeps its state in `server/` keeps using it.
 
 | File | Contents |
 |------|----------|
-| `account.json` | Account settings including the IMAP and SMTP passwords in plain text (unless supplied by environment, see below) |
+| `accounts.json` | All accounts, including the IMAP and SMTP passwords in plain text (unless supplied by environment, see below) |
 | `scheduled.json` | Queued scheduled mails: recipients, bodies, attachments |
+| `rules.json`, `rule-cursors.json` | Filter rules and how far each rule has processed |
+| `ui-state.json` | The active account and the settings of the Preferences dialog |
 | `pgp-keys/<account id>.asc` | The PGP private key of each account (stays passphrase protected if it was imported that way); removed with its account |
 | `pgp_publics.asc` | Public keys of other people (one keyring for all accounts) |
+
+The mail you have opened is also kept in your browser's IndexedDB for offline reading; clearing the site data removes it.
 
 A state file the server cannot read (cut short by a crash, not valid JSON) is not deleted and does not stop the server from starting: it is renamed to `<name>.corrupt-<time>` and the server starts without it. That copy still holds the old settings and passwords in plain text: recover what you need from it, then delete it. Saves go through a temp file and a rename, so a crash leaves the previous file whole; a file that was cut short before this change is handled the same way.
 
@@ -128,14 +133,9 @@ through `VITE_LEOPOSTA_TOKEN` at build time. (`GET /api/idle` also accepts
 `?token=` because `EventSource` cannot set headers. Attachment downloads send the
 header, so their URLs carry no token.)
 
-## API Endpoints
+## API
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/messages?folder=INBOX&limit=50` | List messages |
-| GET | `/api/message/:id?folder=INBOX` | Get single message |
-| POST | `/api/account` | Configure mail account |
-| POST | `/api/send` | Send or schedule email |
+All routes, their parameters and what they do: [docs/api.md](docs/api.md).
 
 ## Development
 

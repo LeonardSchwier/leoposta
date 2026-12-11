@@ -1,7 +1,8 @@
 name: Container image
 
-# Builds the image for amd64 and arm64, smoke-tests it, pushes it to ghcr.io and
-# attaches gzip'd `docker save` tarballs to a GitHub release (no login needed to download).
+# Builds the image for amd64 and arm64 and smoke-tests it on every push to main.
+# Only a version tag (v*) publishes: it pushes to ghcr.io and attaches gzip'd
+# `docker save` tarballs to that version's GitHub release (no login needed to download).
 on:
   push:
     branches: [main]
@@ -49,6 +50,7 @@ jobs:
           if-no-files-found: error
 
       - name: Push per-architecture image to ghcr.io
+        if: github.ref_type == 'tag'
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker tag "$IMAGE:latest" "$IMAGE:sha-${GITHUB_SHA::12}-${{ matrix.arch }}"
@@ -57,6 +59,7 @@ jobs:
   publish:
     name: Publish tags and release assets
     needs: build
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -71,7 +74,7 @@ jobs:
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           sha="sha-${GITHUB_SHA::12}"
-          if [ "${GITHUB_REF_TYPE}" = tag ]; then tag="${GITHUB_REF_NAME#v}"; else tag=latest; fi
+          tag="${GITHUB_REF_NAME#v}"
           docker buildx imagetools create -t "$IMAGE:$tag" -t "$IMAGE:$sha" \
             "$IMAGE:$sha-amd64" "$IMAGE:$sha-arm64"
           docker buildx imagetools inspect "$IMAGE:$tag"
@@ -81,11 +84,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if [ "${GITHUB_REF_TYPE}" = tag ]; then rel="$GITHUB_REF_NAME"; else rel=latest-image; fi
-          notes="Container image built from commit ${GITHUB_SHA}. Load with: docker load -i leoposta-image-linux-amd64.tar.gz (or podman load -i). See the README section 'Run it on Fedora and Debian'."
-          if gh release view "$rel" >/dev/null 2>&1; then
-            [ "$rel" = latest-image ] && gh release edit "$rel" --notes "$notes"
-          else
+          rel="$GITHUB_REF_NAME"
+          notes="Container image built from commit ${GITHUB_SHA}. Load with: docker load -i leoposta-image-linux-amd64.tar.gz (or podman load -i). See docs/running-in-a-container.md."
+          if ! gh release view "$rel" >/dev/null 2>&1; then
             gh release create "$rel" --target "$GITHUB_SHA" --title "$rel" --notes "$notes"
           fi
           gh release upload "$rel" --clobber leoposta-image-linux-*.tar.gz
