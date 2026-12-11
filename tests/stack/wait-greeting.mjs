@@ -14,15 +14,18 @@ if (!spec || !Number.isInteger(port)) {
   process.exit(2)
 }
 
-const deadline = AbortSignal.timeout(30_000)
+const limitMs = Number(process.env.WAIT_GREETING_MS) || 30_000
+const deadline = AbortSignal.timeout(limitMs)
 
 async function firstBytes() {
   const socket = net.connect({ host: '127.0.0.1', port })
   try {
     await once(socket, 'connect', { signal: deadline })
     if (spec.send) socket.write(spec.send)
-    const [chunk] = await once(socket, 'data', { signal: deadline })
-    return String(chunk)
+    return await Promise.race([
+      once(socket, 'data', { signal: deadline }).then(([chunk]) => String(chunk)),
+      once(socket, 'close', { signal: deadline }).then(() => ''),
+    ])
   } finally {
     socket.destroy()
   }
@@ -33,5 +36,5 @@ while (!deadline.aborted) {
   if (answered) process.exit(0)
   await pause(300)
 }
-console.error(`error: nothing answered like ${kind} on 127.0.0.1:${port} within 30 s`)
+console.error(`error: nothing answered like ${kind} on 127.0.0.1:${port} within ${Math.round(limitMs / 1000)} s`)
 process.exit(1)
