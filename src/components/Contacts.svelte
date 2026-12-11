@@ -4,6 +4,7 @@
   import { ContactsAPI, DefaultsAPI } from '../api'
   import { pickCollection } from '../lib/invitation'
   import { contactToVCFObj } from '../lib/vcf'
+  import { QUEUED_NOTE } from '../lib/messageActions'
 
   let { showToast } = $props()
 
@@ -106,10 +107,10 @@
         addressComponents: { street: fStreet, locality: fCity, region: fRegion, postalCode: fZip, country: orig?.adr?.country || '' },
         uid,
       }, orig?.vcf)
-      await ContactsAPI.saveContact(targetUri, vcf, orig?.href)
+      const saved = await ContactsAPI.saveContact(targetUri, vcf, orig?.href)
       showEditor = false
       await loadContacts(q)
-      showToast(editingUid ? 'Contact updated' : 'Contact created')
+      showToast(saved?.queued === true ? QUEUED_NOTE : editingUid ? 'Contact updated' : 'Contact created')
     } catch (e: any) { showToast(e.message, 5000) } finally { busy = false }
   }
 
@@ -119,10 +120,10 @@
     if (!confirm('Delete this contact?')) return
     try {
       busy = true
-      await ContactsAPI.deleteContact(bookUri, c.uid, c.href)
+      const removed = await ContactsAPI.deleteContact(bookUri, c.uid, c.href)
       selectedUid = null
       await loadContacts(q)
-      showToast('Contact deleted')
+      showToast(removed?.queued === true ? QUEUED_NOTE : 'Contact deleted')
     } catch (e: any) { showToast(e.message, 5000) } finally { busy = false }
   }
 

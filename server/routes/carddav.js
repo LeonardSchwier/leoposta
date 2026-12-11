@@ -10,6 +10,7 @@ import { trimEndChar } from '../lib/trim.js'
 import { listAddressBooks } from '../lib/davCollections.js'
 import { davFromCopy } from '../lib/offline/davFallback.js'
 import { copyBooks, copyContacts } from '../lib/offline/read.js'
+import { queueSave, queueRemove } from '../lib/offline/davQueue.js'
 
 const router = Router()
 
@@ -161,10 +162,12 @@ router.put('/contact', async (req, res) => {
     if (cards.length !== 1) return res.status(400).json({ error: 'PUT /contact accepts exactly one card' })
     const basePath = (await resolveDavBase(acct, 'cards')).basePath
     const card = cards[0]
+    req.offlineQueue = (store) => queueSave(store, { kind: 'card', collection: book, uid: card.uid, href, data: card.raw })
     const r = await davRequest('PUT', cardPath(basePath, book, card.uid, href), card.raw, 'text/vcard; charset=utf-8', acct)
     invalidateAccountDavCache(acct.id)
     res.json({ success: true, uid: card.uid, etag: r.headers.etag || '' })
   } catch (err) {
+    if (req.offlineQueue && await davFromCopy(res, err, acct, req.offlineQueue)) return
     fail(res, err, acct, 'contact PUT')
   }
 })
@@ -175,11 +178,13 @@ router.delete('/contact', async (req, res) => {
   try {
     const { book, uid, href } = req.query
     if (!book || (!uid && !href)) return res.status(400).json({ error: 'book and uid (or href) required' })
+    req.offlineQueue = (store) => queueRemove(store, { kind: 'card', collection: book, uid, href })
     const basePath = (await resolveDavBase(acct, 'cards')).basePath
     await davRequest('DELETE', cardPath(basePath, book, uid, href), null, null, acct)
     invalidateAccountDavCache(acct.id)
     res.json({ success: true })
   } catch (err) {
+    if (req.offlineQueue && await davFromCopy(res, err, acct, req.offlineQueue)) return
     fail(res, err, acct, 'contact DELETE')
   }
 })

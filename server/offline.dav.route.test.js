@@ -69,3 +69,47 @@ test('with a copy and an unreachable server calendars, events, address books and
   assert.deepEqual(people.body.contacts.map((c) => c.name), ['Max Beispiel'])
   assert.equal((await get(`/api/calendar/events?calendar=${encodeURIComponent('/dav/cal/nope/')}&start=2024-02-01&end=2024-04-01`)).status, 502)
 })
+
+const send = (method, p, body) => fetch(`${base}${p}`, { method, headers: { ...H, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+const peek = (fn) => {
+  const store = openStore(path.join(DATA_DIR, 'offline', 'acct-test'))
+  try { return fn(store) } finally { store.close() }
+}
+const NEW_ICS = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:new-1\r\nDTSTART:20240305T100000Z\r\nDTEND:20240305T110000Z\r\nSUMMARY:Created offline\r\nEND:VEVENT\r\nEND:VCALENDAR'
+
+test('offline, a new or changed event is stored in the copy and queued; a delete removes it and is queued', async () => {
+  const created = await send('PUT', '/api/calendar/event', { calendar: '/dav/cal/work/', ics: NEW_ICS })
+  assert.equal(created.status, 200)
+  assert.deepEqual(await created.json(), { success: true, uid: 'new-1', etag: '', queued: true })
+  const ev = await get(`/api/calendar/events?calendar=${encodeURIComponent('/dav/cal/work/')}&start=2024-03-01&end=2024-03-31`)
+  assert.deepEqual(ev.body.events.map((e) => e.summary).sort(), ['Created offline', 'Planning'])
+
+  const edited = await send('PUT', '/api/calendar/event', { calendar: '/dav/cal/work/', href: '/dav/cal/work/a.ics', ics: ICS.replace('Planning', 'Planning moved') })
+  assert.equal((await edited.json()).queued, true)
+  const ops = peek((s) => s.pending().filter((o) => o.kind === 'dav-put').map((o) => [o.payload.href, o.payload.etag]))
+  assert.deepEqual(ops, [['/dav/cal/work/new-1.ics', ''], ['/dav/cal/work/a.ics', 'e1']])
+
+  const del = await send('DELETE', `/api/calendar/event?calendar=${encodeURIComponent('/dav/cal/work/')}&uid=a&href=${encodeURIComponent('/dav/cal/work/a.ics')}`)
+  assert.equal((await del.json()).queued, true)
+  assert.deepEqual((await get(`/api/calendar/events?calendar=${encodeURIComponent('/dav/cal/work/')}&start=2024-03-01&end=2024-03-31`)).body.events.map((e) => e.summary), ['Created offline'])
+})
+
+test('offline, a contact is created, changed and deleted in the copy and queued', async () => {
+  const book = '/dav/card/main/'
+  const created = await send('PUT', '/api/contact', { book, vcf: 'BEGIN:VCARD\r\nVERSION:3.0\r\nUID:c-9\r\nFN:Zoë Neu\r\nEMAIL:zoe@example.test\r\nEND:VCARD' })
+  assert.equal(created.status, 200)
+  assert.equal((await created.json()).queued, true)
+  assert.deepEqual((await get(`/api/contacts?book=${encodeURIComponent(book)}`)).body.contacts.map((c) => c.name), ['Max Beispiel', 'Zoë Neu'])
+  const del = await send('DELETE', `/api/contact?book=${encodeURIComponent(book)}&uid=p&href=${encodeURIComponent('/dav/card/main/p.vcf')}`)
+  assert.equal((await del.json()).queued, true)
+  assert.deepEqual((await get(`/api/contacts?book=${encodeURIComponent(book)}`)).body.contacts.map((c) => c.name), ['Zoë Neu'])
+  assert.deepEqual(peek((s) => s.pending().filter((o) => o.kind.startsWith('dav')).slice(-2).map((o) => o.kind)), ['dav-put', 'dav-delete'])
+})
+
+test('a collection that is not in the copy, a bad card and a missing object are not queued', async () => {
+  const before = peek((s) => s.pending().length)
+  assert.equal((await send('PUT', '/api/calendar/event', { calendar: '/dav/cal/none/', ics: NEW_ICS })).status, 502)
+  assert.equal((await send('PUT', '/api/contact', { book: '/dav/card/main/', vcf: 'not a card' })).status, 400)
+  assert.equal((await send('DELETE', `/api/contact?book=${encodeURIComponent('/dav/card/main/')}&uid=zz&href=${encodeURIComponent('/dav/card/main/zz.vcf')}`)).status, 502)
+  assert.equal(peek((s) => s.pending().length), before)
+})

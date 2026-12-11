@@ -10,6 +10,7 @@ import { trimEndChar } from '../lib/trim.js'
 import { listCalendars } from '../lib/davCollections.js'
 import { davFromCopy } from '../lib/offline/davFallback.js'
 import { copyCalendars, copyEvents } from '../lib/offline/read.js'
+import { queueSave, queueRemove } from '../lib/offline/davQueue.js'
 
 const router = Router()
 
@@ -102,11 +103,13 @@ router.put('/calendar/event', async (req, res) => {
     if (!parsed.length) return res.status(400).json({ error: 'ics has no VEVENT with a DTSTART' })
     const uid = req.body.uid || parsed[0].uid
     if (!uid) return res.status(400).json({ error: 'the event needs a UID' })
+    req.offlineQueue = (store) => queueSave(store, { kind: 'calendar', collection: calendar, uid, href, data: ics })
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath
     const r = await davRequest('PUT', eventPath(basePath, calendar, uid, href), ics, 'text/calendar; charset=utf-8', acct)
     invalidateAccountDavCache(acct.id)
     res.json({ success: true, uid, etag: r.headers.etag || '' })
   } catch (err) {
+    if (req.offlineQueue && await davFromCopy(res, err, acct, req.offlineQueue)) return
     fail(res, err, acct, 'event PUT')
   }
 })
@@ -117,11 +120,13 @@ router.delete('/calendar/event', async (req, res) => {
   try {
     const { calendar, uid, href } = req.query
     if (!calendar || (!uid && !href)) return res.status(400).json({ error: 'calendar and uid (or href) required' })
+    req.offlineQueue = (store) => queueRemove(store, { kind: 'calendar', collection: calendar, uid, href })
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath
     await davRequest('DELETE', eventPath(basePath, calendar, uid, href), null, null, acct)
     invalidateAccountDavCache(acct.id)
     res.json({ success: true })
   } catch (err) {
+    if (req.offlineQueue && await davFromCopy(res, err, acct, req.offlineQueue)) return
     fail(res, err, acct, 'event DELETE')
   }
 })

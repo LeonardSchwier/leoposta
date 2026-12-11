@@ -96,3 +96,13 @@ test('a stop request ends the flush between changes', async () => {
   assert.equal(s.pending().length, 2)
   s.close()
 })
+
+test('calendar and contact changes in the same outbox are not touched by the mail replay', async () => {
+  const s = seeded()
+  s.enqueue({ kind: 'dav-put', folder: '/dav/cal/work/', uid: 0, payload: { type: 'calendar', href: '/dav/cal/work/a.ics', uid: 'a', data: 'x', etag: '' } })
+  s.enqueue({ kind: 'flags', folder: 'INBOX', uid: 1, payload: { add: ['\\Seen'], remove: [] } })
+  const r = await flushOutbox({ client: server(), store: s })
+  assert.deepEqual(r, { done: 1, failed: 0 })
+  assert.deepEqual(s.pending().map((o) => o.kind), ['dav-put'])
+  s.close()
+})

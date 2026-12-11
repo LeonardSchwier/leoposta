@@ -4,6 +4,7 @@ import { openStore } from './store.js'
 import { syncAccount } from './sync.js'
 import { flushOutbox } from './outbox.js'
 import { syncDav } from './davSync.js'
+import { flushDavOutbox } from './davOps.js'
 import { isDavConfigured } from '../dav.js'
 import { realDav } from '../davCollections.js'
 import { after, cancel } from '../timers.js'
@@ -64,6 +65,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, in
     if (!isDavConfigured(acct)) { e.dav = { ...e.dav, state: 'off' }; return }
     e.dav = { ...e.dav, state: 'syncing', error: '' }
     try {
+      await flushDavOutbox({ acct, store, dav, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
       const r = await syncDav({ acct, store, dav, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
       e.dav = { state: 'idle', calendars: r.calendars, events: r.events, books: r.books, contacts: r.contacts, failed: r.failed, error: '' }
     } catch (err) {

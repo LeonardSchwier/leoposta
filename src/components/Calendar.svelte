@@ -16,6 +16,7 @@
   , yearGrid, yearBars } from '../lib/calendarView'
   import RecipientAutocomplete from './RecipientAutocomplete.svelte'
   import Icon from './Icon.svelte'
+  import { QUEUED_NOTE } from '../lib/messageActions'
 
   let { showToast } = $props()
 
@@ -327,12 +328,12 @@
         return
       }
       const moved = !!orig && orig.calendar !== targetUri
-      await CalendarAPI.saveEvent(targetUri, ics, uid, orig && !moved ? orig.href : undefined)
+      const saved = await CalendarAPI.saveEvent(targetUri, ics, uid, orig && !moved ? orig.href : undefined)
       if (moved && orig) await CalendarAPI.deleteEvent(orig.calendar, orig.uid, orig.href)
       showEditor = false
       editing = null
       await loadEvents()
-      showToast(orig ? 'Event updated' : 'Event created')
+      showToast(saved?.queued === true ? QUEUED_NOTE : orig ? 'Event updated' : 'Event created')
     } catch (e: any) { showToast(e.message, 5000) } finally { busy = false }
   }
 
@@ -340,12 +341,12 @@
     if (!confirm(ev.recurring ? 'Delete this event and all its repetitions?' : 'Delete this event?')) return
     try {
       busy = true
-      await CalendarAPI.deleteEvent(ev.calendar, ev.uid, ev.href)
+      const removed = await CalendarAPI.deleteEvent(ev.calendar, ev.uid, ev.href)
       selectedKey = null
       showEditor = false
       editing = null
       await loadEvents()
-      showToast('Event deleted')
+      showToast(removed?.queued === true ? QUEUED_NOTE : 'Event deleted')
     } catch (e: any) { showToast(e.message, 5000) } finally { busy = false }
   }
 

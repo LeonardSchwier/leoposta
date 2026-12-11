@@ -184,3 +184,21 @@ test('the calendar and contact copy runs even when the mail server cannot be rea
   assert.equal(s.dav.state, 'idle')
   m.stop()
 })
+
+test('queued calendar and contact changes are replayed before the DAV copy is refreshed', async () => {
+  const dir = tmp()
+  const { openStore } = await import('./store.js')
+  const st = openStore(path.join(dir, 'offline', 'acct-1'))
+  st.enqueue({ kind: 'dav-put', folder: '/dav/cal/work/', uid: 0, payload: { type: 'calendar', href: '/dav/cal/work/n.ics', uid: 'n', data: 'BEGIN:VCALENDAR\r\nEND:VCALENDAR', etag: '' } })
+  st.close()
+  const calls = []
+  const dav = {
+    resolveBase: async (_a, kind) => ({ basePath: kind === 'calendar' ? '/dav/cal/' : '/dav/card/' }),
+    request: async (method, p, _b, _c, _a, _d, headers) => { calls.push([method, p, headers && headers['If-None-Match']]); return { body: emptyMultistatus, headers: { etag: '"x"' } } },
+  }
+  const m = createManager({ dataDir: dir, accounts: () => [davAcct], makeClient: () => client(), dav })
+  await m.syncNow(davAcct.email)
+  assert.deepEqual(calls[0], ['PUT', '/dav/cal/work/n.ics', '*'])
+  assert.deepEqual(m.status().accounts[0].changes, { pending: 0, failed: 0, failedList: [] })
+  m.stop()
+})
