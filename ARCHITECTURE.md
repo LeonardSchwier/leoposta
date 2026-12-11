@@ -107,7 +107,7 @@ for the asked range by the same code as online). Creating, changing and deleting
 outbox ([`davOps.js`](server/lib/offline/davOps.js)); the replay runs before the DAV copy is refreshed and sends a create with
 `If-None-Match: *` and a change or delete with `If-Match` on the stored ETag. A change made elsewhere meanwhile (`412`) or an
 object deleted elsewhere keeps the edit as a separate copy under a new UID and reports it; a delete of something already
-gone counts as done. A Preferences page that shows failed changes is tracked in the ROADMAP.
+gone counts as done. The app learns about progress through `GET /api/offline/events` (a server-sent stream read with the token header): the header bar shows "Copying mail: n of m" or the number of changes that wait, and Preferences > Offline lists every account with what is copied, what waits, what failed and why.
 
 **Browser side (what the app uses today).** The service worker keeps the app shell, and
 IndexedDB keeps the message lists and bodies you opened plus the outbox

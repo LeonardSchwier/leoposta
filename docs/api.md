@@ -93,6 +93,8 @@ When the mail server cannot be reached (connection refused, timeout, DNS failure
 | Route | What it does |
 |-------|--------------|
 | `GET /api/offline/status` | Per account: `state` (`waiting`, `syncing`, `idle`, `error`), folders, messages and bodies copied so far, bytes on disk, folders that failed, `done`, the last run, the last error, `dav` (`state`: `off`, `syncing`, `idle`, `error`; counts of calendars, events, address books and contacts copied; collections that failed; the last error), and `changes`: how many offline changes wait (`pending`), how many could not be applied (`failed`) and a `failedList` with kind (`flags`, `move`, `delete`, `dav-put`, `dav-delete`), folder (or collection), uid and the reason |
+| `GET /api/offline/events` | Server-sent events: the same JSON as `status`, once at the start and again whenever it changes (throttled to about three per second while a copy runs). The app reads it with the normal token header; the token in the URL is accepted only for `/api/idle` |
+| `POST /api/offline/dismiss-failed` | Body `{ "email": "<account>" }`, or the `x-account` header. Removes the changes that could not be sent from the list (`{ "dismissed": n }`); changes that still wait are kept |
 | `POST /api/offline/sync` | Body `{ "email": "<account>" }`, or the account of the `x-account` header. Starts a copy run now (`202`); a request during a run queues exactly one more |
 
 ## Rules, preferences

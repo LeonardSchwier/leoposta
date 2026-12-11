@@ -202,3 +202,35 @@ test('queued calendar and contact changes are replayed before the DAV copy is re
   assert.deepEqual(m.status().accounts[0].changes, { pending: 0, failed: 0, failedList: [] })
   m.stop()
 })
+
+test('listeners hear about progress and the end of a run, and stop hearing after they unsubscribe', async () => {
+  const { pause } = await import('../timers.js')
+  const m = createManager({ dataDir: tmp(), accounts: () => [acct], makeClient: () => client() })
+  const seen = []
+  const off = m.subscribe((status) => seen.push(status.accounts[0].state))
+  await m.syncNow(acct.email)
+  assert.equal(seen[0], 'syncing')
+  assert.equal(seen.at(-1), 'idle')
+  off()
+  const count = seen.length
+  await m.syncNow(acct.email)
+  await pause(400)
+  assert.equal(seen.length, count)
+  m.stop()
+})
+
+test('a change queued through withCopy is announced to listeners, a plain read is not', async () => {
+  const { pause } = await import('../timers.js')
+  const dir = tmp()
+  const m = createManager({ dataDir: dir, accounts: () => [acct], makeClient: () => client() })
+  await m.syncNow(acct.email)
+  const seen = []
+  m.subscribe((s) => seen.push(s.accounts[0].changes.pending))
+  await m.withCopy(acct, (store) => store.counts())
+  await pause(450)
+  assert.deepEqual(seen, [])
+  await m.withCopy(acct, (store) => { store.setFolder('INBOX', { uidvalidity: 1, uidnext: 2 }); store.enqueue({ kind: 'flags', folder: 'INBOX', uid: 1, payload: { add: ['\\Seen'], remove: [] } }) })
+  await pause(450)
+  assert.deepEqual(seen, [1])
+  m.stop()
+})

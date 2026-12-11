@@ -117,6 +117,12 @@ export const MailAPI = {
   },
 }
 
+export const OfflineAPI = {
+  events: (signal: AbortSignal) => apiFetch(`${API_BASE}/api/offline/events`, { signal }),
+  sync: (email: string): Promise<{ started: boolean }> => api('/offline/sync', { method: 'POST', body: JSON.stringify({ email }) }),
+  dismissFailed: (email: string): Promise<{ dismissed: number }> => api('/offline/dismiss-failed', { method: 'POST', body: JSON.stringify({ email }) }),
+}
+
 const asAccount = (email?: string): RequestInit => (email ? { headers: accountHeaders(email) } : {})
 
 function toCal(e: any) { return { uri: e.href ?? e.uri, name: e.displayname ?? e.name ?? '' } }

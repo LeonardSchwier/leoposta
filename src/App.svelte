@@ -27,6 +27,7 @@
   import SaveDialog from './components/SaveDialog.svelte'
   import { saveRequest, folderLabel } from './lib/saveRequest'
   import { restartNeeded, dueForCheck } from './lib/updateCheck'
+  import { offlineStatus, connectOfflineStatus, disconnectOfflineStatus, headerLine } from './lib/offlineStatus'
   import Banner from './components/Banner.svelte'
   import { pwaUpdate, watchPwaUpdates, checkPwaUpdate } from './lib/pwaUpdate'
   import HeaderBar from './components/HeaderBar.svelte'
@@ -108,6 +109,7 @@
     if (id === 'INBOX' && activeView !== 'flagged') return 'Inbox'
     return activeView === 'flagged' ? 'Flagged' : (folder?.name || id)
   })
+  const offlineLine = $derived(headerLine($offlineStatus))
   const mainSubtitle = $derived(
     appMode === 'mail' && !$store.isComposing && !searchQuery && $store.unreadCount > 0
       ? `${$store.unreadCount} unread` : ''
@@ -817,8 +819,10 @@
     const stopBodies = store.subscribe(followRemovedSelection)
     const stopSpell = syncShellSpellcheck(preferences)
     window.addEventListener('focus', checkForUpdate)
+    connectOfflineStatus()
+    window.addEventListener('focus', connectOfflineStatus)
     document.addEventListener('visibilitychange', onVisible)
-    return () => { stopRefresh(); stopRememberingAccount(); stopBodies(); stopSpell(); window.removeEventListener('focus', checkForUpdate); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { stopRefresh(); stopRememberingAccount(); stopBodies(); stopSpell(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
   })
 
   let prevRefreshKey = ''
@@ -865,6 +869,7 @@
       {#snippet title()}
         <span class="headerbar-title" data-testid="main-title">{mainTitle}</span>
         {#if mainSubtitle}<span class="headerbar-subtitle numeric">{mainSubtitle}</span>{/if}
+        {#if offlineLine}<span class="headerbar-subtitle numeric" data-testid="offline-line" role="status">{offlineLine}</span>{/if}
       {/snippet}
     </HeaderBar>
     <DamagedFilesNotice />
