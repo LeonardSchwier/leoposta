@@ -1,5 +1,6 @@
 <script lang="ts">
   import { spellAttrs } from '../lib/spell'
+  import { runGrammarCheck, type GrammarHint } from '../lib/grammar'
   import { get } from 'svelte/store'
   import { preferences, undoDelayFor } from '../lib/preferences'
   import { formatDateTime } from '../lib/dateFormat'
@@ -452,6 +453,35 @@
     return () => window.removeEventListener('keydown', handleKeyDown)
   })
   const spell = $derived(spellAttrs($preferences))
+
+  let grammarHints = $state<GrammarHint[]>([])
+  let grammarBusy = $state(false)
+  let grammarChecked = $state(false)
+  let grammarNotice = $state('')
+  let grammarDown = false
+  let grammarRun = 0
+  async function checkGrammar(automatic: boolean) {
+    if (!$preferences.grammarCheck) return
+    if (automatic && (grammarDown || !bodyInput.trim())) return
+    const run = ++grammarRun
+    grammarBusy = true
+    const result = await runGrammarCheck(bodyInput, $preferences.spellLang)
+    if (run !== grammarRun) return
+    grammarBusy = false
+    if (result.ok) {
+      grammarDown = false
+      grammarNotice = ''
+      grammarHints = result.hints
+      grammarChecked = true
+    } else {
+      grammarDown = result.unreachable
+      grammarHints = []
+      grammarChecked = false
+      grammarNotice = result.unreachable
+        ? `Grammar hints are paused: ${result.message}. Writing and sending are not affected.`
+        : `Grammar check failed: ${result.message}`
+    }
+  }
 </script>
 
 <div class="modal-back lp-backdrop" onclick={onCloseBack} role="dialog" aria-modal="true" aria-label="Compose message" tabindex="-1">
@@ -525,7 +555,27 @@
         rows="8"
         spellcheck={spell.spellcheck}
         lang={spell.lang}
+        onblur={() => checkGrammar(true)}
       ></textarea>
+      {#if $preferences.grammarCheck}
+        <div class="grammar" data-testid="grammar">
+          <div class="grammar-bar">
+            <button type="button" class="text-btn" disabled={grammarBusy} onclick={() => checkGrammar(false)}>{grammarBusy ? 'Checking grammar…' : 'Check grammar'}</button>
+            {#if grammarNotice}
+              <span class="grammar-notice" role="status" data-testid="grammar-notice">{grammarNotice}</span>
+            {:else if grammarChecked && grammarHints.length === 0 && !grammarBusy}
+              <span class="grammar-notice" role="status">No grammar hints.</span>
+            {/if}
+          </div>
+          {#if grammarHints.length > 0}
+            <ul class="grammar-hints" aria-label="Grammar hints">
+              {#each grammarHints as h, i (i)}
+                <li data-testid="grammar-hint"><q>{h.quote}</q> {h.message}{#if h.replacements.length > 0} <span class="grammar-fix">Try: {h.replacements.join(', ')}</span>{/if}</li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+      {/if}
     </div>
   </div>
 
@@ -822,6 +872,13 @@
     outline: none;
     border-color: var(--color-accent);
   }
+
+  .grammar { flex: 0 0 auto; margin-top: 6px; font-size: 12px; color: var(--color-text-secondary); }
+  .grammar-bar { display: flex; align-items: center; gap: 10px; }
+  .grammar-hints { list-style: none; margin: 6px 0 0; padding: 0; max-height: 96px; overflow-y: auto; }
+  .grammar-hints li { padding: 2px 0; }
+  .grammar-hints q { color: var(--color-text); }
+  .grammar-fix { color: var(--color-text); }
 
   .schedule-panel {
     padding: 16px 20px;

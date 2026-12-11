@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { getSetting, setSetting } from '../lib/state.js'
+import { validGrammarPort, DEFAULT_GRAMMAR_PORT } from '../lib/grammar.js'
 
 const router = Router()
 
@@ -25,6 +26,8 @@ const PREFERENCES = {
   downloadDir: { fallback: '', valid: absoluteDir },
   spellcheck: { fallback: true, valid: (v) => typeof v === 'boolean' },
   spellLang: { fallback: 'auto', valid: (v) => ['auto', 'de', 'en'].includes(v) },
+  grammarCheck: { fallback: false, valid: (v) => typeof v === 'boolean' },
+  grammarPort: { fallback: DEFAULT_GRAMMAR_PORT, valid: validGrammarPort },
 }
 
 function current() {

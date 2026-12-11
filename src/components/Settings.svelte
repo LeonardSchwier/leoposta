@@ -78,6 +78,20 @@
     }
   }
 
+  let grammarError = $state('')
+  async function onGrammarChange(patch: { grammarCheck?: boolean, grammarPort?: number }, e: Event) {
+    const el = e.currentTarget as HTMLInputElement
+    const before = $preferences
+    grammarError = ''
+    try {
+      await savePreferences(patch)
+    } catch (err) {
+      grammarError = `Could not save: ${err instanceof Error ? err.message : String(err)}`
+      if (el.type === 'checkbox') el.checked = before.grammarCheck
+      else el.value = String(before.grammarPort)
+    }
+  }
+
   async function onPrivacyChange(name: 'trackingProtection' | 'linkProtection' | 'authWarnings' | 'safeView', e: Event) {
     const box = e.currentTarget as HTMLInputElement
     const on = box.checked
@@ -519,6 +533,18 @@
            <p class="hint">Applies to the subject, the message and the signature. The dictionaries come from your system.</p>
          </div>
          {#if spellError}<p class="pgp-err" role="alert">{spellError}</p>{/if}
+         <div class="form-group checkbox">
+           <label>
+             <input type="checkbox" checked={$preferences.grammarCheck} onchange={(e) => onGrammarChange({ grammarCheck: (e.currentTarget as HTMLInputElement).checked }, e)} />
+             Check grammar with LanguageTool
+           </label>
+         </div>
+         <div class="form-group">
+           <label for="set-grammar-port">LanguageTool port</label>
+           <input id="set-grammar-port" type="number" min="1024" max="65535" step="1" value={$preferences.grammarPort} disabled={!$preferences.grammarCheck} onchange={(e) => onGrammarChange({ grammarPort: Number((e.currentTarget as HTMLInputElement).value) }, e)} />
+           <p class="hint">Off by default. Needs a LanguageTool server that runs on this computer. The text of the message you write is sent to 127.0.0.1 on this port and nowhere else. Hints appear under the message and never stop you from sending.</p>
+         </div>
+         {#if grammarError}<p class="pgp-err" role="alert">{grammarError}</p>{/if}
        </div>
 
        <div class="form-section">

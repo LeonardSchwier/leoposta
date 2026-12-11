@@ -24,6 +24,7 @@ import idleRoutes from './routes/idle.js'
 import goaRoutes from './routes/goa.js'
 import versionRoutes from './routes/version.js'
 import offlineRoutes from './routes/offline.js'
+import grammarRoutes from './routes/grammar.js'
 import { offline } from './lib/offline/index.js'
 
 import { processPgp } from './lib/pgp.js'
@@ -71,6 +72,7 @@ app.use('/api', idleRoutes)
 app.use('/api', goaRoutes)
 app.use('/api', versionRoutes)
 app.use('/api', offlineRoutes)
+app.use('/api', grammarRoutes)
 
 const DIST_DIR = process.env.LEOPOSTA_DIST_DIR
   ? path.resolve(process.env.LEOPOSTA_DIST_DIR)
