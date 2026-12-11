@@ -37,9 +37,15 @@ export function runRefreshTick(onTick: () => void): void {
   if (!isTypingFocused()) onTick()
 }
 
+const WATCHDOG_MS = 15_000
+const STREAM_CLOSED = 2
+
 let eventSource: EventSource | null = null
 let timer: ReturnType<typeof setInterval> | null = null
 let current: RefreshMode = 'off'
+let stopResumeWatch: (() => void) | null = null
+let lastBeat = 0
+let hadStream = false
 
 function teardown(): void {
   if (eventSource) {
@@ -50,10 +56,54 @@ function teardown(): void {
     clearInterval(timer)
     timer = null
   }
+  if (stopResumeWatch) {
+    stopResumeWatch()
+    stopResumeWatch = null
+  }
+  hadStream = false
 }
 
 export function getRefreshMode(): RefreshMode {
   return current
+}
+
+function openStream(idleUrl: string, onTick: () => void): void {
+  if (eventSource) eventSource.close()
+  const es = new EventSource(idleUrl)
+  es.addEventListener('mailbox-update', () => runRefreshTick(onTick))
+  es.addEventListener('ready', () => {
+    if (hadStream) runRefreshTick(onTick)
+    hadStream = true
+  })
+  eventSource = es
+}
+
+function watchInstant(idleUrl: string, onTick: () => void): () => void {
+  openStream(idleUrl, onTick)
+  lastBeat = Date.now()
+  const streamIsDead = () => !eventSource || eventSource.readyState === STREAM_CLOSED
+  const reopenIfStale = (force: boolean) => {
+    const slept = Date.now() - lastBeat > WATCHDOG_MS * 2
+    lastBeat = Date.now()
+    if (force || slept || streamIsDead()) {
+      hadStream = true
+      openStream(idleUrl, onTick)
+    }
+  }
+  const onVisible = () => { if (document.visibilityState !== 'hidden') reopenIfStale(false) }
+  const onFocus = () => reopenIfStale(false)
+  const onOnline = () => reopenIfStale(true)
+  document.addEventListener('visibilitychange', onVisible)
+  window.addEventListener('focus', onFocus)
+  window.addEventListener('pageshow', onFocus)
+  window.addEventListener('online', onOnline)
+  stopResumeWatch = () => {
+    document.removeEventListener('visibilitychange', onVisible)
+    window.removeEventListener('focus', onFocus)
+    window.removeEventListener('pageshow', onFocus)
+    window.removeEventListener('online', onOnline)
+  }
+  return () => reopenIfStale(false)
 }
 
 export function startRefresh(
@@ -64,21 +114,15 @@ export function startRefresh(
   teardown()
   current = mode
   if (mode === 'off') return
+  let ms: number | null = WATCHDOG_MS
+  let fn: () => void
   if (mode === 'instant') {
-    const es = new EventSource(idleUrl)
-    es.addEventListener('mailbox-update', () => runRefreshTick(onTick))
-    let connectedBefore = false
-    es.addEventListener('ready', () => {
-      if (connectedBefore) runRefreshTick(onTick)
-      connectedBefore = true
-    })
-    eventSource = es
-    return
+    fn = watchInstant(idleUrl, onTick)
+  } else {
+    ms = intervalMs(mode)
+    fn = () => runRefreshTick(onTick)
   }
-  const ms = intervalMs(mode)
-  if (ms !== null) {
-    timer = setInterval(() => runRefreshTick(onTick), ms)
-  }
+  if (ms !== null) timer = setInterval(fn, ms)
 }
 
 export function stopRefresh(): void {

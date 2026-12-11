@@ -54,6 +54,7 @@ script out. This is the first place to look when reviewing a change to rendering
 | Requests must carry an allowed `Host` header (protects against DNS rebinding) and an allowed `Origin` (CORS) | [`hostcheck.js`](server/lib/hostcheck.js), `cors` in `index.js` | `cors.test.js`, `security.test.js` |
 | The desktop app receives its token from the shell at start; it is not in the built files | `src-tauri/`, `VITE_LEOPOSTA_TOKEN` | `tests/desktop/run-desktop-smoke.sh` (WebKitGTK); no browser journey asserts that the built files lack the token |
 | The desktop shell exposes only a short list of commands to the page (`window_action`, `save_download`, `open_download`, `pick_folder`, `relaunch`, `set_spellcheck`) | `window_capability()` in `lib.rs`, `src-tauri/build.rs` | a Rust test pins the list |
+| The whole API limits the request rate per client address (socket address, never `x-forwarded-for`): 20 requests a minute with a missing or wrong token, 3000 a minute with the right token; `GET /api/idle` and `GET /api/offline/status` are not counted. Over the limit: `429`, `Retry-After`, JSON error | [`apiRateLimit.js`](server/lib/apiRateLimit.js) | `apiRateLimit.test.js`, `tests/e2e-real/rate-limit.spec.ts` |
 | Account and PGP-unlock routes limit attempts (5 wrong PGP passphrases lock the route for a minute) | [`throttle.js`](server/lib/throttle.js), `routes/pgp.js`, `routes/account.js` | `accounts.ratelimit.test.js`, `server.test.js` (`too_many_attempts`) |
 | The set of routes is pinned, so a new route cannot appear unnoticed | [`routes.snapshot.json`](server/routes.snapshot.json) | `routes.snapshot.test.js` |
 
@@ -85,7 +86,6 @@ script out. This is the first place to look when reviewing a change to rendering
   after the test suite passes.
 - The API token protects against other web pages and other users. It does not
   protect against a program that runs as the same user and reads the token.
-- No limit on the request rate for the whole API yet (only for the routes above).
 
 ## Dependency audit status
 
