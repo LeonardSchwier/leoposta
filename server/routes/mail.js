@@ -5,16 +5,14 @@ import { normalizeFlags, parseFromAddr, messageDate } from '../lib/address.js'
 import { messageRange } from '../lib/mailRange.js'
 import { processPgp, findPgpPayload, decryptFile, decryptedFileInfo } from '../lib/pgp.js'
 import { runRulesOnNewMail } from '../lib/rules.js'
-import {
-  MailActionError, MessageNotFoundError, MOVE_TARGETS, ensureSpecialUsePath, moveChecked, withUid, parseUid,
-  removeMessage, requireMessage
-} from '../lib/removal.js'
+import { MailActionError, MessageNotFoundError, MOVE_TARGETS, parseUid } from '../lib/removal.js'
 import { addSnippets } from '../lib/snippet.js'
 import { listEntry, LIST_QUERY } from '../lib/messageEntry.js'
 import { messageView, headOfFetch } from '../lib/messageView.js'
 import { offline } from '../lib/offline/index.js'
+import { runFlags, runMove, runDelete } from '../lib/mailOps.js'
 import { isUnreachable, copyList, copyMessage, copyHeaders, copySource, copyFolders, copySearch } from '../lib/offline/read.js'
-import { changeFlags, parseFlagList } from '../lib/flags.js'
+import { parseFlagList } from '../lib/flags.js'
 import {
   childPath,
   descendantsDeepestFirst,
@@ -290,18 +288,7 @@ router.post('/message/:id/flags', async (req, res) => {
     if (add.length === 0 && remove.length === 0) return res.json({ success: true })
     const pool = getPoolFor(acct)
 
-    const outcome = await pool.run(async (client) => {
-      const lock = await client.getMailboxLock(folder)
-      try {
-        await requireMessage(client, uid)
-        await changeFlags(client, uid, { add, remove })
-        return {}
-      } catch (err) {
-        return asOutcome(err)
-      } finally {
-        lock.release()
-      }
-    })
+    const outcome = await pool.run((client) => runFlags(client, { folder, uid, add, remove }).catch(asOutcome))
     answer(res, outcome, { success: true })
   } catch (err) {
     console.error('Error updating flags:', err)
@@ -319,17 +306,7 @@ router.delete('/message/:id', async (req, res) => {
     if (!acct) return res.status(400).json({ error: 'No account configured' })
     const pool = getPoolFor(acct)
 
-    const outcome = await pool.run(async (client) => {
-      const lock = await client.getMailboxLock(folder)
-      try {
-        await requireMessage(client, uid)
-        return await removeMessage(client, lock.path || folder, uid)
-      } catch (err) {
-        return asOutcome(err)
-      } finally {
-        lock.release()
-      }
-    })
+    const outcome = await pool.run((client) => runDelete(client, { folder, uid }).catch(asOutcome))
     answer(res, outcome, { success: true, ...outcome })
   } catch (err) {
     console.error('Error deleting message:', err)
@@ -353,24 +330,7 @@ router.post('/message/:id/move', async (req, res) => {
     if (!acct) return res.status(400).json({ error: 'No account configured' })
     const pool = getPoolFor(acct)
 
-    const outcome = await pool.run(async (client) => {
-      const lock = await client.getMailboxLock(from)
-      try {
-        await requireMessage(client, uid)
-        const target = special === '\\Inbox' ? 'INBOX'
-          : special !== undefined ? await ensureSpecialUsePath(client, special, MOVE_TARGETS[special])
-          : to
-        if (target === (lock.path || from)) {
-          throw new MailActionError(`The message is already in ${target}`)
-        }
-        const moved = await moveChecked(client, uid, target)
-        return withUid({ folder: target }, moved, uid)
-      } catch (err) {
-        return asOutcome(err)
-      } finally {
-        lock.release()
-      }
-    })
+    const outcome = await pool.run((client) => runMove(client, { from, uid, to, special }).catch(asOutcome))
     answer(res, outcome, { success: true, folder: outcome.folder, ...(outcome.uid ? { uid: outcome.uid } : {}) })
   } catch (err) {
     console.error('Error moving message:', err)
