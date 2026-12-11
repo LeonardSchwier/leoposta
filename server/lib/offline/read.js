@@ -6,7 +6,7 @@ const CODES = new Set([
   'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ETIMEOUT', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH', 'EPIPE',
   'NoConnection', 'EConnectionClosed',
 ])
-const TEXT = /connection (closed|not available|timeout)|socket (closed|hang up)|getaddrinfo|network is unreachable/i
+const TEXT = /connection (closed|not available|timeout)|socket (closed|hang up|was closed)|unexpected close|getaddrinfo|network is unreachable/i
 const HEADER_LIMIT = 256 * 1024
 
 export function isUnreachable(err) {
