@@ -1,9 +1,10 @@
 function best(fn: () => unknown, runs: number): number {
   let min = Infinity
   for (let i = 0; i < runs; i++) {
-    const t = performance.now()
+    const t = process.cpuUsage()
     fn()
-    min = Math.min(min, performance.now() - t)
+    const used = process.cpuUsage(t)
+    min = Math.min(min, (used.user + used.system) / 1000)
     if (min > 250) break
   }
   return min
