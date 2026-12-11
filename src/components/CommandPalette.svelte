@@ -18,7 +18,7 @@
 
   let raw = $state('')
   let inputEl: HTMLInputElement | null = $state(null)
-  let activeIndex = $state(0)
+  let pickedIndex = $state(0)
 
   function score(cmd: PaletteCommand, q: string): number {
     if (!q) return 0
@@ -48,9 +48,7 @@
       .map(x => x.c)
   })
 
-  $effect(() => {
-    if (activeIndex >= (filtered.length || 1)) activeIndex = 0
-  })
+  const activeIndex = $derived(pickedIndex >= (filtered.length || 1) ? 0 : pickedIndex)
 
   function run(cmd: PaletteCommand) {
     cmd.run()
@@ -60,10 +58,10 @@
   function handleKey(e: KeyboardEvent) {
     if (e.key === 'ArrowDown') {
       e.preventDefault()
-      activeIndex = Math.min(activeIndex + 1, Math.max(filtered.length - 1, 0))
+      pickedIndex = Math.min(activeIndex + 1, Math.max(filtered.length - 1, 0))
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
-      activeIndex = Math.max(activeIndex - 1, 0)
+      pickedIndex = Math.max(activeIndex - 1, 0)
     } else if (e.key === 'Enter') {
       e.preventDefault()
       const c = filtered[activeIndex]
@@ -114,7 +112,7 @@
             role="option"
             aria-selected={i === activeIndex}
             onclick={() => run(cmd)}
-            onmousemove={() => (activeIndex = i)}
+            onmousemove={() => (pickedIndex = i)}
           >
             {#if cmd.icon}<span class="palette-item-icon">{cmd.icon}</span>{/if}
             <span class="palette-item-label">{cmd.label}</span>

@@ -89,6 +89,7 @@ test.describe('pgp send', () => {
       await compose.getByRole('button', { name: 'Send', exact: true }).click()
       const pass = compose.locator('#compose-pgp-pass')
       await expect(pass).toBeVisible()
+      await expect(pass).toBeFocused()
       expect(smtpLog().length).toBe(before)
       await pass.fill('wrong')
       await compose.getByRole('button', { name: 'Unlock and send' }).click()

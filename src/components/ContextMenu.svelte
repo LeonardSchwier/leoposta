@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
   import type { MenuItem } from '../lib/menuItem'
   let {
@@ -50,7 +51,7 @@
     }
   }
 
-  $effect(() => {
+  onMount(() => {
     const opener = document.activeElement as HTMLElement | null
     focusItem(0)
     window.addEventListener('click', handleGlobalClick)

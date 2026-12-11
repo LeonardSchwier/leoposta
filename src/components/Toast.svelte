@@ -6,7 +6,7 @@
 </script>
 
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import { MOTION, exitDuration } from '../lib/motion'
   import Icon from './Icon.svelte'
 
@@ -56,7 +56,7 @@
       }, ms)
     })
   })
-  $effect(() => () => clearTimeout(timer))
+  onDestroy(() => clearTimeout(timer))
 </script>
 
 {#if shown}
