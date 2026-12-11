@@ -2,22 +2,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, TOKEN, mbox, type Mailbox } from './fixtures'
 import { dataDir } from './stateDir'
+import { offlineStatus as status, copied } from './helpers-offline'
 
 const H = { 'x-leoposta-token': TOKEN }
-
-type Status = { accounts: { email: string; state: string; folders: number; messages: number; bodies: number; bytes: number; done: boolean; failed: unknown[]; error: string }[] }
-
-async function status(request: import('@playwright/test').APIRequestContext, baseURL: string, email: string) {
-  const body = (await (await request.get(`${baseURL}/api/offline/status`, { headers: H })).json()) as Status
-  return body.accounts.find((a) => a.email === email)!
-}
-
-async function copied(request: import('@playwright/test').APIRequestContext, baseURL: string, email: string, messages: number) {
-  await expect.poll(async () => {
-    const s = await status(request, baseURL, email)
-    return s.state === 'idle' && s.done && s.messages === messages && s.bodies === messages
-  }, { timeout: 30_000 }).toBe(true)
-}
 
 function emlFiles(project: string): string[] {
   const root = path.join(dataDir(project), 'offline')

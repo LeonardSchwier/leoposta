@@ -301,10 +301,10 @@
         setUnreadCount(data.messages.filter((m: any) =>
           !m.flags?.includes('\\Seen') && !m.flags?.includes('Seen')
         ).length)
-        cacheFolderList(folder, data.messages, cacheAccount).catch(() => {})
+        if (data.offline !== true) cacheFolderList(folder, data.messages, cacheAccount).catch(() => {})
       }
-      offlineServing = false
-      offlineNote = null
+      offlineServing = data.offline === true
+      offlineNote = data.offline === true ? 'Offline — showing the copy on this computer' : null
       setError(null)
     } catch (e: any) {
       if (!current()) return

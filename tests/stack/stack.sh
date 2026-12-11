@@ -57,8 +57,18 @@ up() {
   echo "stack up ($layout): imap :$IMAP_PORT smtp :$SMTP_PORT dav :$DAV_PORT"
 }
 
+stop_imap() { "$ENGINE" stop -t 1 "$DOVECOT_NAME" >/dev/null; echo "imap stopped"; }
+
+start_imap() {
+  "$ENGINE" start "$DOVECOT_NAME" >/dev/null
+  wait_tcp 127.0.0.1 "$IMAP_PORT" "Dovecot"
+  echo "imap started"
+}
+
 case "${1:-}" in
   up) up "${2:-slash}" ;;
   down) down; echo "stack down" ;;
-  *) echo "usage: $0 up [slash|dot] | down" >&2; exit 2 ;;
+  stop-imap) stop_imap ;;
+  start-imap) start_imap ;;
+  *) echo "usage: $0 up [slash|dot] | down | stop-imap | start-imap" >&2; exit 2 ;;
 esac

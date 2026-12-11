@@ -45,7 +45,7 @@ async function fromCopy(req, res, err, answer) {
   if (!acct) return false
   const out = await offline.withCopy(acct, answer).catch(() => undefined)
   if (out === undefined || out === null) return false
-  if (out.error) res.status(out.status || 500).json({ error: out.error })
+  if (out.error) res.status(out.status || 500).json({ error: out.error, ...(out.code ? { code: out.code } : {}) })
   else res.json(out)
   return true
 }

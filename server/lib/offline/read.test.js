@@ -58,7 +58,7 @@ test('a copied message is shown in full; one that was not copied says so', async
   assert.equal(ok.messageId, '<m1@example.test>')
   assert.deepEqual(ok.flags, ['\\Seen'])
   const missing = await copyMessage(s, { folder: 'INBOX', uid: 3, acct })
-  assert.deepEqual(missing, { status: 503, error: 'offline_not_copied' })
+  assert.deepEqual(missing, { status: 503, code: 'offline_not_copied', error: 'This message has not been copied to this computer yet, and the mail server cannot be reached.' })
   assert.deepEqual(await copyMessage(s, { folder: 'INBOX', uid: 99, acct }), { status: 404, error: 'message_not_found' })
   s.close()
 })

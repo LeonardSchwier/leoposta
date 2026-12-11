@@ -31,7 +31,7 @@ export async function copyMessage(store, { folder, uid, acct }) {
   const entry = store.entry(folder, uid)
   if (!entry) return { status: 404, error: 'message_not_found' }
   const source = copySource(store, folder, uid)
-  if (!source) return { status: 503, error: 'offline_not_copied' }
+  if (!source) return { status: 503, code: 'offline_not_copied', error: 'This message has not been copied to this computer yet, and the mail server cannot be reached.' }
   const view = await messageView({ head: headOfEntry(entry), source, flags: entry.flags, acct, folder, uid })
   return { ...view, offline: true }
 }

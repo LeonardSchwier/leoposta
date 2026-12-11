@@ -87,7 +87,8 @@ test('with a copy and an unreachable server the list, a message, its headers, fo
 
   const notCopied = await get('/api/message/3?folder=INBOX')
   assert.equal(notCopied.status, 503)
-  assert.equal(notCopied.body.error, 'offline_not_copied')
+  assert.equal(notCopied.body.code, 'offline_not_copied')
+  assert.match(notCopied.body.error, /not been copied/)
 
   const headers = await get('/api/message/2/headers?folder=INBOX')
   assert.equal(headers.status, 200)
