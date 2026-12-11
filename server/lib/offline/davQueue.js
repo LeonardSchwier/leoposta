@@ -1,6 +1,7 @@
 import { queuePut, queueDelete } from './davOps.js'
+import { trimEndChar } from '../trim.js'
 
-const hrefIn = (collection, uid, ext) => `${String(collection).replace(/\/+$/, '')}/${encodeURIComponent(uid)}${ext}`
+const hrefIn = (collection, uid, ext) => `${trimEndChar(String(collection), '/')}/${encodeURIComponent(uid)}${ext}`
 
 function known(store, kind, collection) {
   return typeof collection === 'string' && collection.startsWith('/') && store.collections(kind).some((c) => c.href === collection)
