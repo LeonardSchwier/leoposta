@@ -80,7 +80,8 @@ export function openStore(dir) {
     try { const out = fn(); db.exec('COMMIT'); return out } catch (e) { db.exec('ROLLBACK'); throw e }
   }
 
-  const dropFile = (p) => { try { fs.rmSync(p, { force: true }) } catch { /* the row is gone either way */ } }
+  const dropFile = (p) => { try { fs.rmSync(p, { force: true }) } catch { return undefined } }
+  const sizeOrZero = (p) => { try { return fs.statSync(p).size } catch { return 0 } }
 
   function removeRows(folder, uids) {
     inTransaction(() => {
@@ -202,7 +203,7 @@ export function openStore(dir) {
     counts() {
       const c = q.counts.get()
       let bytes = 0
-      for (const m of q.withFile.all()) { try { bytes += fs.statSync(m.raw_path).size } catch { /* gone: repair handles it */ } }
+      for (const m of q.withFile.all()) bytes += sizeOrZero(m.raw_path)
       return { folders: c.folders, messages: c.messages, bodies: c.bodies, bytes }
     },
   }
