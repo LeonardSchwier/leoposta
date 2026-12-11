@@ -93,8 +93,14 @@ list entry and the message view come from the same functions as the online answe
 ([`messageEntry.js`](server/lib/messageEntry.js), [`messageView.js`](server/lib/messageView.js)),
 so both look the same. Search uses SQLite FTS5 over subject, sender, recipients and the text of
 every copied body. The app shows "Offline — showing the copy on this computer". While the server
-is reachable, the app still reads from the server. The next parts (offline changes,
-calendars and contacts, a Preferences page) are tracked in the ROADMAP.
+is reachable, the app still reads from the server. Changes: flag changes, moves and deletes made while the server cannot be reached change the copy at once and
+go into an ordered outbox table with the `UIDVALIDITY` of their folder
+([`outbox.js`](server/lib/offline/outbox.js)). A run replays the outbox before it refreshes the copy, through the
+same functions the routes use ([`mailOps.js`](server/lib/mailOps.js)): in order, each once; a message that
+is gone fails a flag change and satisfies a move or delete; a change refused by the server, or made under another
+`UIDVALIDITY` (its uid could name another message), is kept as failed with its reason and does not block
+the ones behind it. Drafts and sending offline still use the browser's outbox. The next parts (calendars and
+contacts, a Preferences page that shows failed changes) are tracked in the ROADMAP.
 
 **Browser side (what the app uses today).** The service worker keeps the app shell, and
 IndexedDB keeps the message lists and bodies you opened plus the outbox

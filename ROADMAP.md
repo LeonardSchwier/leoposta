@@ -72,7 +72,7 @@ update it as each item lands.
   queued and replayed. Today only opened lists and mails are cached.
   - [x] 1. Store and sync engine (read-only)
   - [x] 2. Read path from the copy when the mail server cannot be reached (list, message, headers, attachments, folders, search)
-  - [ ] 3. Offline changes for mail (outbox)
+  - [x] 3. Offline changes for mail (outbox): flags, move, delete; drafts and send still use the browser's outbox
   - [ ] 4. Calendars and contacts
   - [ ] 5. Preferences > Offline and the status line
   - [ ] 6. Drop the IndexedDB message cache once the copy's coverage is visible (package 5); read from the copy while online too

@@ -59,9 +59,23 @@ up() {
 
 stop_imap() { "$ENGINE" stop -t 1 "$DOVECOT_NAME" >/dev/null; echo "imap stopped"; }
 
+wait_imap_greeting() {
+  local line
+  for _ in $(seq 1 60); do
+    if exec 3<>"/dev/tcp/127.0.0.1/$IMAP_PORT" 2>/dev/null; then
+      line=""
+      read -r -t 2 -u 3 line || true
+      exec 3<&- 3>&-
+      if [[ "$line" == "* OK"* ]]; then return 0; fi
+    fi
+    sleep 0.5
+  done
+  echo "error: Dovecot did not greet on 127.0.0.1:$IMAP_PORT" >&2; return 1
+}
+
 start_imap() {
   "$ENGINE" start "$DOVECOT_NAME" >/dev/null
-  wait_tcp 127.0.0.1 "$IMAP_PORT" "Dovecot"
+  wait_imap_greeting
   echo "imap started"
 }
 
