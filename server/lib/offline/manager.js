@@ -89,6 +89,18 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, in
     }
   }
 
+  async function runDav(acct, store, e) {
+    if (!isDavConfigured(acct)) { e.dav = { ...e.dav, state: 'off' }; return }
+    e.dav = { ...e.dav, state: 'syncing', error: '' }
+    try {
+      await flushDavOutbox({ acct, store, dav, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
+      const r = await syncDav({ acct, store, dav, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
+      e.dav = { state: 'idle', calendars: r.calendars, events: r.events, books: r.books, contacts: r.contacts, failed: r.failed, error: '' }
+    } catch (err) {
+      e.dav = { ...e.dav, state: 'error', error: String((err && err.message) || err).slice(0, 300) }
+    }
+  }
+
   function peekChanges(acct) {
     const none = { pending: 0, failed: 0, failedList: [] }
     let dir
