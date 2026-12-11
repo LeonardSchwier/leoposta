@@ -31,7 +31,7 @@
   import Banner from './components/Banner.svelte'
   import { pwaUpdate, watchPwaUpdates, checkPwaUpdate } from './lib/pwaUpdate'
   import HeaderBar from './components/HeaderBar.svelte'
-  import { type Folder, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, setUnreadCount, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
+  import { type Folder, type MailMessage, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, setUnreadCount, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
   import { startReply } from './lib/reply'
   import { startRefresh, stopRefresh } from './refresh'
   import { loadAccounts, rememberActiveAccount } from './lib/accountsBootstrap'
@@ -295,12 +295,12 @@
       if (!current() || getState().activeFolder !== folder) return
       if (background && epoch !== actionEpoch) return
       if (data.messages) {
-        if (data.ruleActions > 0) loadFolders()
+        if ((data.ruleActions ?? 0) > 0) loadFolders()
         const total = typeof data.total === 'number' ? data.total : data.messages.length
         const prev = getState().messages
         setMessages(background ? mergeRefreshed(prev, keepOlderPages(prev, data.messages, total)) : keepLoadedBodies(prev, data.messages), background ? 'list refresh' : 'list load')
         listTotal = total
-        setUnreadCount(data.messages.filter((m: any) =>
+        setUnreadCount(data.messages.filter((m) =>
           !m.flags?.includes('\\Seen') && !m.flags?.includes('Seen')
         ).length)
         if (data.offline !== true) cacheFolderList(folder, data.messages, cacheAccount).catch(() => {})
@@ -309,9 +309,9 @@
       offlineServing = data.offline === true
       offlineNote = data.offline === true ? 'Offline — showing the copy on this computer' : null
       setError(null)
-    } catch (e: any) {
+    } catch (e) {
       if (!current()) return
-      const cached = await cachedMessagesForFolder(folder, cacheAccount || undefined).catch(() => [] as any[])
+      const cached = await cachedMessagesForFolder(folder, cacheAccount || undefined).catch(() => [] as MailMessage[])
       if (!current()) return
       listTotal = 0
       if (cached.length) {
@@ -321,7 +321,7 @@
         setError(null)
         offlineNote = `Offline — showing ${cached.length} cached message${cached.length === 1 ? '' : 's'}`
       } else {
-        setError(e.message)
+        setError(e instanceof Error ? e.message : String(e))
         offlineServing = false
         offlineNote = null
       }
@@ -373,7 +373,7 @@
       if (!current() || searchQuery !== query) return
       if (data.messages) {
         setMessages(data.messages, 'search')
-        if (getState().selectedMessageId && !data.messages.some((m: any) => m.id === getState().selectedMessageId)) selectMessage(null)
+        if (getState().selectedMessageId && !data.messages.some((m) => m.id === getState().selectedMessageId)) selectMessage(null)
       }
       setError(null)
     } catch (e) {

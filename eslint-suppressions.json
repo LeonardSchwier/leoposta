@@ -58,9 +58,6 @@
     }
   },
   "src/App.svelte": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    },
     "no-restricted-globals": {
       "count": 2
     },
@@ -227,25 +224,12 @@
       "count": 1
     }
   },
-  "src/api/index.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 9
-    }
-  },
-  "src/components/Calendar.svelte": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    }
-  },
   "src/components/CommandPalette.svelte": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
   "src/components/Compose.svelte": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "no-restricted-globals": {
       "count": 2
     },
@@ -254,9 +238,6 @@
     }
   },
   "src/components/Contacts.svelte": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 9
-    },
     "no-restricted-globals": {
       "count": 1
     }
@@ -267,17 +248,11 @@
     }
   },
   "src/components/MessageList.svelte": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 11
-    },
     "no-restricted-syntax": {
       "count": 2
     }
   },
   "src/components/MessageView.svelte": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
     "no-restricted-syntax": {
       "count": 2
     }
@@ -296,17 +271,11 @@
     }
   },
   "src/components/Settings.svelte": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    },
     "no-restricted-syntax": {
       "count": 5
     }
   },
   "src/components/Sidebar.svelte": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 10
-    },
     "no-restricted-syntax": {
       "count": 1
     }
@@ -326,17 +295,7 @@
   },
   "src/lib/offlineQueue.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 5
-    }
-  },
-  "src/lib/openMessage.ts": {
-    "@typescript-eslint/no-explicit-any": {
       "count": 3
-    }
-  },
-  "src/lib/sanitizeHtml.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
     }
   },
   "src/lib/toastTimer.ts": {

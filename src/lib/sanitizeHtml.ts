@@ -1,4 +1,4 @@
-import DOMPurify from 'dompurify'
+import DOMPurify, { type Config } from 'dompurify'
 import { isTrackingImage } from './trackers'
 
 const purify = DOMPurify(window)
@@ -37,7 +37,7 @@ purify.addHook('afterSanitizeAttributes', (node: Element) => {
   }
 })
 
-const CONFIG = {
+const CONFIG: Config = {
   ALLOWED_TAGS: [
     'a','b','blockquote','br','caption','code','div','em','h1','h2','h3','h4','h5','h6',
     'hr','i','img','li','ol','p','pre','small','span','strong','sub','sup','table',
@@ -64,7 +64,7 @@ export function sanitizeMail(html: string, opts: { allowRemoteImages?: boolean, 
   blockTrackers = !!opts.trackingProtection
   trackersRemoved = 0
   try {
-    return { html: (purify.sanitize(html, CONFIG as any) as unknown as string) || '', trackers: trackersRemoved }
+    return { html: (purify.sanitize(html, CONFIG)) || '', trackers: trackersRemoved }
   } finally {
     allowRemote = false
     blockTrackers = false

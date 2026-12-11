@@ -3,7 +3,7 @@
   import HeaderBar from './HeaderBar.svelte'
   import Icon from './Icon.svelte'
   import type { IconName } from '../lib/icons'
-  import { store } from '../store'
+  import { store, type Folder } from '../store'
   import ContextMenu from './ContextMenu.svelte'
   import AccountSwitcher from './AccountSwitcher.svelte'
   import { specialFolderPath } from '../lib/specialFolders'
@@ -94,7 +94,7 @@
 
   const newFolderItem: MenuItem = { label: 'New Folder', icon: 'folder', action: () => onNewFolder?.() }
 
-  function folderItems(folder: any): MenuItem[] {
+  function folderItems(folder: Folder): MenuItem[] {
     return [
       newFolderItem,
       { label: 'New Subfolder', icon: 'add', action: () => newSubFolder(folder) },
@@ -104,12 +104,12 @@
     ]
   }
 
-  function newSubFolder(folder: any) {
+  function newSubFolder(folder: Folder) {
     if (!expandedFolders.has(folder.id)) toggleFolder(folder.id)
     onNewSubFolder?.(folder.id)
   }
 
-  async function renameFolder(folder: any) {
+  async function renameFolder(folder: Folder) {
     const to = await onRenameFolder?.(folder)
     if (typeof to === 'string' && to && to !== folder.id) {
       expandedFolders = renameExpanded(expandedFolders, folder.id, to, folder.delimiter)
@@ -119,7 +119,7 @@
   
   const activeFolder = $derived($store.activeFolder)
   function unseenOf(path: string): number {
-    const f = (apiFolders || []).find((x: any) => x.id === path)
+    const f = (apiFolders || []).find((x) => x.id === path)
     return typeof f?.unseen === 'number' ? f.unseen : 0
   }
   
@@ -140,8 +140,8 @@
   const activeId = $derived((activeViewProp as string) || '')
   function isAppActive(id: string) { return activeId === id }
   
-  const customFolders = $derived((apiFolders || []).filter((f: any) => !f.specialUse))
-  const folderTree = $derived(buildFolderTree<any>(customFolders))
+  const customFolders = $derived((apiFolders || []).filter((f) => !f.specialUse))
+  const folderTree = $derived(buildFolderTree<Folder>(customFolders))
 
   let expandedFolders = $state<Set<string>>(loadExpanded())
 
@@ -150,16 +150,16 @@
     saveExpanded(expandedFolders)
   }
 
-  function displayName(node: FolderNode<any>): string {
+  function displayName(node: FolderNode<Folder>): string {
     const n: string = node.folder.name || node.id
     return node.depth === 0 ? n.replace(/^[0-9#]+\s+/, '') : n
   }
 
-  function isAncestorOfActive(node: FolderNode<any>): boolean {
+  function isAncestorOfActive(node: FolderNode<Folder>): boolean {
     return node.children.some((c) => c.id === activeFolder || isAncestorOfActive(c))
   }
 
-  function openFolder(node: FolderNode<any>) {
+  function openFolder(node: FolderNode<Folder>) {
     if (node.folder.noselect) {
       if (node.children.length > 0) toggleFolder(node.id)
       return
@@ -168,7 +168,7 @@
   }
 </script>
 
-{#snippet folderNode(node: FolderNode<any>)}
+{#snippet folderNode(node: FolderNode<Folder>)}
   {@const hasChildren = node.children.length > 0}
   {@const isExpanded = hasChildren && expandedFolders.has(node.id)}
   <li

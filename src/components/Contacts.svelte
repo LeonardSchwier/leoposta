@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import { onMount } from 'svelte'
-  import { ContactsAPI, DefaultsAPI } from '../api'
+  import { ContactsAPI, DefaultsAPI, type ApiContact } from '../api'
   import { pickCollection } from '../lib/invitation'
   import { contactToVCFObj } from '../lib/vcf'
   import { QUEUED_NOTE } from '../lib/messageActions'
@@ -11,9 +11,9 @@
   interface Book { uri: string; name: string; canWrite?: boolean }
   let books = $state<Book[]>([])
   let configured = $state(true)
-  let editingContact = $state<any | null>(null)
+  let editingContact = $state<ApiContact | null>(null)
   let currentBook = $state<Book | null>(null)
-  let contacts = $state<any[]>([])
+  let contacts = $state<ApiContact[]>([])
   let loading = $state(false)
   let busy = $state(false)
   let err = $state('')
@@ -46,7 +46,7 @@
       err = ''
       if (books.length && !currentBook) currentBook = books.find((b) => b.uri === defaultBook) || books[0]
       if (currentBook && !books.find(b => b.uri === currentBook!.uri)) currentBook = books[0] || null
-    } catch (e: any) { err = e.message; books = []; currentBook = null; contacts = [] }
+    } catch (e) { err = e instanceof Error ? e.message : String(e); books = []; currentBook = null; contacts = [] }
   }
 
   async function reload() {
@@ -62,7 +62,7 @@
       contacts = data.contacts || []
       offlineCopy = data.offline === true
       err = ''
-    } catch (e: any) { err = e.message } finally { loading = false }
+    } catch (e) { err = e instanceof Error ? e.message : String(e) } finally { loading = false }
   }
 
   function openCreate() {
@@ -75,7 +75,7 @@
     showEditor = true
   }
 
-  function openEdit(c: any) {
+  function openEdit(c: ApiContact) {
     selectedUid = c.uid
     editingUid = c.uid
     editingContact = c
@@ -111,7 +111,7 @@
       showEditor = false
       await loadContacts(q)
       showToast(saved?.queued === true ? QUEUED_NOTE : editingUid ? 'Contact updated' : 'Contact created')
-    } catch (e: any) { showToast(e.message, 5000) } finally { busy = false }
+    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false }
   }
 
   async function deleteContact(c: { uid: string, href?: string }) {
@@ -124,7 +124,7 @@
       selectedUid = null
       await loadContacts(q)
       showToast(removed?.queued === true ? QUEUED_NOTE : 'Contact deleted')
-    } catch (e: any) { showToast(e.message, 5000) } finally { busy = false }
+    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false }
   }
 
   function handleImportVcf(file: File) {
@@ -138,7 +138,7 @@
         await loadContacts(q)
         const failed = r.failed?.length ? `, ${r.failed.length} rejected` : ''
         showToast(`Imported ${r.imported} of ${r.total} contact(s)${failed}`, failed ? 6000 : 3000)
-      } catch (e: any) { showToast(e.message, 5000) } finally { busy = false }
+      } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false }
     }
     reader.onerror = () => showToast('Could not read the file', 5000)
     reader.readAsText(file)
@@ -151,7 +151,7 @@
     input.value = ''
   }
 
-  let debounce: any
+  let debounce: ReturnType<typeof setTimeout> | undefined
   function onSearch() {
     clearTimeout(debounce)
     debounce = setTimeout(() => loadContacts(q), 250)

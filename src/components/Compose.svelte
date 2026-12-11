@@ -368,8 +368,8 @@
       clearCompose()
       setComposing(false)
       onClose()
-    } catch (err: any) {
-      alert('Failed to save draft: ' + (err?.message ?? String(err)))
+    } catch (err) {
+      alert('Failed to save draft: ' + (err instanceof Error ? err.message : String(err)))
     } finally {
       savingDraft = false
     }
