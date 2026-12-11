@@ -12,3 +12,9 @@ test('linearTime passes linear work and fails quadratic work, whatever the machi
 test('linearTime: anything that stays under the floor at 4n passes (cannot be quadratic at that size)', () => {
   assert.equal(linearTime(() => () => spin(10), { n: 1000 }).ok, true)
 })
+
+test('linearTime counts CPU time, so time spent waiting for a busy machine is not mistaken for quadratic work', () => {
+  const idle = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+  const result = linearTime((n) => () => idle((n * n) / 100_000), { n: 2_000, runs: 1 })
+  assert.equal(result.ok, true)
+})
