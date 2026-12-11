@@ -1,6 +1,7 @@
 import { test, expect, mbox } from './fixtures'
 import { folderButton, expectList, listSubjects, specialItem, waitMessages } from './helpers-folders'
 import type { Page, Locator } from '@playwright/test'
+import { settled, watchIdleReady, idleStreamReady } from './settled'
 
 const T0 = Date.now() - 24 * 3600_000
 const at = (i: number) => new Date(T0 + i * 60_000)
@@ -108,7 +109,7 @@ test.describe('folder switching', () => {
     const alpha = waitMessages(app, mbox('Alpha'))
     release()
     await alpha
-    await app.waitForTimeout(500)
+    await settled(app)
     expect(await listSubjects(app)).toEqual(['In Gamma'])
     await expect(folderButton(app, 'Gamma').locator('..')).toHaveClass(/active/)
 
@@ -153,10 +154,12 @@ test.describe('unread counts and live updates', () => {
   })
 
   test('new mail in the Inbox appears without reload and bumps the badge', async ({ mailbox, app }) => {
-    await mailbox.seed('INBOX', [{ subject: 'Already here', flags: ['\\Seen'] }])
+    await mailbox.seed('INBOX', [{ subject: 'Already here', flags: ['\\Seen'], date: new Date(Date.now() - 3_600_000) }])
+    await watchIdleReady(app)
     await app.reload()
     await expectList(app, ['Already here'])
-    await app.waitForTimeout(1500)
+    await idleStreamReady(app)
+    await settled(app)
     await mailbox.seed('INBOX', [{ subject: 'Fresh arrival' }])
     await expect.poll(() => listSubjects(app), { timeout: 20_000 }).toEqual(['Fresh arrival', 'Already here'])
     await expect(specialItem(app, 'Inbox').locator('.badge')).toHaveText('1')

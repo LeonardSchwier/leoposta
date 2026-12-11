@@ -1,5 +1,6 @@
 import { test, expect, mbox, type Mailbox } from './fixtures'
 import { appendRaw, openMessage, rawMessage, row } from './helpers-reading'
+import { settled } from './settled'
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -277,7 +278,7 @@ test.describe('state on the server', () => {
     const content = await openMessage(app, 'Mark me read')
     await expect(content).toContainText('Body that must stay visible.')
     await mailbox.waitFor('INBOX', (m) => m.find((x) => x.subject === 'Mark me read')?.flags.includes('\\Seen'))
-    await app.waitForTimeout(2500)
+    await settled(app)
     await expect(content).toContainText('Body that must stay visible.')
     await expect(row(app, 'Mark me read')).not.toHaveClass(/unread/)
   })
@@ -334,7 +335,7 @@ test.describe('switching messages', () => {
     await row(app, 'Quick 3').click({ position: { x: 60, y: 30 } })
     const content = app.locator('.message-view .message-content')
     await expect(content).toContainText('Body number 3 unique')
-    await app.waitForTimeout(1500)
+    await settled(app)
     await expect(app.locator('.message-view .message-subject')).toHaveText('Quick 3')
     await expect(content).toHaveText(/Body number 3 unique/)
   })
@@ -351,7 +352,7 @@ test.describe('switching messages', () => {
     await app.locator('.sidebar').getByText('Archive', { exact: true }).first().click()
     await openMessage(app, 'Archive uid one', { reload: false })
     release()
-    await app.waitForTimeout(1500)
+    await settled(app)
     await expect(app.locator('.message-view .message-content')).toContainText('ARCHIVE BODY')
     await expect(app.locator('.message-view .message-content')).not.toContainText('INBOX BODY')
   })

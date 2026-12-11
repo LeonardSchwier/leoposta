@@ -9,6 +9,7 @@ import { makeKey } from '../../server/fixtures/pgpMail.js'
 import { newRecipient, openCompose, typeRecipients, fillMessage, sentPath, unique, openMessage } from './helpers-sending'
 import { specialItem } from './helpers-folders'
 import { dataDir as projectDataDir } from './stateDir'
+import { settled } from './settled'
 
 const H = { 'x-leoposta-token': TOKEN }
 const as = (email: string) => ({ ...H, 'x-account': email })
@@ -151,7 +152,7 @@ test.describe('pgp send', () => {
     await compose.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(compose.locator('.send-error')).toContainText('No PGP public key for stranger@example.test')
     await expect(compose).toBeVisible()
-    await app.waitForTimeout(500)
+    await settled(app)
     expect(smtpLog().slice(before).filter((m) => m.raw.includes(subject))).toHaveLength(0)
   })
 

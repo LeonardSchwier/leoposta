@@ -1,5 +1,6 @@
 import { test, expect, mbox, TOKEN } from './fixtures'
 import { badge, contextAction, flagsOf, openMailbox, openRow, row, subjects, toast, openPreferences, moreMenu } from './helpers-actions'
+import { settled } from './settled'
 
 const SEEN = '\\Seen'
 const FLAGGED = '\\Flagged'
@@ -230,7 +231,7 @@ test.describe('moves', () => {
     await expect(shown).toHaveText(left)
 
     for (let i = 0; i < 5; i++) await row(app, left).locator('.star-btn').click()
-    await app.waitForTimeout(800)
+    await settled(app)
     const starred = (await flagsOf(mailbox, 'INBOX', left)).includes(FLAGGED)
     await expect(row(app, left).getByRole('button', { name: starred ? 'Unstar' : 'Star' })).toBeVisible()
   })

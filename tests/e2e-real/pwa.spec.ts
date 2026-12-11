@@ -1,9 +1,10 @@
 import { test, expect } from './fixtures'
 import { STATE_DIR } from './stateDir'
+import { settled } from './settled'
 
 test('service worker registers in the PWA build and not in the desktop build', async ({ app, desktop }) => {
   if (desktop) {
-    await app.waitForTimeout(1500)
+    await settled(app)
     const regs = await app.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)
     expect(regs, 'desktop build registered a service worker').toBe(0)
     expect(await app.locator('script[src*="registerSW"], link[rel=manifest]').count()).toBe(0)

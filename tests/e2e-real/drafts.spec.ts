@@ -1,6 +1,7 @@
 import { test, expect, smtpLog, uniqueUser, Mailbox } from './fixtures'
 import { openMailbox, row, toast } from './helpers-actions'
 import type { Page } from '@playwright/test'
+import { settled } from './settled'
 
 const compose = (page: Page) => page.locator('.modal.compose')
 
@@ -163,7 +164,7 @@ test.describe('closing with unsaved changes', () => {
     await app.locator('.modal-back').click({ position: { x: 5, y: 5 } })
     await ask.getByRole('button', { name: 'Discard' }).click()
     await expect(compose(app)).toHaveCount(0)
-    await app.waitForTimeout(500)
+    await settled(app)
     expect((await drafts(mailbox)).map((d) => d.subject)).toEqual(['Unsaved idea'])
   })
 })

@@ -3,6 +3,7 @@ import { test, expect, type Mailbox } from './fixtures'
 import { openPreferences, animationsSettled } from './helpers-actions'
 import type { Page } from '@playwright/test'
 import { STATE_DIR } from './stateDir'
+import { settled } from './settled'
 
 const SHOTS = `${STATE_DIR}/ui`
 
@@ -343,7 +344,7 @@ test('first load has no layout shift and no unstyled flash', async ({ mailbox, a
   })
   await app.reload()
   await expect(app.locator('.message-row').first()).toBeVisible()
-  await app.waitForTimeout(1000)
+  await settled(app)
   const r = await app.evaluate(() => {
     const w = window as unknown as { __cls: number; __firstBg: string }
     return { cls: w.__cls, firstBg: w.__firstBg, bg: getComputedStyle(document.body).backgroundColor }

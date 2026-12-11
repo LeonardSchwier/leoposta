@@ -68,14 +68,10 @@ start_backend() {
   (cd "$BACKEND/server" && exec env -u ALLOWED_ORIGINS -u LEOPOSTA_DIST_DIR "${env[@]}" "$BACKEND/node" "$BACKEND/server/index.js") \
     >"$OUT/backend-$1.log" 2>&1 &
   BACKEND_PID=$!
-  for _ in $(seq 1 100); do
-    if curl -fsS "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1; then
-      log "bundled backend pid=$BACKEND_PID on 127.0.0.1:$PORT ($1)"
-      return 0
-    fi
-    kill -0 "$BACKEND_PID" 2>/dev/null || break
-    sleep 0.2
-  done
+  if node tests/stack/wait-greeting.mjs http "$PORT" && curl -fsS "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1; then
+    log "bundled backend pid=$BACKEND_PID on 127.0.0.1:$PORT ($1)"
+    return 0
+  fi
   cat "$OUT/backend-$1.log" >&2
   echo "bundled backend did not come up" >&2
   return 1

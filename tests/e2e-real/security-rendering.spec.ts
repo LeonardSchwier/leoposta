@@ -1,6 +1,7 @@
 import { test, expect, type Mailbox } from './fixtures'
 import type { Page } from '@playwright/test'
 import { appendRaw, openMessage, pwned, rawMessage } from './helpers-reading'
+import { settled } from './settled'
 
 const PAYLOADS: Record<string, string> = {
   script: '<p>script</p><script>window.__pwned = "script"; document.title = "PWNED"</script>',
@@ -31,7 +32,7 @@ async function payloadIsInert(mailbox: Mailbox, app: Page, name: string, html: s
   await content.hover().catch(() => {})
   const hover = content.getByText('hover target')
   if (await hover.count()) { await hover.hover(); await hover.click() }
-  await app.waitForTimeout(800)
+  await settled(app)
   expect(await pwned(app)).toBeUndefined()
   await expect(app).toHaveTitle('Leoposta')
   expect(app.url()).not.toContain('evil.example.test')
@@ -110,7 +111,7 @@ test.describe('XSS payloads in HTML mail', () => {
     })])
     const content = await openMessage(app, 'Raw html no type')
     await expect(content).toContainText('raw html')
-    await app.waitForTimeout(500)
+    await settled(app)
     expect(await pwned(app)).toBeUndefined()
   })
 
@@ -124,7 +125,7 @@ test.describe('XSS payloads in HTML mail', () => {
     await openMessage(app, /bold\?/)
     await expect(app.locator('.message-view .message-subject')).toHaveText('<script>window.__pwned=1</script><b>bold?</b>')
     await expect(app.locator('.message-view .plain-body')).toContainText('plain <script>')
-    await app.waitForTimeout(500)
+    await settled(app)
     expect(await pwned(app)).toBeUndefined()
   })
 })
