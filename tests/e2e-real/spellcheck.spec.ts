@@ -24,7 +24,7 @@ test('spell check: on by default for subject, message and signature; language an
   await openPreferences(app, 'General')
   const saved = () => app.waitForResponse((r) => r.url().endsWith('/api/preferences') && r.request().method() === 'PUT' && r.ok())
   let wait = saved()
-  await app.getByLabel('Language').selectOption('de')
+  await app.getByLabel('Language', { exact: true }).selectOption('de')
   await wait
   expect(await prefs()).toMatchObject({ spellcheck: true, spellLang: 'de' })
   const dialog = app.getByRole('dialog', { name: 'Preferences' })
@@ -37,7 +37,7 @@ test('spell check: on by default for subject, message and signature; language an
   await app.getByLabel('Check spelling while writing').uncheck()
   await wait
   expect(await prefs()).toMatchObject({ spellcheck: false })
-  await expect(app.getByLabel('Language')).toBeDisabled()
+  await expect(app.getByLabel('Language', { exact: true })).toBeDisabled()
   await dialog.getByRole('tab', { name: 'Accounts', exact: true }).click()
   await expect(app.locator('#sig-text')).toHaveJSProperty('spellcheck', false)
   await app.getByRole('button', { name: 'Close preferences' }).click()
@@ -63,7 +63,7 @@ test('the desktop shell is told the spell-check switch and language at start and
   const spell = () => app.evaluate(() => (window as unknown as { __spell: string[] }).__spell)
   await expect.poll(spell).toEqual(['true:auto'])
   await openPreferences(app, 'General')
-  await app.getByLabel('Language').selectOption('de')
+  await app.getByLabel('Language', { exact: true }).selectOption('de')
   await expect.poll(spell).toEqual(['true:auto', 'true:de'])
   await app.getByLabel('Check spelling while writing').uncheck()
   await expect.poll(spell).toEqual(['true:auto', 'true:de', 'false:de'])

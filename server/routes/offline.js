@@ -1,11 +1,19 @@
 import { Router } from 'express'
 import { offline } from '../lib/offline/index.js'
-import { resolveAccount } from '../lib/state.js'
+import { resolveAccount, state } from '../lib/state.js'
 
 const router = Router()
 
 router.get('/offline/status', (req, res) => {
   res.json(offline.status())
+})
+
+router.get('/offline/events', (req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' })
+  const send = (status) => { if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(status)}\n\n`) }
+  send(offline.status())
+  const off = offline.subscribe(send)
+  res.on('close', off)
 })
 
 router.post('/offline/sync', (req, res) => {
@@ -14,6 +22,15 @@ router.post('/offline/sync', (req, res) => {
   if (!email) return res.status(400).json({ error: 'email is required' })
   offline.syncNow(email)
   res.status(202).json({ started: true })
+})
+
+router.post('/offline/dismiss-failed', async (req, res) => {
+  const named = req.body && typeof req.body.email === 'string' ? req.body.email : ''
+  const email = named || (req.get('x-account') ? (resolveAccount(req)?.email ?? '') : '')
+  if (!email) return res.status(400).json({ error: 'email is required' })
+  const acct = state.accounts.find((a) => String(a.email).toLowerCase() === email.toLowerCase())
+  if (!acct) return res.status(404).json({ error: 'account not found' })
+  res.json({ dismissed: await offline.dismissFailed(acct) })
 })
 
 export default router

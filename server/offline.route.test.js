@@ -56,6 +56,36 @@ test('sync needs an address; an unreachable server ends in a readable error stat
   assert.ok(s.error.length > 0)
 })
 
+test('failed changes are dismissed through the API; an unknown account is refused', async () => {
+  const none = await fetch(`${base}/api/offline/dismiss-failed`, { method: 'POST', headers: H, body: '{}' })
+  assert.equal(none.status, 400)
+  const unknown = await fetch(`${base}/api/offline/dismiss-failed`, { method: 'POST', headers: H, body: JSON.stringify({ email: 'nobody@example.test' }) })
+  assert.equal(unknown.status, 404)
+  const ok = await fetch(`${base}/api/offline/dismiss-failed`, { method: 'POST', headers: H, body: JSON.stringify({ email: 'erika@example.test' }) })
+  assert.equal(ok.status, 200)
+  assert.deepEqual(await ok.json(), { dismissed: 0 })
+})
+
+test('the event stream sends the status at once and again when a run happens', async () => {
+  const ac = new AbortController()
+  const res = await fetch(`${base}/api/offline/events`, { headers: H, signal: ac.signal })
+  assert.equal(res.status, 200)
+  assert.match(res.headers.get('content-type'), /text\/event-stream/)
+  const reader = res.body.getReader()
+  const read = async () => new TextDecoder().decode((await reader.read()).value)
+  const first = await read()
+  assert.match(first, /^data: \{"accounts":\[/)
+  await fetch(`${base}/api/offline/sync`, { method: 'POST', headers: H, body: JSON.stringify({ email: 'erika@example.test' }) })
+  const next = await read()
+  assert.match(next, /^data: \{"accounts":\[/)
+  ac.abort()
+})
+
+test('the event stream needs the token', async () => {
+  assert.equal((await fetch(`${base}/api/offline/events`)).status, 401)
+  assert.equal((await fetch(`${base}/api/offline/events?token=${TOKEN}`)).status, 401)
+})
+
 test('removing the account removes its local copy', async () => {
   const dir = path.join(DATA_DIR, 'offline')
   assert.ok(fs.readdirSync(dir).length >= 1)

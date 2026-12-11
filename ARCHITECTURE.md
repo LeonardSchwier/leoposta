@@ -99,8 +99,15 @@ go into an ordered outbox table with the `UIDVALIDITY` of their folder
 same functions the routes use ([`mailOps.js`](server/lib/mailOps.js)): in order, each once; a message that
 is gone fails a flag change and satisfies a move or delete; a change refused by the server, or made under another
 `UIDVALIDITY` (its uid could name another message), is kept as failed with its reason and does not block
-the ones behind it. Drafts and sending offline still use the browser's outbox. The next parts (calendars and
-contacts, a Preferences page that shows failed changes) are tracked in the ROADMAP.
+the ones behind it. Drafts and sending offline still use the browser's outbox. Calendars and contacts: after the mail, the same run copies every calendar, event, address book and contact
+([`davSync.js`](server/lib/offline/davSync.js), independent of the mail result): the object lists are compared by ETag, only
+changed objects are fetched (`multiget`), objects and collections that are gone on the server are removed. When the
+CalDAV/CardDAV server cannot be reached the four read routes answer from this copy (`offline: true`; events are expanded
+for the asked range by the same code as online). Creating, changing and deleting an event or a contact offline changes the copy at once and queues the change in the same
+outbox ([`davOps.js`](server/lib/offline/davOps.js)); the replay runs before the DAV copy is refreshed and sends a create with
+`If-None-Match: *` and a change or delete with `If-Match` on the stored ETag. A change made elsewhere meanwhile (`412`) or an
+object deleted elsewhere keeps the edit as a separate copy under a new UID and reports it; a delete of something already
+gone counts as done. The app learns about progress through `GET /api/offline/events` (a server-sent stream read with the token header): the header bar shows "Copying mail: n of m" or the number of changes that wait, and Preferences > Offline lists every account with what is copied, what waits, what failed and why.
 
 **Browser side (what the app uses today).** The service worker keeps the app shell, and
 IndexedDB keeps the message lists and bodies you opened plus the outbox

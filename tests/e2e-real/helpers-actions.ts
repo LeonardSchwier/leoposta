@@ -39,7 +39,7 @@ export async function subjects(mailbox: Mailbox, folder: string): Promise<string
   return (await mailbox.messages(folder)).map((m) => m.subject).sort()
 }
 
-export type PreferencesPage = 'General' | 'Accounts' | 'Privacy & Safety' | 'Rules'
+export type PreferencesPage = 'General' | 'Accounts' | 'Privacy & Safety' | 'Offline' | 'Rules'
 
 export async function openPreferences(page: Page, section?: PreferencesPage) {
   await page.getByRole('button', { name: 'Main Menu' }).click()

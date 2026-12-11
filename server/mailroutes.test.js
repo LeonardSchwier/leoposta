@@ -854,3 +854,11 @@ test('invitation routes refuse what they cannot do, without touching mail or cal
   assert.equal(read.status, 200)
   assert.deepEqual(Object.keys(await read.json()).sort(), ['calendar', 'invitation', 'stored'])
 })
+
+test('a message the server reports twice in one list answer is listed once', async () => {
+  const m = (uid) => message(uid, { bodyStructure: structures.mixed })
+  useClient({ messages: [m(1), m(2), m(2), m(3)] })
+  const res = await fetch(`${base}/api/messages?folder=INBOX`, { headers: authed })
+  const body = await res.json()
+  assert.deepEqual(body.messages.map((x) => x.id).sort(), ['1', '2', '3'])
+})

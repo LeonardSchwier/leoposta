@@ -12,9 +12,11 @@ export interface Preferences {
   dateLocale: string
   spellcheck: boolean
   spellLang: 'auto' | 'de' | 'en'
+  grammarCheck: boolean
+  grammarPort: number
 }
 
-const DEFAULTS: Preferences = { undoSendSeconds: 30, trackingProtection: true, linkProtection: true, authWarnings: true, safeView: true, downloadAsk: true, downloadDir: '', dateLocale: 'auto', spellcheck: true, spellLang: 'auto' }
+const DEFAULTS: Preferences = { undoSendSeconds: 30, trackingProtection: true, linkProtection: true, authWarnings: true, safeView: true, downloadAsk: true, downloadDir: '', dateLocale: 'auto', spellcheck: true, spellLang: 'auto', grammarCheck: false, grammarPort: 8081 }
 
 function fromServer(p: Partial<Preferences>): Preferences {
   return {
@@ -28,6 +30,8 @@ function fromServer(p: Partial<Preferences>): Preferences {
     dateLocale: typeof p.dateLocale === 'string' ? p.dateLocale : DEFAULTS.dateLocale,
     spellcheck: typeof p.spellcheck === 'boolean' ? p.spellcheck : DEFAULTS.spellcheck,
     spellLang: p.spellLang === 'de' || p.spellLang === 'en' ? p.spellLang : DEFAULTS.spellLang,
+    grammarCheck: typeof p.grammarCheck === 'boolean' ? p.grammarCheck : DEFAULTS.grammarCheck,
+    grammarPort: typeof p.grammarPort === 'number' ? p.grammarPort : DEFAULTS.grammarPort,
   }
 }
 

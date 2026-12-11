@@ -1,6 +1,9 @@
 import fs from 'node:fs'
 import { messageView, headOfEntry } from '../messageView.js'
 import { toFolderEntry } from '../folders.js'
+import { expandForRange, boundToMs } from '../ics.js'
+import { parseCard } from '../vcf.js'
+import { trimEndChar } from '../trim.js'
 
 const CODES = new Set([
   'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ETIMEOUT', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH', 'EPIPE',
@@ -72,4 +75,64 @@ export function copyFolders(store) {
 export function copySearch(store, { folder, q, limit }) {
   const messages = store.searchEntries(folder, q, limit)
   return { messages, total: messages.length, offline: true }
+}
+
+const NO_ETAG = ''
+
+function lastName(href) {
+  const seg = trimEndChar(String(href), '/').split('/').pop() || ''
+  try { return decodeURIComponent(seg) } catch { return seg }
+}
+
+export function copyCalendars(store) {
+  const list = store.collections('calendar')
+  if (!list.length) return null
+  return {
+    configured: true,
+    calendars: list.map((c) => ({ href: c.href, displayname: c.name || lastName(c.href), etag: NO_ETAG, resourcetype: ['collection', 'calendar'] })),
+    offline: true,
+  }
+}
+
+export function copyBooks(store) {
+  const list = store.collections('card')
+  if (!list.length) return null
+  return {
+    configured: true,
+    addressBooks: list.map((c) => ({ href: c.href, displayname: c.name || lastName(c.href), etag: NO_ETAG, resourcetype: ['collection', 'addressbook'] })),
+    offline: true,
+  }
+}
+
+export function copyEvents(store, { calendar, start, end }) {
+  if (!store.collections('calendar').some((c) => c.href === calendar)) return null
+  const rangeStart = boundToMs(start)
+  const rangeEnd = boundToMs(end, true)
+  const events = []
+  for (const o of store.davObjects('calendar', calendar)) {
+    for (const ev of expandForRange(o.data, rangeStart, rangeEnd)) {
+      events.push({ ...ev, uid: ev.uid || lastName(o.href).replace(/\.ics$/i, ''), etag: o.etag, href: o.href, calendar, ics: o.data })
+    }
+  }
+  return { events, offline: true }
+}
+
+export function copyContacts(store, { book, q }) {
+  if (!store.collections('card').some((c) => c.href === book)) return null
+  const contacts = store.davObjects('card', book).map((o) => {
+    const card = parseCard(o.data)
+    const fallbackId = lastName(o.href).replace(/\.vcf$/i, '')
+    return { ...card, uid: card.uid || fallbackId, name: card.name || card.email || fallbackId || '(unknown)', vcf: o.data, href: o.href, etag: o.etag, bookUri: book }
+  })
+  let filtered = contacts
+  if (typeof q === 'string' && q.trim()) {
+    const lq = q.trim().toLowerCase()
+    filtered = contacts.filter((c) =>
+      c.name.toLowerCase().includes(lq) ||
+      c.emails.some((e) => e.toLowerCase().includes(lq)) ||
+      (c.org || '').toLowerCase().includes(lq) ||
+      c.phones.some((p) => p.includes(lq)))
+  }
+  filtered = [...filtered].sort((a, b) => a.name.localeCompare(b.name))
+  return { contacts: filtered, total: contacts.length, offline: true }
 }

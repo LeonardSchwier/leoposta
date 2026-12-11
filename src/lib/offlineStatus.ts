@@ -1,0 +1,112 @@
+import { writable } from 'svelte/store'
+import { OfflineAPI } from '../api'
+
+export interface OfflineDav { state: string, calendars: number, events: number, books: number, contacts: number, failed: unknown[], error: string }
+export interface OfflineChange { kind: string, folder: string, uid: number, error: string }
+export interface OfflineAccount {
+  email: string
+  state: 'waiting' | 'syncing' | 'idle' | 'error'
+  folders: number
+  messages: number
+  bodies: number
+  bytes: number
+  failed: { folder: string, error: string }[]
+  done: boolean
+  lastRun: string | null
+  error: string
+  dav: OfflineDav
+  changes: { pending: number, failed: number, failedList: OfflineChange[] }
+}
+export interface OfflineStatus { accounts: OfflineAccount[] }
+
+const count = (n: number) => n.toLocaleString('en-US')
+const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`
+
+export function headerLine(status: OfflineStatus | null): string {
+  const accounts = status?.accounts ?? []
+  const copying = accounts.find((a) => a.state === 'syncing' && !a.done)
+  if (copying) return copying.messages > 0 ? `Copying mail: ${count(copying.bodies)} of ${count(copying.messages)}` : 'Copying mail…'
+  if (accounts.some((a) => a.dav.state === 'syncing')) return 'Copying calendars and contacts…'
+  const pending = accounts.reduce((sum, a) => sum + a.changes.pending, 0)
+  if (pending > 0) return `${count(pending)} ${pending === 1 ? 'change waits' : 'changes wait'} for the server`
+  const failed = accounts.reduce((sum, a) => sum + a.changes.failed, 0)
+  if (failed > 0) return `${count(failed)} ${failed === 1 ? 'change' : 'changes'} could not be sent`
+  return ''
+}
+
+export function bytesLabel(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let value = bytes / 1024
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++ }
+  return `${value.toFixed(1)} ${units[unit]}`
+}
+
+export function parseStatusEvents(text: string): { statuses: OfflineStatus[], rest: string } {
+  const parts = text.split('\n\n')
+  const rest = parts.pop() ?? ''
+  const statuses: OfflineStatus[] = []
+  for (const part of parts) {
+    const line = part.split('\n').find((l) => l.startsWith('data: '))
+    if (!line) continue
+    try {
+      const parsed = JSON.parse(line.slice(6))
+      if (parsed && Array.isArray(parsed.accounts)) statuses.push(parsed)
+    } catch {
+      continue
+    }
+  }
+  return { statuses, rest }
+}
+
+export function accountLines(a: OfflineAccount): { mail: string, dav: string, problems: string[] } {
+  const where = `${plural(a.messages, 'message', 'messages')} in ${plural(a.folders, 'folder', 'folders')}`
+  let mail: string
+  if (a.state === 'error') mail = `Could not copy: ${a.error}`
+  else if (a.state === 'syncing' && !a.done) mail = `Copying: ${count(a.bodies)} of ${count(a.messages)} messages in ${plural(a.folders, 'folder', 'folders')} (${bytesLabel(a.bytes)} so far)`
+  else if (a.messages === 0 && a.folders === 0) mail = 'Not copied yet'
+  else mail = `${where}, ${a.bodies >= a.messages ? 'all copied' : `${count(a.bodies)} copied`} (${bytesLabel(a.bytes)})`
+  const d = a.dav
+  const dav = d.state === 'off'
+    ? 'No CalDAV/CardDAV server set up'
+    : d.state === 'error'
+      ? `Could not copy: ${d.error}`
+      : `${plural(d.calendars, 'calendar', 'calendars')} with ${plural(d.events, 'event', 'events')}, ${plural(d.books, 'address book', 'address books')} with ${plural(d.contacts, 'contact', 'contacts')}`
+  return { mail, dav, problems: a.failed.map((f) => `${f.folder}: ${f.error}`) }
+}
+
+export const offlineStatus = writable<OfflineStatus | null>(null)
+
+let running: AbortController | null = null
+
+export function connectOfflineStatus(): void {
+  if (running) return
+  const controller = new AbortController()
+  running = controller
+  void (async () => {
+    try {
+      const res = await OfflineAPI.events(controller.signal)
+      if (!res.ok || !res.body) return
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) return
+        const parsed = parseStatusEvents(buffer + decoder.decode(value, { stream: true }))
+        buffer = parsed.rest
+        for (const status of parsed.statuses) offlineStatus.set(status)
+      }
+    } catch {
+      return
+    } finally {
+      if (running === controller) running = null
+    }
+  })()
+}
+
+export function disconnectOfflineStatus(): void {
+  running?.abort()
+  running = null
+}

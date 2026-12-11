@@ -109,11 +109,14 @@ router.get('/messages', async (req, res) => {
         const start = range.start
 
         const messages = []
+        const seen = new Set()
         const previews = []
         const result = client.fetch(`${start}:${end}`, LIST_QUERY, { op: 'FETCH' })
 
         for await (const msg of result) {
           const { entry } = listEntry(msg, folder)
+          if (seen.has(entry.id)) continue
+          seen.add(entry.id)
           messages.push(entry)
           previews.push({ entry, uid: msg.uid, bodyStructure: msg.bodyStructure })
         }

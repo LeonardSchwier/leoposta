@@ -4,6 +4,7 @@
   import { ContactsAPI, DefaultsAPI } from '../api'
   import { pickCollection } from '../lib/invitation'
   import { contactToVCFObj } from '../lib/vcf'
+  import { QUEUED_NOTE } from '../lib/messageActions'
 
   let { showToast } = $props()
 
@@ -33,11 +34,13 @@
   let fBookUri = $state('')
 
   let defaultBook = $state('')
+  let offlineCopy = $state(false)
 
   async function loadBooks() {
     try {
       const [data, defaults] = await Promise.all([ContactsAPI.addressBooks(), DefaultsAPI.get().catch(() => ({ addressBook: '' }))])
       configured = data.configured
+      offlineCopy = data.offline
       books = data.addressBooks || []
       defaultBook = defaults.addressBook
       err = ''
@@ -57,6 +60,7 @@
       loading = true
       const data = await ContactsAPI.contacts(currentBook.uri, search)
       contacts = data.contacts || []
+      offlineCopy = data.offline === true
       err = ''
     } catch (e: any) { err = e.message } finally { loading = false }
   }
@@ -103,10 +107,10 @@
         addressComponents: { street: fStreet, locality: fCity, region: fRegion, postalCode: fZip, country: orig?.adr?.country || '' },
         uid,
       }, orig?.vcf)
-      await ContactsAPI.saveContact(targetUri, vcf, orig?.href)
+      const saved = await ContactsAPI.saveContact(targetUri, vcf, orig?.href)
       showEditor = false
       await loadContacts(q)
-      showToast(editingUid ? 'Contact updated' : 'Contact created')
+      showToast(saved?.queued === true ? QUEUED_NOTE : editingUid ? 'Contact updated' : 'Contact created')
     } catch (e: any) { showToast(e.message, 5000) } finally { busy = false }
   }
 
@@ -116,10 +120,10 @@
     if (!confirm('Delete this contact?')) return
     try {
       busy = true
-      await ContactsAPI.deleteContact(bookUri, c.uid, c.href)
+      const removed = await ContactsAPI.deleteContact(bookUri, c.uid, c.href)
       selectedUid = null
       await loadContacts(q)
-      showToast('Contact deleted')
+      showToast(removed?.queued === true ? QUEUED_NOTE : 'Contact deleted')
     } catch (e: any) { showToast(e.message, 5000) } finally { busy = false }
   }
 
@@ -198,6 +202,7 @@
     <header class="c-top">
       <input class="search" type="search" placeholder="Search contacts" bind:value={q} oninput={onSearch} data-search-input />
     </header>
+    {#if offlineCopy}<p class="offline-copy" role="status">Offline — showing the copy on this computer</p>{/if}
 
     {#if err}
       <div class="c-err" role="alert"><span>{err}</span><button onclick={reload} disabled={loading}>Retry</button></div>
@@ -283,6 +288,7 @@
   .import-btn input { display: none; }
 
   .c-main { flex: 1; overflow: hidden; display: flex; flex-direction: column; background: var(--color-bg); }
+  .offline-copy { margin: 0; padding: 6px 16px; font-size: 12px; text-align: center; color: var(--color-text-secondary, #666); background: var(--color-bg-secondary, #f3f3f3); border-bottom: 1px solid var(--color-border, #ddd); }
   .c-top { padding: 12px 16px; border-bottom: 1px solid var(--color-border); }
   .search { width: 100%; max-width: 420px; padding: 8px 14px; border: 1px solid var(--color-border); border-radius: 999px; font-size: 13px; background: var(--color-bg-secondary); color: var(--color-text); }
   .search:focus { outline: none; border-color: var(--color-accent); }
