@@ -4,7 +4,6 @@ import RecipientAutocomplete from '../components/RecipientAutocomplete.svelte'
 import ParentWrapper from './ParentWrapper.svelte'
 import { setFetch, mountWith } from './helpers'
 
-// Fake timers: waiting out a debounce or a settle period advances the clock instead of the wall clock.
 const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })

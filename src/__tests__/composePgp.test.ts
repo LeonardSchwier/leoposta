@@ -4,7 +4,6 @@ import Compose from '../components/Compose.svelte'
 import { clearCompose, setComposeTo } from '../store'
 import { pgpSendProblem, type PgpStatus } from '../lib/pgp'
 
-// Fake timers: waiting out a debounce or a settle period advances the clock instead of the wall clock.
 const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })

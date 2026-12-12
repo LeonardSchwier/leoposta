@@ -16,7 +16,6 @@ import { clearCompose, getState } from '../store'
 import { openInCompose } from '../lib/reopenInCompose'
 import { mountWith } from './helpers'
 
-// Fake timers: waiting out a debounce or a settle period advances the clock instead of the wall clock.
 const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })

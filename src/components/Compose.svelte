@@ -450,7 +450,6 @@
     if (!draft) void seedBody()
     else seeded = true
     window.addEventListener('keydown', handleKeyDown)
-    // onMount runs after the children are in the DOM, so focus needs no frame to wait for.
     ;(document.querySelector<HTMLElement>('.modal.compose input.ra-input')
       ?? document.querySelector<HTMLElement>('.modal.compose textarea'))?.focus()
     return () => window.removeEventListener('keydown', handleKeyDown)

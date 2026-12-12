@@ -26,8 +26,6 @@ const draft = (extra: Record<string, unknown> = {}) => ({
   to: ['anna@example.test'], subject: 'Lunch?', body: 'hi', createdAt: '2026-11-18T09:30:00.000Z', ...extra
 })
 
-// Timers are faked but setImmediate stays real, so fake-indexeddb keeps running; each
-// advance yields to the real event loop once and lets pending IndexedDB work finish.
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] }) })
 afterEach(() => { vi.useRealTimers() })
 
