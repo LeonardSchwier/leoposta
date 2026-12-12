@@ -17,8 +17,7 @@ launch() {
     WEBKIT_DISABLE_DMABUF_RENDERER=1 GDK_BACKEND=x11 \
     LEOPOSTA_GOA=off "$BIN" >"$T/$1" 2>&1 &
   APP=$!
-  node tests/stack/wait-log.mjs "$T/$1" 'window opened' || true
-  grep -q 'window opened' "$T/$1" || { cat "$T/$1"; fail "window never opened"; }
+  node tests/stack/wait-log.mjs "$T/$1" 'window opened' || { cat "$T/$1"; fail "window never opened"; }
   NODE="$(grep -o 'node pid=[0-9]*' "$T/$1" | cut -d= -f2)"
   PORT="$(grep -o 'backend up on 127.0.0.1:[0-9]*' "$T/$1" | cut -d: -f2)"
   echo "launched: shell=$APP node=$NODE port=$PORT"
