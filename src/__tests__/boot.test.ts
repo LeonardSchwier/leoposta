@@ -5,7 +5,7 @@ import { detectPlatform } from '../lib/platform'
 
 const boot = readFileSync('public/boot.js', 'utf8')
 const html = readFileSync('index.html', 'utf8')
-const KEYS = ['data-platform', 'data-shell', 'data-color-scheme', 'data-accent', 'data-window-state'] as const
+const KEYS = ['data-platform', 'data-shell', 'data-theme', 'data-accent', 'data-window-state'] as const
 
 function runBoot(shell: unknown, dark: boolean, ua: string, search = '') {
   const root = document.documentElement

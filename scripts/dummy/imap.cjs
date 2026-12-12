@@ -5,6 +5,8 @@ const net = require('net')
 const path = require('path')
 const fs = require('fs')
 
+const timers = import('../../server/lib/timers.js')
+
 const CRLF = Buffer.from('\r\n')
 const LISTEN_HOST = '127.0.0.1'
 const LISTEN_PORT = Number(process.env.IMAP_PORT || 1143)
@@ -293,14 +295,11 @@ function onConn (socket) {
       case 'IDLE': {
         const idle = first === 'IDLE'
         if (idle) {
-          setTimeout(() => {
+          timers.then(({ after }) => after(3000, () => {
             if (socket.destroyed) return
             send(`* RECENT 1`)
-            send(`${cmd.tag} OK IDLE terminated`),
-            setTimeout(() => {
-              if (socket.destroyed) return
-            }, 200)
-          }, 3000)
+            send(`${cmd.tag} OK IDLE terminated`)
+          }))
         } else {
           send(`${cmd.tag} OK OK`)
         }

@@ -1,4 +1,5 @@
 import { test, expect, TOKEN } from './fixtures'
+import { settled } from './settled'
 import { newRecipient, openCompose, typeRecipients, fillMessage, waitSeeded, waitParsed, envelopesFor, unique } from './helpers-sending'
 import { row } from './helpers-actions'
 import type { APIRequestContext } from '@playwright/test'
@@ -90,7 +91,7 @@ test('Outbox → Edit: back online the old version is not sent; the edited one i
   await expect(compose.locator('#compose-body')).toHaveValue(/Old text\./)
 
   await context.setOffline(false)
-  await new Promise((r) => setTimeout(r, 2500))
+  await settled(app)
   expect(await envelopesFor(subject)).toHaveLength(0)
 
   await compose.locator('#compose-body').fill('New text.')
@@ -98,9 +99,9 @@ test('Outbox → Edit: back online the old version is not sent; the edited one i
   await expect(compose).toHaveCount(0)
   const [m] = await waitParsed(rcpt, 'INBOX')
   expect(m.text?.trim()).toBe('New text.')
-  await new Promise((r) => setTimeout(r, 1500))
-  expect(await envelopesFor(subject)).toHaveLength(1)
   await expect(app.locator('.queue-badge')).toHaveCount(0)
+  await settled(app)
+  expect(await envelopesFor(subject)).toHaveLength(1)
 })
 })
 

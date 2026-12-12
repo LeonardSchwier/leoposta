@@ -111,15 +111,20 @@ export class Mailbox {
   }
 
   async waitFor<T>(folder: string, pred: (msgs: Awaited<ReturnType<Mailbox['messages']>>) => T, timeout = 15_000): Promise<T> {
-    const end = Date.now() + timeout
+    let found: T | undefined
     let last: unknown
-    for (;;) {
-      const msgs = await this.messages(folder).catch((e) => { last = e; return [] })
-      const r = pred(msgs)
-      if (r) return r
-      if (Date.now() > end) throw new Error(`waitFor(${folder}) timed out; last error: ${last ?? 'none'}; have: ${JSON.stringify(msgs.map((m) => m.subject))}`)
-      await new Promise((res) => setTimeout(res, 300))
+    let have: string[] = []
+    try {
+      await expect.poll(async () => {
+        const msgs = await this.messages(folder).catch((e) => { last = e; return [] })
+        have = msgs.map((m) => m.subject)
+        found = pred(msgs) || undefined
+        return Boolean(found)
+      }, { timeout, intervals: [300] }).toBe(true)
+    } catch {
+      throw new Error(`waitFor(${folder}) timed out; last error: ${last ?? 'none'}; have: ${JSON.stringify(have)}`)
     }
+    return found as T
   }
 }
 

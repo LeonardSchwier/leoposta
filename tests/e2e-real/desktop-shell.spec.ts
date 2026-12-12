@@ -38,7 +38,7 @@ test('desktop shell: window controls and title-bar actions call the shell', asyn
   await expect(page.locator('.sidebar')).toBeVisible()
   const html = page.locator('html')
   await expect(html).toHaveAttribute('data-shell', 'desktop')
-  await expect(html).toHaveAttribute('data-color-scheme', 'dark')
+  await expect(html).toHaveAttribute('data-theme', 'dark')
   await expect(html).toHaveAttribute('data-accent', 'green')
   await expect(html).toHaveAttribute('data-window-state', 'normal')
 
