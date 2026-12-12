@@ -4,7 +4,10 @@ import Compose from '../components/Compose.svelte'
 import { clearCompose, setComposeTo, setComposeCc, setComposeBcc } from '../store'
 import { setFetch, mountWith, type TestInit, type SentBody } from './helpers'
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+// Fake timers: waiting out a debounce or a settle period advances the clock instead of the wall clock.
+const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
 
 function stubFetch(): void {
   const handler = (input: string) => {

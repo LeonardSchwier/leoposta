@@ -16,7 +16,10 @@ import { clearCompose, getState } from '../store'
 import { openInCompose } from '../lib/reopenInCompose'
 import { mountWith } from './helpers'
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+// Fake timers: waiting out a debounce or a settle period advances the clock instead of the wall clock.
+const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
 const ATT = { filename: 'plan.txt', content: btoa('Plan'), contentType: 'text/plain' }
 
 interface Call { url: string, method: string, body: unknown }

@@ -1,10 +1,13 @@
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, vi, afterEach } from 'vitest'
 import { unmount } from 'svelte'
 import RecipientAutocomplete from '../components/RecipientAutocomplete.svelte'
 import ParentWrapper from './ParentWrapper.svelte'
 import { setFetch, mountWith } from './helpers'
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+// Fake timers: waiting out a debounce or a settle period advances the clock instead of the wall clock.
+const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
 
 function pickBody(u: string): unknown {
   if (u.includes('/contacts/calendars')) {

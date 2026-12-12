@@ -1,10 +1,13 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import Compose from '../components/Compose.svelte'
 import { clearCompose, setComposeTo } from '../store'
 import { pgpSendProblem, type PgpStatus } from '../lib/pgp'
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+// Fake timers: waiting out a debounce or a settle period advances the clock instead of the wall clock.
+const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
 
 interface Call { url: string, method: string, body: unknown, account: string | null }
 
