@@ -575,7 +575,7 @@ Existing violations of the `agentic-pdlc` checks, recorded in shrink-only baseli
 Each item is done when its entries are gone; `npx eslint . --prune-suppressions` and
 `python3 <agentic-pdlc>/factory/check_escape_hatches.py --root . --write-baseline` then shrink the files.
 
-- [ ] **Timers outside a scheduler: 45 suppressed calls in 31 files** (`no-restricted-globals` 42, `no-restricted-properties` 3).
+- [ ] **Timers outside a scheduler: 40 suppressed calls in 26 files** (`no-restricted-globals` 42, `no-restricted-properties` 3).
   - App and server: `src/components/Compose.svelte` (1). The real periodic work already runs through `server/lib/timers.js` and `src/lib/debounce.ts` (`timerModules` in `eslint.config.js`).
   - Tests and fakes (44): see `eslint-suppressions.json`. Root-cause fix: tests use Vitest fake timers or an injected clock, and e2e tests wait for the event itself.
 - [x] **Svelte `$effect`**: none left (`grep '\$effect' src` finds only a test title); no suppression remains.

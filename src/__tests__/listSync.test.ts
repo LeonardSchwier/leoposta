@@ -5,11 +5,19 @@ describe('createListLoads', () => {
   it('only the newest load may apply, whatever order responses arrive in', async () => {
     const loads = createListLoads(() => {})
     const list: string[] = []
-    const load = (folder: string, ms: number) => {
+    const load = (folder: string) => {
       const ticket = loads.begin()
-      return new Promise<void>((r) => setTimeout(() => { if (ticket.current()) list.splice(0, list.length, folder); ticket.finish(); r() }, ms))
+      let respond!: () => void
+      const done = new Promise<void>((r) => {
+        respond = () => { if (ticket.current()) list.splice(0, list.length, folder); ticket.finish(); r() }
+      })
+      return { respond, done }
     }
-    await Promise.all([load('A', 30), load('B', 5)])
+    const a = load('A')
+    const b = load('B')
+    b.respond()
+    a.respond()
+    await Promise.all([a.done, b.done])
     expect(list).toEqual(['B'])
   })
 

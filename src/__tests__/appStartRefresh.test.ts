@@ -32,10 +32,7 @@ describe('app start', () => {
     const target = document.createElement('div')
     document.body.appendChild(target)
     const app = mount(App, { target })
-    for (let i = 0; i < 20 && opened.length === 0; i++) {
-      await new Promise((r) => setTimeout(r, 10))
-      flushSync()
-    }
+    await vi.waitFor(() => { flushSync(); expect(opened.length).toBeGreaterThan(0) })
     expect(calls.some((u) => u.includes('/api/accounts'))).toBe(true)
     expect(opened.length).toBe(1)
     expect(opened[0]).toContain('/api/idle')
@@ -59,12 +56,7 @@ describe('app start offline', () => {
     const target = document.createElement('div')
     document.body.appendChild(target)
     const app = mount(App, { target })
-    for (let i = 0; i < 20 && !calls.some((u) => u.includes('/api/messages')); i++) {
-      await new Promise((r) => setTimeout(r, 10))
-      flushSync()
-    }
-    await new Promise((r) => setTimeout(r, 20))
-    flushSync()
+    await vi.waitFor(() => { flushSync(); expect(calls.some((u) => u.includes('/api/messages'))).toBe(true) })
     expect(calls.some((u) => u.includes('/api/messages'))).toBe(true)
     expect(target.querySelector('[data-testid="first-run"]')).toBeNull()
     unmount(app)
