@@ -1,37 +1,4 @@
 {
-  "server/contacts.load.test.js": {
-    "no-restricted-globals": {
-      "count": 3
-    }
-  },
-  "server/idle.test.js": {
-    "no-restricted-globals": {
-      "count": 2
-    },
-    "no-restricted-properties": {
-      "count": 3
-    }
-  },
-  "server/imappool.test.js": {
-    "no-restricted-globals": {
-      "count": 2
-    }
-  },
-  "server/lib/throttle.test.js": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "server/scheduledApi.test.js": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "server/scheduler.test.js": {
-    "no-restricted-globals": {
-      "count": 2
-    }
-  },
   "src/__tests__/Calendar.test.ts": {
     "no-restricted-globals": {
       "count": 1
