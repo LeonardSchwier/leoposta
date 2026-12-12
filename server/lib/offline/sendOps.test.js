@@ -1,0 +1,86 @@
+import { test, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { openStore } from './store.js'
+import { flushOutbox } from './outbox.js'
+import { queueSend, shouldQueueSend, sendDeps } from './sendOps.js'
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-sendops-'))
+const acct = { id: 'a1', email: 'erika@example.test' }
+const DATA = {
+  from: { name: 'Erika', address: 'erika@example.test' }, to: 'alice@example.test', subject: 'Plan', text: 'hello',
+  attachments: [{ filename: 'n.txt', content: Buffer.from('x').toString('base64'), encoding: 'base64', contentType: 'text/plain' }],
+}
+const smtpError = (props) => Object.assign(new Error('smtp'), props)
+const client = {}
+let sent
+let saved
+
+function script(behaviour) {
+  sendDeps.transporter = () => ({
+    async sendMail(m) {
+      sent.push(m)
+      const b = behaviour.shift()
+      if (b) throw b
+      return { messageId: m.messageId, rejected: [] }
+    },
+  })
+  sendDeps.saveSent = async (a, data, opts) => { saved.push([a.email, data.subject, opts.messageId]); return true }
+}
+
+beforeEach(() => { sent = []; saved = [] })
+
+test('only a connection that was never made is queued; a refusal or a timeout after connecting is not', () => {
+  assert.equal(shouldQueueSend(smtpError({ code: 'ECONNREFUSED' })), true)
+  assert.equal(shouldQueueSend(smtpError({ code: 'EDNS' })), true)
+  assert.equal(shouldQueueSend(smtpError({ responseCode: 451 })), true)
+  assert.equal(shouldQueueSend(smtpError({ code: 'ETIMEDOUT' })), false)
+  assert.equal(shouldQueueSend(smtpError({ responseCode: 550 })), false)
+})
+
+test('a queued send keeps the Message-ID and the date and goes out once with the Sent copy', async () => {
+  const s = openStore(tmp())
+  const id = queueSend(s, { messageData: DATA, date: new Date('2024-03-01T10:00:00Z') })
+  assert.match(id, /^<.+@example\.test>$/)
+  script([])
+  assert.deepEqual(await flushOutbox({ client, store: s, acct }), { done: 1, failed: 0 })
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].messageId, id)
+  assert.equal(sent[0].date.toISOString(), '2024-03-01T10:00:00.000Z')
+  assert.equal(sent[0].attachments[0].filename, 'n.txt')
+  assert.deepEqual(saved, [['erika@example.test', 'Plan', id]])
+  await flushOutbox({ client, store: s, acct })
+  assert.equal(sent.length, 1)
+  s.close()
+})
+
+test('while the mail server is still unreachable the send keeps waiting and does not stop the other changes', async () => {
+  const s = openStore(tmp())
+  s.setFolder('INBOX', { uidvalidity: 1 })
+  queueSend(s, { messageData: DATA })
+  s.enqueue({ kind: 'flags', folder: 'INBOX', uid: 1, payload: { add: ['\\Seen'], remove: [] } })
+  script([smtpError({ code: 'ECONNECTION', originalCode: 'ECONNREFUSED' })])
+  const c = { mailbox: { uidValidity: 1n }, async getMailboxLock(p) { return { path: p, release() {} } }, async fetchOne() { return { uid: 1 } }, async messageFlagsAdd() { return true }, async messageFlagsRemove() { return true } }
+  const first = await flushOutbox({ client: c, store: s, acct })
+  assert.deepEqual([first, s.failedOps()], [{ done: 1, failed: 0 }, []])
+  assert.deepEqual(s.pending().map((o) => [o.kind, o.attempts]), [['send', 1]])
+  assert.equal(saved.length, 0)
+  script([])
+  assert.deepEqual(await flushOutbox({ client: c, store: s, acct }), { done: 1, failed: 0 })
+  s.close()
+})
+
+test('a refused send is failed with the reason; one that may have reached the server is not sent again', async () => {
+  const s = openStore(tmp())
+  queueSend(s, { messageData: DATA })
+  queueSend(s, { messageData: DATA })
+  script([smtpError({ responseCode: 550, message: 'Mailbox unavailable' }), smtpError({ code: 'ETIMEDOUT', message: 'timed out' })])
+  assert.deepEqual(await flushOutbox({ client, store: s, acct }), { done: 0, failed: 2 })
+  const errors = s.failedOps().map((o) => o.error)
+  assert.match(errors[0], /Mailbox unavailable/)
+  assert.match(errors[1], /may already have received/)
+  assert.equal(saved.length, 0)
+  s.close()
+})

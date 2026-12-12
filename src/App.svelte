@@ -456,6 +456,7 @@
         { label: 'Undo', run: () => { void undoSend(id) } }, seconds * 1000,
         { label: 'Send Now', run: () => { void sendNow(id) } }, seconds * 1000)
     }
+    if (info?.queued) showToast('The mail server cannot be reached. The message waits on this computer and is sent when it can be reached.', 8000)
     if (info?.rejected?.length) showToast(`Sent, but the server refused: ${info.rejected.join(', ')}`, 8000)
     loadFolders()
     if (isDraftsFolder(getState().activeFolder)) loadMessages(getState().activeFolder)

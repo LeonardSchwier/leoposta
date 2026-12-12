@@ -78,6 +78,7 @@ update it as each item lands.
   - [x] 1. Store and sync engine (read-only)
   - [x] 2. Read path from the copy when the mail server cannot be reached (list, message, headers, attachments, folders, search)
   - [x] 3. Offline changes for mail (outbox): flags, move, delete; drafts and send still use the browser's outbox
+  - [x] 3d. Send through the backend outbox when neither the SMTP nor the IMAP server can be reached (`send`: the whole message with its Message-ID and date; sent and filed in Sent once the server is back; a refusal is listed with its reason; a failure after the connection was made is never sent again). Scheduled and undo-send mail were already kept by the backend (`scheduled.json`, retries up to 24 h). Still open: the browser's IndexedDB outbox stays for the case that the backend itself cannot be reached (a remote backend, no network), together with its Unsent panel; sends are retried on the next sync (every 5 minutes, or Sync now), and there is no list of scheduled or queued sends yet
   - [x] 4a. Calendars and contacts: copy and read offline
   - [x] 4b. Calendars and contacts: offline edits (events, contacts) with `If-Match`; a conflict keeps the edit as a copy. Imports still need the server
   - [x] 5. Preferences > Offline and the status line: progress per account, calendars and contacts, changes that wait or failed (with the reason, Dismiss), Sync now. Scope and folder choice, pause and a bandwidth limit are not built, so they are not shown

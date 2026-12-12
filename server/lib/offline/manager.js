@@ -44,7 +44,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       store.repair()
       client = makeClient(acct)
       await client.connect()
-      await flushOutbox({ client, store, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
+      await flushOutbox({ client, store, acct, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
       await syncAccount({
         client, store, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)), hasRoom: () => (hasRoom ? hasRoom() : hasFreeSpace(dirOf(acct))),
         onProgress: (p) => { Object.assign(e, { folders: p.folders, messages: p.messages, bodies: p.bodies, bytes: p.bytes, failed: p.failed, done: p.done, paused: p.paused }); notify() },
