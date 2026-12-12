@@ -28,7 +28,7 @@ function client(messages = { 1: Buffer.from('Subject: a\r\n\r\nhi') }, hooks = {
 test('a run copies the account into its own folder and reports status', async () => {
   const dir = tmp()
   const hooks = {}
-  const m = createManager({ dataDir: dir, accounts: () => [acct], makeClient: () => client(undefined, hooks) })
+  const m = createManager({ hasRoom: () => true, dataDir: dir, accounts: () => [acct], makeClient: () => client(undefined, hooks) })
   assert.deepEqual(m.status().accounts[0].state, 'waiting')
   await m.syncNow(acct.email)
   const s = m.status().accounts[0]
@@ -43,7 +43,7 @@ test('a run copies the account into its own folder and reports status', async ()
 
 test('a failed connection shows the reason without secrets and the next run recovers', async () => {
   const hooks = { connectError: 'getaddrinfo ENOTFOUND imap.example.test' }
-  const m = createManager({ dataDir: tmp(), accounts: () => [{ ...acct, imapPass: 'hunter2' }], makeClient: () => client(undefined, hooks) })
+  const m = createManager({ hasRoom: () => true, dataDir: tmp(), accounts: () => [{ ...acct, imapPass: 'hunter2' }], makeClient: () => client(undefined, hooks) })
   await m.syncNow(acct.email)
   const s = m.status().accounts[0]
   assert.equal(s.state, 'error')
@@ -58,7 +58,7 @@ test('a failed connection shows the reason without secrets and the next run reco
 test('removing an account removes its local copy; other accounts keep theirs', async () => {
   const dir = tmp()
   const other = { id: 'acct-2', email: 'max@example.test' }
-  const m = createManager({ dataDir: dir, accounts: () => [acct, other], makeClient: () => client() })
+  const m = createManager({ hasRoom: () => true, dataDir: dir, accounts: () => [acct, other], makeClient: () => client() })
   await m.syncNow(acct.email)
   await m.syncNow(other.email)
   await m.removeCopy(acct)
@@ -69,7 +69,7 @@ test('removing an account removes its local copy; other accounts keep theirs', a
 
 test('an account id that tries to leave the offline folder is refused', async () => {
   const dir = tmp()
-  const m = createManager({ dataDir: dir, accounts: () => [{ id: '../../x', email: 'e@example.test' }], makeClient: () => client() })
+  const m = createManager({ hasRoom: () => true, dataDir: dir, accounts: () => [{ id: '../../x', email: 'e@example.test' }], makeClient: () => client() })
   await m.syncNow('e@example.test')
   assert.equal(m.status().accounts[0].state, 'error')
   assert.equal(fs.existsSync(path.join(dir, 'x')), false)
@@ -80,7 +80,7 @@ test('a request during a running sync queues exactly one more run, so late mail 
   let connects = 0
   let release
   const gate = new Promise((r) => { release = r })
-  const m = createManager({ dataDir: tmp(), accounts: () => [acct], makeClient: () => {
+  const m = createManager({ hasRoom: () => true, dataDir: tmp(), accounts: () => [acct], makeClient: () => {
     connects++
     const c = client()
     if (connects === 1) c.connect = () => gate
@@ -115,7 +115,7 @@ test('queued changes are replayed before the copy is refreshed, and the status s
   st.enqueue({ kind: 'flags', folder: 'INBOX', uid: 1, payload: { add: ['\\Seen'], remove: [] } })
   st.close()
   const calls = []
-  const m = createManager({ dataDir: dir, accounts: () => [acct], makeClient: () => clientWithOps(calls) })
+  const m = createManager({ hasRoom: () => true, dataDir: dir, accounts: () => [acct], makeClient: () => clientWithOps(calls) })
   assert.deepEqual(m.status().accounts[0].changes, { pending: 1, failed: 0, failedList: [] })
   await m.syncNow(acct.email)
   assert.deepEqual(calls.find((c) => c[0] === 'add'), ['add', 1, ['\\Seen']])
@@ -130,7 +130,7 @@ test('a change that cannot be applied is reported with its reason in the status'
   st.setFolder('INBOX', { uidvalidity: 1, uidnext: 2 })
   st.enqueue({ kind: 'flags', folder: 'INBOX', uid: 1, payload: { add: ['\\Seen'], remove: [] } })
   st.close()
-  const m = createManager({ dataDir: dir, accounts: () => [acct], makeClient: () => ({ ...clientWithOps([]), fetchOne: async () => false }) })
+  const m = createManager({ hasRoom: () => true, dataDir: dir, accounts: () => [acct], makeClient: () => ({ ...clientWithOps([]), fetchOne: async () => false }) })
   await m.syncNow(acct.email)
   const c = m.status().accounts[0].changes
   assert.equal(c.pending, 0)
@@ -146,7 +146,7 @@ test('calendars and contacts are copied after the mail, and a DAV problem does n
   const dir = tmp()
   const requests = []
   const dav = { resolveBase: async (_a, kind) => ({ basePath: kind === 'calendar' ? '/dav/cal/' : '/dav/card/' }), request: async (method, p) => { requests.push([method, p]); return { body: emptyMultistatus } } }
-  const m = createManager({ dataDir: dir, accounts: () => [davAcct], makeClient: () => client(), dav })
+  const m = createManager({ hasRoom: () => true, dataDir: dir, accounts: () => [davAcct], makeClient: () => client(), dav })
   await m.syncNow(davAcct.email)
   const s = m.status().accounts[0]
   assert.equal(s.state, 'idle')
@@ -155,7 +155,7 @@ test('calendars and contacts are copied after the mail, and a DAV problem does n
   assert.deepEqual(requests.map((r) => r[1]), ['/dav/cal/', '/dav/card/'])
 
   const down = { ...dav, request: async () => { throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) } }
-  const m2 = createManager({ dataDir: dir, accounts: () => [davAcct], makeClient: () => client(), dav: down })
+  const m2 = createManager({ hasRoom: () => true, dataDir: dir, accounts: () => [davAcct], makeClient: () => client(), dav: down })
   await m2.syncNow(davAcct.email)
   const s2 = m2.status().accounts[0]
   assert.equal(s2.state, 'idle')
@@ -168,7 +168,7 @@ test('calendars and contacts are copied after the mail, and a DAV problem does n
 test('an account without a CalDAV/CardDAV address has no DAV copy', async () => {
   const requests = []
   const dav = { resolveBase: async () => ({ basePath: '/' }), request: async (...a) => { requests.push(a); return { body: emptyMultistatus } } }
-  const m = createManager({ dataDir: tmp(), accounts: () => [acct], makeClient: () => client(), dav })
+  const m = createManager({ hasRoom: () => true, dataDir: tmp(), accounts: () => [acct], makeClient: () => client(), dav })
   await m.syncNow(acct.email)
   assert.equal(m.status().accounts[0].dav.state, 'off')
   assert.equal(requests.length, 0)
@@ -177,7 +177,7 @@ test('an account without a CalDAV/CardDAV address has no DAV copy', async () => 
 
 test('the calendar and contact copy runs even when the mail server cannot be reached', async () => {
   const dav = { resolveBase: async (_a, kind) => ({ basePath: kind === 'calendar' ? '/dav/cal/' : '/dav/card/' }), request: async () => ({ body: emptyMultistatus }) }
-  const m = createManager({ dataDir: tmp(), accounts: () => [davAcct], makeClient: () => client(undefined, { connectError: 'connect ECONNREFUSED' }), dav })
+  const m = createManager({ hasRoom: () => true, dataDir: tmp(), accounts: () => [davAcct], makeClient: () => client(undefined, { connectError: 'connect ECONNREFUSED' }), dav })
   await m.syncNow(davAcct.email)
   const s = m.status().accounts[0]
   assert.equal(s.state, 'error')
@@ -196,7 +196,7 @@ test('queued calendar and contact changes are replayed before the DAV copy is re
     resolveBase: async (_a, kind) => ({ basePath: kind === 'calendar' ? '/dav/cal/' : '/dav/card/' }),
     request: async (method, p, _b, _c, _a, _d, headers) => { calls.push([method, p, headers && headers['If-None-Match']]); return { body: emptyMultistatus, headers: { etag: '"x"' } } },
   }
-  const m = createManager({ dataDir: dir, accounts: () => [davAcct], makeClient: () => client(), dav })
+  const m = createManager({ hasRoom: () => true, dataDir: dir, accounts: () => [davAcct], makeClient: () => client(), dav })
   await m.syncNow(davAcct.email)
   assert.deepEqual(calls[0], ['PUT', '/dav/cal/work/n.ics', '*'])
   assert.deepEqual(m.status().accounts[0].changes, { pending: 0, failed: 0, failedList: [] })
@@ -205,7 +205,7 @@ test('queued calendar and contact changes are replayed before the DAV copy is re
 
 test('listeners hear about progress and the end of a run, and stop hearing after they unsubscribe', async () => {
   const { pause } = await import('../timers.js')
-  const m = createManager({ dataDir: tmp(), accounts: () => [acct], makeClient: () => client() })
+  const m = createManager({ hasRoom: () => true, dataDir: tmp(), accounts: () => [acct], makeClient: () => client() })
   const seen = []
   const off = m.subscribe((status) => seen.push(status.accounts[0].state))
   await m.syncNow(acct.email)
@@ -222,7 +222,7 @@ test('listeners hear about progress and the end of a run, and stop hearing after
 test('a change queued through withCopy is announced to listeners, a plain read is not', async () => {
   const { pause } = await import('../timers.js')
   const dir = tmp()
-  const m = createManager({ dataDir: dir, accounts: () => [acct], makeClient: () => client() })
+  const m = createManager({ hasRoom: () => true, dataDir: dir, accounts: () => [acct], makeClient: () => client() })
   await m.syncNow(acct.email)
   const seen = []
   m.subscribe((s) => seen.push(s.accounts[0].changes.pending))
@@ -232,5 +232,16 @@ test('a change queued through withCopy is announced to listeners, a plain read i
   await m.withCopy(acct, (store) => { store.setFolder('INBOX', { uidvalidity: 1, uidnext: 2 }); store.enqueue({ kind: 'flags', folder: 'INBOX', uid: 1, payload: { add: ['\\Seen'], remove: [] } }) })
   await pause(450)
   assert.deepEqual(seen, [1])
+  m.stop()
+})
+
+test('the status says when the copy is paused for lack of disk space', async () => {
+  const m = createManager({ dataDir: tmp(), accounts: () => [acct], makeClient: () => client(), hasRoom: () => false })
+  await m.syncNow(acct.email)
+  const s = m.status().accounts[0]
+  assert.equal(s.paused, 'low-disk')
+  assert.equal(s.done, false)
+  assert.equal(s.messages, 1)
+  assert.equal(s.bodies, 0)
   m.stop()
 })

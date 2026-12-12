@@ -251,3 +251,38 @@ test('failed changes can be dismissed without touching the ones still waiting', 
   assert.equal(s.dismissFailed(), 0)
   s.close()
 })
+
+test('a damaged database is moved aside and rebuilt; changes that were waiting survive', () => {
+  const dir = tmp()
+  let s = openStore(dir)
+  s.setFolder('INBOX', { uidvalidity: 1, uidnext: 2 })
+  s.enqueue({ kind: 'flags', folder: 'INBOX', uid: 1, payload: { add: ['\\Seen'], remove: [] } })
+  s.close()
+  const file = path.join(dir, 'store.sqlite')
+  const bytes = fs.readFileSync(file)
+  fs.writeFileSync(file, Buffer.concat([bytes.subarray(0, 4096), Buffer.alloc(8192, 0xff), bytes.subarray(12288)]))
+  s = openStore(dir)
+  assert.deepEqual(s.uids('INBOX'), [])
+  assert.deepEqual(s.pending().map((o) => [o.kind, o.uid, o.payload]), [['flags', 1, { add: ['\\Seen'], remove: [] }]])
+  assert.equal(s.recovered(), true)
+  assert.equal(fs.readdirSync(dir).filter((f) => /^store\.sqlite\.corrupt-[^.]*$/.test(f)).length, 1)
+  s.close()
+})
+
+test('a file that is not a database at all is replaced the same way', () => {
+  const dir = tmp()
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'store.sqlite'), 'this is not sqlite')
+  const s = openStore(dir)
+  assert.equal(s.recovered(), true)
+  s.setFolder('INBOX', { uidvalidity: 1, uidnext: 2 })
+  assert.equal(s.getFolder('INBOX').uidvalidity, 1)
+  assert.equal(fs.statSync(path.join(dir, 'store.sqlite')).mode & 0o077, 0)
+  s.close()
+})
+
+test('a healthy database is left alone', () => {
+  const s = openStore(tmp())
+  assert.equal(s.recovered(), false)
+  s.close()
+})

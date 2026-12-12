@@ -3,7 +3,7 @@ import { headerLine, bytesLabel, parseStatusEvents, accountLines, type OfflineSt
 
 const dav = { state: 'idle', calendars: 0, events: 0, books: 0, contacts: 0, failed: [], error: '' }
 const account = (extra: Partial<OfflineAccount> = {}): OfflineAccount => ({
-  email: 'erika@example.test', state: 'idle', folders: 3, messages: 100, bodies: 100, bytes: 5_000_000, failed: [], done: true, lastRun: '2026-12-11T10:00:00.000Z', error: '',
+  email: 'erika@example.test', state: 'idle', paused: '', folders: 3, messages: 100, bodies: 100, bytes: 5_000_000, failed: [], done: true, lastRun: '2026-12-11T10:00:00.000Z', error: '',
   dav, changes: { pending: 0, failed: 0, failedList: [] }, ...extra,
 })
 const status = (...accounts: OfflineAccount[]): OfflineStatus => ({ accounts })
@@ -36,6 +36,15 @@ describe('headerLine', () => {
     const b = account({ email: 'max@example.test', changes: { pending: 1, failed: 0, failedList: [] } })
     expect(headerLine(status(a, b))).toBe('3 changes wait for the server')
     expect(headerLine(status(a, account({ state: 'syncing', done: false, messages: 10, bodies: 4 })))).toBe('Copying mail: 4 of 10')
+  })
+})
+
+describe('a copy that is paused for lack of disk space', () => {
+  it('is named in the header and on the account line, and beats a running copy', () => {
+    const paused = account({ state: 'idle', done: false, paused: 'low-disk', messages: 500, bodies: 120 })
+    expect(headerLine(status(paused))).toBe('Copy paused: not enough free disk space')
+    expect(accountLines(paused).mail).toBe('Paused: not enough free disk space. 120 of 500 messages copied (4.8 MB)')
+    expect(headerLine(status(account({ changes: { pending: 2, failed: 0, failedList: [] } }), paused))).toBe('Copy paused: not enough free disk space')
   })
 })
 

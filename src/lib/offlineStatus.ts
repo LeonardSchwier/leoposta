@@ -6,6 +6,7 @@ export interface OfflineChange { kind: string, folder: string, uid: number, erro
 export interface OfflineAccount {
   email: string
   state: 'waiting' | 'syncing' | 'idle' | 'error'
+  paused: string
   folders: number
   messages: number
   bodies: number
@@ -24,6 +25,7 @@ const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 
 
 export function headerLine(status: OfflineStatus | null): string {
   const accounts = status?.accounts ?? []
+  if (accounts.some((a) => a.paused === 'low-disk')) return 'Copy paused: not enough free disk space'
   const copying = accounts.find((a) => a.state === 'syncing' && !a.done)
   if (copying) return copying.messages > 0 ? `Copying mail: ${count(copying.bodies)} of ${count(copying.messages)}` : 'Copying mail…'
   if (accounts.some((a) => a.dav.state === 'syncing')) return 'Copying calendars and contacts…'
@@ -63,7 +65,8 @@ export function parseStatusEvents(text: string): { statuses: OfflineStatus[], re
 export function accountLines(a: OfflineAccount): { mail: string, dav: string, problems: string[] } {
   const where = `${plural(a.messages, 'message', 'messages')} in ${plural(a.folders, 'folder', 'folders')}`
   let mail: string
-  if (a.state === 'error') mail = `Could not copy: ${a.error}`
+  if (a.paused === 'low-disk') mail = `Paused: not enough free disk space. ${count(a.bodies)} of ${count(a.messages)} messages copied (${bytesLabel(a.bytes)})`
+  else if (a.state === 'error') mail = `Could not copy: ${a.error}`
   else if (a.state === 'syncing' && !a.done) mail = `Copying: ${count(a.bodies)} of ${count(a.messages)} messages in ${plural(a.folders, 'folder', 'folders')} (${bytesLabel(a.bytes)} so far)`
   else if (a.messages === 0 && a.folders === 0) mail = 'Not copied yet'
   else mail = `${where}, ${a.bodies >= a.messages ? 'all copied' : `${count(a.bodies)} copied`} (${bytesLabel(a.bytes)})`

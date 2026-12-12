@@ -2,6 +2,8 @@ import { attachmentPath, decryptedAttachmentPath } from '../lib/attachmentDownlo
 import { accountHeaders } from '../lib/accountHeader'
 import type { Invitation, StoredCopy, Partstat } from '../lib/invitation'
 import { contactsFirst } from '../lib/addressBooks'
+import type { MailMessage, MailAccount, Folder } from '../store'
+import type { OutboundAttachment } from '../lib/attachments'
 
 const API_BASE = import.meta.env.VITE_API_URL || ''
 const API_TOKEN: string =
@@ -36,42 +38,114 @@ export class ApiError extends Error {
   }
 }
 
-async function api(path: string, options: RequestInit = {}): Promise<any> {
+async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_BASE}/api${path}`, {
     ...options,
     headers: authHeaders(options.headers)
   })
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }))
+    const err: { error?: string } = await res.json().catch(() => ({ error: res.statusText }))
     throw new ApiError(err.error || `API error ${res.status}`, res.status)
   }
   return res.json()
 }
 
+export interface QueuedResult { success?: boolean, queued?: boolean }
+export interface MessageListResponse { messages?: MailMessage[], total?: number, offline?: boolean, ruleActions?: number }
+export interface ScheduledListItem {
+  id: string
+  to: string | string[] | null
+  cc: string | string[] | null
+  subject: string
+  scheduled: string | null
+  status: string
+  sentAt: string | null
+  attempts: number
+  lastError: string | null
+  nextAttemptAt: string | null
+  rejected: string[]
+  attachmentCount: number
+}
+export interface ScheduledFull {
+  to?: string | string[] | null
+  cc?: string | string[] | null
+  bcc?: string | string[] | null
+  subject?: string
+  text?: string
+  accountId?: string
+  attachments?: OutboundAttachment[]
+}
+export interface DamagedFile { name: string, movedTo: string, at: string }
+export interface GoaAccount {
+  goaId: string
+  identity?: string
+  providerName?: string
+  providerType?: string
+  hasMail?: boolean
+  hasDav?: boolean
+}
+export interface ApiContact {
+  uid: string
+  name?: string
+  displayName?: string
+  email?: string
+  emails?: string[]
+  phone?: string
+  phones?: string[]
+  org?: string
+  organization?: string
+  notes?: string
+  website?: string
+  address?: string
+  adr?: { street?: string, locality?: string, region?: string, postalCode?: string, country?: string }
+  bookUri?: string
+  href?: string
+  vcf?: string
+}
+export interface ApiEvent {
+  uid: string
+  summary: string
+  start: string
+  end?: string
+  allDay?: boolean
+  location?: string
+  description?: string
+  attendees?: string[]
+  calendar?: string
+  href?: string
+  recurring?: boolean
+  rrule?: string
+  recurrenceId?: string
+  ics?: string
+}
+export type SavePayload = Record<string, unknown>
+interface RawCollections { configured?: boolean, calendars?: CollectionEntry[], addressBooks?: CollectionEntry[], offline?: boolean }
+interface CollectionEntry { href?: string, uri?: string, displayname?: string, name?: string }
+
 export const AccountAPI = {
-  list: () => api('/accounts'),
-  add: (data: any) => api('/accounts', { method: 'POST', body: JSON.stringify(data) }),
-  update: (email: string, data: any) =>
-    api(`/accounts/${encodeURIComponent(email)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  list: () => api<MailAccount[]>('/accounts'),
+  add: (data: SavePayload) => api<MailAccount>('/accounts', { method: 'POST', body: JSON.stringify(data) }),
+  update: (email: string, data: SavePayload) =>
+    api<MailAccount>(`/accounts/${encodeURIComponent(email)}`, { method: 'PUT', body: JSON.stringify(data) }),
   remove: (email: string) =>
-    api(`/accounts/${encodeURIComponent(email)}`, { method: 'DELETE' }),
+    api<{ success?: boolean }>(`/accounts/${encodeURIComponent(email)}`, { method: 'DELETE' }),
   getActive: (): Promise<{ email: string | null }> => api('/active-account'),
-  setActive: (email: string) => api('/active-account', { method: 'PUT', body: JSON.stringify({ email }) }),
+  setActive: (email: string) => api<{ success?: boolean }>('/active-account', { method: 'PUT', body: JSON.stringify({ email }) }),
 }
 
 const enc = encodeURIComponent
 
 export const MailAPI = {
-  status: () => api('/status'),
-  account: () => api('/account'),
+  status: () => api<{ damagedFiles?: DamagedFile[] }>('/status'),
+  account: () => api<Partial<MailAccount>>('/account'),
   messages: (folder: string, limit = 50, offset = 0) =>
-    api(`/messages?folder=${enc(folder)}&limit=${limit}${offset ? `&offset=${offset}` : ''}`),
-  message: (id: string, folder: string) => api(`/message/${enc(id)}?folder=${enc(folder)}`),
-  folders: () => api('/folders'),
+    api<MessageListResponse>(`/messages?folder=${enc(folder)}&limit=${limit}${offset ? `&offset=${offset}` : ''}`),
+  message: (id: string, folder: string) => api<MailMessage>(`/message/${enc(id)}?folder=${enc(folder)}`),
+  folders: () => api<{ folders?: Folder[] }>('/folders'),
   offlineSync: (): Promise<{ started: boolean }> => api('/offline/sync', { method: 'POST', body: '{}' }),
-  search: (query: string, folder = 'INBOX') => api(`/search?q=${enc(query)}&folder=${enc(folder)}`),
-  send: (data: any) => api('/send', { method: 'POST', body: JSON.stringify(data) }),
-  saveDraft: (data: any): Promise<{ success: boolean, folder: string, uid?: number, replaced?: boolean }> =>
+  search: (query: string, folder = 'INBOX') => api<MessageListResponse>(`/search?q=${enc(query)}&folder=${enc(folder)}`),
+  send: (data: SavePayload) => api<{ success?: boolean, rejected?: string[] }>('/send', { method: 'POST', body: JSON.stringify(data) }),
+  saveDraft: (data: SavePayload): Promise<{ success: boolean, folder: string, uid?: number, replaced?: boolean }> =>
     api('/drafts', { method: 'POST', body: JSON.stringify(data) }),
   discardDraft: (uid: string): Promise<{ success: boolean, discarded: boolean }> =>
     api(`/drafts/${enc(uid)}`, { method: 'DELETE' }),
@@ -85,13 +159,13 @@ export const MailAPI = {
   rawHeaders: (id: string, folder: string): Promise<{ headers: string, truncated: boolean }> =>
     api(`/message/${enc(id)}/headers?folder=${enc(folder)}`),
   setFlags: (id: string, folder: string, add: string[], remove: string[]) =>
-    api(`/message/${enc(id)}/flags`, {
+    api<QueuedResult>(`/message/${enc(id)}/flags`, {
       method: 'POST', body: JSON.stringify({ folder, add, remove })
     }),
-  addFolder: (name: string, parentId?: string) => api('/folder', {
+  addFolder: (name: string, parentId?: string) => api<{ success?: boolean }>('/folder', {
     method: 'POST', body: JSON.stringify({ name, parentId })
   }),
-  deleteFolder: (name: string) => api(`/folder?path=${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  deleteFolder: (name: string) => api<{ success?: boolean }>(`/folder?path=${encodeURIComponent(name)}`, { method: 'DELETE' }),
   renameFolder: (from: string, name: string): Promise<{ success: boolean, path: string }> => api('/folder/rename', {
     method: 'POST', body: JSON.stringify({ from, name })
   }),
@@ -101,9 +175,9 @@ export const MailAPI = {
     apiFetch(`${API_BASE}${decryptedAttachmentPath(id, attachmentId, folder, { part })}`),
   decryptedAttachmentInfo: (id: string, attachmentId: string, folder: string) =>
     apiFetch(`${API_BASE}${decryptedAttachmentPath(id, attachmentId, folder, { info: true })}`),
-  scheduled: () => api('/scheduled'),
-  scheduledMessage: (id: string) => api(`/scheduled/${encodeURIComponent(id)}`),
-  cancelScheduled: (id: string) => api(`/scheduled/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  scheduled: () => api<{ messages?: ScheduledListItem[] }>('/scheduled'),
+  scheduledMessage: (id: string) => api<ScheduledFull>(`/scheduled/${encodeURIComponent(id)}`),
+  cancelScheduled: (id: string) => api<{ success?: boolean }>(`/scheduled/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   sendScheduledNow: (id: string): Promise<{ success: boolean, rejected?: string[] }> =>
     api(`/scheduled/${encodeURIComponent(id)}/send-now`, { method: 'POST' }),
   preferences: (): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }> => api('/preferences'),
@@ -127,20 +201,20 @@ export const OfflineAPI = {
 
 const asAccount = (email?: string): RequestInit => (email ? { headers: accountHeaders(email) } : {})
 
-function toCal(e: any) { return { uri: e.href ?? e.uri, name: e.displayname ?? e.name ?? '' } }
+function toCal(e: CollectionEntry) { return { uri: e.href ?? e.uri ?? '', name: e.displayname ?? e.name ?? '' } }
 
 export const CalendarAPI = {
-  calendars: (email?: string) => api('/calendar/calendars', asAccount(email)).then((r: any) => ({
+  calendars: (email?: string) => api<RawCollections>('/calendar/calendars', asAccount(email)).then((r) => ({
     configured: r.configured !== false,
     calendars: (r.calendars || []).map(toCal),
     offline: r.offline === true
   })),
   events: (calendar: string, start: string, end: string) =>
-    api(`/calendar/events?calendar=${encodeURIComponent(calendar)}&start=${start}&end=${end}`),
+    api<{ events?: ApiEvent[], offline?: boolean }>(`/calendar/events?calendar=${encodeURIComponent(calendar)}&start=${start}&end=${end}`),
   saveEvent: (calendar: string, ics: string, uid?: string, href?: string) =>
-    api('/calendar/event', { method: 'PUT', body: JSON.stringify({ calendar, ics, uid, href }) }),
+    api<QueuedResult>('/calendar/event', { method: 'PUT', body: JSON.stringify({ calendar, ics, uid, href }) }),
   deleteEvent: (calendar: string, uid: string, href?: string) =>
-    api(`/calendar/event?calendar=${encodeURIComponent(calendar)}&uid=${encodeURIComponent(uid)}${href ? `&href=${encodeURIComponent(href)}` : ''}`, { method: 'DELETE' }),
+    api<QueuedResult>(`/calendar/event?calendar=${encodeURIComponent(calendar)}&uid=${encodeURIComponent(uid)}${href ? `&href=${encodeURIComponent(href)}` : ''}`, { method: 'DELETE' }),
   importICS: (calendar: string, ics: string): Promise<{ imported: number, total: number, failed?: { uid: string, error: string }[] }> =>
     api('/calendar/import', { method: 'POST', body: JSON.stringify({ calendar, ics }) }),
 }
@@ -168,7 +242,7 @@ export const DefaultsAPI = {
 }
 
 export const GoaAPI = {
-  accounts: async (): Promise<{ available: boolean, accounts: any[] }> => {
+  accounts: async (): Promise<{ available: boolean, accounts: GoaAccount[] }> => {
     const res = await apiFetch(`${API_BASE}/api/goa/accounts`)
     return res.json()
   },
@@ -177,17 +251,17 @@ export const GoaAPI = {
 }
 
 export const ContactsAPI = {
-  addressBooks: (email?: string) => api('/contacts/calendars', asAccount(email)).then((r: any) => ({
+  addressBooks: (email?: string) => api<RawCollections>('/contacts/calendars', asAccount(email)).then((r) => ({
     configured: r.configured !== false,
     addressBooks: contactsFirst<{ uri: string, name: string }>((r.addressBooks || r.calendars || []).map(toCal)),
     offline: r.offline === true
   })),
   contacts: (book: string, q?: string) =>
-    api(`/contacts?book=${encodeURIComponent(book)}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
+    api<{ contacts?: ApiContact[], offline?: boolean }>(`/contacts?book=${encodeURIComponent(book)}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
   saveContact: (book: string, vcf: string, href?: string) =>
-    api('/contact', { method: 'PUT', body: JSON.stringify({ book, vcf, href }) }),
+    api<QueuedResult>('/contact', { method: 'PUT', body: JSON.stringify({ book, vcf, href }) }),
   deleteContact: (book: string, uid: string, href?: string) =>
-    api(`/contact?book=${encodeURIComponent(book)}&uid=${encodeURIComponent(uid)}${href ? `&href=${encodeURIComponent(href)}` : ''}`, { method: 'DELETE' }),
+    api<QueuedResult>(`/contact?book=${encodeURIComponent(book)}&uid=${encodeURIComponent(uid)}${href ? `&href=${encodeURIComponent(href)}` : ''}`, { method: 'DELETE' }),
   importVCF: (book: string, vcf: string): Promise<{ imported: number, total: number, failed?: { uid: string, error: string }[] }> =>
     api('/contacts/import', { method: 'POST', body: JSON.stringify({ book, vcf }) }),
 }

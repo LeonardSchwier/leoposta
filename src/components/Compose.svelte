@@ -8,6 +8,7 @@
   import { apiFetch, ApiError, MailAPI } from '../api'
   import { store, getState, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeScheduled, clearCompose, setComposing } from '../store'
   import { onMount } from 'svelte'
+  import { focusOnMount } from './attach'
   import { addQueuedMessage, discardQueuedMessage, holdQueuedMessage } from '../lib/offlineQueue'
   import { accountHeaders } from '../lib/accountHeader'
   import { buildMessageBody, normalizeAccount, type Signature } from '../lib/signature'
@@ -368,8 +369,8 @@
       clearCompose()
       setComposing(false)
       onClose()
-    } catch (err: any) {
-      alert('Failed to save draft: ' + (err?.message ?? String(err)))
+    } catch (err) {
+      alert('Failed to save draft: ' + (err instanceof Error ? err.message : String(err)))
     } finally {
       savingDraft = false
     }
@@ -484,8 +485,8 @@
   }
 </script>
 
-<div class="modal-back lp-backdrop" onclick={onCloseBack} role="dialog" aria-modal="true" aria-label="Compose message" tabindex="-1">
-<div class="modal compose lp-dialog">
+<div class="modal-back lp-backdrop" onclick={onCloseBack} role="presentation">
+<div class="modal compose lp-dialog" role="dialog" aria-modal="true" aria-label="Compose message" tabindex="-1">
   <div class="compose-header">
     <h2 class="compose-title">
       {#if draft}Edit Draft{:else if $store.composeReplyTo}Reply{:else if $store.composeForward}Forward{:else}New Message{/if}
@@ -617,7 +618,7 @@
     <form class="pgp-pass" onsubmit={unlockAndSend}>
       <label for="compose-pgp-pass">Your PGP key for {accountEmail || 'this account'} is locked. Enter its passphrase to sign this message.</label>
       <div class="pgp-pass-row">
-        <input id="compose-pgp-pass" type="password" autocomplete="off" autofocus bind:value={pgpPassphrase} placeholder="Key passphrase" disabled={pgpUnlocking} />
+        <input id="compose-pgp-pass" type="password" autocomplete="off" {@attach focusOnMount} bind:value={pgpPassphrase} placeholder="Key passphrase" disabled={pgpUnlocking} />
         <button type="submit" class="btn-primary" disabled={pgpUnlocking || !pgpPassphrase}>{pgpUnlocking ? 'Unlocking…' : 'Unlock and send'}</button>
         <button type="button" class="btn-secondary" onclick={() => { pgpAskPass = false; pgpPassphrase = ''; pgpPassError = null }}>Cancel</button>
       </div>

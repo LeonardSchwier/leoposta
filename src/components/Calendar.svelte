@@ -102,7 +102,7 @@
       calendars = data.calendars || []
       defaultCal = defaults.calendar
       selectedCals = loadSelection(localStorage, STORAGE_KEY, calendars)
-    } catch (e: any) { err = e.message; calendars = []; selectedCals = [] }
+    } catch (e) { err = e instanceof Error ? e.message : String(e); calendars = []; selectedCals = [] }
     calendarsLoaded = true
     const wanted = pendingCreate
     pendingCreate = null
@@ -334,7 +334,7 @@
       editing = null
       await loadEvents()
       showToast(saved?.queued === true ? QUEUED_NOTE : orig ? 'Event updated' : 'Event created')
-    } catch (e: any) { showToast(e.message, 5000) } finally { busy = false }
+    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false }
   }
 
   async function deleteEvent(ev: Ev) {
@@ -347,7 +347,7 @@
       editing = null
       await loadEvents()
       showToast(removed?.queued === true ? QUEUED_NOTE : 'Event deleted')
-    } catch (e: any) { showToast(e.message, 5000) } finally { busy = false }
+    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false }
   }
 
   function handleImportIcs(file: File) {
@@ -361,7 +361,7 @@
         await loadEvents()
         const failed = r.failed?.length ? `, ${r.failed.length} rejected` : ''
         showToast(`Imported ${r.imported} of ${r.total} event(s)${failed}`, failed ? 6000 : 3000)
-      } catch (e: any) { showToast(e.message, 5000) } finally { busy = false }
+      } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false }
     }
     reader.onerror = () => showToast('Could not read the file', 5000)
     reader.readAsText(file)

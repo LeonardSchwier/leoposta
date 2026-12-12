@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { store, getState, selectMessage, extendSelectionTo, updateMessage } from '../store'
+  import { store, getState, selectMessage, extendSelectionTo, updateMessage, type MailMessage } from '../store'
   import { stripTags } from '../lib/stripTags'
   import { startReply } from '../lib/reply'
   import ContextMenu from './ContextMenu.svelte'
@@ -34,19 +34,17 @@
   const ROW_HEIGHT = 80
   let scrollEl: HTMLDivElement | undefined = $state()
   let scrollState = $state({ scrollTop: 0, viewportHeight: 400 })
-  function measureScroll() { scrollState = { scrollTop: scrollEl?.scrollTop ?? 0, viewportHeight: scrollEl?.clientHeight ?? 400 } }
-  $effect(() => {
-    measureScroll()
-    const el = scrollEl
-    if (!el) return
-    const ro = new ResizeObserver(measureScroll)
+  function trackScroll(el: HTMLDivElement) {
+    const measure = () => { scrollState = { scrollTop: el.scrollTop, viewportHeight: el.clientHeight } }
+    measure()
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
-    el.addEventListener('scroll', measureScroll, { passive: true })
+    el.addEventListener('scroll', measure, { passive: true })
     return () => {
       ro.disconnect()
-      el.removeEventListener('scroll', measureScroll)
+      el.removeEventListener('scroll', measure)
     }
-  })
+  }
   const messages = $derived($store.messages)
   onMount(() => {
     let shown: string | null = null
@@ -64,8 +62,8 @@
   const slice = $derived(messages.slice(virtual.startIndex, virtual.endIndex))
 
   let menuPos = $state({ x: 0, y: 0 })
-  let menuFor = $state<any>(null)
-  function showMenu(e: MouseEvent, message: any) {
+  let menuFor = $state<MailMessage | null>(null)
+  function showMenu(e: MouseEvent, message: MailMessage) {
     e.preventDefault()
     e.stopPropagation()
     if (!getState().selectedIds.includes(message.id)) selectMessage(message.id)
@@ -74,13 +72,13 @@
   }
   function closeMenu() { menuFor = null }
 
-  function targetsFor(message: any): string[] {
+  function targetsFor(message: MailMessage): string[] {
     const sel = getState().selectedIds
     if (sel.length > 1 && sel.includes(message.id)) return sel
     return [message.id]
   }
 
-  function menuItems(message: any): MenuItem[] {
+  function menuItems(message: MailMessage): MenuItem[] {
     const id = message.id
     const targets = targetsFor(message)
     const n = targets.length > 1 ? ` (${targets.length})` : ''
@@ -119,7 +117,7 @@
     return items
   }
 
-  function handleDragStart(e: DragEvent, message: any) {
+  function handleDragStart(e: DragEvent, message: MailMessage) {
     if (!getState().selectedIds.includes(message.id)) selectMessage(message.id)
     const ids = messageDragIds(getState().selectedIds, message.id)
     const payload = encodeDragIds(ids)
@@ -144,7 +142,7 @@
     endDragImage = () => {}
     draggingIds = []
   }
-  $effect(() => {
+  onMount(() => {
     window.addEventListener('drop', handleDragEnd, true)
     window.addEventListener('dragend', handleDragEnd, true)
     return () => {
@@ -156,13 +154,13 @@
   
   const formatDate = (dateStr: string) => formatListDate(dateStr)
   
-  function isRead(message: any) { return hasFlag(message, '\\Seen') }
-  function isFlagged(message: any) { return hasFlag(message, '\\Flagged') }
+  function isRead(message: MailMessage) { return hasFlag(message, '\\Seen') }
+  function isFlagged(message: MailMessage) { return hasFlag(message, '\\Flagged') }
   const HIDDEN_KEYWORDS = new Set(['$forwarded', '$mdnsent', '$junk', '$notjunk', 'junk', 'nonjunk', 'notjunk', '$phishing', '$submitpending', '$submitted'])
-  function labelsOf(message: any): string[] {
+  function labelsOf(message: MailMessage): string[] {
     return (message.flags || []).filter((f: string) => !f.startsWith('\\') && !HIDDEN_KEYWORDS.has(f.toLowerCase()))
   }
-  function getPreview(message: any): string {
+  function getPreview(message: MailMessage): string {
     if (message.snippet) return message.snippet
     if (message.body) return message.body.substring(0, 100)
     if (message.bodyHtml) return stripTags(message.bodyHtml).substring(0, 100)
@@ -171,7 +169,7 @@
     return ''
   }
   
-  function handleSelect(message: any, extend = false) {
+  function handleSelect(message: MailMessage, extend = false) {
     if (extend) {
       if (onSelectMessage) onSelectMessage(message.id, true)
       else extendSelectionTo(message.id)
@@ -182,7 +180,7 @@
   }
   function rowTabIndex(id: string): 0 | -1 {
     const sel = $store.selectedMessageId
-    const anchor = sel && messages.some((m: any) => m.id === sel) ? sel : messages[0]?.id
+    const anchor = sel && messages.some((m) => m.id === sel) ? sel : messages[0]?.id
     return id === anchor ? 0 : -1
   }
 </script>
@@ -226,7 +224,7 @@
   {:else if $store.messages.length === 0}
     <StatusPage class="empty-state" compact icon={searchQuery ? 'search' : 'inbox'} title={searchQuery ? 'No Results' : 'No Messages'} />
   {:else}
-    <div class="message-list" role="listbox" aria-label="Messages" tabindex="-1" bind:this={scrollEl}>
+    <div class="message-list" role="listbox" aria-label="Messages" tabindex="-1" bind:this={scrollEl} {@attach trackScroll}>
       <div class="virtual-spacer" style={`height:${virtual.paddingTop}px`}></div>
       {#each slice as message (message.id)}
         <div
