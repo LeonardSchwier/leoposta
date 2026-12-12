@@ -236,3 +236,18 @@ test('the body pass reports each group it fetched to the pacer', async () => {
   assert.equal(paced.length, 2)
   assert.ok(paced.every((b) => b > 0))
 })
+
+test('progress carries the usage; a message over the limit keeps its row but no body and is counted', async () => {
+  const store = openStore(tmp())
+  const boxes = { INBOX: { uidValidity: 1, messages: { 1: { raw: eml(1) }, 2: { raw: eml(2, 'y'.repeat(5000)) } } } }
+  const client = fakeClient(boxes)
+  let last
+  await syncAccount({ client, store, maxBytes: 1000, onProgress: (p) => { last = p } })
+  assert.equal(store.counts().bodies, 1)
+  assert.equal(last.usage.tooLarge, 1)
+  assert.equal(last.usage.folders[0].messages, 2)
+  assert.equal(last.usage.estimate, boxes.INBOX.messages[1].raw.length + boxes.INBOX.messages[2].raw.length)
+  assert.equal(last.usage.mail, last.bytes)
+  assert.equal(last.done, true)
+  store.close()
+})
