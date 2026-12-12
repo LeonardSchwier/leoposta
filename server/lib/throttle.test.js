@@ -51,7 +51,7 @@ test('concurrent callers that all attempt before any result arrives are still ca
     Array.from({ length: 20 }, async () => {
       const gate = limiter.attempt()
       if (!gate.ok) return 'blocked'
-      await new Promise((r) => setTimeout(r, 5))
+      await Promise.resolve()
       return 'tried'
     })
   )

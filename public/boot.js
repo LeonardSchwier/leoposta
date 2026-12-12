@@ -20,7 +20,7 @@
     var states = ['normal', 'maximized', 'tiled', 'fullscreen', 'solid']
     h.setAttribute('data-platform', platform)
     h.setAttribute('data-shell', desktop ? 'desktop' : 'browser')
-    h.setAttribute('data-color-scheme', (desktop ? s.colorScheme === 'dark' : mm('(prefers-color-scheme: dark)')) ? 'dark' : 'light')
+    h.setAttribute('data-theme', (desktop ? s.colorScheme === 'dark' : mm('(prefers-color-scheme: dark)')) ? 'dark' : 'light')
     h.setAttribute('data-accent', desktop && accents.indexOf(s.accentName) >= 0 ? s.accentName : 'blue')
     if (desktop) h.setAttribute('data-window-state', states.indexOf(s.windowState) >= 0 ? s.windowState : 'normal')
   } catch (e) { }

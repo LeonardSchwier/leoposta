@@ -450,8 +450,8 @@
     loadMessages(imapFolder)
   }
 
-  async function handleDraftSaved(folder: string) {
-    showToast('Draft saved')
+  async function handleDraftSaved(folder: string, queued?: boolean) {
+    showToast(queued ? QUEUED_NOTE : 'Draft saved')
     await loadFolders()
     if (getState().activeFolder === folder) loadMessages(folder)
   }

@@ -1,7 +1,7 @@
 import { test, expect, mbox } from './fixtures'
 import { folderButton, expectList, listSubjects, specialItem, waitMessages } from './helpers-folders'
 import type { Page, Locator } from '@playwright/test'
-import { settled, watchIdleReady, idleStreamReady } from './settled'
+import { settled, nextFrame, watchIdleReady, idleStreamReady } from './settled'
 
 const T0 = Date.now() - 24 * 3600_000
 const at = (i: number) => new Date(T0 + i * 60_000)
@@ -214,8 +214,12 @@ test.describe('large mailbox', () => {
         await collect()
         const atEnd = await list.evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 2)
         if (atEnd) break
-        await list.evaluate((el) => { el.scrollTop += el.clientHeight * 0.8 })
-        await list.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+        await list.evaluate((el) => new Promise<void>((done) => {
+          el.addEventListener('scroll', () => done(), { once: true })
+          el.scrollTop += el.clientHeight * 0.8
+        }))
+        await nextFrame(app)
+        await nextFrame(app)
       }
       await collect()
       if (seen.includes('Bulk 001')) break

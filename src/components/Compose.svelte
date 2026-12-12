@@ -20,7 +20,7 @@
   import type { MailMessage } from '../store'
   import { pgpStatus, pgpLookup, pgpUnlock, pgpSendProblem, type PgpStatus } from '../lib/pgp'
 
-  let { onClose, onDraftSaved, onSent }: { onClose: () => void, onDraftSaved?: (folder: string) => void, onSent?: (info?: SentInfo) => void } = $props()
+  let { onClose, onDraftSaved, onSent }: { onClose: () => void, onDraftSaved?: (folder: string, queued?: boolean) => void, onSent?: (info?: SentInfo) => void } = $props()
 
   const draft = getState().composeDraft
 
@@ -368,7 +368,8 @@
     try {
       const data = await MailAPI.saveDraft(payload)
       await settleSource()
-      onDraftSaved?.(data.folder)
+      if (data.queued === true) onDraftSaved?.(data.folder, true)
+      else onDraftSaved?.(data.folder)
       clearCompose()
       setComposing(false)
       onClose()

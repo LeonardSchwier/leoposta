@@ -30,6 +30,10 @@ async function noRequestsInFlight(page: Page) {
   }
 }
 
+export async function nextFrame(page: Page) {
+  await page.waitForFunction(() => true, undefined, { polling: 'raf' })
+}
+
 export async function settled(page: Page) {
   for (;;) {
     await noRequestsInFlight(page)
