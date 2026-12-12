@@ -1,6 +1,7 @@
 import { simpleParser } from 'mailparser'
 import { listEntry, LIST_QUERY } from '../messageEntry.js'
 import { cleanSnippet } from '../snippet.js'
+import { createPacer } from './bandwidth.js'
 
 const META_BATCH = 500
 const BODY_BATCH = 20
@@ -35,7 +36,17 @@ function rowOf(m, folder) {
   }
 }
 
-async function metadataPass(client, store, folder, serverUids) {
+async function modseqOf(client, path) {
+  if (typeof client.status !== 'function') return null
+  try {
+    const status = await client.status(path, { highestModseq: true })
+    return status?.highestModseq ?? null
+  } catch {
+    return null
+  }
+}
+
+async function metadataPass(client, store, folder, serverUids, current) {
   const local = new Set(store.uids(folder))
   const server = new Set(serverUids)
   const gone = [...local].filter((u) => !server.has(u))
@@ -47,9 +58,17 @@ async function metadataPass(client, store, folder, serverUids) {
     store.putMessages(folder, rows)
   }
   const kept = serverUids.filter((u) => local.has(u))
-  for (const batch of chunks(kept, META_BATCH)) {
+  const stored = store.getFolder(folder)?.highestmodseq
+  const delta = stored != null && current != null
+  if (delta && String(current) === String(stored)) return
+  const range = delta ? '1:*' : null
+  const options = delta ? { uid: true, changedSince: BigInt(stored) } : { uid: true }
+  const wanted = new Set(kept)
+  const sources = delta ? [range] : chunks(kept, META_BATCH).map((batch) => batch.join(','))
+  for (const source of sources) {
     const rows = []
-    for await (const m of client.fetch(batch.join(','), { uid: true, flags: true }, { uid: true })) {
+    for await (const m of client.fetch(source, { uid: true, flags: true }, options)) {
+      if (!wanted.has(m.uid)) continue
       const flags = [...(m.flags || [])]
       if (JSON.stringify(JSON.parse(store.message(folder, m.uid).flags)) !== JSON.stringify(flags)) rows.push({ uid: m.uid, flags })
     }
@@ -57,7 +76,7 @@ async function metadataPass(client, store, folder, serverUids) {
   }
 }
 
-async function bodyPass(client, store, folder, { maxBytes, batch, onBody, hasRoom }) {
+async function bodyPass(client, store, folder, { maxBytes, batch, onBody, hasRoom, pace }) {
   const wanted = store.missingBodies(folder, 1e9).filter((u) => (store.message(folder, u).size || 0) <= maxBytes)
   let group = []
   let budget = 0
@@ -66,6 +85,8 @@ async function bodyPass(client, store, folder, { maxBytes, batch, onBody, hasRoo
     if (!group.length || !enough) return
     if (!hasRoom()) { enough = false; return }
     const uids = group
+    const fetched = budget
+    const startedAt = Date.now()
     group = []
     budget = 0
     for await (const m of client.fetch(uids.join(','), { uid: true, source: true }, { uid: true })) {
@@ -74,6 +95,7 @@ async function bodyPass(client, store, folder, { maxBytes, batch, onBody, hasRoo
       store.saveBody(folder, m.uid, m.source, text, cleanSnippet(text))
       onBody()
     }
+    await pace(fetched, startedAt)
   }
   for (const uid of wanted) {
     group.push(uid)
@@ -85,7 +107,7 @@ async function bodyPass(client, store, folder, { maxBytes, batch, onBody, hasRoo
   return enough
 }
 
-export async function syncAccount({ client, store, onProgress = () => {}, maxBytes = DEFAULT_MAX_BYTES, batch = BODY_BATCH, shouldStop = () => false, hasRoom = () => true }) {
+export async function syncAccount({ client, store, onProgress = () => {}, maxBytes = DEFAULT_MAX_BYTES, batch = BODY_BATCH, shouldStop = () => false, hasRoom = () => true, pace = createPacer() }) {
   const failed = []
   const boxes = await client.list()
   const state = { folders: boxes.length, messages: 0, bodies: 0, failed, done: false, paused: '' }
@@ -107,11 +129,12 @@ export async function syncAccount({ client, store, onProgress = () => {}, maxByt
       if (known && known.uidvalidity != null && known.uidvalidity !== validity) store.resetFolder(box.path, validity)
       store.setFolder(box.path, { uidvalidity: validity, uidnext: Number(client.mailbox.uidNext) || null })
       const serverUids = await client.search({ all: true }, { uid: true })
-      await metadataPass(client, store, box.path, serverUids)
-      store.setFolder(box.path, { syncedAt: new Date().toISOString() })
+      const modseq = await modseqOf(client, box.path)
+      await metadataPass(client, store, box.path, serverUids, modseq)
+      store.setFolder(box.path, { syncedAt: new Date().toISOString(), highestmodseq: modseq })
       opened.push(box.path)
       report()
-      if (!state.paused && !(await bodyPass(client, store, box.path, { maxBytes, batch, onBody: report, hasRoom }))) state.paused = 'low-disk'
+      if (!state.paused && !(await bodyPass(client, store, box.path, { maxBytes, batch, onBody: report, hasRoom, pace }))) state.paused = 'low-disk'
     } finally {
       lock.release()
     }
