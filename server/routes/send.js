@@ -7,6 +7,9 @@ import { buildDraftSource, ensureDraftsPath, appendDraft, discardDraft } from '.
 import { MailActionError, parseUid } from '../lib/removal.js'
 import { scrubOutboundHtml } from '../lib/sanitize.js'
 import { pgpOptions, buildPgpMail, PgpSendError } from '../lib/pgpSend.js'
+import { isUnreachable } from '../lib/offline/read.js'
+import { queueSend, shouldQueueSend } from '../lib/offline/sendOps.js'
+import { offline } from '../lib/offline/index.js'
 import { afterFailedAttempt, newMessageId } from '../lib/sendRetry.js'
 
 const router = Router()
@@ -39,6 +42,15 @@ export function buildMessageData(acct, { to, cc, bcc, subject, body, bodyHtml, a
     messageData.attachments = outboundAttachments(attachments)
   }
   return messageData
+}
+
+async function imapDown(acct) {
+  try {
+    await getPoolFor(acct).run(async () => true)
+    return false
+  } catch (err) {
+    return isUnreachable(err)
+  }
 }
 
 router.post('/send', express.json({ limit: '35mb' }), async (req, res) => {
@@ -101,7 +113,16 @@ router.post('/send', express.json({ limit: '35mb' }), async (req, res) => {
     } else {
       const transporter = createSmtpTransporter(acct)
       const date = new Date()
-      const info = await transporter.sendMail({ ...messageData, date })
+      let info
+      try {
+        info = await transporter.sendMail({ ...messageData, date })
+      } catch (err) {
+        if (!shouldQueueSend(err) || !(await imapDown(acct))) throw err
+        const queued = await offline.withCopy(acct, (store) => ({ messageId: queueSend(store, { messageData, date }) })).catch(() => null)
+        if (!queued) throw err
+        console.log(`[send] QUEUED to ${messageData.to}: the mail server cannot be reached`)
+        return res.json({ success: true, queued: true, messageId: queued.messageId })
+      }
       const messageId = info.messageId
       const rejected = rejectedOf(info)
       console.log(`[send] IMMEDIATE send to ${messageData.to} (id=${messageId})${rejected.length ? `, refused by the server: ${rejected.join(', ')}` : ''}`)
