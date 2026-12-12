@@ -1,7 +1,3 @@
-/* macOS skin, token layer (docs/design/native-ui.md section 6, step 2).
-   Values are the NSColor measurements of macOS 14.4 and the HIG system colors.
-   The desktop shell will replace them with live NSColors later (needs a Mac);
-   until then browsers and the PWA on macOS use these fixed values. */
 :root[data-platform="macos"] {
   color-scheme: light;
   --label-color: rgb(0 0 0 / 0.847);
@@ -57,9 +53,6 @@
   --warn-text-color: #ffd60a;
 }
 
-/* Accent colours (spec 6.1, light values, unverified until measured on a Mac).
-   `multicolor` and `blue` keep the default above. Text-on-white contrast is
-   guarded by src/__tests__/macosContrast.test.ts. */
 :root[data-platform="macos"][data-accent="purple"] { --control-accent-color: #953d96; --accent-text-color: #8a368b; }
 :root[data-platform="macos"][data-accent="pink"] { --control-accent-color: #f74f9e; --accent-text-color: #b00f5e; }
 :root[data-platform="macos"][data-accent="red"] { --control-accent-color: #e0383e; --accent-text-color: #b31f24; }
@@ -75,7 +68,6 @@
 :root[data-platform="macos"][data-color-scheme="dark"][data-accent="green"] { --accent-text-color: #8fd876; }
 :root[data-platform="macos"][data-color-scheme="dark"][data-accent="graphite"] { --accent-text-color: #b5b5b5; }
 
-/* Map the app's own aliases onto the macOS tokens so components keep working. */
 :root[data-platform="macos"] {
   --font-sans: -apple-system, BlinkMacSystemFont, system-ui, "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
