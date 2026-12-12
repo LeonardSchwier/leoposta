@@ -60,9 +60,6 @@
   "src/App.svelte": {
     "no-restricted-globals": {
       "count": 2
-    },
-    "no-restricted-syntax": {
-      "count": 2
     }
   },
   "src/__tests__/Calendar.test.ts": {
