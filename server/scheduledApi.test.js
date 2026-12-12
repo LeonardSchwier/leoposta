@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { SMTPServer } from 'smtp-server'
+import { pause } from './lib/timers.js'
 
 const TOKEN = 'scheduled-api-token-0123456789abcdef'
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-schedapi-'))
@@ -61,7 +62,7 @@ const schedule = (email, extra = {}) => fetch(`${base}/api/send`, {
   method: 'POST', headers: as(email),
   body: JSON.stringify({ to: ['anna@example.test'], subject: 'Später', body: 'Langer Text', scheduled: later(), attachments: [attachment], ...extra })
 })
-const tick = () => new Promise((r) => setTimeout(r, 30))
+const tick = () => pause(30)
 
 test('scheduled mail gets a random UUID id: two in the same millisecond do not collide', async () => {
   const realNow = Date.now

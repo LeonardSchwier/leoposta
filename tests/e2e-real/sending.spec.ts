@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import { simpleParser } from 'mailparser'
 import { test, expect, TOKEN, accountBody } from './fixtures'
+import { settled } from './settled'
 import { openPreferences } from './helpers-actions'
 import {
   newRecipient, openCompose, typeRecipients, fillMessage, sendAndClose,
@@ -231,7 +232,7 @@ test('scheduled send: not sent before its time, delivered by the server schedule
   expect(pending[0].status).toBe('pending')
   expect(new Date(pending[0].scheduled).getTime()).toBe(at.getTime())
 
-  await new Promise((r) => setTimeout(r, 3000))
+  await settled(app)
   expect(await envelopesFor(subject)).toHaveLength(0)
   expect(await rcpt.messages('INBOX')).toHaveLength(0)
   const [m] = await waitParsed(rcpt, 'INBOX', 1, at.getTime() - Date.now() + 40_000)
@@ -296,7 +297,7 @@ test('double-clicking Send sends exactly once', async ({ app, mailbox }) => {
   await expect(app.locator('.modal.compose')).toHaveCount(0, { timeout: 30_000 })
   await waitParsed(rcpt, 'INBOX')
   await mailbox.waitFor('Sent', (m) => m.find((x) => x.subject === subject))
-  await new Promise((r) => setTimeout(r, 2000))
+  await settled(app)
   expect(await envelopesFor(subject)).toHaveLength(1)
   expect(await rcpt.messages('INBOX')).toHaveLength(1)
   expect((await mailbox.messages('Sent')).filter((x) => x.subject === subject)).toHaveLength(1)
@@ -315,7 +316,7 @@ test.describe('offline', () => {
     await app.locator('.modal.compose').getByRole('button', { name: 'Send', exact: true }).click()
     await expect(app.locator('.modal.compose')).toHaveCount(0)
     await expect(app.locator('.queue-badge')).toContainText('1 queued')
-    await new Promise((r) => setTimeout(r, 1000))
+    await settled(app)
     expect(await envelopesFor(subject)).toHaveLength(0)
 
     await context.setOffline(false)
@@ -323,10 +324,10 @@ test.describe('offline', () => {
     const [m] = await waitParsed(rcpt, 'INBOX')
     expect(m.subject).toBe(subject)
     expect(m.text?.trim()).toBe('Written on a train.')
+    await expect(app.locator('.queue-badge')).toHaveCount(0)
     await context.setOffline(true)
     await context.setOffline(false)
-    await new Promise((r) => setTimeout(r, 2000))
+    await settled(app)
     expect(await envelopesFor(subject)).toHaveLength(1)
-    await expect(app.locator('.queue-badge')).toHaveCount(0)
   })
 })

@@ -145,7 +145,7 @@ export const MailAPI = {
   offlineSync: (): Promise<{ started: boolean }> => api('/offline/sync', { method: 'POST', body: '{}' }),
   search: (query: string, folder = 'INBOX') => api<MessageListResponse>(`/search?q=${enc(query)}&folder=${enc(folder)}`),
   send: (data: SavePayload) => api<{ success?: boolean, rejected?: string[] }>('/send', { method: 'POST', body: JSON.stringify(data) }),
-  saveDraft: (data: SavePayload): Promise<{ success: boolean, folder: string, uid?: number, replaced?: boolean }> =>
+  saveDraft: (data: SavePayload): Promise<{ success: boolean, folder: string, uid?: number, replaced?: boolean, queued?: boolean }> =>
     api('/drafts', { method: 'POST', body: JSON.stringify(data) }),
   discardDraft: (uid: string): Promise<{ success: boolean, discarded: boolean }> =>
     api(`/drafts/${enc(uid)}`, { method: 'DELETE' }),

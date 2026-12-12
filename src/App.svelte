@@ -40,7 +40,7 @@
   import { loadMessageBody, keepLoadedBodies } from './lib/openMessage'
   import { ApiError, MailAPI } from './api'
   import MovePicker from './components/MovePicker.svelte'
-  import { runMessageAction, hasFlag, type MessageAction, type UndoMove } from './lib/messageActions'
+  import { runMessageAction, QUEUED_NOTE, hasFlag, type MessageAction, type UndoMove } from './lib/messageActions'
   import { batchNote, undoNote } from './lib/undo'
   import { encodeBase64, type OutboundAttachment } from './lib/attachments'
   import { flushQueue, releaseHeldMessages, queueCount, QUEUE_CHANGED } from './lib/offlineQueue'
@@ -443,8 +443,8 @@
     loadMessages(imapFolder)
   }
 
-  async function handleDraftSaved(folder: string) {
-    showToast('Draft saved')
+  async function handleDraftSaved(folder: string, queued?: boolean) {
+    showToast(queued ? QUEUED_NOTE : 'Draft saved')
     await loadFolders()
     if (getState().activeFolder === folder) loadMessages(folder)
   }

@@ -4,6 +4,7 @@ import http from 'node:http'
 import { EventEmitter } from 'node:events'
 import express from 'express'
 import { createIdleRouter } from './routes/idle.js'
+import { pause } from './lib/timers.js'
 
 function deferred() {
   let resolve, reject
@@ -38,20 +39,13 @@ async function waitFor(cond, ms = 600) {
   const end = Date.now() + ms
   while (Date.now() < end) {
     if (cond()) return true
-    await new Promise((r) => setTimeout(r, 10))
+    await pause(10)
   }
   return cond()
 }
-const settle = (ms = 50) => new Promise((r) => setTimeout(r, ms))
+const settle = (ms = 50) => pause(ms)
 
 async function withIdleServer(fake, fn) {
-  const realSetInterval = globalThis.setInterval
-  const intervals = new Set()
-  globalThis.setInterval = (...args) => {
-    const handle = realSetInterval(...args)
-    intervals.add(handle)
-    return handle
-  }
   const app = express()
   app.use('/api', createIdleRouter({
     createClient: () => fake.client,
@@ -63,8 +57,6 @@ async function withIdleServer(fake, fn) {
   try {
     await fn(port)
   } finally {
-    globalThis.setInterval = realSetInterval
-    intervals.forEach((handle) => clearInterval(handle))
     server.closeAllConnections?.()
     await new Promise((resolve) => server.close(resolve))
   }

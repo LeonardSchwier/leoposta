@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import net from 'node:net'
+import { pause } from './lib/timers.js'
 
 const { getPoolFor, dropPool } = await import('./lib/imap.js')
 
@@ -45,7 +46,7 @@ test('pool: many commands share one IMAP connection', async () => {
     assert.equal(srv.stats().connections, 1)
   } finally {
     dropPool(acct.email)
-    await new Promise((r) => setTimeout(r, 100))
+    while (srv.stats().open > 0) await pause(5)
     await srv.close()
   }
 })
@@ -65,7 +66,7 @@ test('pool: a reused connection sees mail added by another client (fresh EXISTS)
     assert.equal(srv.stats().connections, 1)
   } finally {
     dropPool(acct.email)
-    await new Promise((r) => setTimeout(r, 100))
+    while (srv.stats().open > 0) await pause(5)
     await srv.close()
   }
 })
