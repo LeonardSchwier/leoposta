@@ -99,8 +99,20 @@ update it as each item lands.
     More menu, Show Headers with the Received route.
   - [x] Unsubscribe banner for newsletters (`docs/design/unsubscribe.md`).
   - [x] Undo Send (`docs/design/undo-send.md`).
+  - [x] macOS, step 2 only (token layer, `src/styles/macos.css`): NSColor
+    light/dark values, HIG system colors, accent colors (unverified values),
+    system font stack, 13 px base, native-style focus ring, `--color-*`
+    aliases mapped. Browsers and the PWA on macOS get it now; contrast
+    guarded by `macosContrast.test.ts`, e2e with `?platform=macos`.
+  - [ ] macOS, still open and needs a real Mac: measuring the accent colors
+    and sidebar fallback, `appearance_macos.rs` (NSColor/NSUserDefaults
+    payload), overlay title bar and traffic lights, vibrancy, native menus,
+    macOS-specific layout (sidebar 28 pt rows, selection as accent fill),
+    SVG icon set in SF style, dmg build, comparison with Mail.app. The shell
+    payload accepts only the GNOME accent names, so a macOS accent from the
+    shell falls back to `blue` until that lands.
   - [ ] Popovers; per-pane header bars and adaptive layout; preferences as
-    sidebar + cards; README screenshots (fictional data); macOS.
+    sidebar + cards; README screenshots (fictional data).
 - [x] **Privacy & Safety** (after FairEmail's features of the same names,
   each switchable) — spec `docs/design/privacy-safety.md`.
   - [x] Tracking protection (pixels never load, tracking parameters removed

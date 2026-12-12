@@ -45,6 +45,21 @@ test('GNOME skin follows the system dark style', async ({ page, account }) => {
   expect(await rgb(page, '.main-headerbar')).toBe('rgb(255, 255, 255)')
 })
 
+test('macOS skin tokens in the browser: forced skin, light and dark colours and system font', async ({ page, account }) => {
+  void account
+  await page.goto('/?platform=macos')
+  await expect(page.locator('.sidebar')).toBeVisible()
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('data-platform', 'macos')
+  expect(await rgb(page, '.sidebar')).toBe('rgb(232, 232, 232)')
+  expect(await rgb(page, 'body')).toBe('rgb(236, 236, 236)')
+  expect(await rgb(page, 'body', 'font-size')).toBe('13px')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(html).toHaveAttribute('data-color-scheme', 'dark')
+  expect(await rgb(page, '.sidebar')).toBe('rgb(43, 43, 43)')
+  expect(await rgb(page, 'body')).toBe('rgb(50, 50, 50)')
+})
+
 test('GNOME sidebar and message rows: symbolic icons, neutral selection, unread dot and star act on the server', async ({ app, mailbox }) => {
   await mailbox.seed('INBOX', [
     { subject: 'Row read later', text: 'One.' },
