@@ -57,12 +57,14 @@ async function metadataPass(client, store, folder, serverUids) {
   }
 }
 
-async function bodyPass(client, store, folder, { maxBytes, batch, onBody }) {
+async function bodyPass(client, store, folder, { maxBytes, batch, onBody, hasRoom }) {
   const wanted = store.missingBodies(folder, 1e9).filter((u) => (store.message(folder, u).size || 0) <= maxBytes)
   let group = []
   let budget = 0
+  let enough = true
   const flush = async () => {
-    if (!group.length) return
+    if (!group.length || !enough) return
+    if (!hasRoom()) { enough = false; return }
     const uids = group
     group = []
     budget = 0
@@ -77,14 +79,16 @@ async function bodyPass(client, store, folder, { maxBytes, batch, onBody }) {
     group.push(uid)
     budget += store.message(folder, uid).size || 0
     if (group.length >= batch || budget >= BODY_BYTE_BUDGET) await flush()
+    if (!enough) break
   }
   await flush()
+  return enough
 }
 
-export async function syncAccount({ client, store, onProgress = () => {}, maxBytes = DEFAULT_MAX_BYTES, batch = BODY_BATCH, shouldStop = () => false }) {
+export async function syncAccount({ client, store, onProgress = () => {}, maxBytes = DEFAULT_MAX_BYTES, batch = BODY_BATCH, shouldStop = () => false, hasRoom = () => true }) {
   const failed = []
   const boxes = await client.list()
-  const state = { folders: boxes.length, messages: 0, bodies: 0, failed, done: false }
+  const state = { folders: boxes.length, messages: 0, bodies: 0, failed, done: false, paused: '' }
   const report = () => { const c = store.counts(); onProgress({ ...state, messages: c.messages, bodies: c.bodies, bytes: c.bytes, failed: [...failed] }) }
   const opened = []
   for (const box of boxes) {
@@ -107,12 +111,12 @@ export async function syncAccount({ client, store, onProgress = () => {}, maxByt
       store.setFolder(box.path, { syncedAt: new Date().toISOString() })
       opened.push(box.path)
       report()
-      await bodyPass(client, store, box.path, { maxBytes, batch, onBody: report })
+      if (!state.paused && !(await bodyPass(client, store, box.path, { maxBytes, batch, onBody: report, hasRoom }))) state.paused = 'low-disk'
     } finally {
       lock.release()
     }
   }
-  state.done = !shouldStop()
+  state.done = !shouldStop() && !state.paused
   report()
   return { folders: opened }
 }

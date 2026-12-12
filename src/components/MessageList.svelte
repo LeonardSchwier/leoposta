@@ -34,19 +34,17 @@
   const ROW_HEIGHT = 80
   let scrollEl: HTMLDivElement | undefined = $state()
   let scrollState = $state({ scrollTop: 0, viewportHeight: 400 })
-  function measureScroll() { scrollState = { scrollTop: scrollEl?.scrollTop ?? 0, viewportHeight: scrollEl?.clientHeight ?? 400 } }
-  $effect(() => {
-    measureScroll()
-    const el = scrollEl
-    if (!el) return
-    const ro = new ResizeObserver(measureScroll)
+  function trackScroll(el: HTMLDivElement) {
+    const measure = () => { scrollState = { scrollTop: el.scrollTop, viewportHeight: el.clientHeight } }
+    measure()
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
-    el.addEventListener('scroll', measureScroll, { passive: true })
+    el.addEventListener('scroll', measure, { passive: true })
     return () => {
       ro.disconnect()
-      el.removeEventListener('scroll', measureScroll)
+      el.removeEventListener('scroll', measure)
     }
-  })
+  }
   const messages = $derived($store.messages)
   onMount(() => {
     let shown: string | null = null
@@ -144,7 +142,7 @@
     endDragImage = () => {}
     draggingIds = []
   }
-  $effect(() => {
+  onMount(() => {
     window.addEventListener('drop', handleDragEnd, true)
     window.addEventListener('dragend', handleDragEnd, true)
     return () => {
@@ -226,7 +224,7 @@
   {:else if $store.messages.length === 0}
     <StatusPage class="empty-state" compact icon={searchQuery ? 'search' : 'inbox'} title={searchQuery ? 'No Results' : 'No Messages'} />
   {:else}
-    <div class="message-list" role="listbox" aria-label="Messages" tabindex="-1" bind:this={scrollEl}>
+    <div class="message-list" role="listbox" aria-label="Messages" tabindex="-1" bind:this={scrollEl} {@attach trackScroll}>
       <div class="virtual-spacer" style={`height:${virtual.paddingTop}px`}></div>
       {#each slice as message (message.id)}
         <div

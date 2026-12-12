@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
   import { store, getState, selectMessage, type Attachment } from '../store'
+  import { focusOnMount, onWindowKey } from './attach'
   import StatusPage from './StatusPage.svelte'
   import Icon from './Icon.svelte'
   import ContextMenu from './ContextMenu.svelte'
@@ -353,9 +355,9 @@
     }
   }
 
-  $effect(() => {
-    if (preview && $store.selectedMessageId !== preview.messageId) closePreview()
-  })
+  onMount(() => store.subscribe((s) => {
+    if (preview && s.selectedMessageId !== preview.messageId) closePreview()
+  }))
 
   function attachmentIcon(att: { filename?: string, contentType?: string, encrypted?: boolean }): string {
     if (att.encrypted) return '🔐'
@@ -366,23 +368,22 @@
     return '📎'
   }
 
-  $effect(() => {
-    if (!preview) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        closePreview()
-      }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  })
+  const closeOnEscape = onWindowKey('Escape', closePreview, { stop: true })
 
   function formatSize(bytes: number) {
     if (typeof bytes !== 'number' || !isFinite(bytes)) return ''
     if (bytes < 1024) return bytes + ' B'
     if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
     return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
+  }
+
+  function closePreviewFromBackdrop(e: MouseEvent) {
+    if (e.target === e.currentTarget) closePreview()
+  }
+
+  function followLinks(el: HTMLElement) {
+    el.addEventListener('click', handleContentClick)
+    return () => el.removeEventListener('click', handleContentClick)
   }
 
   function handleContentClick(e: MouseEvent) {
@@ -466,7 +467,7 @@
         {/if}
       {/if}
 
-      <div class="message-content" onclick={handleContentClick}>
+      <div class="message-content" {@attach followLinks}>
         {#if msg.pgp && msg.pgp.encrypted}
           <div class="pgp-banner" class:pgp-banner-decrypted={!!msg.pgp.decrypted}>
             <div class="pgp-banner-row">
@@ -609,8 +610,8 @@
 {/if}
 
 {#if preview}
-  <div class="preview-backdrop lp-backdrop" onclick={closePreview} role="dialog" aria-modal="true" aria-label={`Preview ${preview.title}`}>
-    <div class="preview-modal lp-dialog" onclick={(e) => e.stopPropagation()}>
+  <div class="preview-backdrop lp-backdrop" onclick={closePreviewFromBackdrop} role="presentation" {@attach closeOnEscape}>
+    <div class="preview-modal lp-dialog" role="dialog" aria-modal="true" aria-label={`Preview ${preview.title}`} tabindex="-1">
       <div class="preview-header">
         <span class="att-icon">{attachmentIcon(preview.att)}</span>
         <span class="preview-title">{preview.title}</span>
@@ -630,7 +631,7 @@
           <form class="preview-unlock" onsubmit={unlockAndDecrypt}>
             <label for="preview-pass">Your private key is locked. Enter its passphrase to open this file.</label>
             <div class="preview-unlock-row">
-              <input id="preview-pass" type="password" autocomplete="off" autofocus bind:value={unlockPassphrase} placeholder="Key passphrase" disabled={unlockBusy} />
+              <input id="preview-pass" type="password" autocomplete="off" {@attach focusOnMount} bind:value={unlockPassphrase} placeholder="Key passphrase" disabled={unlockBusy} />
               <button type="submit" class="preview-btn" disabled={unlockBusy || !unlockPassphrase}>{unlockBusy ? 'Unlocking…' : 'Unlock'}</button>
             </div>
             {#if unlockError}<p class="preview-note" role="alert">{unlockError}</p>{/if}

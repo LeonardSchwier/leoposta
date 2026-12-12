@@ -11,13 +11,50 @@ const asOp = (o) => ({ id: o.id, kind: o.kind, folder: o.folder, uid: o.uid, uid
 const asEntry = (m) => ({ ...JSON.parse(m.entry), flags: JSON.parse(m.flags) })
 const quote = (term) => `"${term.replace(/"/g, '""')}"*`
 
+const SIDE_FILES = ['', '-wal', '-shm']
+
+function readableOps(file) {
+  try {
+    const old = new DatabaseSync(file, { readOnly: true })
+    try { return old.prepare('SELECT kind, folder, uid, uidvalidity, payload, attempts, last_error, failed, created FROM outbox').all() } finally { old.close() }
+  } catch {
+    return []
+  }
+}
+
+function isHealthy(db) {
+  try { return db.prepare('PRAGMA quick_check').get().quick_check === 'ok' } catch { return false }
+}
+
+function openChecked(file) {
+  try {
+    const db = new DatabaseSync(file)
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON')
+    if (isHealthy(db)) return { db, saved: [], recovered: false }
+    db.close()
+  } catch {
+    return rebuild(file)
+  }
+  return rebuild(file)
+}
+
+function rebuild(file) {
+  const saved = readableOps(file)
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  for (const suffix of SIDE_FILES) {
+    if (fs.existsSync(file + suffix)) fs.renameSync(file + suffix, `${file}.corrupt-${stamp}${suffix.replace('-', '.')}`)
+  }
+  const db = new DatabaseSync(file)
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON')
+  return { db, saved, recovered: true }
+}
+
 export function openStore(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   const mailDir = path.join(dir, 'mail')
   fs.mkdirSync(mailDir, { recursive: true, mode: 0o700 })
   const file = path.join(dir, 'store.sqlite')
-  const db = new DatabaseSync(file)
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON')
+  const { db, saved, recovered } = openChecked(file)
   db.exec(`
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS folders (
@@ -47,6 +84,10 @@ export function openStore(dir) {
     CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(subject, sender, recipients, body, tokenize = 'unicode61 remove_diacritics 2');
   `)
   db.prepare('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)').run('schema', String(SCHEMA_VERSION))
+  for (const o of saved) {
+    db.prepare('INSERT INTO outbox (kind, folder, uid, uidvalidity, payload, attempts, last_error, failed, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(o.kind, o.folder, o.uid, o.uidvalidity, o.payload, o.attempts, o.last_error, o.failed, o.created)
+  }
   fs.chmodSync(file, 0o600)
 
   const q = {
@@ -142,6 +183,7 @@ export function openStore(dir) {
 
   return {
     dir,
+    recovered: () => recovered,
     close: () => db.close(),
     folders: () => q.folders.all(),
     getFolder: (p) => q.getFolder.get(p) || null,

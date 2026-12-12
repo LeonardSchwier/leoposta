@@ -167,3 +167,29 @@ test('the metadata pass asks for the same fields as the list route', async () =>
   for (const k of Object.keys(LIST_QUERY)) assert.ok(meta[k], k)
   store.close()
 })
+
+test('with too little free disk space the bodies are not copied, and the run says why; the metadata is', async () => {
+  const store = openStore(tmp())
+  const client = fakeClient({ INBOX: { uidValidity: 1, messages: mk([1, 2, 3]) } })
+  const progress = []
+  await syncAccount({ client, store, hasRoom: () => false, onProgress: (p) => progress.push(p) })
+  assert.deepEqual(store.uids('INBOX'), [1, 2, 3])
+  assert.equal(store.counts().bodies, 0)
+  assert.equal(progress.at(-1).paused, 'low-disk')
+  assert.equal(progress.at(-1).done, false)
+  store.close()
+})
+
+test('copying carries on from where it stopped once there is room again', async () => {
+  const store = openStore(tmp())
+  const client = fakeClient({ INBOX: { uidValidity: 1, messages: mk([1, 2, 3, 4]) } })
+  let calls = 0
+  await syncAccount({ client, store, batch: 2, hasRoom: () => ++calls <= 1 })
+  assert.equal(store.counts().bodies, 2)
+  const progress = []
+  await syncAccount({ client, store, onProgress: (p) => progress.push(p) })
+  assert.equal(store.counts().bodies, 4)
+  assert.equal(progress.at(-1).paused, '')
+  assert.equal(progress.at(-1).done, true)
+  store.close()
+})

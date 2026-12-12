@@ -3,15 +3,12 @@
 
   let { data, title }: { data: Blob, title: string } = $props()
 
-  let pagesEl = $state<HTMLDivElement | null>(null)
   let status = $state<'loading' | 'done' | 'error'>('loading')
   let pages = $state(0)
   let shown = $state(0)
 
-  $effect(() => {
-    const el = pagesEl
+  function renderPages(el: HTMLDivElement) {
     const blob = data
-    if (!el) return
     const ctrl = new AbortController()
     status = 'loading'
     el.replaceChildren()
@@ -27,13 +24,13 @@
       }
     })()
     return () => ctrl.abort()
-  })
+  }
 </script>
 
 <div class="pdf-preview" aria-label={title}>
   {#if status === 'loading'}<p class="preview-note" aria-busy="true">Loading PDF…</p>{/if}
   {#if status === 'error'}<p class="preview-note" role="alert">This PDF could not be shown. Use Download to open it in another app.</p>{/if}
-  <div class="pdf-pages" bind:this={pagesEl}></div>
+  <div class="pdf-pages" {@attach renderPages}></div>
   {#if status === 'done' && pages > shown}
     <p class="preview-note">Showing the first {MAX_PDF_PAGES} of {pages} pages. Use Download for the whole document.</p>
   {/if}

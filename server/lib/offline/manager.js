@@ -3,6 +3,7 @@ import path from 'node:path'
 import { openStore } from './store.js'
 import { syncAccount } from './sync.js'
 import { flushOutbox } from './outbox.js'
+import { hasFreeSpace } from './diskSpace.js'
 import { syncDav } from './davSync.js'
 import { flushDavOutbox } from './davOps.js'
 import { isDavConfigured } from '../dav.js'
@@ -11,7 +12,7 @@ import { after, cancel } from '../timers.js'
 
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
-export function createManager({ dataDir, accounts, makeClient, dav = realDav, intervalMs = 5 * 60 * 1000 }) {
+export function createManager({ dataDir, accounts, makeClient, dav = realDav, hasRoom = null, intervalMs = 5 * 60 * 1000 }) {
   const root = path.join(dataDir, 'offline')
   const runs = new Map()
   const info = new Map()
@@ -27,7 +28,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, in
   }
   const entry = (acct) => {
     const k = keyOf(acct.email)
-    if (!info.has(k)) info.set(k, { email: acct.email, state: 'waiting', folders: 0, messages: 0, bodies: 0, bytes: 0, failed: [], done: false, lastRun: null, error: '', dav: { state: 'off', calendars: 0, events: 0, books: 0, contacts: 0, failed: [], error: '' } })
+    if (!info.has(k)) info.set(k, { email: acct.email, state: 'waiting', folders: 0, messages: 0, bodies: 0, bytes: 0, failed: [], done: false, paused: '', lastRun: null, error: '', dav: { state: 'off', calendars: 0, events: 0, books: 0, contacts: 0, failed: [], error: '' } })
     return info.get(k)
   }
 
@@ -45,8 +46,8 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, in
       await client.connect()
       await flushOutbox({ client, store, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
       await syncAccount({
-        client, store, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)),
-        onProgress: (p) => { Object.assign(e, { folders: p.folders, messages: p.messages, bodies: p.bodies, bytes: p.bytes, failed: p.failed, done: p.done }); notify() },
+        client, store, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)), hasRoom: () => (hasRoom ? hasRoom() : hasFreeSpace(dirOf(acct))),
+        onProgress: (p) => { Object.assign(e, { folders: p.folders, messages: p.messages, bodies: p.bodies, bytes: p.bytes, failed: p.failed, done: p.done, paused: p.paused }); notify() },
       })
       e.state = 'idle'
       e.lastRun = new Date().toISOString()

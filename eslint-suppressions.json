@@ -224,11 +224,6 @@
       "count": 1
     }
   },
-  "src/components/CommandPalette.svelte": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/components/Compose.svelte": {
     "no-restricted-globals": {
       "count": 2
@@ -242,40 +237,10 @@
       "count": 1
     }
   },
-  "src/components/ContextMenu.svelte": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/components/MessageList.svelte": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "src/components/MessageView.svelte": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "src/components/PdfPreview.svelte": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/components/RecipientAutocomplete.svelte": {
     "no-restricted-globals": {
       "count": 2
     },
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/components/Settings.svelte": {
-    "no-restricted-syntax": {
-      "count": 5
-    }
-  },
-  "src/components/Sidebar.svelte": {
     "no-restricted-syntax": {
       "count": 1
     }
@@ -285,7 +250,7 @@
       "count": 1
     },
     "no-restricted-syntax": {
-      "count": 2
+      "count": 1
     }
   },
   "src/lib/attachmentDownload.ts": {
