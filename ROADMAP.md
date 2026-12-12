@@ -78,6 +78,7 @@ update it as each item lands.
   - [x] 1. Store and sync engine (read-only)
   - [x] 2. Read path from the copy when the mail server cannot be reached (list, message, headers, attachments, folders, search)
   - [x] 3. Offline changes for mail (outbox): flags, move, delete; drafts and send still use the browser's outbox
+  - [x] 3b. Folder create, rename and delete through the backend outbox (`folder-create`, `folder-rename`, `folder-delete`; applied to the copy at once, undone in the copy if the server refuses)
   - [x] 3c. Save Draft through the backend outbox (`draft-save`: APPEND, then the replaced draft is removed if UIDVALIDITY is unchanged). The draft shows in Drafts after it reached the server, not before
   - [ ] 3d. Send, undo send and scheduled send through the backend outbox, replacing the browser's outbox (`src/lib/offlineQueue.ts`): still open; so is showing an offline draft in the Drafts list at once
   - [x] 4a. Calendars and contacts: copy and read offline

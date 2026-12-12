@@ -110,6 +110,7 @@ one transaction; the UI shows it immediately.
   flag add/remove, move (uses `COPYUID` to learn the new UID, so the local row
   follows), delete (to Trash as today), draft save (APPEND), send (the queue
   that exists today for SMTP, unified here), folder create/rename/delete.
+- Folder steps keep the names the server has at that point: the copy shows the new name at once, the queued steps carry the old and the new name, so a message change queued before a rename still addresses the old folder. A refused create or rename is undone in the copy.
 - A step the server refuses (message gone, permission) is marked failed with
   the reason, shown in the status area, and rolled back locally; it never blocks
   the steps behind it that do not depend on it.
