@@ -1,4 +1,5 @@
 import { ImapFlow } from 'imapflow'
+import { pause } from './timers.js'
 import nodemailer from 'nodemailer'
 import MailComposer from 'nodemailer/lib/mail-composer/index.js'
 
@@ -96,7 +97,7 @@ export function makePool(acct, connectClient = createImapClient) {
           safeLogout(c)
           if (wasOurs) { this.client = null; this.connectP = null }
           if (!transient || authThrottled) throw e
-          await new Promise(r => setTimeout(r, 300 * (i + 1)))
+          await pause(300 * (i + 1))
         }
       }
       throw lastErr

@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onDestroy, onMount } from 'svelte'
   import { createContactsCache, type Contact } from '../lib/contacts'
   import { ContactsAPI } from '../api/index'
+  import type { Attachment } from 'svelte/attachments'
+  import { createDebouncer } from '../lib/debounce'
   import { segments, splitRecipients, recipientAddress } from '../lib/recipients'
 
   let {
@@ -27,8 +29,13 @@
   let suggestions: Contact[] = $state([])
   let suggestionIndex = $state(-1)
   let cacheReady = $state(false)
-  let debounce: ReturnType<typeof setTimeout> | null = null
-  let blurTimer: ReturnType<typeof setTimeout> | null = null
+  const refresh = createDebouncer(120)
+  const follow: Attachment = () => {
+    if (!cacheReady) return
+    const v = value
+    refresh.run(() => refreshFromToken(v))
+  }
+  const blurClear = createDebouncer(150)
 
   onMount(() => {
     void (async () => {
@@ -41,13 +48,9 @@
     })()
   })
 
-  $effect(() => {
-    if (!cacheReady) return
-    const v = value
-    if (debounce) clearTimeout(debounce)
-    debounce = setTimeout(() => {
-      refreshFromToken(v)
-    }, 120)
+  onDestroy(() => {
+    refresh.cancel()
+    blurClear.cancel()
   })
 
   function activeToken(v: string): string {
@@ -150,11 +153,10 @@
   }
 
   function onBlur(): void {
-    if (blurTimer) clearTimeout(blurTimer)
-    blurTimer = setTimeout(() => {
+    blurClear.run(() => {
       suggestions = []
       suggestionIndex = -1
-    }, 150)
+    })
   }
 </script>
 
@@ -167,6 +169,7 @@
     autocomplete="off"
     spellcheck={false}
     bind:value={value}
+    {@attach follow}
     placeholder={placeholder}
     onkeydown={onKeyDown}
     onblur={onBlur}
