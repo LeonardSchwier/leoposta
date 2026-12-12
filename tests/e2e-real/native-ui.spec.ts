@@ -55,7 +55,7 @@ test('macOS skin tokens in the browser: forced skin, light and dark colours and 
   expect(await rgb(page, 'body')).toBe('rgb(236, 236, 236)')
   expect(await rgb(page, 'body', 'font-size')).toBe('13px')
   await page.emulateMedia({ colorScheme: 'dark' })
-  await expect(html).toHaveAttribute('data-color-scheme', 'dark')
+  await expect(html).toHaveAttribute('data-theme', 'dark')
   expect(await rgb(page, '.sidebar')).toBe('rgb(43, 43, 43)')
   expect(await rgb(page, 'body')).toBe('rgb(50, 50, 50)')
 })

@@ -436,8 +436,9 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     table in `gnome.css` stays until Leoforma's `data-palette="adwaita"`
     accents (leoforma#22) cover it; that is a visual change and needs new
     screenshots. (d) `data-window-buttons-start` and `-end` are written but
-    unused. (e) `src/styles/macos.css` (PR #101) must move to `data-theme` and
-    `--ds-*` once it is on main. (f) The Docker-based `npm run screenshots` was
+    unused. (e) `src/styles/macos.css` moved to `data-theme`; it sets fixed
+    system fonts and reads no shell font property, so it needed no `--ds-*`
+    change. (f) The Docker-based `npm run screenshots` was
     not run. (g) Delete dead code and update `ARCHITECTURE.md`.
 - [x] Public GitHub repo + `MIT LICENSE` + leotheca-style README —
   `LICENSE` (MIT) added in review C2; README rewritten in review C3.
