@@ -67,10 +67,19 @@ async function mountApp() {
   return { target, dispose: () => { unmount(app); target.remove() } }
 }
 
-async function until(check: () => boolean, ms = 1500) {
-  for (let i = 0; i < ms / 10 && !check(); i++) {
-    await new Promise((r) => setTimeout(r, 10))
-    flushSync()
+async function until(check: () => boolean) {
+  await vi.waitFor(() => { flushSync(); expect(check()).toBe(true) }, { timeout: 1500 })
+}
+
+async function drainPendingWork() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+  try {
+    for (let i = 0; i < 15; i++) {
+      await vi.advanceTimersByTimeAsync(10)
+      flushSync()
+    }
+  } finally {
+    vi.useRealTimers()
   }
 }
 
@@ -81,7 +90,7 @@ describe('the outbox when the app opens online', () => {
     await addQueuedMessage(draft('written on the train'))
     const { target, dispose } = await mountApp()
     await until(() => sends.length > 0)
-    await until(() => false, 150)
+    await drainPendingWork()
     expect(sends).toEqual([{ account: ERIKA, subject: 'written on the train' }])
     expect(await getQueuedMessages()).toEqual([])
     expect(target.querySelector('[data-testid="toast"]')?.textContent).toContain('1 queued message sent')
@@ -94,7 +103,7 @@ describe('the outbox when the app opens online', () => {
     const { dispose } = await mountApp()
     await until(() => sends.length > 0)
     window.dispatchEvent(new Event('online'))
-    await until(() => false, 150)
+    await drainPendingWork()
     expect(sends).toHaveLength(1)
     dispose()
   })
@@ -104,7 +113,7 @@ describe('the outbox when the app opens online', () => {
     await addQueuedMessage(draft('later'))
     const { target, dispose } = await mountApp()
     await until(() => badge(target) !== null)
-    await until(() => false, 150)
+    await drainPendingWork()
     expect(sends).toEqual([])
     expect(badge(target)!.textContent!.trim()).toBe('1 queued · will send when online')
     dispose()
@@ -166,10 +175,10 @@ describe('the outbox when the app opens online', () => {
     const { dispose } = await mountApp()
     await until(() => fetchMock().mock.calls.some((c) => String(c[0]).includes('/api/send')))
     window.dispatchEvent(new Event('online'))
-    await until(() => false, 100)
+    await drainPendingWork()
     release()
     await until(() => sends.length > 0)
-    await until(() => false, 150)
+    await drainPendingWork()
     expect(sends).toHaveLength(1)
     dispose()
   })

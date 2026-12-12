@@ -147,6 +147,9 @@ export function openStore(dir) {
     idOf: db.prepare('SELECT id, subject, sender, recipients FROM messages WHERE folder = ? AND uid = ?'),
     find: db.prepare(`SELECT m.folder, m.uid, m.subject, m.sender FROM search JOIN messages m ON m.id = search.rowid
       WHERE search MATCH ? ORDER BY m.date DESC LIMIT ?`),
+    folderUsage: db.prepare(`SELECT folder, COUNT(*) AS messages, COUNT(raw_path) AS bodies, COALESCE(SUM(size), 0) AS size,
+      COALESCE(SUM(size > ?), 0) AS tooLarge FROM messages GROUP BY folder ORDER BY folder`),
+    davBytes: db.prepare('SELECT COALESCE(SUM(length(CAST(data AS BLOB))), 0) AS n FROM dav_objects'),
     counts: db.prepare(`SELECT (SELECT COUNT(*) FROM folders) AS folders, COUNT(*) AS messages,
       COUNT(raw_path) AS bodies FROM messages`),
   }
@@ -359,6 +362,20 @@ export function openStore(dir) {
       let bytes = 0
       for (const m of q.withFile.all()) bytes += sizeOrZero(m.raw_path)
       return { folders: c.folders, messages: c.messages, bodies: c.bodies, bytes }
+    },
+    usage(maxBytes) {
+      const stored = new Map()
+      for (const m of q.withFile.all()) stored.set(m.folder, (stored.get(m.folder) || 0) + sizeOrZero(m.raw_path))
+      const folders = q.folderUsage.all(maxBytes).map((f) => ({ path: f.folder, messages: f.messages, bodies: f.bodies, bytes: stored.get(f.folder) || 0, serverBytes: f.size, tooLarge: f.tooLarge }))
+      const mail = folders.reduce((sum, f) => sum + f.bytes, 0)
+      const index = SIDE_FILES.reduce((sum, suffix) => sum + sizeOrZero(file + suffix), 0)
+      const dav = q.davBytes.get().n
+      return {
+        mail, index, dav, total: mail + index + dav,
+        estimate: folders.reduce((sum, f) => sum + f.serverBytes, 0),
+        tooLarge: folders.reduce((sum, f) => sum + f.tooLarge, 0),
+        folders: folders.map(({ path: p, messages, bodies, bytes, tooLarge }) => ({ path: p, messages, bodies, bytes, tooLarge })),
+      }
     },
   }
 }

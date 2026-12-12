@@ -42,27 +42,7 @@
       "count": 1
     }
   },
-  "src/__tests__/Sidebar.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "src/__tests__/compose.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "src/__tests__/composePgp.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
   "src/__tests__/damagedFilesNotice.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "src/__tests__/editUnsent.test.ts": {
     "no-restricted-globals": {
       "count": 1
     }
@@ -72,37 +52,12 @@
       "count": 1
     }
   },
-  "src/__tests__/outbox.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "src/__tests__/outboxWiring.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
   "src/__tests__/pgpKeysUi.test.ts": {
     "no-restricted-globals": {
       "count": 1
     }
   },
-  "src/__tests__/recipientAutocomplete.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "src/__tests__/saveDraft.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
   "src/__tests__/svelteCheckFixes.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "src/components/Compose.svelte": {
     "no-restricted-globals": {
       "count": 1
     }
