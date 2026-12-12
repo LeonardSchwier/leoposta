@@ -175,4 +175,36 @@
     background: var(--color-border);
     margin: 4px 6px;
   }
+
+  :global(:root[data-platform="gnome"]) .context-menu {
+    min-width: 120px;
+    padding: 6px;
+    gap: 0;
+    background: var(--popover-bg-color, var(--color-bg));
+    border: none;
+    border-radius: var(--popover-radius, 15px);
+    box-shadow: var(--popover-shadow, 0 10px 30px rgba(0, 0, 0, 0.15));
+  }
+  :global(:root[data-platform="gnome"]) .context-menu-item {
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: 9px;
+  }
+  :global(:root[data-platform="gnome"]) .context-menu-item:hover,
+  :global(:root[data-platform="gnome"]) .context-menu-item:focus-visible {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  :global(:root[data-platform="gnome"]) .context-menu-item:active {
+    background: color-mix(in srgb, currentColor 19%, transparent);
+  }
+  :global(:root[data-platform="gnome"]) .context-menu-item.danger:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  :global(:root[data-platform="gnome"]) .item-accel {
+    opacity: 0.55;
+  }
+  :global(:root[data-platform="gnome"]) .context-menu-divider {
+    margin: 6px 0;
+    background: var(--popover-shade-color, var(--color-border));
+  }
 </style>
