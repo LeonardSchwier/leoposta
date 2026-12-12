@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import { settled } from './settled'
 
 test('remote-image blocking cannot be bypassed by spelling the URL with a tab or control char', async ({ app, mailbox }) => {
   const hits: string[] = []
@@ -11,7 +12,7 @@ test('remote-image blocking cannot be bypassed by spelling the URL with a tab or
   await app.getByText('Tracker mail').first().click({ position: { x: 2, y: 2 } })
   await expect(app.locator('.message-content').getByText('Hi')).toBeVisible()
   await expect(app.locator('.remote-images-banner')).toBeVisible()
-  await app.waitForTimeout(1000)
+  await settled(app)
   expect(hits).toEqual([])
   await app.locator('.remote-images-banner button').click()
   await expect.poll(() => hits.length).toBeGreaterThan(0)

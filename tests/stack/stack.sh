@@ -14,10 +14,7 @@ DOVECOT_IMAGE="${DOVECOT_IMAGE:-docker.io/dovecot/dovecot:latest}"
 RADICALE_IMAGE="${RADICALE_IMAGE:-docker.io/tomsquest/docker-radicale:latest}"
 
 wait_tcp() {
-  for _ in $(seq 1 60); do
-    if (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null; then return 0; fi
-    sleep 0.5
-  done
+  if node tests/stack/wait-tcp.mjs "$1" "$2"; then return 0; fi
   echo "error: $3 did not come up on $1:$2" >&2; return 1
 }
 

@@ -1,5 +1,6 @@
 import { test, expect, mbox } from './fixtures'
 import { folderButton, expectList, listSubjects, specialItem } from './helpers-folders'
+import { settled } from './settled'
 
 const T0 = Date.now() - 3600_000
 const at = (i: number) => new Date(T0 + i * 60_000)
@@ -117,7 +118,7 @@ test.describe('search box', () => {
     await searchBox(app).fill('pineapple')
     await expectList(app, ['Lunch?'])
     release()
-    await app.waitForTimeout(1000)
+    await settled(app)
     expect(await listSubjects(app)).toEqual(['Lunch?'])
   })
 })

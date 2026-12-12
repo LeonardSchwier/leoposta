@@ -4,6 +4,7 @@ import { test as base, expect, type Page } from '@playwright/test'
 import { ImapFlow } from 'imapflow'
 import MailComposer from 'nodemailer/lib/mail-composer/index.js'
 import { STATE_DIR } from './stateDir'
+import { trackRequests } from './settled'
 
 export const TOKEN = 'e2e-real-token'
 const SID = Number(process.env.E2E_STACK_ID || 0)
@@ -184,6 +185,7 @@ export const test = base.extend<Fixtures>({
     if (desktop) {
       await page.addInitScript((t) => { (window as unknown as Record<string, string>).__LEOPOSTA_DESKTOP_TOKEN__ = t }, TOKEN)
     }
+    trackRequests(page)
     const problems: string[] = []
     const allowed = (s: string) => allowApiErrors.some((p) => (typeof p === 'string' ? s.includes(p) : p.test(s)))
     page.on('console', (m) => { if (m.type() === 'error' && !allowed(m.text())) problems.push(`console.error: ${m.text()}`) })
