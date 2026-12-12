@@ -4,39 +4,6 @@
       "count": 2
     }
   },
-  "server/contacts.load.test.js": {
-    "no-restricted-globals": {
-      "count": 3
-    }
-  },
-  "server/idle.test.js": {
-    "no-restricted-globals": {
-      "count": 2
-    },
-    "no-restricted-properties": {
-      "count": 3
-    }
-  },
-  "server/imappool.test.js": {
-    "no-restricted-globals": {
-      "count": 2
-    }
-  },
-  "server/lib/throttle.test.js": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "server/scheduledApi.test.js": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "server/scheduler.test.js": {
-    "no-restricted-globals": {
-      "count": 2
-    }
-  },
   "tests/e2e-real/accounts.spec.ts": {
     "no-restricted-globals": {
       "count": 1

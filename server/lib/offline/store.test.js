@@ -286,3 +286,26 @@ test('a healthy database is left alone', () => {
   assert.equal(s.recovered(), false)
   s.close()
 })
+
+test('usage breaks the copy down per folder and per area, and counts messages over the limit', () => {
+  const s = openStore(tmp())
+  s.setFolder('INBOX', { uidvalidity: 1 })
+  s.setFolder('Archive', { uidvalidity: 1 })
+  s.putMessages('INBOX', [row(1, { size: 1000 }), row(2, { size: 5000 })])
+  s.putMessages('Archive', [row(1, { size: 300 })])
+  s.saveBody('INBOX', 1, Buffer.from('x'.repeat(40)), 'x', 'x')
+  s.setCollections('calendar', [{ href: '/c/', name: 'c' }])
+  s.upsertObjects('calendar', '/c/', [{ href: '/c/1.ics', etag: 'e', uid: 'u', data: 'é'.repeat(10) }])
+  const u = s.usage(2000)
+  assert.equal(u.mail, 40)
+  assert.equal(u.dav, 20)
+  assert.ok(u.index > 0)
+  assert.equal(u.total, u.mail + u.index + u.dav)
+  assert.equal(u.estimate, 6300)
+  assert.equal(u.tooLarge, 1)
+  assert.deepEqual(u.folders, [
+    { path: 'Archive', messages: 1, bodies: 0, bytes: 0, tooLarge: 0 },
+    { path: 'INBOX', messages: 2, bodies: 1, bytes: 40, tooLarge: 1 },
+  ])
+  s.close()
+})

@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
+import { after as later, pause } from './lib/timers.js'
 
 const TOKEN = 'contacts-load-token-0123456789'
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-contacts-load-'))
@@ -39,12 +40,12 @@ const fakeDav = http.createServer((req, res) => {
       calls.inFlight++
       calls.maxInFlight = Math.max(calls.maxInFlight, calls.inFlight)
       const ids = [...body.matchAll(/<d:href>\/carddav\/big\/c(\d{1,4})\.vcf<\/d:href>/g)].map((m) => Number(m[1])).filter((i) => i < N)
-      setTimeout(() => {
+      later(REPORT_DELAY_MS, () => {
         calls.inFlight--
         res.end(`<D:multistatus xmlns:D="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav">` +
           ids.map((i) => resp(`/carddav/big/c${i}.vcf`, `<D:getetag>"e"</D:getetag><c:address-data>${card(i)}</c:address-data>`)).join('') +
           `</D:multistatus>`)
-      }, REPORT_DELAY_MS)
+      })
       return
     }
     res.end('<D:multistatus xmlns:D="DAV:"/>')
@@ -114,7 +115,7 @@ test('an expired list is served at once and refreshed in the background', async 
     assert.ok(stale.contacts[0].name.endsWith('v1'), 'the last list, as it was')
     const end = Date.now() + 5000
     let fresh
-    do { await new Promise((r) => setTimeout(r, 100)); fresh = await getContacts() } while (!fresh.contacts[0].name.endsWith('v2') && Date.now() < end)
+    do { await pause(100); fresh = await getContacts() } while (!fresh.contacts[0].name.endsWith('v2') && Date.now() < end)
     assert.ok(fresh.contacts[0].name.endsWith('v2'), 'refreshed in the background')
     assert.equal(calls.bookPropfind, 2, 'one load, one background refresh')
   } finally {
@@ -126,7 +127,7 @@ test('a write during a load keeps the outdated result out of the cache', async (
   reset()
   version = 1
   const loading = getContacts()
-  await new Promise((r) => setTimeout(r, 50))
+  while (calls.bookPropfind < 1) await pause(5)
   state.davCache.invalidatePrefix('contacts|')
   await loading
   const before = calls.bookPropfind
