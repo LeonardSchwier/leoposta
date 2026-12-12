@@ -396,25 +396,36 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
 
 ## Later (P2)
 
-- [x] **Shell contract from Leoforma v0.3.0** (2026-12-12). `src/lib/shell.ts`
-  uses `sanitizeShellAppearance` and `applyShellAppearance` from
-  `@leonardschwier/leoforma` (pinned to the v0.3.0 tarball). Leoposta-only
-  fields (`platform`, `desktop`, `accentRgb`, `titlebarActions`,
-  `overlayScrolling`, `windowControls`) stay a local extension parsed beside
-  the contract. `<html>` now carries `data-theme` instead of
-  `data-color-scheme`, and the fonts are `--ds-font-sans`, `--ds-font-mono`
-  and `--ds-shell-font-size` (`gnome.css`, `public/boot.js`, tests and
-  `docs/design/native-ui.md` moved). Differences are pinned in
-  `src/__tests__/shellContract.test.ts`. The package root is imported; the
-  build gained 1.1 kB and contains no Preact code, so no subpath is needed.
-  Still open: (a) the update hook and the media-query fallback stay local
-  because `watchShellAppearance` hands `onChange` only the contract fields and
-  the browser has no payload; (b) `--ds-shell-text-scale` is written but no
-  Leoposta rule multiplies by it, so a text scale other than 1 is still
-  ignored; (c) Leoposta keeps its GNOME accent table in `gnome.css` until
-  Leoforma's `data-palette="adwaita"` accents cover it (visual change, needs
-  new screenshots); (d) `data-window-buttons-start` and `-end` are written
-  but unused; (e) the full screenshot run needs Docker and was not run.
+- [ ] **Consume the Leoforma shell contract instead of `src/lib/shell.ts`**
+  (Leoforma issue #15; unblocked by Leoforma v0.3.0, mostly done in PR #111,
+  2026-12-12).
+  - Done: Leoposta is pinned to the v0.3.0 tarball. `src/lib/shell.ts` parses
+    the shared payload with `sanitizeShellAppearance` and writes it with
+    `applyShellAppearance`. The Leoposta-only fields (`platform`, `desktop`,
+    `accentRgb`, `titlebarActions`, `overlayScrolling`, `windowControls`) stay
+    a local extension type parsed beside the contract, and a payload without
+    `platform` is still rejected locally. `<html>` carries `data-theme` instead
+    of `data-color-scheme`, and the fonts are `--ds-font-sans`, `--ds-font-mono`
+    and `--ds-shell-font-size` (`gnome.css`, `public/boot.js`, tests,
+    `docs/design/native-ui.md`). The package root is imported; the build grew
+    by 1.1 kB and contains no Preact code, so no `./shell` subpath is needed.
+    `src/__tests__/shellContract.test.ts` pins the differences to the previous
+    sanitiser: the 100 character family limit is now checked after trimming,
+    the contract accepts a payload without `platform`, and it drops the
+    Leoposta-only fields. The Rust side is unchanged: the host globals stay
+    `__LEOPOSTA_SHELL__` and `__leopostaShellUpdate`.
+  - Not done: (a) `watchShellAppearance` is not used. It hands `onChange` only
+    the contract fields, and the extra Leoposta fields must be parsed from the
+    same payload, so the update hook and the browser media-query fallback
+    (`prefers-color-scheme`, `-contrast`, `-reduced-motion`) stay local.
+    (b) `--ds-shell-text-scale` is written but no Leoposta rule multiplies by
+    it, so a text scale other than 1 is still ignored. (c) The GNOME accent
+    table in `gnome.css` stays until Leoforma's `data-palette="adwaita"`
+    accents (leoforma#22) cover it; that is a visual change and needs new
+    screenshots. (d) `data-window-buttons-start` and `-end` are written but
+    unused. (e) `src/styles/macos.css` (PR #101) must move to `data-theme` and
+    `--ds-*` once it is on main. (f) The Docker-based `npm run screenshots` was
+    not run. (g) Delete dead code and update `ARCHITECTURE.md`.
 - [x] Public GitHub repo + `MIT LICENSE` + leotheca-style README —
   `LICENSE` (MIT) added in review C2; README rewritten in review C3.
 - [x] E2E tests (Playwright) — `AGENTS.md:142`.
