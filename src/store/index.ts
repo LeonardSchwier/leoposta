@@ -157,19 +157,16 @@ const initialState: State = {
 
 export const store = writable<State>(initialState)
 
-function syncActiveHeader() {
-  const s = get(store)
+store.subscribe((s) => {
   const active = s.accounts.find(a => a.id === s.activeAccountId) ?? null
   setActiveAccountEmail(active?.email ?? null)
-}
+})
 
 export function setActiveAccount(id: string | null) {
   store.update(s => ({ ...s, activeAccountId: id }))
-  syncActiveHeader()
 }
 export function addAccount(account: MailAccount) {
   store.update(s => ({ ...s, accounts: [...s.accounts, account], activeAccountId: account.id }))
-  syncActiveHeader()
 }
 export function setAccounts(accounts: MailAccount[], preferredId: string | null = null) {
   const has = (id: string | null) => !!id && accounts.some(a => a.id === id)
@@ -180,14 +177,12 @@ export function setAccounts(accounts: MailAccount[], preferredId: string | null 
       ? s.activeAccountId
       : has(preferredId) ? preferredId : (accounts[0]?.id ?? null)
   }))
-  syncActiveHeader()
 }
 export function updateAccount(account: MailAccount) {
   store.update(s => ({
     ...s,
     accounts: s.accounts.map(a => (a.id === account.id ? account : a))
   }))
-  syncActiveHeader()
 }
 export function removeAccount(id: string) {
   store.update(s => ({
@@ -195,7 +190,6 @@ export function removeAccount(id: string) {
     accounts: s.accounts.filter(a => a.id !== id),
     activeAccountId: s.activeAccountId === id ? null : s.activeAccountId
   }))
-  syncActiveHeader()
 }
 
 export function getActiveAccount(): MailAccount | null {

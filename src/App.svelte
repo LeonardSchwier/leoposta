@@ -437,9 +437,9 @@
     activeView = folder
     clearTimeout(searchTimer)
     searchQuery = ''
-    if (folder === 'calendar') { appMode = 'calendar'; return }
-    if (folder === 'contacts') { appMode = 'contacts'; return }
-    appMode = 'mail'
+    if (folder === 'calendar') { setAppMode('calendar'); return }
+    if (folder === 'contacts') { setAppMode('contacts'); return }
+    setAppMode('mail')
     const folders = getState().folders
     const mapping: Record<string, string> = {
       'inbox': 'INBOX',
@@ -776,8 +776,7 @@
   let stopRememberingAccount: () => void = () => {}
   let accountsLoaded = $state(false)
   let accountsReachable = $state(true)
-  $effect(() => {
-    const current = $store.activeAccountId
+  function onActiveAccountChange(current: string | null) {
     if (!accountsLoaded) { prevAccountId = current; return }
     if (current === prevAccountId) return
     prevAccountId = current
@@ -792,7 +791,7 @@
     setActiveFolder('INBOX')
     loadFolders()
     loadMessages('INBOX')
-  })
+  }
 
   onMount(() => {
     bootstrapRefreshMode()
@@ -817,18 +816,18 @@
     window.addEventListener('keydown', handleKeydown)
     if (!tauriInvoke(window)) watchPwaUpdates()
     const stopBodies = store.subscribe(followRemovedSelection)
+    const stopAccountWatch = store.subscribe((s) => { onActiveAccountChange(s.activeAccountId); syncRefresh() })
     const stopSpell = syncShellSpellcheck(preferences)
     window.addEventListener('focus', checkForUpdate)
     connectOfflineStatus()
     window.addEventListener('focus', connectOfflineStatus)
     document.addEventListener('visibilitychange', onVisible)
-    return () => { stopRefresh(); stopRememberingAccount(); stopBodies(); stopSpell(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { stopRefresh(); stopRememberingAccount(); stopBodies(); stopAccountWatch(); stopSpell(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
   })
 
   let prevRefreshKey = ''
-  $effect(() => {
-    const mode = $store.refreshInterval
-    const account = $store.activeAccountId
+  function syncRefresh() {
+    const { refreshInterval: mode, activeAccountId: account } = getState()
     const key = `${mode}|${account ?? ''}|${appMode}`
     if (key === prevRefreshKey) return
     prevRefreshKey = key
@@ -837,7 +836,12 @@
       return
     }
     startRefresh(mode, refreshNow)
-  })
+  }
+
+  function setAppMode(mode: 'mail' | 'calendar' | 'contacts') {
+    appMode = mode
+    syncRefresh()
+  }
 </script>
 
 <div class="app" style:--sidebar-w={sidebarWidth}>
