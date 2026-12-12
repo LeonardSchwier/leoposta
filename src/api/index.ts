@@ -162,11 +162,11 @@ export const MailAPI = {
     api<QueuedResult>(`/message/${enc(id)}/flags`, {
       method: 'POST', body: JSON.stringify({ folder, add, remove })
     }),
-  addFolder: (name: string, parentId?: string) => api<{ success?: boolean }>('/folder', {
+  addFolder: (name: string, parentId?: string) => api<QueuedResult>('/folder', {
     method: 'POST', body: JSON.stringify({ name, parentId })
   }),
-  deleteFolder: (name: string) => api<{ success?: boolean }>(`/folder?path=${encodeURIComponent(name)}`, { method: 'DELETE' }),
-  renameFolder: (from: string, name: string): Promise<{ success: boolean, path: string }> => api('/folder/rename', {
+  deleteFolder: (name: string) => api<QueuedResult>(`/folder?path=${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  renameFolder: (from: string, name: string): Promise<{ success: boolean, path: string, queued?: boolean }> => api('/folder/rename', {
     method: 'POST', body: JSON.stringify({ from, name })
   }),
   attachment: (id: string, attachmentId: string, folder: string) =>

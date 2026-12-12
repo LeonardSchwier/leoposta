@@ -128,6 +128,10 @@ export function openStore(dir) {
       (SELECT COUNT(*) FROM messages m WHERE m.folder = f.path AND m.flags NOT LIKE '%\\\\Seen%') AS unseen
       FROM folders f ORDER BY f.path`),
     uids: db.prepare('SELECT uid FROM messages WHERE folder = ? ORDER BY uid'),
+    moveRows: db.prepare("UPDATE messages SET folder = ?, entry = json_set(entry, '$.folder', ?) WHERE folder = ?"),
+    delFolder: db.prepare('DELETE FROM folders WHERE path = ?'),
+    opsOf: db.prepare("SELECT id FROM outbox WHERE folder = ? AND kind IN ('flags', 'move', 'delete')"),
+    rowCount: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE folder = ?'),
     missing: db.prepare('SELECT uid FROM messages WHERE folder = ? AND raw_path IS NULL ORDER BY uid DESC LIMIT ?'),
     one: db.prepare('SELECT * FROM messages WHERE folder = ? AND uid = ?'),
     setBody: db.prepare('UPDATE messages SET raw_path = ? WHERE id = ?'),
@@ -287,6 +291,30 @@ export function openStore(dir) {
       return next
     },
     removeUids: removeRows,
+    renameFolderTree(from, to, delimiter) {
+      inTransaction(() => {
+        const under = (p) => p === from || p.startsWith(from + delimiter)
+        const moved = (p) => to + p.slice(from.length)
+        for (const f of q.folders.all().filter((r) => under(r.path))) {
+          q.putFolder.run({ path: moved(f.path), delimiter: f.delimiter, special_use: f.special_use, uidvalidity: f.uidvalidity,
+            uidnext: f.uidnext, highestmodseq: f.highestmodseq, synced_at: f.synced_at })
+          q.moveRows.run(moved(f.path), moved(f.path), f.path)
+          q.delFolder.run(f.path)
+        }
+      })
+    },
+    deleteFolderTree(path, delimiter) {
+      inTransaction(() => {
+        for (const f of q.folders.all().filter((r) => r.path === path || r.path.startsWith(path + delimiter))) {
+          removeRows(f.path, q.uids.all(f.path).map((r) => r.uid))
+          for (const o of q.opsOf.all(f.path)) q.doneOp.run(o.id)
+          q.delFolder.run(f.path)
+        }
+      })
+    },
+    dropEmptyFolder(path) {
+      if (q.rowCount.get(path).n === 0) q.delFolder.run(path)
+    },
     resetFolder(folder, uidvalidity) {
       removeRows(folder, q.uids.all(folder).map((r) => r.uid))
       const cur = q.getFolder.get(folder) || {}

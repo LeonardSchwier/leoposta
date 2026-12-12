@@ -40,7 +40,7 @@
   import { loadMessageBody, keepLoadedBodies } from './lib/openMessage'
   import { ApiError, MailAPI } from './api'
   import MovePicker from './components/MovePicker.svelte'
-  import { runMessageAction, hasFlag, type MessageAction, type UndoMove } from './lib/messageActions'
+  import { runMessageAction, QUEUED_NOTE, hasFlag, type MessageAction, type UndoMove } from './lib/messageActions'
   import { batchNote, undoNote } from './lib/undo'
   import { encodeBase64, type OutboundAttachment } from './lib/attachments'
   import { flushQueue, releaseHeldMessages, queueCount, QUEUE_CHANGED } from './lib/offlineQueue'
@@ -378,10 +378,14 @@
     else loadMessages(getState().activeFolder, { background: true })
   }
 
+  function noteQueued(r: { queued?: boolean } | undefined) {
+    if (r?.queued === true) showToast(QUEUED_NOTE)
+  }
+
   function handleNewFolder() {
     const name = prompt('New folder name:')
     if (name?.trim()) {
-      MailAPI.addFolder(name.trim()).then(() => loadFolders()).catch(e => setError(e.message))
+      MailAPI.addFolder(name.trim()).then((r) => { noteQueued(r); return loadFolders() }).catch(e => setError(e.message))
     }
   }
 
@@ -389,7 +393,7 @@
     const parent = getState().folders.find(f => f.id === parentId)
     const name = prompt(`New subfolder in "${parent?.name || parentId}":`)
     if (name?.trim()) {
-      MailAPI.addFolder(name.trim(), parentId).then(() => loadFolders()).catch(e => setError(e.message))
+      MailAPI.addFolder(name.trim(), parentId).then((r) => { noteQueued(r); return loadFolders() }).catch(e => setError(e.message))
     }
   }
 
@@ -398,7 +402,9 @@
     const name = prompt(`Rename folder "${current}" to:`, current)
     if (!name?.trim() || name.trim() === current) return null
     try {
-      const { path } = await MailAPI.renameFolder(folder.id, name.trim())
+      const renamed = await MailAPI.renameFolder(folder.id, name.trim())
+      noteQueued(renamed)
+      const { path } = renamed
       const active = getState().activeFolder
       if (isSameOrBelow(active, folder.id, folder.delimiter)) {
         handleFolderSelect(movedPath(active, folder.id, path, folder.delimiter))
@@ -415,7 +421,8 @@
     const hasChildren = getState().folders.some(f => f.id !== folder.id && isSameOrBelow(f.id, folder.id, folder.delimiter))
     const what = hasChildren ? 'its subfolders and all their messages' : 'all its messages'
     if (!confirm(`Delete folder "${folder.name || folder.id}" with ${what}? This cannot be undone.`)) return
-    MailAPI.deleteFolder(folder.id).then(() => {
+    MailAPI.deleteFolder(folder.id).then((r) => {
+      noteQueued(r)
       if (isSameOrBelow(getState().activeFolder, folder.id, folder.delimiter)) handleFolderSelect('inbox')
       return loadFolders()
     }).catch(e => setError(e.message))

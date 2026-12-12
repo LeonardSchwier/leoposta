@@ -78,6 +78,8 @@ update it as each item lands.
   - [x] 1. Store and sync engine (read-only)
   - [x] 2. Read path from the copy when the mail server cannot be reached (list, message, headers, attachments, folders, search)
   - [x] 3. Offline changes for mail (outbox): flags, move, delete; drafts and send still use the browser's outbox
+  - [x] 3b. Folder create, rename and delete through the backend outbox (`folder-create`, `folder-rename`, `folder-delete`; applied to the copy at once, undone in the copy if the server refuses)
+  - [ ] 3c. Drafts (APPEND) and send through the backend outbox, replacing the browser's outbox (`src/lib/offlineQueue.ts`): still open
   - [x] 4a. Calendars and contacts: copy and read offline
   - [x] 4b. Calendars and contacts: offline edits (events, contacts) with `If-Match`; a conflict keeps the edit as a copy. Imports still need the server
   - [x] 5. Preferences > Offline and the status line: progress per account, calendars and contacts, changes that wait or failed (with the reason, Dismiss), Sync now. Scope and folder choice, pause and a bandwidth limit are not built, so they are not shown
