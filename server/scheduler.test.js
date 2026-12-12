@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { pause } from './lib/timers.js'
 
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-sched-'))
 process.env.LEOPOSTA_TOKEN = 'sched-test-token-0123456789abcdef'
@@ -345,7 +346,7 @@ test('a mail that was sent is not marked failed, and nothing is left unhandled, 
       processScheduledMessages(async (m) => { calls.push(m.id) })
       await tick()
     })
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await pause(20)
   } finally {
     watch.stop()
     repairStateFile()
@@ -366,7 +367,7 @@ test('a failed attempt is still recorded in memory, and nothing is left unhandle
       await tick()
       await tick()
     })
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await pause(20)
   } finally {
     watch.stop()
     repairStateFile()
