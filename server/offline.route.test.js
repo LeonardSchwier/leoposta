@@ -88,6 +88,20 @@ test('the event stream needs the token', async () => {
   assert.equal((await fetch(`${base}/api/offline/events?token=${TOKEN}`)).status, 401)
 })
 
+test('pause needs an address and a boolean, refuses unknown accounts, and shows in the status', async () => {
+  const post = (body) => fetch(`${base}/api/offline/pause`, { method: 'POST', headers: H, body: JSON.stringify(body) })
+  assert.equal((await post({ paused: true })).status, 400)
+  assert.equal((await post({ email: 'erika@example.test' })).status, 400)
+  assert.equal((await post({ email: 'erika@example.test', paused: 'yes' })).status, 400)
+  assert.equal((await post({ email: 'nobody@example.test', paused: true })).status, 404)
+  const on = await post({ email: 'erika@example.test', paused: true })
+  assert.equal(on.status, 200)
+  assert.deepEqual(await on.json(), { paused: true })
+  const s = (await (await fetch(`${base}/api/offline/status`, { headers: H })).json()).accounts[0]
+  assert.equal(s.paused, 'user')
+  assert.equal((await post({ email: 'erika@example.test', paused: false })).status, 200)
+})
+
 test('removing the account removes its local copy', async () => {
   const dir = path.join(DATA_DIR, 'offline')
   assert.ok(fs.readdirSync(dir).length >= 1)
