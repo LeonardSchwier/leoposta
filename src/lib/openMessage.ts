@@ -7,8 +7,6 @@ export interface OpenMessageDeps {
   fetchMessage: (id: string, folder: string) => Promise<Partial<MailMessage> | null | undefined>
   context: () => { activeFolder: string; activeAccountId: string | null }
   update: (id: string, patch: Partial<MailMessage>) => void
-  cachePut?: (folder: string, id: string, message: Partial<MailMessage>) => Promise<void>
-  cacheGet?: (folder: string, id: string) => Promise<{ full?: boolean, message?: Partial<MailMessage> } | undefined>
   onGone: (id: string) => void
 }
 
@@ -44,18 +42,11 @@ export async function loadMessageBody(id: string, deps: OpenMessageDeps): Promis
   try {
     const data = await deps.fetchMessage(id, folder)
     if (!data || !stillCurrent()) return
-    deps.cachePut?.(folder, id, data).catch(() => {})
     deps.update(id, { ...loadedFields(data), ...(Array.isArray(data.flags) ? { flags: data.flags } : {}) })
   } catch (e) {
     if (!stillCurrent()) return
     const status = (e as { status?: number })?.status
     if (status === 404) { deps.onGone(id); return }
-    const cached = await deps.cacheGet?.(folder, id).catch(() => undefined)
-    if (!stillCurrent()) return
-    if (cached?.full && cached.message) {
-      deps.update(id, loadedFields(cached.message))
-      return
-    }
     deps.update(id, {
       bodyLoaded: true,
       loadError: `The message could not be loaded: ${e instanceof Error ? e.message : String(e)}`

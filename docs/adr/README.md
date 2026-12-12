@@ -18,5 +18,6 @@ Rules:
 | [1](0001-separate-backend.md) | A Node.js backend next to the browser frontend | accepted |
 | [2](0002-tauri-bundled-backend.md) | Desktop app: Tauri shell that spawns the bundled backend | accepted |
 | [3](0003-api-token.md) | Shared API token, compared in constant time | accepted |
-| [4](0004-offline-first-storage.md) | Offline cache and outbox in IndexedDB | accepted, to be superseded by the offline design |
+| [4](0004-offline-first-storage.md) | Offline cache and outbox in IndexedDB | superseded by ADR 6 |
 | [5](0005-container-image.md) | Container image built per push, published per version | accepted |
+| [6](0006-backend-owned-offline-copy.md) | The backend owns the offline copy | accepted |

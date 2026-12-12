@@ -82,16 +82,6 @@
       "count": 1
     }
   },
-  "src/__tests__/offlineCache.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "src/__tests__/offlineCacheWiring.test.ts": {
-    "no-restricted-globals": {
-      "count": 5
-    }
-  },
   "src/__tests__/offlineOutbox.test.ts": {
     "no-restricted-globals": {
       "count": 1
@@ -130,11 +120,6 @@
   "src/components/Compose.svelte": {
     "no-restricted-globals": {
       "count": 1
-    }
-  },
-  "src/lib/offlineQueue.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
     }
   },
   "tests/e2e-real/accounts.spec.ts": {

@@ -28,7 +28,7 @@ Documentation: [ARCHITECTURE.md](ARCHITECTURE.md), [docs index](docs/README.md),
 - **Privacy and safety**, each switchable: tracking protection, link protection, authentication warnings (SPF/DKIM/DMARC), simplified HTML view; remote images blocked by default; sanitised HTML; one-click unsubscribe for newsletters
 - OpenPGP signing and encryption (own keys, optionally the keys of GnuPG)
 - Spell check, date and time format of your choice, filter rules, virtualised list, light and dark theme
-- Offline reading of what you opened, and a send queue (service worker + IndexedDB); a full local copy is in progress (design: `docs/design/offline-sync.md`); installable PWA and a Tauri desktop app with a GNOME look
+- Offline: a full local copy of all mail, calendars and contacts owned by the backend, offline changes that are sent later, and a send queue (service worker + IndexedDB) (design: `docs/design/offline-sync.md`); installable PWA and a Tauri desktop app with a GNOME look
 
 ## Status
 
@@ -113,8 +113,6 @@ What is stored where. All files live in the data directory, which is created wit
 | `ui-state.json` | The active account and the settings of the Preferences dialog |
 | `pgp-keys/<account id>.asc` | The PGP private key of each account (stays passphrase protected if it was imported that way); removed with its account |
 | `pgp_publics.asc` | Public keys of other people (one keyring for all accounts) |
-
-The mail you have opened is also kept in your browser's IndexedDB for offline reading; clearing the site data removes it.
 
 A state file the server cannot read (cut short by a crash, not valid JSON) is not deleted and does not stop the server from starting: it is renamed to `<name>.corrupt-<time>` and the server starts without it. That copy still holds the old settings and passwords in plain text: recover what you need from it, then delete it. Saves go through a temp file and a rename, so a crash leaves the previous file whole; a file that was cut short before this change is handled the same way.
 
