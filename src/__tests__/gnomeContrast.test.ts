@@ -22,7 +22,7 @@ const ratio = (a: string, b: string) => {
 }
 
 const LIGHT = ':root[data-platform="gnome"]'
-const DARK = ':root[data-platform="gnome"][data-color-scheme="dark"]'
+const DARK = ':root[data-platform="gnome"][data-theme="dark"]'
 const ACCENTS = ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'slate']
 
 describe('GNOME accents meet WCAG AA as text and under text', () => {
