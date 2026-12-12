@@ -15,7 +15,9 @@ vi.mock('../lib/pdfRender', () => ({
 import MessageView from '../components/MessageView.svelte'
 import { setMessages, selectMessage, setActiveFolder, type MailMessage } from '../store'
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
 
 function message(id: string, attachments: MailMessage['attachments']): MailMessage {
   return {

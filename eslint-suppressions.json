@@ -4,31 +4,6 @@
       "count": 2
     }
   },
-  "src/__tests__/Calendar.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "src/__tests__/damagedFilesNotice.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "src/__tests__/encryptedAttachmentView.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "src/__tests__/pgpKeysUi.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "src/__tests__/svelteCheckFixes.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
   "tests/e2e-real/accounts.spec.ts": {
     "no-restricted-globals": {
       "count": 1
