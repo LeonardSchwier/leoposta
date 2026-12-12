@@ -46,7 +46,7 @@ e2e flag is set) lets Playwright render both skins.
 |---|---|---|
 | `data-platform` | `gnome` \| `macos` | `platform.ts` before mount |
 | `data-shell` | `desktop` \| `browser` | presence of `window.__LEOPOSTA_SHELL__` |
-| `data-color-scheme` | `light` \| `dark` | shell payload, else `prefers-color-scheme` |
+| `data-theme` | `light` \| `dark` | shell payload, else `prefers-color-scheme` |
 | `data-accent` | `blue` … `slate` (GNOME), `multicolor` … `graphite` (macOS) | shell payload, else `blue` |
 | `data-contrast` | `normal` \| `high` | shell payload, else `prefers-contrast` |
 | `data-backdrop` | present when the window is not focused | `window` `blur`/`focus` events (no IPC) |
@@ -54,7 +54,7 @@ e2e flag is set) lets Playwright render both skins.
 | `data-layout` | `wide` \| `medium` \| `narrow` | `ResizeObserver` on the window, §4.6 |
 
 All tokens are CSS custom properties scoped by these attributes
-(`:root[data-platform="gnome"][data-color-scheme="dark"] { … }`). Do not use
+(`:root[data-platform="gnome"][data-theme="dark"] { … }`). Do not use
 `@media (prefers-color-scheme)` for the token switch itself in the desktop
 shell: the shell payload is the truth, the media query is only the browser
 fallback.
@@ -1137,7 +1137,7 @@ lives here and in §14.1.
 
 - `public/boot.js` is a classic blocking script in `<head>`, before the
   stylesheets and the module bundle. It sets `data-platform`, `data-shell`,
-  `data-color-scheme`, `data-accent` and `data-window-state` with the same
+  `data-theme`, `data-accent` and `data-window-state` with the same
   rules as `src/lib/shell.ts`; `src/__tests__/boot.test.ts` keeps both in
   step. Without it the desktop window paints one frame in the browser skin
   and WebKitGTK keeps those opaque pixels in the transparent corners.

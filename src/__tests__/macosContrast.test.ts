@@ -22,7 +22,7 @@ const ratio = (a: string, b: string) => {
 }
 
 const LIGHT = ':root[data-platform="macos"]'
-const DARK = ':root[data-platform="macos"][data-color-scheme="dark"]'
+const DARK = ':root[data-platform="macos"][data-theme="dark"]'
 const ACCENTS = ['multicolor', 'blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green', 'graphite']
 const DEFAULT_ACCENTS = ['multicolor', 'blue']
 

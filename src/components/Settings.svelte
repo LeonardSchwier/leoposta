@@ -188,6 +188,7 @@
 
   const CHANGE_LABEL: Record<string, string> = {
     flags: 'Mark or star a message', move: 'Move a message', delete: 'Delete a message',
+    'draft-save': 'Save a draft',
     'dav-put': 'Save an event or contact', 'dav-delete': 'Delete an event or contact',
   }
   let offlineBusy = $state('')

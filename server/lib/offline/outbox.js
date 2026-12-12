@@ -2,10 +2,12 @@ import { MailActionError, MessageNotFoundError } from '../removal.js'
 import { runFlags, runMove, runDelete } from '../mailOps.js'
 import { isUnreachable } from './read.js'
 import { isDavOp } from './davOps.js'
+import { isDraftOp, runDraftOp } from './draftOps.js'
 
 const GONE = 'The message is no longer on the server'
 
 function run(client, op) {
+  if (isDraftOp(op)) return runDraftOp(client, op)
   const base = { uid: op.uid, uidvalidity: op.uidvalidity }
   if (op.kind === 'flags') return runFlags(client, { folder: op.folder, add: op.payload.add, remove: op.payload.remove, ...base })
   if (op.kind === 'move') return runMove(client, { from: op.folder, to: op.payload.to, special: op.payload.special, ...base })

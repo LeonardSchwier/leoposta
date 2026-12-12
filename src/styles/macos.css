@@ -28,7 +28,7 @@
   --mac-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 
-:root[data-platform="macos"][data-color-scheme="dark"] {
+:root[data-platform="macos"][data-theme="dark"] {
   color-scheme: dark;
   --label-color: rgb(255 255 255 / 0.847);
   --secondary-label-color: rgb(255 255 255 / 0.549);
@@ -60,13 +60,13 @@
 :root[data-platform="macos"][data-accent="yellow"] { --control-accent-color: #ffc600; --accent-text-color: #6b5000; }
 :root[data-platform="macos"][data-accent="green"] { --control-accent-color: #62ba46; --accent-text-color: #27690f; }
 :root[data-platform="macos"][data-accent="graphite"] { --control-accent-color: #8c8c8c; --accent-text-color: #555555; }
-:root[data-platform="macos"][data-color-scheme="dark"][data-accent="purple"] { --accent-text-color: #d67bd8; }
-:root[data-platform="macos"][data-color-scheme="dark"][data-accent="pink"] { --accent-text-color: #ff7fbd; }
-:root[data-platform="macos"][data-color-scheme="dark"][data-accent="red"] { --accent-text-color: #ff7a7f; }
-:root[data-platform="macos"][data-color-scheme="dark"][data-accent="orange"] { --accent-text-color: #ffa04d; }
-:root[data-platform="macos"][data-color-scheme="dark"][data-accent="yellow"] { --accent-text-color: #ffd23f; }
-:root[data-platform="macos"][data-color-scheme="dark"][data-accent="green"] { --accent-text-color: #8fd876; }
-:root[data-platform="macos"][data-color-scheme="dark"][data-accent="graphite"] { --accent-text-color: #b5b5b5; }
+:root[data-platform="macos"][data-theme="dark"][data-accent="purple"] { --accent-text-color: #d67bd8; }
+:root[data-platform="macos"][data-theme="dark"][data-accent="pink"] { --accent-text-color: #ff7fbd; }
+:root[data-platform="macos"][data-theme="dark"][data-accent="red"] { --accent-text-color: #ff7a7f; }
+:root[data-platform="macos"][data-theme="dark"][data-accent="orange"] { --accent-text-color: #ffa04d; }
+:root[data-platform="macos"][data-theme="dark"][data-accent="yellow"] { --accent-text-color: #ffd23f; }
+:root[data-platform="macos"][data-theme="dark"][data-accent="green"] { --accent-text-color: #8fd876; }
+:root[data-platform="macos"][data-theme="dark"][data-accent="graphite"] { --accent-text-color: #b5b5b5; }
 
 :root[data-platform="macos"] {
   --font-sans: -apple-system, BlinkMacSystemFont, system-ui, "Helvetica Neue", sans-serif;

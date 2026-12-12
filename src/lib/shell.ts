@@ -1,98 +1,66 @@
 import { encodeBase64 } from './attachments'
 import { writable } from 'svelte/store'
 import { detectPlatform, type Platform } from './platform'
+import {
+  applyShellAppearance,
+  fontFamilyCss,
+  sanitizeShellAppearance,
+  type ShellAppearance as ContractShellAppearance,
+  type ShellFont,
+  type WindowButton,
+  type WindowState,
+} from '@leonardschwier/leoforma'
 
-export type WindowButton = 'close' | 'minimize' | 'maximize'
 export type TitlebarAction = 'toggle-maximize' | 'minimize' | 'lower' | 'menu' | 'none'
-export type WindowState = 'normal' | 'maximized' | 'tiled' | 'fullscreen' | 'solid'
+export type { WindowButton, WindowState, ShellFont }
 
-export interface ShellFont { family: string; sizePt: number; textScale: number }
-
-export interface ShellAppearance {
+export interface LeopostaShell {
   platform: 'linux' | 'macos'
   desktop: 'gnome' | 'kde' | 'other'
-  colorScheme: 'light' | 'dark'
   accentRgb: [number, number, number] | null
-  accentName: string
-  contrast: 'normal' | 'high'
-  reducedMotion: boolean
-  font: ShellFont
-  monospaceFont: ShellFont
-  buttonLayout: { start: WindowButton[]; end: WindowButton[] }
   titlebarActions: { double: TitlebarAction; middle: TitlebarAction; right: TitlebarAction }
   overlayScrolling: boolean
-  windowState: WindowState
   windowControls: boolean
-  focused: boolean
 }
 
-export const GNOME_ACCENTS = ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'slate'] as const
-const BUTTONS: readonly WindowButton[] = ['close', 'minimize', 'maximize']
+export type ShellAppearance = ContractShellAppearance & LeopostaShell
+
 const ACTIONS: readonly TitlebarAction[] = ['toggle-maximize', 'minimize', 'lower', 'menu', 'none']
-const STATES: readonly WindowState[] = ['normal', 'maximized', 'tiled', 'fullscreen', 'solid']
+const DESKTOPS: readonly LeopostaShell['desktop'][] = ['gnome', 'kde', 'other']
 
 function oneOf<T extends string>(v: unknown, allowed: readonly T[], fallback: T): T {
   return typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : fallback
 }
 
-function buttons(v: unknown): WindowButton[] {
-  if (!Array.isArray(v)) return []
-  const out: WindowButton[] = []
-  for (const b of v) if ((BUTTONS as readonly unknown[]).includes(b) && !out.includes(b)) out.push(b)
-  return out
-}
-
-function num(v: unknown, min: number, max: number, fallback: number): number {
-  return typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : fallback
-}
-
-function family(v: unknown, fallback: string): string {
-  return typeof v === 'string' && v.length <= 100 && /^[\p{L}\p{N} ._'-]+$/u.test(v) && v.trim() ? v.trim() : fallback
-}
-
-function font(v: unknown, fallbackFamily: string): ShellFont {
-  const f = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
-  return {
-    family: family(f.family, fallbackFamily),
-    sizePt: num(f.sizePt, 4, 72, 11),
-    textScale: num(f.textScale, 0.5, 3, 1),
-  }
+function record(v: unknown): Record<string, unknown> {
+  return (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
 }
 
 export function sanitizeShell(raw: unknown): ShellAppearance | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const r = raw as Record<string, unknown>
   if (r.platform !== 'linux' && r.platform !== 'macos') return null
-  const layout = (r.buttonLayout && typeof r.buttonLayout === 'object' ? r.buttonLayout : {}) as Record<string, unknown>
-  const actions = (r.titlebarActions && typeof r.titlebarActions === 'object' ? r.titlebarActions : {}) as Record<string, unknown>
+  const shared = sanitizeShellAppearance(raw)
+  if (!shared) return null
+  const actions = record(r.titlebarActions)
   const rgb = Array.isArray(r.accentRgb) && r.accentRgb.length === 3 && r.accentRgb.every((c) => typeof c === 'number' && c >= 0 && c <= 1)
     ? (r.accentRgb as [number, number, number]) : null
   return {
+    ...shared,
     platform: r.platform,
-    desktop: oneOf(r.desktop, ['gnome', 'kde', 'other'] as const, 'other'),
-    colorScheme: r.colorScheme === 'dark' ? 'dark' : 'light',
+    desktop: oneOf(r.desktop, DESKTOPS, 'other'),
     accentRgb: rgb,
-    accentName: oneOf(r.accentName, GNOME_ACCENTS, 'blue'),
-    contrast: r.contrast === 'high' ? 'high' : 'normal',
-    reducedMotion: r.reducedMotion === true,
-    font: font(r.font, 'Adwaita Sans'),
-    monospaceFont: font(r.monospaceFont, 'Adwaita Mono'),
-    buttonLayout: { start: buttons(layout.start), end: buttons(layout.end) },
     titlebarActions: {
       double: oneOf(actions.double, ACTIONS, 'none'),
       middle: oneOf(actions.middle, ACTIONS, 'none'),
       right: oneOf(actions.right, ACTIONS, 'none'),
     },
     overlayScrolling: r.overlayScrolling !== false,
-    windowState: oneOf(r.windowState, STATES, 'normal'),
     windowControls: r.windowControls === true,
-    focused: r.focused !== false,
   }
 }
 
-export function fontFamilyCss(name: string, kind: 'sans' | 'mono'): string {
-  return kind === 'mono' ? `"${name}", monospace` : `"${name}", system-ui, sans-serif`
-}
+export { fontFamilyCss }
 
 export interface PageEnv {
   platform: Platform
@@ -108,7 +76,7 @@ export function attributesFor(env: PageEnv): Record<string, string | null> {
   return {
     'data-platform': env.platform,
     'data-shell': s ? 'desktop' : 'browser',
-    'data-color-scheme': (s ? s.colorScheme === 'dark' : env.prefersDark) ? 'dark' : 'light',
+    'data-theme': (s ? s.colorScheme === 'dark' : env.prefersDark) ? 'dark' : 'light',
     'data-accent': s ? s.accentName : 'blue',
     'data-contrast': (s ? s.contrast === 'high' : env.highContrast) ? 'high' : 'normal',
     'data-reduced-motion': (s ? s.reducedMotion : false) || env.reducedMotion ? '' : null,
@@ -215,11 +183,7 @@ export function startPlatform(win: Window = window, opts: StartOptions = {}): ()
       if (v === null) root.removeAttribute(k)
       else if (root.getAttribute(k) !== v) root.setAttribute(k, v)
     }
-    if (shell) {
-      root.style.setProperty('--shell-font-family', fontFamilyCss(shell.font.family, 'sans'))
-      root.style.setProperty('--shell-monospace-font-family', fontFamilyCss(shell.monospaceFont.family, 'mono'))
-      root.style.setProperty('--shell-font-size', `${shell.font.sizePt}pt`)
-    }
+    if (shell) applyShellAppearance(root, { ...shell, reducedMotion: shell.reducedMotion || !!query(Q_MOTION)?.matches })
     shellState.set(shell)
   }
 
