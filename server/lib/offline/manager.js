@@ -9,6 +9,7 @@ import { flushDavOutbox } from './davOps.js'
 import { isDavConfigured } from '../dav.js'
 import { realDav } from '../davCollections.js'
 import { after, cancel } from '../timers.js'
+import { readJsonFile, writeFileAtomic } from '../jsonFile.js'
 
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
@@ -20,8 +21,24 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
   let stopped = false
   let started = false
   const cancelled = new Set()
+  const pausedFile = path.join(root, 'paused.json')
+  const loadPaused = () => {
+    const list = readJsonFile(pausedFile, { fallback: [], isValid: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string') })
+    return new Set(list.map(keyOf))
+  }
+  const savePaused = () => {
+    if (!paused.size) { fs.rmSync(pausedFile, { force: true }); return }
+    fs.mkdirSync(root, { recursive: true, mode: 0o700 })
+    writeFileAtomic(pausedFile, JSON.stringify([...paused]))
+  }
+  const paused = new Set()
 
   const keyOf = (email) => String(email).toLowerCase()
+  let pausedLoaded = false
+  const isPaused = (acct) => {
+    if (!pausedLoaded) { pausedLoaded = true; for (const k of loadPaused()) paused.add(k) }
+    return paused.has(keyOf(acct.email))
+  }
   const dirOf = (acct) => {
     if (!SAFE_ID.test(String(acct.id || ''))) throw new Error('account id is not usable as a folder name')
     return path.join(root, acct.id)
@@ -34,6 +51,8 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
 
   async function run(acct) {
     const e = entry(acct)
+    if (isPaused(acct)) return runPaused(acct, e)
+    if (e.paused === 'user') e.paused = ''
     e.state = 'syncing'
     e.error = ''
     emit()
@@ -46,17 +65,18 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       await client.connect()
       await flushOutbox({ client, store, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
       await syncAccount({
-        client, store, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)), hasRoom: () => (hasRoom ? hasRoom() : hasFreeSpace(dirOf(acct))),
+        client, store, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) || paused.has(keyOf(acct.email)), hasRoom: () => (hasRoom ? hasRoom() : hasFreeSpace(dirOf(acct))),
         onProgress: (p) => { Object.assign(e, { folders: p.folders, messages: p.messages, bodies: p.bodies, bytes: p.bytes, failed: p.failed, done: p.done, paused: p.paused }); notify() },
       })
       e.state = 'idle'
       e.lastRun = new Date().toISOString()
+      if (paused.has(keyOf(acct.email))) e.paused = 'user'
     } catch (err) {
       e.state = 'error'
       e.error = String((err && err.message) || err).slice(0, 300)
     } finally {
       if (client && typeof client.logout === 'function') await Promise.resolve(client.logout()).catch(() => {})
-      if (store && !stopped && !cancelled.has(keyOf(acct.email))) await runDav(acct, store, e)
+      if (store && !stopped && !cancelled.has(keyOf(acct.email))) await runDav(acct, store, e, paused.has(keyOf(acct.email)))
       if (store) store.close()
       emit()
     }
@@ -78,24 +98,43 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     if (pendingEmit.unref) pendingEmit.unref()
   }
 
-  async function runDav(acct, store, e) {
-    if (!isDavConfigured(acct)) { e.dav = { ...e.dav, state: 'off' }; return }
-    e.dav = { ...e.dav, state: 'syncing', error: '' }
+  // A paused account downloads nothing, but changes the user made still go out.
+  async function runPaused(acct, e) {
+    e.paused = 'user'
+    e.error = ''
+    let dir
+    try { dir = dirOf(acct) } catch { return }
+    if (!fs.existsSync(path.join(dir, 'store.sqlite'))) { e.state = 'idle'; emit(); return }
+    e.state = 'syncing'
+    emit()
+    let store
+    let client
     try {
-      await flushDavOutbox({ acct, store, dav, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
-      const r = await syncDav({ acct, store, dav, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
-      e.dav = { state: 'idle', calendars: r.calendars, events: r.events, books: r.books, contacts: r.contacts, failed: r.failed, error: '' }
+      store = openStore(dir)
+      if (store.outboxCounts().pending > 0) {
+        client = makeClient(acct)
+        await client.connect()
+        await flushOutbox({ client, store, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
+      }
+      e.state = 'idle'
     } catch (err) {
-      e.dav = { ...e.dav, state: 'error', error: String((err && err.message) || err).slice(0, 300) }
+      e.state = 'error'
+      e.error = String((err && err.message) || err).slice(0, 300)
+    } finally {
+      if (client && typeof client.logout === 'function') await Promise.resolve(client.logout()).catch(() => {})
+      if (store && !stopped && !cancelled.has(keyOf(acct.email))) await runDav(acct, store, e, true)
+      if (store) store.close()
+      emit()
     }
   }
 
-  async function runDav(acct, store, e) {
+  async function runDav(acct, store, e, flushOnly = false) {
     if (!isDavConfigured(acct)) { e.dav = { ...e.dav, state: 'off' }; return }
     e.dav = { ...e.dav, state: 'syncing', error: '' }
     try {
       await flushDavOutbox({ acct, store, dav, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
-      const r = await syncDav({ acct, store, dav, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
+      if (flushOnly) { e.dav = { ...e.dav, state: 'idle', error: '' }; return }
+      const r = await syncDav({ acct, store, dav, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) || paused.has(keyOf(acct.email)) })
       e.dav = { state: 'idle', calendars: r.calendars, events: r.events, books: r.books, contacts: r.contacts, failed: r.failed, error: '' }
     } catch (err) {
       e.dav = { ...e.dav, state: 'error', error: String((err && err.message) || err).slice(0, 300) }
@@ -152,6 +191,21 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       timer = null
     },
     syncNow,
+    isPaused,
+    async setPaused(email, value) {
+      const acct = accounts().find((a) => keyOf(a.email) === keyOf(email))
+      if (!acct) return false
+      isPaused(acct)
+      const k = keyOf(acct.email)
+      if (value) paused.add(k)
+      else paused.delete(k)
+      savePaused()
+      const e = entry(acct)
+      if (value) { if (!runs.has(k)) e.paused = 'user' } else if (e.paused === 'user') e.paused = ''
+      emit()
+      if (!value && started && !stopped) syncNow(acct.email)
+      return true
+    },
     async dismissFailed(acct) {
       const done = await this.withCopy(acct, (store) => store.dismissFailed())
       return done ?? 0
@@ -174,10 +228,12 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     status: () => ({ accounts: accounts().map((a) => ({ ...entry(a), changes: peekChanges(a) })) }),
     async removeCopy(acct) {
       const k = keyOf(acct.email)
+      isPaused(acct)
       cancelled.add(k)
       if (runs.has(k)) await runs.get(k).catch(() => {})
       cancelled.delete(k)
       info.delete(k)
+      if (paused.delete(k)) savePaused()
       let dir
       try { dir = dirOf(acct) } catch { return }
       fs.rmSync(dir, { recursive: true, force: true })

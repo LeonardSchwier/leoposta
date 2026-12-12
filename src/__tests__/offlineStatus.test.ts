@@ -99,3 +99,12 @@ describe('accountLines', () => {
     expect(accountLines(account({ dav: { ...dav, state: 'off' } })).dav).toBe('No CalDAV/CardDAV server set up')
   })
 })
+
+describe('a copy the user paused', () => {
+  it('says so on the account line and does not raise the disk-space header', () => {
+    const paused = account({ state: 'idle', done: false, paused: 'user', messages: 500, bodies: 120 })
+    expect(accountLines(paused).mail).toBe('Paused: 120 of 500 messages copied (4.8 MB)')
+    expect(accountLines(account({ paused: 'user', messages: 0, folders: 0, bodies: 0 })).mail).toBe('Paused. Nothing is copied while it is paused')
+    expect(headerLine(status(paused))).toBe('')
+  })
+})

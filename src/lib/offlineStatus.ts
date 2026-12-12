@@ -65,7 +65,8 @@ export function parseStatusEvents(text: string): { statuses: OfflineStatus[], re
 export function accountLines(a: OfflineAccount): { mail: string, dav: string, problems: string[] } {
   const where = `${plural(a.messages, 'message', 'messages')} in ${plural(a.folders, 'folder', 'folders')}`
   let mail: string
-  if (a.paused === 'low-disk') mail = `Paused: not enough free disk space. ${count(a.bodies)} of ${count(a.messages)} messages copied (${bytesLabel(a.bytes)})`
+  if (a.paused === 'user') mail = a.messages === 0 ? 'Paused. Nothing is copied while it is paused' : `Paused: ${count(a.bodies)} of ${count(a.messages)} messages copied (${bytesLabel(a.bytes)})`
+  else if (a.paused === 'low-disk') mail = `Paused: not enough free disk space. ${count(a.bodies)} of ${count(a.messages)} messages copied (${bytesLabel(a.bytes)})`
   else if (a.state === 'error') mail = `Could not copy: ${a.error}`
   else if (a.state === 'syncing' && !a.done) mail = `Copying: ${count(a.bodies)} of ${count(a.messages)} messages in ${plural(a.folders, 'folder', 'folders')} (${bytesLabel(a.bytes)} so far)`
   else if (a.messages === 0 && a.folders === 0) mail = 'Not copied yet'

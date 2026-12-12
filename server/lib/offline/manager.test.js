@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createManager } from './manager.js'
+import { openStore } from './store.js'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-mgr-'))
 const acct = { id: 'acct-1', email: 'erika@example.test' }
@@ -243,5 +244,73 @@ test('the status says when the copy is paused for lack of disk space', async () 
   assert.equal(s.done, false)
   assert.equal(s.messages, 1)
   assert.equal(s.bodies, 0)
+  m.stop()
+})
+
+test('a paused account downloads nothing, still sends waiting changes, and keeps the choice across a restart', async () => {
+  const dir = tmp()
+  const messages = { 1: Buffer.from('Subject: a\r\n\r\nhi') }
+  const hooks = {}
+  const make = () => createManager({ hasRoom: () => true, dataDir: dir, accounts: () => [acct], makeClient: () => client(messages, hooks) })
+  const m = make()
+  await m.syncNow(acct.email)
+  assert.equal(m.status().accounts[0].messages, 1)
+
+  assert.equal(await m.setPaused(acct.email, true), true)
+  assert.equal(m.status().accounts[0].paused, 'user')
+  messages[2] = Buffer.from('Subject: b\r\n\r\nlater')
+  await m.syncNow(acct.email)
+  assert.equal(m.status().accounts[0].messages, 1)
+  assert.equal(m.status().accounts[0].paused, 'user')
+  assert.equal(m.status().accounts[0].state, 'idle')
+
+  const s = openStore(path.join(dir, 'offline', 'acct-1'))
+  s.enqueue({ kind: 'flags', folder: 'INBOX', uid: 1, payload: { add: ['\\Seen'], remove: [] } })
+  s.close()
+  const flagged = []
+  const c = client(messages, hooks)
+  c.messageFlagsAdd = async (u, f) => { flagged.push([u, f]); return true }
+  c.fetchOne = async (uid) => ({ uid: Number(uid) })
+  const m2 = createManager({ hasRoom: () => true, dataDir: dir, accounts: () => [acct], makeClient: () => c })
+  assert.equal(m2.isPaused(acct), true)
+  await m2.syncNow(acct.email)
+  assert.deepEqual(flagged, [[1, ['\\Seen']]])
+  assert.equal(m2.status().accounts[0].changes.pending, 0)
+  const peek = openStore(path.join(dir, 'offline', 'acct-1'))
+  assert.equal(peek.outboxCounts().pending, 0)
+  peek.close()
+
+  await m2.setPaused(acct.email, false)
+  await m2.syncNow(acct.email)
+  assert.equal(m2.status().accounts[0].messages, 2)
+  assert.equal(m2.status().accounts[0].paused, '')
+  assert.equal(fs.existsSync(path.join(dir, 'offline', 'paused.json')), false)
+  m.stop()
+  m2.stop()
+})
+
+test('pausing an unknown account is refused, a pause before the first copy creates no store, and removing the copy forgets the pause', async () => {
+  const dir = tmp()
+  const hooks = {}
+  const m = createManager({ hasRoom: () => true, dataDir: dir, accounts: () => [acct], makeClient: () => client(undefined, hooks) })
+  assert.equal(await m.setPaused('nobody@example.test', true), false)
+  await m.setPaused(acct.email, true)
+  assert.equal(fs.statSync(path.join(dir, 'offline', 'paused.json')).mode & 0o777, 0o600)
+  await m.syncNow(acct.email)
+  assert.equal(hooks.loggedOut, undefined)
+  assert.equal(fs.existsSync(path.join(dir, 'offline', 'acct-1')), false)
+  await m.removeCopy(acct)
+  assert.equal(fs.existsSync(path.join(dir, 'offline', 'paused.json')), false)
+  m.stop()
+})
+
+test('a damaged pause file is moved aside and nothing is paused', async () => {
+  const dir = tmp()
+  fs.mkdirSync(path.join(dir, 'offline'))
+  fs.writeFileSync(path.join(dir, 'offline', 'paused.json'), '{not json')
+  const m = createManager({ hasRoom: () => true, dataDir: dir, accounts: () => [acct], makeClient: () => client() })
+  const log = console.error
+  console.error = () => {}
+  try { assert.equal(m.isPaused(acct), false) } finally { console.error = log }
   m.stop()
 })

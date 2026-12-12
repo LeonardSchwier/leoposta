@@ -196,6 +196,7 @@ export const MailAPI = {
 export const OfflineAPI = {
   events: (signal: AbortSignal) => apiFetch(`${API_BASE}/api/offline/events`, { signal }),
   sync: (email: string): Promise<{ started: boolean }> => api('/offline/sync', { method: 'POST', body: JSON.stringify({ email }) }),
+  pause: (email: string, paused: boolean): Promise<{ paused: boolean }> => api('/offline/pause', { method: 'POST', body: JSON.stringify({ email, paused }) }),
   dismissFailed: (email: string): Promise<{ dismissed: number }> => api('/offline/dismiss-failed', { method: 'POST', body: JSON.stringify({ email }) }),
 }
 

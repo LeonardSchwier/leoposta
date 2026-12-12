@@ -196,6 +196,10 @@
     offlineBusy = email; offlineError = ''
     try { await OfflineAPI.sync(email) } catch (e) { offlineError = e instanceof Error ? e.message : String(e) } finally { offlineBusy = '' }
   }
+  async function setPaused(email: string, paused: boolean) {
+    offlineBusy = email; offlineError = ''
+    try { await OfflineAPI.pause(email, paused) } catch (e) { offlineError = e instanceof Error ? e.message : String(e) } finally { offlineBusy = '' }
+  }
   async function dismissFailed(email: string) {
     offlineBusy = email; offlineError = ''
     try { await OfflineAPI.dismissFailed(email) } catch (e) { offlineError = e instanceof Error ? e.message : String(e) } finally { offlineBusy = '' }
@@ -641,7 +645,8 @@
               </div>
             {/if}
             <div class="offline-actions">
-              <button class="btn-secondary" disabled={offlineBusy === acct.email || acct.state === 'syncing'} onclick={() => syncNow(acct.email)}>Sync now</button>
+              <button class="btn-secondary" disabled={offlineBusy === acct.email || acct.state === 'syncing' || acct.paused === 'user'} onclick={() => syncNow(acct.email)}>Sync now</button>
+              <button class="btn-secondary" disabled={offlineBusy === acct.email} onclick={() => setPaused(acct.email, acct.paused !== 'user')}>{acct.paused === 'user' ? 'Resume' : 'Pause'}</button>
             </div>
           </div>
         {/each}
@@ -1404,7 +1409,7 @@
   .offline-what { flex: 0 0 11em; font-size: 13px; font-weight: 500; color: var(--color-text-secondary); }
   .offline-failed { margin: 0 0 12px; font-size: 13px; }
   .offline-failed ul { margin: 4px 0 8px; padding-left: 18px; }
-  .offline-actions { display: flex; justify-content: flex-end; margin: 4px 0 0; }
+  .offline-actions { display: flex; justify-content: flex-end; gap: 8px; margin: 4px 0 0; }
   .acct-actions-row {
     display: flex;
     justify-content: flex-start;

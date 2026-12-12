@@ -84,6 +84,8 @@ update it as each item lands.
   - [x] 6. The IndexedDB message cache is gone (the old store is deleted on open); reading falls back to the backend copy (ADR 6)
   - [x] 7a. Hardening: a damaged database is moved aside and rebuilt (waiting changes are rescued); the copy of bodies pauses below 2 GB free disk space (`LEOPOSTA_OFFLINE_MIN_FREE_BYTES`) and says so
   - [x] 7b. Bandwidth ceiling (`LEOPOSTA_OFFLINE_MAX_KBPS`) and the CONDSTORE flag pass (changed-since); full QRESYNC (`VANISHED`) is not used: removed messages are found by comparing UIDs, which costs one UID SEARCH per folder
+  - [x] 8a. Pause and Resume per account in Preferences > Offline (`POST /api/offline/pause`, survives a restart): a paused account downloads nothing (no new mail, calendars or contacts), changes made offline are still sent, "Sync now" is disabled while paused.
+  - [ ] Still open from the spec: scope (Everything / last 12 months / last 3 months) and folder choice, the storage estimate before the first copy and a per-account storage breakdown, drafts, send and folder create/rename/delete through the backend outbox (they still use the browser's outbox / go online only), a message-size limit (default 100 MB), full QRESYNC `VANISHED`, a notice in the pane a failed change concerns.
 - [ ] **Native look (GNOME, then macOS)** — spec `docs/design/native-ui.md`,
   plan `docs/plans/native-ui-phase2.md`.
   - [x] Phase 1: platform detection, GNOME tokens, header bars, window
