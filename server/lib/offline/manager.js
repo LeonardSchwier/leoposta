@@ -98,7 +98,6 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     if (pendingEmit.unref) pendingEmit.unref()
   }
 
-  // A paused account downloads nothing, but changes the user made still go out.
   async function runPaused(acct, e) {
     e.paused = 'user'
     e.error = ''
