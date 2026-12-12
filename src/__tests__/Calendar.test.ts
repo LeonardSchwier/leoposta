@@ -1,13 +1,14 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest'
-import { mount, unmount } from 'svelte'
+import { unmount } from 'svelte'
 import Calendar from '../components/Calendar.svelte'
+import { setFetch, mountWith } from './helpers'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 function stubFetch(): void {
-  const handler = (input: any) => {
+  const handler = (input: string) => {
     const url = String(input)
-    let body: any = null
+    let body: unknown = null
     let ok = true
     if (url.includes('/calendar/calendars')) {
       body = { calendars: [{ href: 'cal1', displayname: 'Work' }] }
@@ -26,7 +27,7 @@ function stubFetch(): void {
       json: async () => body
     })
   }
-  globalThis.fetch = ((input: any) => handler(input)) as any
+  setFetch((input: string) => handler(input))
 }
 
 beforeAll(() => {
@@ -68,7 +69,7 @@ function attendeesLabel(tgt: HTMLDivElement): HTMLLabelElement {
 
 describe('Calendar Attendees field uses shared RecipientAutocomplete', () => {
   it('input inside the Attendees label is the autocomplete input (class ra-input)', async () => {
-    const c = mount(Calendar as any, { target, props: { showToast: () => {} } } as any)
+    const c = mountWith(Calendar, target, { showToast: () => {} })
     await sleep(200)
     await openEditor(target)
     const label = attendeesLabel(target)
@@ -79,7 +80,7 @@ describe('Calendar Attendees field uses shared RecipientAutocomplete', () => {
   })
 
   it('typing a letter shows the suggested contact; Enter commits the email', async () => {
-    const c = mount(Calendar as any, { target, props: { showToast: () => {} } } as any)
+    const c = mountWith(Calendar, target, { showToast: () => {} })
     await sleep(250)
     await openEditor(target)
     const label = attendeesLabel(target)
@@ -99,7 +100,7 @@ describe('Calendar Attendees field uses shared RecipientAutocomplete', () => {
   })
 
   it('empty value in the field -> no dropdown (covers empty-books case on the wire)', async () => {
-    const c = mount(Calendar as any, { target, props: { showToast: () => {} } } as any)
+    const c = mountWith(Calendar, target, { showToast: () => {} })
     await sleep(250)
     await openEditor(target)
     const label = attendeesLabel(target)

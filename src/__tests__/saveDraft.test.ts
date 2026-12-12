@@ -1,21 +1,22 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mount, unmount } from 'svelte'
+import { unmount } from 'svelte'
 import Compose from '../components/Compose.svelte'
 import { clearCompose, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft } from '../store'
+import { setFetch, mountWith, parseBody, type TestInit } from './helpers'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-type Call = { url: string, init: any }
+type Call = { url: string, init: TestInit }
 let calls: Call[] = []
-let draftResponse: { ok: boolean, status: number, body: any }
+let draftResponse: { ok: boolean, status: number, body: unknown }
 
 beforeEach(() => {
   clearCompose()
   calls = []
   draftResponse = { ok: true, status: 200, body: { success: true, folder: 'INBOX.Entwürfe', uid: 42 } }
-  globalThis.fetch = ((input: any, init?: any) => {
+  setFetch((input: string, init?: TestInit) => {
     const url = String(input)
-    calls.push({ url, init })
+    calls.push({ url, init: init ?? {} })
     if (url.includes('/api/send')) {
       return Promise.resolve({ ok: true, status: 200, json: async () => ({ success: true, messageId: '<x@y>' }) })
     }
@@ -29,7 +30,7 @@ beforeEach(() => {
       return Promise.resolve({ ok: true, status: 200, json: async () => ({ connected: true, signature: { enabled: false, text: '' } }) })
     }
     return Promise.resolve({ ok: false, status: 404, json: async () => ({}) })
-  }) as any
+  })
 })
 
 afterEach(() => {
@@ -46,7 +47,7 @@ function saveButton(target: HTMLElement): HTMLButtonElement {
 function mountCompose(props: Record<string, unknown>) {
   const target = document.createElement('div')
   document.body.appendChild(target)
-  const c = mount(Compose as any, { target, props } as any)
+  const c = mountWith(Compose, target, props)
   return { c, target }
 }
 
@@ -65,7 +66,7 @@ describe('Compose — Save Draft', () => {
     const draft = calls.find((x) => x.url.includes('/api/drafts'))
     expect(draft, 'Save Draft must call the drafts API').toBeDefined()
     expect(draft!.init.method).toBe('POST')
-    const body = JSON.parse(draft!.init.body)
+    const body = parseBody(draft!.init)
     expect(body.to).toEqual(['alice@example.com'])
     expect(body.subject).toBe('Plan')
     expect(body.body).toBe('half-written')
@@ -143,7 +144,7 @@ describe('Compose — a reopened draft', () => {
     await sleep(100)
     saveButton(target).click()
     await sleep(100)
-    const body = JSON.parse(calls.find((x) => x.url.includes('/api/drafts'))!.init.body)
+    const body = parseBody(calls.find((x) => x.url.includes('/api/drafts'))!.init)
     expect(body.replaceUid).toBe('17')
     expect(body.bcc).toEqual(['bob@example.com'])
     expect(body.attachments).toEqual([attachment])
@@ -155,7 +156,7 @@ describe('Compose — a reopened draft', () => {
     await sleep(100)
     saveButton(target).click()
     await sleep(100)
-    expect(JSON.parse(calls.find((x) => x.url.includes('/api/drafts'))!.init.body).replaceUid).toBeUndefined()
+    expect(parseBody(calls.find((x) => x.url.includes('/api/drafts'))!.init).replaceUid).toBeUndefined()
     unmount(c)
   })
 
@@ -226,7 +227,7 @@ describe('Compose — closing with unsaved changes', () => {
     Array.from(target.querySelectorAll('[role=alertdialog] button')).find((b) => b.textContent?.trim() === 'Save Draft')!
       .dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await sleep(100)
-    expect(JSON.parse(calls.find((x) => x.url.includes('/api/drafts'))!.init.body).body).toBe('keep me')
+    expect(parseBody(calls.find((x) => x.url.includes('/api/drafts'))!.init).body).toBe('keep me')
     expect(onClose).toHaveBeenCalled()
     unmount(c)
   })

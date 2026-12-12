@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mount, unmount, flushSync } from 'svelte'
+import { unmount, flushSync } from 'svelte'
 
 const queue = vi.hoisted(() => ({ discarded: [] as number[], items: [] as unknown[], holds: [] as [number, boolean][] }))
 vi.mock('../lib/offlineQueue', async (orig) => ({
@@ -14,6 +14,7 @@ import Outbox from '../components/Outbox.svelte'
 import ScheduledMail from '../components/ScheduledMail.svelte'
 import { clearCompose, getState } from '../store'
 import { openInCompose } from '../lib/reopenInCompose'
+import { mountWith } from './helpers'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const ATT = { filename: 'plan.txt', content: btoa('Plan'), contentType: 'text/plain' }
@@ -51,10 +52,10 @@ beforeEach(() => {
 })
 afterEach(() => { document.body.innerHTML = ''; vi.restoreAllMocks() })
 
-function mountIt(component: any, props: Record<string, unknown>) {
+function mountIt(component: unknown, props: Record<string, unknown>) {
   const target = document.createElement('div')
   document.body.appendChild(target)
-  return { c: mount(component, { target, props }), target }
+  return { c: mountWith(component, target, props), target }
 }
 const button = (root: ParentNode, text: string) =>
   Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.trim() === text) as HTMLButtonElement

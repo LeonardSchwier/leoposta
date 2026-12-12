@@ -28,7 +28,7 @@ describe('loadMessageBody', () => {
   })
 
   it('drops an answer that arrives after the user switched folder (same UID elsewhere)', async () => {
-    const d = deferred<any>()
+    const d = deferred<Record<string, unknown>>()
     const { ctx, update, deps } = setup(() => d.promise)
     const p = loadMessageBody('1', deps)
     ctx.activeFolder = 'Archive'
@@ -38,7 +38,7 @@ describe('loadMessageBody', () => {
   })
 
   it('drops an answer that arrives after the user switched account', async () => {
-    const d = deferred<any>()
+    const d = deferred<Record<string, unknown>>()
     const { ctx, update, deps } = setup(() => d.promise)
     const p = loadMessageBody('1', deps)
     ctx.activeAccountId = 'a2'
@@ -93,7 +93,7 @@ describe('loadMessageBody: a message deleted on the server (404)', () => {
   })
 
   it('a late 404 after the user moved to another folder does nothing', async () => {
-    const d = deferred<any>()
+    const d = deferred<Record<string, unknown>>()
     const { ctx, update, onGone, deps } = setup(() => d.promise)
     const p = loadMessageBody('1', deps)
     ctx.activeFolder = 'Archive'

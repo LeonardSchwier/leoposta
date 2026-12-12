@@ -2,10 +2,11 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { runMessageAction, isBusy } from '../lib/messageActions'
 import { moveTargets } from '../lib/moveTargets'
 import { getState, setActiveFolder, setFolders, setMessages, selectMessage, type MailMessage } from '../store'
+import { setFetch, type TestInit, type FetchImpl } from './helpers'
 
-type Call = { url: string, method: string, body: any }
+type Call = { url: string, method: string, body: unknown }
 let calls: Call[]
-let respond: (c: Call) => { status: number, body: any }
+let respond: (c: Call) => { status: number, body: unknown }
 
 function msg(id: string, flags: string[] = []): MailMessage {
   return { id, from: 'a', to: [], subject: `S${id}`, body: '', date: '2026-11-01T00:00:00Z', flags, folder: 'INBOX', headers: {} }
@@ -14,12 +15,12 @@ function msg(id: string, flags: string[] = []): MailMessage {
 beforeEach(() => {
   calls = []
   respond = () => ({ status: 200, body: { success: true, trashed: true, folder: 'INBOX.Archive' } })
-  globalThis.fetch = vi.fn(async (input: any, init?: any) => {
+  setFetch(vi.fn(async (input: string, init?: TestInit) => {
     const c = { url: String(input), method: init?.method || 'GET', body: init?.body ? JSON.parse(init.body) : undefined }
     calls.push(c)
     const r = respond(c)
-    return { ok: r.status < 400, status: r.status, statusText: 'x', json: async () => r.body } as any
-  }) as any
+    return { ok: r.status < 400, status: r.status, statusText: 'x', json: async () => r.body } as unknown as Response
+  }))
   setActiveFolder('INBOX')
   setFolders([
     { id: 'INBOX', name: 'INBOX' },
@@ -113,7 +114,7 @@ describe('runMessageAction', () => {
     let release!: () => void
     const gate = new Promise<void>((r) => { release = r })
     const orig = globalThis.fetch
-    globalThis.fetch = vi.fn(async (...a: any[]) => { await gate; return (orig as any)(...a) }) as any
+    setFetch(vi.fn(async (input: string, init?: TestInit) => { await gate; return (orig as unknown as FetchImpl)(input, init) }))
     const first = runMessageAction('2', 'toggleStar', hooks())
     expect(isBusy('2')).toBe(true)
     expect(await runMessageAction('2', 'toggleStar', hooks())).toBe(false)

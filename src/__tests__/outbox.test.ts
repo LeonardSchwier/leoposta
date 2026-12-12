@@ -1,15 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
-import { indexedDB as fakeIndexedDB } from 'fake-indexeddb'
 import Outbox from '../components/Outbox.svelte'
 import { addQueuedMessage, getQueuedMessages, flushQueue } from '../lib/offlineQueue'
 import { setActiveAccountEmail } from '../api'
+import { freshIndexedDB, fetchMock } from './helpers'
 
 let target: HTMLDivElement
 let mounted: ReturnType<typeof mount> | null = null
 
 beforeEach(() => {
-  ;(globalThis as any).indexedDB = new (fakeIndexedDB.constructor as any)()
+  globalThis.indexedDB = freshIndexedDB()
   setActiveAccountEmail(null)
   target = document.createElement('div')
   document.body.appendChild(target)
@@ -90,7 +90,7 @@ describe('Outbox panel', () => {
   it('discards a message after asking, and only that one', async () => {
     await addQueuedMessage(draft({ subject: 'keep me' }))
     await addQueuedMessage(draft({ subject: 'drop me' }))
-    const confirm = vi.fn(() => true)
+    const confirm = vi.fn((_message?: string) => true)
     vi.stubGlobal('confirm', confirm)
     open()
     await settle()
@@ -98,7 +98,7 @@ describe('Outbox panel', () => {
     button(/Discard "drop me"/)!.click()
     await settle()
     expect(confirm).toHaveBeenCalledTimes(1)
-    expect(String((confirm.mock.calls as any)[0][0])).toContain('drop me')
+    expect(String(confirm.mock.calls[0]![0])).toContain('drop me')
     expect(items().map((i) => i.textContent)).toEqual([expect.stringContaining('keep me')])
     expect((await getQueuedMessages()).map((m) => m.subject)).toEqual(['keep me'])
   })
@@ -120,13 +120,13 @@ describe('Outbox panel', () => {
     const offline = await import('../lib/offlineQueue')
     open()
     await settle()
-    const realOpen = (globalThis as any).indexedDB.open.bind((globalThis as any).indexedDB)
-    ;(globalThis as any).indexedDB.open = () => { throw new Error('storage is blocked') }
+    const realOpen = globalThis.indexedDB.open.bind(globalThis.indexedDB)
+    ;globalThis.indexedDB.open = () => { throw new Error('storage is blocked') }
     try {
       button(/Discard/)!.click()
       await settle()
     } finally {
-      ;(globalThis as any).indexedDB.open = realOpen
+      ;globalThis.indexedDB.open = realOpen
     }
     expect(target.querySelector('[role="alert"]')?.textContent).toContain('storage is blocked')
     expect(await offline.getQueuedMessages()).toHaveLength(1)
@@ -139,7 +139,7 @@ describe('Outbox panel', () => {
     await settle()
     button(/Retry now/)!.click()
     await settle()
-    expect((globalThis.fetch as any).mock.calls).toHaveLength(1)
+    expect(fetchMock().mock.calls).toHaveLength(1)
     expect(items()).toHaveLength(0)
     expect(await getQueuedMessages()).toEqual([])
   })
@@ -222,7 +222,7 @@ describe('Outbox panel', () => {
     retry.click()
     release()
     await settle()
-    expect((globalThis.fetch as any).mock.calls).toHaveLength(1)
+    expect(fetchMock().mock.calls).toHaveLength(1)
   })
 
   it('follows the outbox when it changes while open (a flush elsewhere sends the message)', async () => {

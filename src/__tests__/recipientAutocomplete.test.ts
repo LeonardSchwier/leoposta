@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
-import { mount, unmount } from 'svelte'
+import { unmount } from 'svelte'
 import RecipientAutocomplete from '../components/RecipientAutocomplete.svelte'
 import ParentWrapper from './ParentWrapper.svelte'
+import { setFetch, mountWith } from './helpers'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-function pickBody(u: string): any {
+function pickBody(u: string): unknown {
   if (u.includes('/contacts/calendars')) {
     return { addressBooks: [{ uri: 'b1', name: 'B' }] }
   }
@@ -21,12 +22,12 @@ function pickBody(u: string): any {
 }
 
 beforeAll(() => {
-  globalThis.fetch = ((input: any) =>
+  setFetch((input: string) =>
     Promise.resolve({
       ok: true,
       status: 200,
       json: async () => pickBody(String(input))
-    })) as any
+    }))
 })
 
 function makeTarget(): HTMLDivElement {
@@ -45,10 +46,7 @@ describe('RecipientAutocomplete', () => {
   it('case 1: empty value -> no dropdown', async () => {
     const target = makeTarget()
     targets.push(target)
-    const c = mount(RecipientAutocomplete as any, {
-      target,
-      props: { value: '', placeholder: 'recipient@example.com' }
-    })
+    const c = mountWith(RecipientAutocomplete, target, { value: '', placeholder: 'recipient@example.com' })
     await sleep(250)
     expect(target.querySelector('.suggestions')).toBeNull()
     unmount(c)
@@ -57,10 +55,7 @@ describe('RecipientAutocomplete', () => {
   it('case 2: value "j" -> one suggestion row, aria-selected false, contains Jane', async () => {
     const target = makeTarget()
     targets.push(target)
-    const c = mount(RecipientAutocomplete as any, {
-      target,
-      props: { value: 'j', placeholder: 'recipient@example.com' }
-    })
+    const c = mountWith(RecipientAutocomplete, target, { value: 'j', placeholder: 'recipient@example.com' })
     await sleep(250)
     const list = target.querySelector('.suggestions')
     expect(list).not.toBeNull()
@@ -76,10 +71,7 @@ describe('RecipientAutocomplete', () => {
   it('case 3: Enter on a highlighted suggestion commits the contact email', async () => {
     const target = makeTarget()
     targets.push(target)
-    const c = mount(RecipientAutocomplete as any, {
-      target,
-      props: { value: 'j', placeholder: 'recipient@example.com' }
-    })
+    const c = mountWith(RecipientAutocomplete, target, { value: 'j', placeholder: 'recipient@example.com' })
     await sleep(250)
     const input = target.querySelector('input.ra-input') as HTMLInputElement
     expect(input).not.toBeNull()
@@ -96,10 +88,7 @@ describe('RecipientAutocomplete', () => {
   it('case 4: Enter with raw text and no suggestion keeps the raw value', async () => {
     const target = makeTarget()
     targets.push(target)
-    const c = mount(RecipientAutocomplete as any, {
-      target,
-      props: { value: 'noone@nowhere.test', placeholder: 'recipient@example.com' }
-    })
+    const c = mountWith(RecipientAutocomplete, target, { value: 'noone@nowhere.test', placeholder: 'recipient@example.com' })
     await sleep(250)
     const input = target.querySelector('input.ra-input') as HTMLInputElement
     expect(input).not.toBeNull()
@@ -115,10 +104,10 @@ describe('RecipientAutocomplete', () => {
   it('case 5: parent writes value from outside -> dropdown appears (Fix 2 $effect)', async () => {
     const target = makeTarget()
     targets.push(target)
-    const c = mount(ParentWrapper as any, { target, props: {} } as any)
+    const c = mountWith<Record<string, never>, { setValue(v: string): void }>(ParentWrapper, target, {})
     await sleep(300)
     expect(target.querySelector('.suggestions')).toBeNull()
-    ;(c as any).setValue('j')
+    ;c.setValue('j')
     await sleep(350)
     const list = target.querySelector('.suggestions')
     expect(list).not.toBeNull()
@@ -129,7 +118,7 @@ describe('RecipientAutocomplete', () => {
   it('a card with two addresses gives two suggestions (keyed by address, no duplicate-key error)', async () => {
     const target = makeTarget()
     targets.push(target)
-    const c = mount(RecipientAutocomplete as any, { target, props: { value: 'multi' } })
+    const c = mountWith(RecipientAutocomplete, target, { value: 'multi' })
     await sleep(300)
     const rows = Array.from(target.querySelectorAll('.suggestion .sug-email')).map((e) => e.textContent)
     expect(rows).toEqual(['m1@x.test', 'm2@x.test'])
@@ -139,10 +128,7 @@ describe('RecipientAutocomplete', () => {
   it('case 6: "," after a recipient with a display name keeps the name', async () => {
     const target = makeTarget()
     targets.push(target)
-    const c = mount(RecipientAutocomplete as any, {
-      target,
-      props: { value: 'Bob Builder <bob@x.test>, Anna Älter <anna@x.test>', placeholder: '' }
-    })
+    const c = mountWith(RecipientAutocomplete, target, { value: 'Bob Builder <bob@x.test>, Anna Älter <anna@x.test>', placeholder: '' })
     await sleep(250)
     const input = target.querySelector('input.ra-input') as HTMLInputElement
     input.dispatchEvent(new KeyboardEvent('keydown', { key: ',', bubbles: true, cancelable: true }))
@@ -154,10 +140,7 @@ describe('RecipientAutocomplete', () => {
   it('case 7: "," inside a quoted display name is not a separator', async () => {
     const target = makeTarget()
     targets.push(target)
-    const c = mount(RecipientAutocomplete as any, {
-      target,
-      props: { value: 'a@x.test, "Doe', placeholder: '' }
-    })
+    const c = mountWith(RecipientAutocomplete, target, { value: 'a@x.test, "Doe', placeholder: '' })
     await sleep(250)
     const input = target.querySelector('input.ra-input') as HTMLInputElement
     input.dispatchEvent(new KeyboardEvent('keydown', { key: ',', bubbles: true, cancelable: true }))

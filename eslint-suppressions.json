@@ -63,29 +63,13 @@
     }
   },
   "src/__tests__/Calendar.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 10
-    },
     "no-restricted-globals": {
       "count": 1
     }
   },
   "src/__tests__/Sidebar.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "no-restricted-globals": {
       "count": 1
-    }
-  },
-  "src/__tests__/accountHeader.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    }
-  },
-  "src/__tests__/apiHeadersDrafts.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
     }
   },
   "src/__tests__/appStartRefresh.test.ts": {
@@ -94,9 +78,6 @@
     }
   },
   "src/__tests__/compose.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 44
-    },
     "no-restricted-globals": {
       "count": 1
     }
@@ -112,9 +93,6 @@
     }
   },
   "src/__tests__/editUnsent.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "no-restricted-globals": {
       "count": 1
     }
@@ -124,99 +102,52 @@
       "count": 1
     }
   },
-  "src/__tests__/folderTree.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
   "src/__tests__/listSync.test.ts": {
     "no-restricted-globals": {
       "count": 1
     }
   },
-  "src/__tests__/mailApiFolderParam.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "src/__tests__/messageActions.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 9
-    }
-  },
   "src/__tests__/offlineCache.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 32
-    },
     "no-restricted-globals": {
       "count": 1
     }
   },
   "src/__tests__/offlineCacheWiring.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
     "no-restricted-globals": {
       "count": 5
     }
   },
   "src/__tests__/offlineOutbox.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 36
-    },
     "no-restricted-globals": {
       "count": 1
     }
   },
-  "src/__tests__/openMessage.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    }
-  },
   "src/__tests__/outbox.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 9
-    },
     "no-restricted-globals": {
       "count": 1
     }
   },
   "src/__tests__/outboxWiring.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 12
-    },
     "no-restricted-globals": {
       "count": 1
     }
   },
   "src/__tests__/pgpKeysUi.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "no-restricted-globals": {
       "count": 1
     }
   },
   "src/__tests__/recipientAutocomplete.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 13
-    },
     "no-restricted-globals": {
       "count": 1
     }
   },
   "src/__tests__/saveDraft.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 7
-    },
     "no-restricted-globals": {
       "count": 1
     }
   },
   "src/__tests__/svelteCheckFixes.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 8
-    },
     "no-restricted-globals": {
       "count": 1
     }

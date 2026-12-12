@@ -1,17 +1,18 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { apiFetch, MailAPI, setActiveAccountEmail } from '../api'
+import { setFetch, type TestInit } from './helpers'
 
 describe('authHeaders merging', () => {
   const orig = globalThis.fetch
   afterEach(() => { globalThis.fetch = orig; setActiveAccountEmail(null) })
 
   function capture(): { headers: () => Headers } {
-    let init: any
-    globalThis.fetch = ((_: any, i?: any) => {
+    let init: TestInit | undefined
+    setFetch((_: string, i?: TestInit) => {
       init = i
       return Promise.resolve({ ok: true, status: 200, json: async () => ({ success: true }) })
-    }) as any
-    return { headers: () => new Headers(init.headers) }
+    })
+    return { headers: () => new Headers(init?.headers) }
   }
 
   it('a caller-supplied Content-Type replaces the default instead of being appended', async () => {
