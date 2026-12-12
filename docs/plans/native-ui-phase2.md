@@ -14,7 +14,7 @@ gate (`skills/verification.md`).
 | 5b | Per-pane header bars, adaptive layout | §4.2, §4.5, §4.6 | open |
 | 7 | Preferences as a sidebar-and-cards page (structure like an admin console, GNOME rows) | §3.6 | open |
 | 8 | README screenshots of the new look (fictional data only) | — | open |
-| 6 | macOS skin and window chrome | §6–§9 | open |
+| 6 | macOS skin and window chrome | §6–§9 | token layer done (`macos.css`); chrome, Rust shell, icons, layout need a Mac |
 
 ## Package 1 tasks
 
