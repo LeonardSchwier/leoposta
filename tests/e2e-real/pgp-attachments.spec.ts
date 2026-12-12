@@ -105,6 +105,7 @@ test.describe('pgp encrypted attachments', () => {
 
       await ascItem.locator('.att-main').click()
       await expect(modal(app)).toContainText('Your private key is locked')
+      await expect(modal(app).getByPlaceholder('Key passphrase')).toBeFocused()
       await modal(app).getByPlaceholder('Key passphrase').fill('falsch')
       await modal(app).getByRole('button', { name: 'Unlock' }).click()
       await expect(modal(app).getByRole('alert')).toContainText('Wrong passphrase')

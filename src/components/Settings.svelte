@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
   import { apiFetch, AccountAPI, GoaAPI, OfflineAPI, setActiveAccountEmail } from '../api'
   import {
     store, getState, setAccounts, setActiveAccount, setRefreshInterval
@@ -41,6 +42,7 @@
   let isLoading = $state(false)
   let error = $state('')
   let editingId = $state<string | null>(null)
+  let syncedPgpAccount: string | null | undefined
 
   function resetForm() {
     email = ''; accountName = ''
@@ -48,10 +50,12 @@
     smtpHost = 'smtp.example.com'; smtpPort = '465'; smtpTls = true
     davUrl = ''; davUser = ''; davPass = ''
     password = ''; editingId = null; error = ''
+    syncPgpAccount()
   }
 
   function startEdit(a: MailAccount) {
     editingId = a.id
+    syncPgpAccount()
     email = a.email
     accountName = a.name
     imapHost = a.imapHost; imapPort = String(a.imapPort); imapTls = a.imapTls
@@ -240,9 +244,11 @@
     rulesLoading = false
   }
 
-  $effect(() => {
-    if (page === 'rules') loadRules().catch(() => {})
-  })
+  function selectPage(id: typeof page) {
+    page = id
+    if (id === 'rules') loadRules().catch(() => {})
+    if (id === 'accounts') loadGoaAccounts().catch(() => {})
+  }
 
   async function loadAccounts() {
     try {
@@ -251,7 +257,6 @@
       setAccounts(list)
     } catch { }
   }
-  $effect(() => { loadAccounts().catch(() => {}) })
 
   let goaAvailable = $state(false)
   let goaAccounts = $state<any[]>([])
@@ -266,7 +271,6 @@
       goaAccounts = Array.isArray(list) ? list : []
     } catch { goaAvailable = false; goaAccounts = [] }
   }
-  $effect(() => { if (page === 'accounts') loadGoaAccounts().catch(() => {}) })
 
   async function handleGoaImport(goaId: string) {
     goaImporting = goaId; goaError = ''; goaMsg = ''
@@ -363,7 +367,11 @@
     await refreshPgpState()
   }
 
-  $effect(() => { void pgpAccount; refreshPgpState() })
+  function syncPgpAccount() {
+    if (pgpAccount === syncedPgpAccount) return
+    syncedPgpAccount = pgpAccount
+    void refreshPgpState()
+  }
 
   let gnupg = $state<GnupgState | null>(null)
   async function refreshGnupg() {
@@ -373,7 +381,12 @@
     pgpErr = ''; pgpMsg = ''
     try { await setGnupg(enabled); pgpMsg = enabled ? 'GnuPG keys are used for mail Leoposta cannot open' : 'GnuPG keys are not used'; await refreshGnupg() } catch (e) { pgpErr = e instanceof Error ? e.message : String(e) }
   }
-  $effect(() => { void refreshGnupg() })
+  onMount(() => {
+    loadAccounts().catch(() => {})
+    loadGoaAccounts().catch(() => {})
+    void refreshGnupg()
+    return store.subscribe(syncPgpAccount)
+  })
 
   function handleSave() {
     if (!email) { error = 'Email is required'; return }
@@ -434,7 +447,7 @@
   <div class="settings-modal lp-dialog" role="dialog" aria-modal="true" aria-label="Preferences" tabindex="-1">
     <div class="settings-nav" role="tablist" aria-orientation="vertical" aria-label="Preferences pages">
       {#each PAGES as item (item.id)}
-        <button type="button" role="tab" id={`prefs-tab-${item.id}`} aria-selected={page === item.id} aria-controls="prefs-page" class={page === item.id ? 'nav-item active' : 'nav-item'} onclick={() => page = item.id}>
+        <button type="button" role="tab" id={`prefs-tab-${item.id}`} aria-selected={page === item.id} aria-controls="prefs-page" class={page === item.id ? 'nav-item active' : 'nav-item'} onclick={() => selectPage(item.id)}>
           <Icon name={item.icon} />
           <span>{item.label}</span>
         </button>
@@ -829,7 +842,7 @@
       {#if accounts.length > 1}
         <div class="form-group">
           <label for="pgp-account">PGP key of account</label>
-          <select id="pgp-account" value={pgpAccount} onchange={(e) => { pgpPicked = (e.currentTarget as HTMLSelectElement).value; pgpErr = ''; pgpMsg = '' }}>
+          <select id="pgp-account" value={pgpAccount} onchange={(e) => { pgpPicked = (e.currentTarget as HTMLSelectElement).value; pgpErr = ''; pgpMsg = ''; syncPgpAccount() }}>
             {#each accounts as a (a.id)}<option value={a.email}>{a.email}</option>{/each}
           </select>
         </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
   import type { MenuItem } from '../lib/menuItem'
   import HeaderBar from './HeaderBar.svelte'
   import Icon from './Icon.svelte'
@@ -52,7 +53,7 @@
     if (row.contains(e.relatedTarget as Node | null)) return
     if (dropTargetId === folderId) dropTargetId = null
   }
-  $effect(() => {
+  onMount(() => {
     const clear = () => { dropTargetId = null }
     window.addEventListener('dragend', clear, true)
     window.addEventListener('drop', clear, true)
