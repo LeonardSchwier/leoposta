@@ -1,16 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { indexedDB as fakeIndexedDB } from 'fake-indexeddb'
 import { setActiveAccountEmail } from '../api'
 import {
   putMessageCache, getMessageCache, cacheFolderList, cachedMessagesForFolder, clearMessageCache, clearAccountCache, cacheKey
 } from '../lib/offlineQueue'
+import { freshIndexedDB } from './helpers'
 
 const flush = () => new Promise(r => setTimeout(r, 0))
 
 describe('offlineQueue message cache', () => {
   beforeEach(() => {
-    const factory = new (fakeIndexedDB.constructor as any)()
-    ;(globalThis as any).indexedDB = factory
+    const factory = freshIndexedDB()
+    globalThis.indexedDB = factory
     setActiveAccountEmail('erika@example.test')
   })
 
@@ -38,7 +38,7 @@ describe('offlineQueue message cache', () => {
     ]
     await cacheFolderList('Sent', msgs)
     const out = await cachedMessagesForFolder('Sent')
-    expect(out.map((m: any) => m.id).sort()).toEqual(['a', 'b'])
+    expect(out.map(m => m.id).sort()).toEqual(['a', 'b'])
   })
 
   it('cacheFolderList prunes stale rows for the folder', async () => {
@@ -46,16 +46,16 @@ describe('offlineQueue message cache', () => {
     await cacheFolderList('INBOX', [{ id: 'new', subject: 'y' }])
     await flush()
     const out = await cachedMessagesForFolder('INBOX')
-    expect(out.map((m: any) => m.id)).toEqual(['new'])
+    expect(out.map(m => m.id)).toEqual(['new'])
   })
 
   it('cachedMessagesForFolder is scoped per folder', async () => {
     await cacheFolderList('INBOX', [{ id: 'i1' }])
     await cacheFolderList('Sent', [{ id: 's1' }])
     const inbox = await cachedMessagesForFolder('INBOX')
-    expect(inbox.map((m: any) => m.id)).toEqual(['i1'])
+    expect(inbox.map(m => m.id)).toEqual(['i1'])
     const sent = await cachedMessagesForFolder('Sent')
-    expect(sent.map((m: any) => m.id)).toEqual(['s1'])
+    expect(sent.map(m => m.id)).toEqual(['s1'])
   })
 
   it('clearMessageCache(folder) removes only that folder', async () => {
@@ -64,7 +64,7 @@ describe('offlineQueue message cache', () => {
     await clearMessageCache('INBOX')
     await flush()
     expect(await cachedMessagesForFolder('INBOX')).toEqual([])
-    expect((await cachedMessagesForFolder('Sent')).map((m: any) => m.id)).toEqual(['s1'])
+    expect((await cachedMessagesForFolder('Sent')).map(m => m.id)).toEqual(['s1'])
   })
 
   it('clearMessageCache() wipes everything', async () => {
@@ -101,7 +101,7 @@ async function putLegacyEntry(folder: string, id: string, message: unknown) {
 
 describe('offline message cache is scoped by account', () => {
   beforeEach(() => {
-    ;(globalThis as any).indexedDB = new (fakeIndexedDB.constructor as any)()
+    globalThis.indexedDB = freshIndexedDB()
     setActiveAccountEmail(ERIKA)
     vi.unstubAllGlobals()
   })
@@ -127,9 +127,9 @@ describe('offline message cache is scoped by account', () => {
     await cacheFolderList('Sent', [{ id: 'e1' }, { id: 'e2' }])
     setActiveAccountEmail(MAX)
     await cacheFolderList('Sent', [{ id: 'm1' }])
-    expect((await cachedMessagesForFolder('Sent')).map((m: any) => m.id)).toEqual(['m1'])
+    expect((await cachedMessagesForFolder('Sent')).map(m => m.id)).toEqual(['m1'])
     setActiveAccountEmail(ERIKA)
-    expect((await cachedMessagesForFolder('Sent')).map((m: any) => m.id).sort()).toEqual(['e1', 'e2'])
+    expect((await cachedMessagesForFolder('Sent')).map(m => m.id).sort()).toEqual(['e1', 'e2'])
   })
 
   it('the offline list shows only the account that is active', async () => {
@@ -141,7 +141,7 @@ describe('offline message cache is scoped by account', () => {
   it('an account name matches without regard to case', async () => {
     await cacheFolderList('INBOX', [{ id: 'e1' }])
     setActiveAccountEmail('Erika@Example.Test')
-    expect((await cachedMessagesForFolder('INBOX')).map((m: any) => m.id)).toEqual(['e1'])
+    expect((await cachedMessagesForFolder('INBOX')).map(m => m.id)).toEqual(['e1'])
   })
 
   it('clearMessageCache(folder) clears that folder of the active account only', async () => {
@@ -151,7 +151,7 @@ describe('offline message cache is scoped by account', () => {
     await clearMessageCache('INBOX')
     expect(await cachedMessagesForFolder('INBOX')).toEqual([])
     setActiveAccountEmail(ERIKA)
-    expect((await cachedMessagesForFolder('INBOX')).map((m: any) => m.id)).toEqual(['e1'])
+    expect((await cachedMessagesForFolder('INBOX')).map(m => m.id)).toEqual(['e1'])
   })
 
   it('clearAccountCache removes one account\'s entries, full messages included', async () => {
@@ -161,7 +161,7 @@ describe('offline message cache is scoped by account', () => {
     await cacheFolderList('INBOX', [{ id: 'm1' }])
     await clearAccountCache('ERIKA@example.test')
     expect(await getMessageCache('INBOX', 'e1')).toBeUndefined()
-    expect((await cachedMessagesForFolder('INBOX')).map((m: any) => m.id)).toEqual(['m1'])
+    expect((await cachedMessagesForFolder('INBOX')).map(m => m.id)).toEqual(['m1'])
     setActiveAccountEmail(ERIKA)
     expect(await cachedMessagesForFolder('INBOX')).toEqual([])
     expect(await getMessageCache('INBOX', 'e1')).toBeUndefined()
@@ -172,7 +172,7 @@ describe('offline message cache is scoped by account', () => {
     expect(await getMessageCache('INBOX', 'old')).toBeUndefined()
     expect(await cachedMessagesForFolder('INBOX')).toEqual([])
     await cacheFolderList('INBOX', [{ id: 'new' }])
-    expect((await cachedMessagesForFolder('INBOX')).map((m: any) => m.id)).toEqual(['new'])
+    expect((await cachedMessagesForFolder('INBOX')).map(m => m.id)).toEqual(['new'])
   })
 
   it('purges an entry written before the cache knew accounts when the list is cached', async () => {
@@ -208,7 +208,7 @@ describe('offline message cache is scoped by account', () => {
     vi.stubGlobal('localStorage', {
       getItem: (k: string) => (k === 'leoposta:activeAccount' ? JSON.stringify({ id: 'a1', email: ERIKA }) : null)
     })
-    expect((await cachedMessagesForFolder('INBOX')).map((m: any) => m.id)).toEqual(['e1'])
+    expect((await cachedMessagesForFolder('INBOX')).map(m => m.id)).toEqual(['e1'])
   })
 
   it('writes nothing for the remembered account while no account is active', async () => {
@@ -228,7 +228,7 @@ describe('offline message cache is scoped by account', () => {
     setActiveAccountEmail(MAX)
     await cacheFolderList('INBOX', [{ id: 'e2' }], ERIKA)
     expect(await cachedMessagesForFolder('INBOX')).toEqual([])
-    expect((await cachedMessagesForFolder('INBOX', ERIKA)).map((m: any) => m.id)).toEqual(['e2'])
+    expect((await cachedMessagesForFolder('INBOX', ERIKA)).map(m => m.id)).toEqual(['e2'])
     expect(await getMessageCache('INBOX', 'e1')).toBeUndefined()
   })
 
@@ -238,16 +238,16 @@ describe('offline message cache is scoped by account', () => {
       cacheFolderList('Sent', [{ id: 's1' }]),
       cacheFolderList('Drafts', [{ id: 'd1' }])
     ])
-    expect((await cachedMessagesForFolder('INBOX')).map((m: any) => m.id).sort()).toEqual(['i1', 'i2'])
-    expect((await cachedMessagesForFolder('Sent')).map((m: any) => m.id)).toEqual(['s1'])
-    expect((await cachedMessagesForFolder('Drafts')).map((m: any) => m.id)).toEqual(['d1'])
+    expect((await cachedMessagesForFolder('INBOX')).map(m => m.id).sort()).toEqual(['i1', 'i2'])
+    expect((await cachedMessagesForFolder('Sent')).map(m => m.id)).toEqual(['s1'])
+    expect((await cachedMessagesForFolder('Drafts')).map(m => m.id)).toEqual(['d1'])
   })
 })
 
 describe('an opened message keeps its offline body across a list refresh', () => {
   beforeEach(() => {
-    const factory = new (fakeIndexedDB.constructor as any)()
-    ;(globalThis as any).indexedDB = factory
+    const factory = freshIndexedDB()
+    globalThis.indexedDB = factory
     setActiveAccountEmail('erika@example.test')
   })
 
@@ -303,7 +303,7 @@ describe('an opened message keeps its offline body across a list refresh', () =>
     await putMessageCache({ folder: 'INBOX', id: '7', message: full('7'), full: true })
     await cacheFolderList('INBOX', [row('7', { flags: [] })])
     const list = await cachedMessagesForFolder('INBOX')
-    expect(list.map((m: any) => m.id)).toEqual(['7'])
+    expect(list.map(m => m.id)).toEqual(['7'])
     expect(list[0].flags).toEqual([])
     expect(list[0].snippet).toBe('See you')
   })
@@ -355,7 +355,7 @@ describe('an opened message keeps its offline body across a list refresh', () =>
   })
 
   it('a stored full entry without a usable message is replaced by the row instead of throwing', async () => {
-    await putMessageCache({ folder: 'INBOX', id: '7', message: null as any, full: true })
+    await putMessageCache({ folder: 'INBOX', id: '7', message: null, full: true })
     await cacheFolderList('INBOX', [row('7')])
     const hit = await getMessageCache('INBOX', '7')
     expect(hit?.full).toBe(false)
@@ -365,8 +365,8 @@ describe('an opened message keeps its offline body across a list refresh', () =>
 
 describe('the offline list is newest first, as the server answers', () => {
   beforeEach(() => {
-    const factory = new (fakeIndexedDB.constructor as any)()
-    ;(globalThis as any).indexedDB = factory
+    const factory = freshIndexedDB()
+    globalThis.indexedDB = factory
     setActiveAccountEmail('erika@example.test')
   })
 
@@ -377,29 +377,29 @@ describe('the offline list is newest first, as the server answers', () => {
       at('102', '2026-11-05T10:00:00.000Z'), at('101', '2026-11-04T10:00:00.000Z'), at('100', '2026-11-03T10:00:00.000Z'),
       at('99', '2026-11-02T10:00:00.000Z'), at('98', '2026-11-01T10:00:00.000Z')
     ])
-    expect((await cachedMessagesForFolder('INBOX')).map((m: any) => m.id)).toEqual(['102', '101', '100', '99', '98'])
+    expect((await cachedMessagesForFolder('INBOX')).map(m => m.id)).toEqual(['102', '101', '100', '99', '98'])
   })
 
   it('is not changed by opening a message later', async () => {
     await cacheFolderList('INBOX', [at('9', '2026-11-03T10:00:00.000Z'), at('8', '2026-11-02T10:00:00.000Z'), at('7', '2026-11-01T10:00:00.000Z')])
     await putMessageCache({ folder: 'INBOX', id: '7', message: at('7', '2026-11-01T10:00:00.000Z', { body: 'x' }), full: true })
-    expect((await cachedMessagesForFolder('INBOX')).map((m: any) => m.id)).toEqual(['9', '8', '7'])
+    expect((await cachedMessagesForFolder('INBOX')).map(m => m.id)).toEqual(['9', '8', '7'])
   })
 
   it('orders messages with the same date by UID, higher first', async () => {
     const same = '2026-11-03T10:00:00.000Z'
     await cacheFolderList('INBOX', [at('9', same), at('10', same), at('2', same)])
-    expect((await cachedMessagesForFolder('INBOX')).map((m: any) => m.id)).toEqual(['10', '9', '2'])
+    expect((await cachedMessagesForFolder('INBOX')).map(m => m.id)).toEqual(['10', '9', '2'])
   })
 
   it('puts a message with a missing or unparsable date last', async () => {
     await cacheFolderList('INBOX', [at('3', undefined), at('2', 'not a date'), at('1', '2026-11-01T10:00:00.000Z')])
-    expect((await cachedMessagesForFolder('INBOX')).map((m: any) => m.id)).toEqual(['1', '3', '2'])
+    expect((await cachedMessagesForFolder('INBOX')).map(m => m.id)).toEqual(['1', '3', '2'])
   })
 
   it('does not throw for a cached message that is not an object', async () => {
     await cacheFolderList('INBOX', [at('1', '2026-11-01T10:00:00.000Z')])
-    await putMessageCache({ folder: 'INBOX', id: '5', message: null as any, full: true })
-    expect((await cachedMessagesForFolder('INBOX')).map((m: any) => m.id)).toEqual(['1'])
+    await putMessageCache({ folder: 'INBOX', id: '5', message: null, full: true })
+    expect((await cachedMessagesForFolder('INBOX')).map(m => m.id)).toEqual(['1'])
   })
 })

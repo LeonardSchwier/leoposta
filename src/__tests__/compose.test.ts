@@ -1,12 +1,13 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
-import { mount, unmount } from 'svelte'
+import { unmount } from 'svelte'
 import Compose from '../components/Compose.svelte'
 import { clearCompose, setComposeTo, setComposeCc, setComposeBcc } from '../store'
+import { setFetch, mountWith, type TestInit, type SentBody } from './helpers'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 function stubFetch(): void {
-  const handler = (input: any) => {
+  const handler = (input: string) => {
     const url = String(input)
     if (url.includes('/contacts/calendars')) {
       return Promise.resolve({ ok: true, status: 200, json: async () => ({ addressBooks: [{ uri: 'b1', name: 'B' }] }) })
@@ -22,7 +23,7 @@ function stubFetch(): void {
     }
     return Promise.resolve({ ok: false, status: 404, json: async () => ({}) })
   }
-  globalThis.fetch = ((input: any) => handler(input)) as any
+  setFetch((input: string) => handler(input))
 }
 
 beforeAll(() => { stubFetch() })
@@ -55,7 +56,7 @@ function raInputInRow(el: Element | null): HTMLInputElement | null {
 
 describe('Compose — shared RecipientAutocomplete in To field', () => {
   it('To field contains a .ra-input input (RecipientAutocomplete mounted)', async () => {
-    const c = mount(Compose as any, { target, props: { onClose: () => {} } } as any)
+    const c = mountWith(Compose, target, { onClose: () => {} })
     await sleep(200)
     const labels = Array.from(target.querySelectorAll('label'))
     const toLabel = labels.find((l) => l.textContent?.trim() === 'To')
@@ -69,16 +70,16 @@ describe('Compose — shared RecipientAutocomplete in To field', () => {
     setComposeTo(['alice@example.com'])
     const origFetch = globalThis.fetch
     let capturedBody: string | null = null
-    globalThis.fetch = ((input: any, init?: any) => {
+    setFetch((input: string, init?: TestInit) => {
       const url = String(input)
       if (url.includes('/api/send')) {
         capturedBody = init?.body || null
         return Promise.resolve({ ok: true, status: 200, json: async () => ({ success: true }) })
       }
       return origFetch(input)
-    }) as any
+    })
 
-    const c = mount(Compose as any, { target, props: { onClose: vi.fn() } } as any)
+    const c = mountWith(Compose, target, { onClose: vi.fn() })
     await sleep(250)
     const sendBtn = Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Send')
     expect(sendBtn, 'Send button should exist').not.toBeNull()
@@ -87,7 +88,7 @@ describe('Compose — shared RecipientAutocomplete in To field', () => {
     globalThis.fetch = origFetch
 
     expect(capturedBody, 'API should be called with a body').not.toBeNull()
-    const parsed = JSON.parse(capturedBody!) as any
+    const parsed = JSON.parse(capturedBody!) as SentBody
     expect(parsed.to, 'to-array should include the seeded recipient').toContain('alice@example.com')
     unmount(c)
   })
@@ -98,16 +99,16 @@ describe('Compose — shared RecipientAutocomplete in To field', () => {
     setComposeBcc(['bob@example.com'])
     const origFetch = globalThis.fetch
     let capturedBody: string | null = null
-    globalThis.fetch = ((input: any, init?: any) => {
+    setFetch((input: string, init?: TestInit) => {
       const url = String(input)
       if (url.includes('/api/send')) {
         capturedBody = init?.body || null
         return Promise.resolve({ ok: true, status: 200, json: async () => ({ success: true }) })
       }
       return origFetch(input)
-    }) as any
+    })
 
-    const c = mount(Compose as any, { target, props: { onClose: vi.fn() } } as any)
+    const c = mountWith(Compose, target, { onClose: vi.fn() })
     await sleep(250)
     const sendBtn = Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Send')
     expect(sendBtn, 'Send button should exist').not.toBeNull()
@@ -116,7 +117,7 @@ describe('Compose — shared RecipientAutocomplete in To field', () => {
     globalThis.fetch = origFetch
 
     expect(capturedBody, 'API should be called with a body').not.toBeNull()
-    const parsed = JSON.parse(capturedBody!) as any
+    const parsed = JSON.parse(capturedBody!) as SentBody
     expect(parsed.to, 'to-array should include the seeded recipient').toContain('alice@example.com')
     expect(parsed.cc, 'cc-array should include the seeded CC').toContain('carol@example.com')
     expect(parsed.bcc, 'bcc-array should include the seeded BCC').toContain('bob@example.com')
@@ -126,17 +127,17 @@ describe('Compose — shared RecipientAutocomplete in To field', () => {
   it('send with no recipients shows an inline error and does not call /api/send', async () => {
     const origFetch = globalThis.fetch
     let sendCalled = false
-    globalThis.fetch = ((input: any) => {
+    setFetch((input: string) => {
       const url = String(input)
       if (url.includes('/api/send')) {
         sendCalled = true
         return Promise.resolve({ ok: true, status: 200, json: async () => ({ success: true }) })
       }
       return origFetch(input)
-    }) as any
+    })
 
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
-    const c = mount(Compose as any, { target, props: { onClose: () => {} } } as any)
+    const c = mountWith(Compose, target, { onClose: () => {} })
     await sleep(250)
     const sendBtn = Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Send')
     sendBtn!.click()
@@ -151,15 +152,15 @@ describe('Compose — shared RecipientAutocomplete in To field', () => {
 })
 
 describe('Compose — sending and seeding', () => {
-  function stubSend(onSend: (body: any) => Promise<any>, extra: (url: string) => any = () => undefined) {
+  function stubSend(onSend: (body: SentBody) => Promise<unknown>, extra: (url: string) => unknown = () => undefined) {
     const origFetch = globalThis.fetch
-    globalThis.fetch = ((input: any, init?: any) => {
+    setFetch((input: string, init?: TestInit) => {
       const url = String(input)
       if (url.includes('/api/send')) return onSend(JSON.parse(init?.body || '{}'))
       const r = extra(url)
       if (r !== undefined) return Promise.resolve({ ok: true, status: 200, json: async () => r })
       return origFetch(input)
-    }) as any
+    })
     return () => { globalThis.fetch = origFetch }
   }
   const sendButton = () => Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Send')!
@@ -167,9 +168,9 @@ describe('Compose — sending and seeding', () => {
   it('a double click sends the message once', async () => {
     setComposeTo(['alice@example.com'])
     let calls = 0
-    let release: (v: any) => void = () => {}
+    let release: (v: unknown) => void = () => {}
     const restore = stubSend(() => { calls++; return new Promise((r) => { release = r }) })
-    const c = mount(Compose as any, { target, props: { onClose: vi.fn() } } as any)
+    const c = mountWith(Compose, target, { onClose: vi.fn() })
     await sleep(250)
     const btn = sendButton()
     btn.click()
@@ -188,10 +189,10 @@ describe('Compose — sending and seeding', () => {
     setComposeSubject('Re: Plan')
     setComposeReplyTo('7')
     setComposeOriginalMessage({ id: '7', from: 'Erika', fromAddress: 'erika@x.test', to: ['me@x.test'], subject: 'Plan', body: '', date: '2026-01-02T03:04:05Z', flags: [], folder: 'INBOX', headers: {} })
-    let sent: any = null
+    let sent: SentBody | null = null
     const restore = stubSend(async (b) => { sent = b; return { ok: true, status: 200, json: async () => ({ success: true }) } }, (url) =>
       url.includes('/api/message/7') ? { id: '7', body: 'Original text', messageId: '<m7@x.test>', references: ['<m6@x.test>'], attachments: [] } : undefined)
-    const c = mount(Compose as any, { target, props: { onClose: vi.fn() } } as any)
+    const c = mountWith(Compose, target, { onClose: vi.fn() })
     await sleep(300)
     const ta = target.querySelector('textarea#compose-body') as HTMLTextAreaElement
     expect(ta.dataset.seeded).toBe('true')
@@ -199,8 +200,8 @@ describe('Compose — sending and seeding', () => {
     sendButton().click()
     await sleep(100)
     restore()
-    expect(sent.inReplyTo).toBe('<m7@x.test>')
-    expect(sent.references).toBe('<m6@x.test> <m7@x.test>')
+    expect(sent!.inReplyTo).toBe('<m7@x.test>')
+    expect(sent!.references).toBe('<m6@x.test> <m7@x.test>')
     unmount(c)
   })
 
@@ -214,7 +215,7 @@ describe('Compose — sending and seeding', () => {
         ? { ok: false, status: 500, json: async () => ({ error: 'connect ECONNREFUSED 127.0.0.1:1' }) }
         : { ok: false, status: 502, statusText: 'Bad Gateway', json: async () => { throw new SyntaxError('not json') } }
     })
-    const c = mount(Compose as any, { target, props: { onClose } } as any)
+    const c = mountWith(Compose, target, { onClose })
     await sleep(250)
     sendButton().click()
     await sleep(100)
@@ -230,7 +231,7 @@ describe('Compose — sending and seeding', () => {
 
   it('Escape that closes the recipient suggestions does not close the window', async () => {
     const onClose = vi.fn()
-    const c = mount(Compose as any, { target, props: { onClose } } as any)
+    const c = mountWith(Compose, target, { onClose })
     await sleep(250)
     const input = target.querySelector('#compose-to') as HTMLInputElement
     input.value = 'j'
@@ -254,7 +255,7 @@ describe('Compose — sending and seeding', () => {
     setComposeTo(['alice@example.com', 'bob'])
     let calls = 0
     const restore = stubSend(async () => { calls++; return { ok: true, status: 200, json: async () => ({ success: true }) } })
-    const c = mount(Compose as any, { target, props: { onClose: vi.fn() } } as any)
+    const c = mountWith(Compose, target, { onClose: vi.fn() })
     await sleep(250)
     sendButton().click()
     await sleep(100)
@@ -265,13 +266,13 @@ describe('Compose — sending and seeding', () => {
   })
 
   it('text typed before the signature loads is kept', async () => {
-    let answer: (v: any) => void = () => {}
+    let answer: (v: unknown) => void = () => {}
     const origFetch = globalThis.fetch
-    globalThis.fetch = ((input: any) => {
+    setFetch((input: string) => {
       if (String(input).includes('/api/account')) return new Promise((r) => { answer = r })
       return origFetch(input)
-    }) as any
-    const c = mount(Compose as any, { target, props: { onClose: vi.fn() } } as any)
+    })
+    const c = mountWith(Compose, target, { onClose: vi.fn() })
     await sleep(50)
     const ta = target.querySelector('textarea#compose-body') as HTMLTextAreaElement
     ta.value = 'Typed early'

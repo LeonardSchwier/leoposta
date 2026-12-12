@@ -1,11 +1,11 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { indexedDB as fakeIndexedDB } from 'fake-indexeddb'
 import { accountHeaderValue, accountHeaders } from '../lib/accountHeader'
 import { apiFetch, setActiveAccountEmail } from '../api'
 import { addQueuedMessage, flushQueue } from '../lib/offlineQueue'
 import { pgpStatus } from '../lib/pgp'
+import { freshIndexedDB, type TestInit } from './helpers'
 
 const CYRILLIC = 'erika@пример.test'
 const POLISH = 'łukasz@example.test'
@@ -55,7 +55,7 @@ describe('accountHeaderValue', () => {
 
 describe('the account header on the wire', () => {
   beforeEach(() => {
-    ;(globalThis as any).indexedDB = new (fakeIndexedDB.constructor as any)()
+    globalThis.indexedDB = freshIndexedDB()
     setActiveAccountEmail(null)
   })
   afterEach(() => {
@@ -64,13 +64,13 @@ describe('the account header on the wire', () => {
   })
 
   function stubFetch() {
-    const fetchMock = vi.fn(async (_u: any, _init?: any) =>
+    const fetchMock = vi.fn(async (_u: string, _init?: TestInit) =>
       ({ ok: true, status: 200, json: async () => ({ success: true }) }) as unknown as Response)
     vi.stubGlobal('fetch', fetchMock)
     return fetchMock
   }
   const sentAccount = (fetchMock: ReturnType<typeof stubFetch>, call = 0): string | undefined =>
-    new Headers(fetchMock.mock.calls[call]![1].headers).get('x-account') ?? undefined
+    new Headers(fetchMock.mock.calls[call]![1]?.headers).get('x-account') ?? undefined
 
   it.each([CYRILLIC, POLISH])('apiFetch works while %s is the active account', async (email) => {
     const fetchMock = stubFetch()

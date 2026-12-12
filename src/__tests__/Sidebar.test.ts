@@ -12,7 +12,7 @@ const folders = [
 ]
 
 let target: HTMLDivElement
-let app: any
+let app: ReturnType<typeof mount>
 let selected: string[]
 
 function names(): string[] {

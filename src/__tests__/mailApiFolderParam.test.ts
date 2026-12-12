@@ -1,13 +1,14 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { MailAPI } from '../api'
+import { setFetch } from './helpers'
 
 let urls: string[] = []
 beforeEach(() => {
   urls = []
-  globalThis.fetch = (async (input: any) => {
+  setFetch(async (input: string) => {
     urls.push(String(input))
     return { ok: true, status: 200, json: async () => ({}) }
-  }) as any
+  })
 })
 
 function folderOf(url: string): string | null {

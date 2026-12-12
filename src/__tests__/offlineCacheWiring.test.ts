@@ -2,10 +2,10 @@ import { describe, it, expect, vi, afterEach, beforeEach, beforeAll } from 'vite
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { mount, unmount, flushSync } from 'svelte'
-import { indexedDB as fakeIndexedDB } from 'fake-indexeddb'
 import { cacheFolderList, cachedMessagesForFolder } from '../lib/offlineQueue'
 import { getState, setAccounts, setMessages } from '../store'
 import { setActiveAccountEmail } from '../api'
+import { freshIndexedDB } from './helpers'
 
 beforeAll(async () => { await import('../App.svelte') }, 60_000)
 
@@ -18,7 +18,7 @@ const ERIKA = 'erika@example.test'
 const MAX = 'max@example.test'
 
 beforeEach(() => {
-  ;(globalThis as any).indexedDB = new (fakeIndexedDB.constructor as any)()
+  globalThis.indexedDB = freshIndexedDB()
   setActiveAccountEmail(null)
   setAccounts([], null)
   setMessages([])

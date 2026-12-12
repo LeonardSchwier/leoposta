@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, afterEach, beforeEach, beforeAll } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
-import { indexedDB as fakeIndexedDB } from 'fake-indexeddb'
 import { addQueuedMessage, getQueuedMessages } from '../lib/offlineQueue'
 import { getState, setAccounts, setMessages } from '../store'
 import { setActiveAccountEmail } from '../api'
+import { freshIndexedDB, fetchMock, type TestInit, parseBody } from './helpers'
 
 beforeAll(async () => { await import('../App.svelte') }, 60_000)
 
@@ -21,7 +21,7 @@ let sendAnswer: () => Response
 const windowListeners: Array<[string, EventListenerOrEventListenerObject]> = []
 
 beforeEach(() => {
-  ;(globalThis as any).indexedDB = new (fakeIndexedDB.constructor as any)()
+  globalThis.indexedDB = freshIndexedDB()
   setActiveAccountEmail(null)
   setAccounts([], null)
   setMessages([])
@@ -29,16 +29,16 @@ beforeEach(() => {
   sends = []
   sendAnswer = () => json({ success: true })
   const addWindowListener = window.addEventListener.bind(window)
-  vi.spyOn(window, 'addEventListener').mockImplementation(((type: string, handler: any, options?: any) => {
+  vi.spyOn(window, 'addEventListener').mockImplementation(((type: string, handler: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
     windowListeners.push([type, handler])
     addWindowListener(type, handler, options)
-  }) as any)
+  }) as typeof window.addEventListener)
   vi.stubGlobal('EventSource', FakeEventSource)
   if (!('ResizeObserver' in globalThis)) vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
-  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: any) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: TestInit) => {
     const url = String(input)
     if (url.includes('/api/send')) {
-      sends.push({ account: init?.headers?.['x-account'] ?? null, subject: JSON.parse(init.body).subject })
+      sends.push({ account: init?.headers?.['x-account'] ?? null, subject: parseBody(init).subject })
       return sendAnswer()
     }
     if (url.includes('/api/accounts')) return json([{ id: 'a1', email: ERIKA, name: 'Erika' }])
@@ -138,8 +138,8 @@ describe('the outbox when the app opens online', () => {
   it('says "sending", not "unsent", while the start-up send is still running (also if it hangs)', async () => {
     let release!: () => void
     const gate = new Promise<void>((r) => { release = r })
-    const realFetch = globalThis.fetch as any
-    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: any) => {
+    const realFetch = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: TestInit) => {
       if (String(input).includes('/api/send')) await gate
       return realFetch(input, init)
     }))
@@ -157,14 +157,14 @@ describe('the outbox when the app opens online', () => {
   it('sends once when an online event arrives while the start-up send is in flight', async () => {
     let release!: () => void
     const gate = new Promise<void>((r) => { release = r })
-    const realFetch = globalThis.fetch as any
-    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: any) => {
+    const realFetch = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: TestInit) => {
       if (String(input).includes('/api/send')) await gate
       return realFetch(input, init)
     }))
     await addQueuedMessage(draft('once'))
     const { dispose } = await mountApp()
-    await until(() => (globalThis.fetch as any).mock.calls.some((c: any[]) => String(c[0]).includes('/api/send')))
+    await until(() => fetchMock().mock.calls.some((c) => String(c[0]).includes('/api/send')))
     window.dispatchEvent(new Event('online'))
     await until(() => false, 100)
     release()

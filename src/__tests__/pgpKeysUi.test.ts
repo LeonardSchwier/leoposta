@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mount, unmount, flushSync } from 'svelte'
+import { unmount, flushSync } from 'svelte'
 import PgpUnlock from '../components/PgpUnlock.svelte'
 import GnupgConsent from '../components/GnupgConsent.svelte'
 import PgpOwnKeys from '../components/PgpOwnKeys.svelte'
 import { setMessages, setActiveFolder, getState, type MailMessage } from '../store'
+import { mountWith } from './helpers'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 interface Call { url: string, method: string, body: unknown }
@@ -34,10 +35,10 @@ beforeEach(() => {
 })
 afterEach(() => { document.body.innerHTML = ''; vi.restoreAllMocks() })
 
-function mountIt(component: any, props: Record<string, unknown>) {
+function mountIt(component: unknown, props: Record<string, unknown>) {
   const target = document.createElement('div')
   document.body.appendChild(target)
-  return { c: mount(component, { target, props }), target }
+  return { c: mountWith(component, target, props), target }
 }
 const button = (root: ParentNode, name: RegExp) =>
   Array.from(root.querySelectorAll('button')).find((b) => name.test(b.textContent || '')) as HTMLButtonElement

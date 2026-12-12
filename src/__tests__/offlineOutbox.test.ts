@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { indexedDB as fakeIndexedDB, IDBDatabase as FDBDatabase } from 'fake-indexeddb'
+import { IDBDatabase as FDBDatabase } from 'fake-indexeddb'
 import { setActiveAccountEmail } from '../api'
 import { addQueuedMessage, discardQueuedMessage, flushQueue, getQueuedMessages, holdQueuedMessage, releaseHeldMessages, queueCount, QUEUE_CHANGED } from '../lib/offlineQueue'
+import { freshIndexedDB, setFetch, fetchMock, type SentBody, type TestInit, parseBody } from './helpers'
 
 describe('offline outbox', () => {
   beforeEach(() => {
-    ;(globalThis as any).indexedDB = new (fakeIndexedDB.constructor as any)()
+    globalThis.indexedDB = freshIndexedDB()
     setActiveAccountEmail(null)
   })
 
@@ -15,10 +16,10 @@ describe('offline outbox', () => {
 
   function recordSends(answer: () => { ok: boolean; status: number; json: () => Promise<unknown> } = () => ({ ok: true, status: 200, json: async () => ({ success: true }) })) {
     const sends: Array<{ account: string | undefined; subject: string }> = []
-    globalThis.fetch = vi.fn(async (_u: any, init?: any) => {
-      sends.push({ account: init.headers['x-account'], subject: JSON.parse(init.body).subject })
+    setFetch(vi.fn(async (_u: string, init?: TestInit) => {
+      sends.push({ account: init?.headers?.['x-account'], subject: parseBody(init).subject })
       return answer()
-    }) as any
+    }))
     return sends
   }
 
@@ -47,12 +48,12 @@ describe('offline outbox', () => {
 
   it('overlapping flushes send each queued message once', async () => {
     await addQueuedMessage({ to: ['a@x.test'], subject: 's', body: 'b', inReplyTo: '<p@x>', createdAt: new Date().toISOString() })
-    const bodies: any[] = []
-    globalThis.fetch = vi.fn(async (_u: any, init?: any) => {
-      bodies.push(JSON.parse(init.body))
+    const bodies: SentBody[] = []
+    setFetch(vi.fn(async (_u: string, init?: TestInit) => {
+      bodies.push(parseBody(init))
       await new Promise((r) => setTimeout(r, 20))
       return { ok: true, status: 200, json: async () => ({ success: true }) }
-    }) as any
+    }))
     const [a, b] = await Promise.all([flushQueue(), flushQueue()])
     expect(bodies).toHaveLength(1)
     expect(bodies[0].inReplyTo).toBe('<p@x>')
@@ -112,7 +113,7 @@ describe('offline outbox', () => {
 
 describe('a queued message that fails', () => {
   beforeEach(() => {
-    ;(globalThis as any).indexedDB = new (fakeIndexedDB.constructor as any)()
+    globalThis.indexedDB = freshIndexedDB()
     setActiveAccountEmail(null)
   })
   const draft = (extra: Record<string, unknown> = {}) => ({
@@ -122,7 +123,7 @@ describe('a queued message that fails', () => {
     ok: status < 400, status, json: async () => body
   })
   function fetchReturns(make: () => unknown) {
-    globalThis.fetch = vi.fn(async () => make()) as any
+    setFetch(vi.fn(async () => make()))
   }
 
   it("records the server's reason and when it was tried, and keeps the message", async () => {
@@ -146,7 +147,7 @@ describe('a queued message that fails', () => {
 
   it('says the server could not be reached when the request itself fails', async () => {
     await addQueuedMessage(draft())
-    globalThis.fetch = vi.fn(async () => { throw new TypeError('Failed to fetch') }) as any
+    setFetch(vi.fn(async () => { throw new TypeError('Failed to fetch') }))
     await flushQueue()
     expect((await getQueuedMessages())[0]!.lastError).toBe('Could not reach the server')
   })
@@ -172,13 +173,13 @@ describe('a queued message that fails', () => {
     fetchReturns(answer(200, { success: true }))
     const realTransaction = FDBDatabase.prototype.transaction
     let refused = false
-    vi.spyOn(FDBDatabase.prototype, 'transaction').mockImplementation(function (this: any, store: any, mode?: any) {
+    vi.spyOn(FDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, store: string | Iterable<string>, mode?: IDBTransactionMode) {
       if (mode === 'readwrite' && !refused) {
         refused = true
         throw new DOMException('quota', 'QuotaExceededError')
       }
       return realTransaction.call(this, store, mode)
-    } as any)
+    })
     try {
       expect(await flushQueue()).toEqual({ sent: 0, failed: 1 })
     } finally {
@@ -194,30 +195,30 @@ describe('a queued message that fails', () => {
     fetchReturns(answer(200, { success: true }))
     const realTransaction = FDBDatabase.prototype.transaction
     let refused = false
-    vi.spyOn(FDBDatabase.prototype, 'transaction').mockImplementation(function (this: any, store: any, mode?: any) {
+    vi.spyOn(FDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, store: string | Iterable<string>, mode?: IDBTransactionMode) {
       if (mode === 'readwrite' && !refused) {
         refused = true
         throw new DOMException('quota', 'QuotaExceededError')
       }
       return realTransaction.call(this, store, mode)
-    } as any)
+    })
     try {
       await flushQueue()
     } finally {
       vi.restoreAllMocks()
     }
-    expect((globalThis.fetch as any).mock.calls).toHaveLength(1)
+    expect(fetchMock().mock.calls).toHaveLength(1)
     fetchReturns(answer(200, { success: true }))
     expect(await flushQueue()).toEqual({ sent: 0, failed: 0 })
-    expect((globalThis.fetch as any).mock.calls).toHaveLength(0)
+    expect(fetchMock().mock.calls).toHaveLength(0)
     expect(await getQueuedMessages()).toEqual([])
   })
 
   it('does not touch the other messages of the same flush', async () => {
     await addQueuedMessage(draft({ subject: 'bad' }))
     await addQueuedMessage(draft({ subject: 'good' }))
-    globalThis.fetch = vi.fn(async (_u: any, init?: any) =>
-      JSON.parse(init.body).subject === 'bad' ? answer(400, { error: 'Nope' })() : answer(200, { success: true })()) as any
+    setFetch(vi.fn(async (_u: string, init?: TestInit) =>
+      parseBody(init).subject === 'bad' ? answer(400, { error: 'Nope' })() : answer(200, { success: true })()))
     expect(await flushQueue()).toEqual({ sent: 1, failed: 1 })
     const left = await getQueuedMessages()
     expect(left.map((m) => m.subject)).toEqual(['bad'])
@@ -227,7 +228,7 @@ describe('a queued message that fails', () => {
 
 describe('discarding a queued message', () => {
   beforeEach(() => {
-    ;(globalThis as any).indexedDB = new (fakeIndexedDB.constructor as any)()
+    globalThis.indexedDB = freshIndexedDB()
     setActiveAccountEmail(null)
   })
   const draft = (subject: string) => ({
@@ -239,12 +240,13 @@ describe('discarding a queued message', () => {
     await addQueuedMessage(draft('two'))
     const [first] = await getQueuedMessages()
     const changed = vi.fn()
-    ;(globalThis as any).window = new EventTarget()
-    ;(globalThis as any).window.addEventListener(QUEUE_CHANGED, changed)
+    const g = globalThis as unknown as { window?: EventTarget }
+    g.window = new EventTarget()
+    g.window.addEventListener(QUEUE_CHANGED, changed)
     try {
       await discardQueuedMessage(first!.id!)
     } finally {
-      delete (globalThis as any).window
+      delete g.window
     }
     expect((await getQueuedMessages()).map((m) => m.subject)).toEqual(['two'])
     expect(changed).toHaveBeenCalledTimes(1)
@@ -262,12 +264,12 @@ describe('discarding a queued message', () => {
     const sent: string[] = []
     let release!: () => void
     const gate = new Promise<void>((r) => { release = r })
-    globalThis.fetch = vi.fn(async (_u: any, init?: any) => {
-      const subject = JSON.parse(init.body).subject
+    setFetch(vi.fn(async (_u: string, init?: TestInit) => {
+      const subject = parseBody(init).subject
       sent.push(subject)
       if (subject === 'first') await gate
       return { ok: true, status: 200, json: async () => ({ success: true }) }
-    }) as any
+    }))
     const flushing = flushQueue()
     await vi.waitFor(() => expect(sent).toEqual(['first']))
     await discardQueuedMessage(second!.id!)
@@ -281,12 +283,12 @@ describe('discarding a queued message', () => {
     const [only] = await getQueuedMessages()
     let release!: () => void
     const gate = new Promise<void>((r) => { release = r })
-    globalThis.fetch = vi.fn(async () => {
+    setFetch(vi.fn(async () => {
       await gate
       return { ok: false, status: 500, json: async () => ({ error: 'Boom' }) }
-    }) as any
+    }))
     const flushing = flushQueue()
-    await vi.waitFor(() => expect((globalThis.fetch as any).mock.calls.length).toBe(1))
+    await vi.waitFor(() => expect(fetchMock().mock.calls.length).toBe(1))
     await discardQueuedMessage(only!.id!)
     release()
     await flushing

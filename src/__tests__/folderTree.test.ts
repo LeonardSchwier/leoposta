@@ -10,7 +10,7 @@ import {
   renameExpanded
 } from '../lib/folderTree'
 
-const f = (id: string, name: string, parentId: string | null = null, extra: any = {}) =>
+const f = (id: string, name: string, parentId: string | null = null, extra: Record<string, unknown> = {}) =>
   ({ id, name, parentId, ...extra })
 
 describe('buildFolderTree', () => {
@@ -32,7 +32,7 @@ describe('buildFolderTree', () => {
       { id: 'INBOX.Projects', name: 'Projects', delimiter: '.' },
       { id: 'INBOX.Projects.2026', name: '2026', delimiter: '.' },
       { id: 'INBOX.Projects.2026.Q1', name: 'Q1', delimiter: '.' }
-    ] as any)
+    ])
     expect(tree.map((n) => n.id)).toEqual(['INBOX.Projects'])
     expect(tree[0].children[0].id).toBe('INBOX.Projects.2026')
     expect(tree[0].children[0].children[0].id).toBe('INBOX.Projects.2026.Q1')

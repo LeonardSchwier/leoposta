@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import Contacts from '../components/Contacts.svelte'
 import Sidebar from '../components/Sidebar.svelte'
+import { setFetch, mountWith } from './helpers'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -18,9 +19,9 @@ describe('Contacts Retry button', () => {
   it('reloads without passing the click event as a search query, and clears the error', async () => {
     const contactUrls: string[] = []
     let failContacts = true
-    globalThis.fetch = (async (input: any) => {
+    setFetch(async (input: string) => {
       const url = String(input)
-      let body: any = null
+      let body: unknown = null
       let ok = true
       if (url.includes('/contacts/calendars')) {
         body = { addressBooks: [{ uri: 'b1', name: 'B' }] }
@@ -31,10 +32,10 @@ describe('Contacts Retry button', () => {
       } else {
         ok = false
       }
-      return { ok, status: ok ? 200 : 500, json: async () => body } as any
-    }) as any
+      return { ok, status: ok ? 200 : 500, json: async () => body } as unknown as Response
+    })
 
-    const c = mount(Contacts as any, { target, props: { showToast: () => {} } } as any)
+    const c = mountWith(Contacts, target, { showToast: () => {} })
     await sleep(100)
     const retry = target.querySelector('.c-err button') as HTMLButtonElement
     expect(retry, 'error banner with Retry should be shown').not.toBeNull()
@@ -58,17 +59,14 @@ describe('Sidebar folder expansion', () => {
       { id: 'Projects', name: 'Projects' },
       { id: 'Projects/Alpha', name: 'Alpha', parentId: 'Projects' },
     ]
-    const c = mount(Sidebar as any, {
-      target,
-      props: {
-        onFolderSelect: () => {},
-        onCompose: () => {},
-        onSettings: () => {},
-        onNewFolder: () => {},
-        folders,
-        activeView: 'INBOX',
-      },
-    } as any)
+    const c = mountWith(Sidebar, target, {
+      onFolderSelect: () => {},
+      onCompose: () => {},
+      onSettings: () => {},
+      onNewFolder: () => {},
+      folders,
+      activeView: 'INBOX',
+    })
     flushSync()
     expect(target.textContent).not.toContain('Alpha')
     const chevron = target.querySelector('[aria-label="Expand Projects"]') as HTMLElement
