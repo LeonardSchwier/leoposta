@@ -5,6 +5,7 @@ All notable changes. No tagged release has been published yet.
 ## Unreleased
 
 ### Added
+- Offline: Save Draft with the mail server unreachable. The draft is built as before and queued in the backend outbox as `draft-save` (the window closes, the toast says it is saved on this computer); when the server is back it is appended to Drafts with `\Draft` and `\Seen`, and the draft it replaces is removed unless the folder was reset on the server (UIDVALIDITY changed). A refusal by the server is listed under Preferences > Offline with its reason. The draft is not shown in the Drafts list before it reached the server. Sending still uses the browser outbox.
 - Calendar: repeating events from the event editor. A "Repeat" control (Never / Daily / Weekly on chosen weekdays / Monthly on the start's day / Yearly; every N; ends never, after N times or on a date) writes an RFC 5545 RRULE. A new timed series is stored as `DTSTART;TZID=<your zone>` with a VTIMEZONE, so it stays at the same local time across summer time and BYDAY means your weekday; UNTIL is UTC for timed events and a DATE for all-day ones. Editing a series shows its rule; changing it replaces only RRULE (EXDATE, changed occurrences, alarms stay); "Never" turns the series into one event and drops its EXDATEs and changed occurrences. A rule the control cannot express (BYSETPOS, "2nd Tuesday", several BY* values, ...) is shown read-only as "Custom repeat" and kept as it is.
 
 ### Removed

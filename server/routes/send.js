@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { state, saveScheduled, resolveAccount, getActiveAccount } from '../lib/state.js'
 import { after, cancel } from '../lib/timers.js'
 import { createSmtpTransporter, saveToSentFolder, getPoolFor } from '../lib/imap.js'
+import { isUnreachable } from '../lib/offline/read.js'
+import { offline } from '../lib/offline/index.js'
+import { queueDraftSave } from '../lib/offline/draftOps.js'
 import { buildDraftSource, ensureDraftsPath, appendDraft, discardDraft } from '../lib/drafts.js'
 import { MailActionError, parseUid } from '../lib/removal.js'
 import { scrubOutboundHtml } from '../lib/sanitize.js'
@@ -158,6 +161,7 @@ function draftUid(raw) {
 }
 
 router.post('/drafts', express.json({ limit: '35mb' }), async (req, res) => {
+  let queue = null
   try {
     const acct = resolveAccount(req)
     if (!acct) return res.status(400).json({ error: 'No account configured' })
@@ -165,6 +169,7 @@ router.post('/drafts', express.json({ limit: '35mb' }), async (req, res) => {
     const replaceUid = body.replaceUid === undefined || body.replaceUid === null ? null : draftUid(body.replaceUid)
     if (body.replaceUid != null && replaceUid === null) return res.status(400).json({ error: 'invalid replaceUid' })
     const source = await buildDraftSource(acct, body)
+    queue = { acct, source, replaceUid }
     const pool = getPoolFor(acct)
 
     const found = await pool.run(asOutcome(async (client) => ({ folder: await ensureDraftsPath(client) })))
@@ -186,6 +191,10 @@ router.post('/drafts', express.json({ limit: '35mb' }), async (req, res) => {
     }
     res.json(out)
   } catch (err) {
+    if (queue && isUnreachable(err)) {
+      const queued = await offline.withCopy(queue.acct, (store) => ({ folder: queueDraftSave(store, queue) })).catch(() => null)
+      if (queued) return res.json({ success: true, queued: true, folder: queued.folder })
+    }
     console.error('Error saving draft:', err)
     res.status(500).json({ error: err.message })
   }
