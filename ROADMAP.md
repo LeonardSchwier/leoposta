@@ -575,9 +575,9 @@ Existing violations of the `agentic-pdlc` checks, recorded in shrink-only baseli
 Each item is done when its entries are gone; `npx eslint . --prune-suppressions` and
 `python3 <agentic-pdlc>/factory/check_escape_hatches.py --root . --write-baseline` then shrink the files.
 
-- [ ] **Timers outside a scheduler: 40 suppressed calls in 26 files** (`no-restricted-globals` 42, `no-restricted-properties` 3).
+- [ ] **Timers outside a scheduler: 28 suppressed calls in 20 files** (`no-restricted-globals` 25, `no-restricted-properties` 3).
   - App and server: `src/components/Compose.svelte` (1). The real periodic work already runs through `server/lib/timers.js` and `src/lib/debounce.ts` (`timerModules` in `eslint.config.js`).
-  - Tests and fakes (44): see `eslint-suppressions.json`. Root-cause fix: tests use Vitest fake timers or an injected clock, and e2e tests wait for the event itself.
+  - Tests and fakes (28): see `eslint-suppressions.json`. Done: `scripts/dummy/imap.cjs` and the e2e-real specs wait on `expect.poll`, `settled(page)` or the scroll event instead of fixed delays. Root-cause fix: tests use Vitest fake timers or an injected clock, and e2e tests wait for the event itself.
 - [x] **Svelte `$effect`**: none left (`grep '\$effect' src` finds only a test title); no suppression remains.
 - [x] **TypeScript `any`**: none left in `src`, `server` or `tests`; no suppression remains. API responses are typed once in `src/api/index.ts`, tests use typed factories.
 - [x] **Fixed sleeps in e2e tests and poll loops with `sleep` in test scripts** — done: the 15 `waitForTimeout` calls wait on `settled(page)` (`tests/e2e-real/settled.ts`: no API request in flight, then a font check and a frame) or on the real stream (`watchIdleReady` / `idleStreamReady` for the "ready" event of `/api/idle`); `tests/stack/stack.sh` (`wait_tcp`), `tests/desktop/run-desktop-smoke.sh` (backend health) and `tests/desktop/tauri-lifecycle.sh` (window opened) wait with the deadline scripts `tests/stack/wait-tcp.mjs`, `wait-greeting.mjs` and `wait-log.mjs`. `.factory/baseline.json` has no `sleep-in-test` entries left.

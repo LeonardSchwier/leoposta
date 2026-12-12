@@ -1,9 +1,4 @@
 {
-  "scripts/dummy/imap.cjs": {
-    "no-restricted-globals": {
-      "count": 2
-    }
-  },
   "server/contacts.load.test.js": {
     "no-restricted-globals": {
       "count": 3
@@ -105,31 +100,6 @@
   "src/components/Compose.svelte": {
     "no-restricted-globals": {
       "count": 1
-    }
-  },
-  "tests/e2e-real/accounts.spec.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "tests/e2e-real/fixtures.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "tests/e2e-real/navigation.spec.ts": {
-    "no-restricted-globals": {
-      "count": 2
-    }
-  },
-  "tests/e2e-real/sending.spec.ts": {
-    "no-restricted-globals": {
-      "count": 4
-    }
-  },
-  "tests/e2e-real/unsent.spec.ts": {
-    "no-restricted-globals": {
-      "count": 2
     }
   }
 }

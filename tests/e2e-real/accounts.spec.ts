@@ -199,18 +199,16 @@ test.describe('persistence', () => {
     })
     child.stdout!.on('data', (d) => out.push(String(d)))
     child.stderr!.on('data', (d) => out.push(String(d)))
-    return new Promise((resolve, reject) => {
-      const t0 = Date.now()
-      const poll = async () => {
-        try { if ((await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok) return resolve(child) } catch { }
-        if (Date.now() - t0 > 20_000) {
-          child.kill('SIGKILL')
-          return reject(new Error('server did not start: ' + out.join('')))
-        }
-        setTimeout(poll, 200)
-      }
-      poll()
-    })
+    const healthy = async () => {
+      try { return (await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok } catch { return false }
+    }
+    try {
+      await expect.poll(healthy, { timeout: 20_000, intervals: [200] }).toBe(true)
+    } catch {
+      child.kill('SIGKILL')
+      throw new Error('server did not start: ' + out.join(''))
+    }
+    return child
   }
   const stop = (c: ChildProcess) => new Promise<void>((r) => { c.once('exit', () => r()); c.kill('SIGTERM') })
 
