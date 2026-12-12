@@ -10,9 +10,7 @@ import { buildDraftSource, ensureDraftsPath, appendDraft, discardDraft } from '.
 import { MailActionError, parseUid } from '../lib/removal.js'
 import { scrubOutboundHtml } from '../lib/sanitize.js'
 import { pgpOptions, buildPgpMail, PgpSendError } from '../lib/pgpSend.js'
-import { isUnreachable } from '../lib/offline/read.js'
 import { queueSend, shouldQueueSend } from '../lib/offline/sendOps.js'
-import { offline } from '../lib/offline/index.js'
 import { afterFailedAttempt, newMessageId } from '../lib/sendRetry.js'
 
 const router = Router()
