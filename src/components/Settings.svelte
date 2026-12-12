@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { apiFetch, AccountAPI, GoaAPI, OfflineAPI, setActiveAccountEmail } from '../api'
+  import { apiFetch, AccountAPI, GoaAPI, OfflineAPI, setActiveAccountEmail, type GoaAccount } from '../api'
   import {
     store, getState, setAccounts, setActiveAccount, setRefreshInterval
   } from '../store'
@@ -238,8 +238,8 @@
       const d = await r.json()
       if (d.success) rulesMsg = `Saved ${rules.length} rule${rules.length === 1 ? '' : 's'}`
       else rulesErr = d.error || 'Failed to save rules'
-    } catch (e: any) {
-      rulesErr = e.message
+    } catch (e) {
+      rulesErr = e instanceof Error ? e.message : String(e)
     }
     rulesLoading = false
   }
@@ -259,7 +259,7 @@
   }
 
   let goaAvailable = $state(false)
-  let goaAccounts = $state<any[]>([])
+  let goaAccounts = $state<GoaAccount[]>([])
   let goaImporting = $state<string | null>(null)
   let goaError = $state('')
   let goaMsg = $state('')
@@ -280,8 +280,8 @@
       const saved = await AccountAPI.list()
       setAccounts(Array.isArray(saved) ? saved : [])
       goaMsg = `Imported into ${r.email || 'your account'}`
-    } catch (e: any) {
-      goaError = e.message
+    } catch (e) {
+      goaError = e instanceof Error ? e.message : String(e)
     }
     goaImporting = null
   }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { store, getState, selectMessage } from '../store'
+  import { store, getState, selectMessage, type Attachment } from '../store'
   import { focusOnMount, onWindowKey } from './attach'
   import StatusPage from './StatusPage.svelte'
   import Icon from './Icon.svelte'
@@ -209,7 +209,7 @@
   let unlockBusy = $state(false)
   let unlockError = $state('')
 
-  async function openAttachment(att: any) {
+  async function openAttachment(att: Attachment) {
     if (att.encrypted && att.id) {
       await openEncrypted(att)
       return
@@ -359,7 +359,7 @@
     if (preview && s.selectedMessageId !== preview.messageId) closePreview()
   }))
 
-  function attachmentIcon(att: any): string {
+  function attachmentIcon(att: { filename?: string, contentType?: string, encrypted?: boolean }): string {
     if (att.encrypted) return '🔐'
     const kind = attachmentPreviewKind(att)
     if (kind === 'pdf') return '📕'

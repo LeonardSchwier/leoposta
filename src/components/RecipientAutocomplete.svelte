@@ -20,7 +20,7 @@
 
   const fetcher = {
     fetchBooks: async () => (await ContactsAPI.addressBooks()).addressBooks ?? [],
-    fetchContacts: async (uri: string) => (await ContactsAPI.contacts(uri)).contacts ?? []
+    fetchContacts: async (uri: string) => ((await ContactsAPI.contacts(uri)).contacts ?? []).map((c) => ({ ...c, name: c.name ?? '', email: c.email ?? '' }))
   }
   const cache = createContactsCache({ fetcher })
 

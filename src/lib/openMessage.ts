@@ -4,11 +4,11 @@ import { LOADED_KEYS, type LoadedKey } from './loadedFields'
 export type LoadedFields = Pick<MailMessage, LoadedKey | 'loadError'>
 
 export interface OpenMessageDeps {
-  fetchMessage: (id: string, folder: string) => Promise<any>
+  fetchMessage: (id: string, folder: string) => Promise<Partial<MailMessage> | null | undefined>
   context: () => { activeFolder: string; activeAccountId: string | null }
   update: (id: string, patch: Partial<MailMessage>) => void
-  cachePut?: (folder: string, id: string, message: any) => Promise<void>
-  cacheGet?: (folder: string, id: string) => Promise<any | undefined>
+  cachePut?: (folder: string, id: string, message: Partial<MailMessage>) => Promise<void>
+  cacheGet?: (folder: string, id: string) => Promise<{ full?: boolean, message?: Partial<MailMessage> } | undefined>
   onGone: (id: string) => void
 }
 

@@ -331,14 +331,14 @@ export async function clearAccountCache(account: string): Promise<void> {
 
 const FULL_ONLY_FIELDS = ['body', 'bodyHtml', 'pgp', 'attachments', 'cc', 'bcc', 'headers']
 
-function isPlainObject(v: unknown): v is Record<string, any> {
+function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
 function mergeStoredFull(prev: Partial<CachedMessage> | undefined, row: CachedMessage, scope: string): CachedMessage {
   if (!prev || prev.account !== scope || prev.full !== true || !isPlainObject(prev.message) || !isPlainObject(row.message)) return row
   if (prev.message.fromAddress !== row.message.fromAddress || prev.message.date !== row.message.date) return row
-  const message: Record<string, any> = { ...row.message }
+  const message: Record<string, unknown> = { ...row.message }
   for (const [k, v] of Object.entries(prev.message)) {
     if (FULL_ONLY_FIELDS.includes(k) || !(k in message)) message[k] = v
   }
