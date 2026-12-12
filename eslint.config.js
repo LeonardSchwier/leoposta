@@ -19,5 +19,5 @@ export default tseslint.config(
     languageOptions: { parserOptions: { parser: tseslint.parser } }
   },
   { plugins: { '@typescript-eslint': tseslint.plugin } },
-  ...factory({ timerModules: ['server/lib/timers.js'] })
+  ...factory({ timerModules: ['server/lib/timers.js', 'src/lib/debounce.ts'] })
 )

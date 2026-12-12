@@ -1,3 +1,4 @@
+import { after } from './debounce'
 import { saveToDownloads, tauriInvoke } from './shell'
 
 export class AttachmentDownloadError extends Error {
@@ -46,7 +47,7 @@ interface BrowserDeps {
 const REVOKE_AFTER_MS = 30_000
 
 function browserDeps(win: Window): BrowserDeps {
-  return { doc: win.document, urlApi: (win as Window & { URL: typeof URL }).URL ?? URL, schedule: (fn, ms) => setTimeout(fn, ms) }
+  return { doc: win.document, urlApi: (win as Window & { URL: typeof URL }).URL ?? URL, schedule: (fn, ms) => after(ms, fn) }
 }
 
 export function saveBlob(

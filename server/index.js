@@ -3,6 +3,7 @@ import cors from 'cors'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { every } from './lib/timers.js'
 
 import { requireToken } from './lib/auth.js'
 import { apiRateLimit } from './lib/apiRateLimit.js'
@@ -97,7 +98,7 @@ export function createApp() {
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
 if (isMain) {
-  setInterval(processScheduledMessages, 30000)
+  every(30000, processScheduledMessages)
   if (process.env.LEOPOSTA_OFFLINE !== '0') offline.start()
 
   const PORT = parseInt(process.env.PORT || '3001', 10)
