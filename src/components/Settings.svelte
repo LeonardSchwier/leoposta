@@ -21,7 +21,7 @@
   import { folderLabel } from '../lib/saveRequest'
   import CollectionDefaults from './CollectionDefaults.svelte'
   import { spellAttrs } from '../lib/spell'
-  import { offlineStatus, connectOfflineStatus, accountLines } from '../lib/offlineStatus'
+  import { offlineStatus, connectOfflineStatus, accountLines, storageLines, bytesLabel } from '../lib/offlineStatus'
 
   let { onClose } = $props()
   const accounts = $derived($store.accounts)
@@ -621,11 +621,25 @@
         {/if}
         {#each $offlineStatus?.accounts ?? [] as acct (acct.email)}
           {@const lines = accountLines(acct)}
+          {@const storage = storageLines(acct)}
           <div class="form-section" data-testid="offline-account">
             <h3>{acct.email}</h3>
             <p class="offline-line"><span class="offline-what">Mail</span><span data-testid="offline-mail">{lines.mail}</span></p>
             <p class="offline-line"><span class="offline-what">Calendars and contacts</span><span data-testid="offline-dav">{lines.dav}</span></p>
             {#each lines.problems as problem (problem)}<p class="hint">{problem}</p>{/each}
+            <p class="offline-line"><span class="offline-what">Disk space used</span><span data-testid="offline-used">{storage.used}</span></p>
+            {#if storage.estimate}<p class="hint" data-testid="offline-estimate">{storage.estimate}</p>{/if}
+            {#if storage.tooLarge}<p class="hint" data-testid="offline-toolarge">{storage.tooLarge}</p>{/if}
+            {#if acct.usage.folders.length}
+              <details class="offline-folders" data-testid="offline-folders">
+                <summary>By folder</summary>
+                <ul>
+                  {#each acct.usage.folders as f (f.path)}
+                    <li>{f.path}: {f.bodies.toLocaleString('en-US')} of {f.messages.toLocaleString('en-US')} messages, {bytesLabel(f.bytes)}</li>
+                  {/each}
+                </ul>
+              </details>
+            {/if}
             {#if acct.changes.pending > 0}
               <p class="offline-line"><span class="offline-what">Waiting for the server</span><span data-testid="offline-pending">{acct.changes.pending} {acct.changes.pending === 1 ? 'change' : 'changes'}</span></p>
             {/if}
@@ -1404,6 +1418,8 @@
   .offline-what { flex: 0 0 11em; font-size: 13px; font-weight: 500; color: var(--color-text-secondary); }
   .offline-failed { margin: 0 0 12px; font-size: 13px; }
   .offline-failed ul { margin: 4px 0 8px; padding-left: 18px; }
+  .offline-folders { margin: 0 0 12px; font-size: 13px; }
+  .offline-folders ul { margin: 4px 0 0; padding-left: 18px; }
   .offline-actions { display: flex; justify-content: flex-end; margin: 4px 0 0; }
   .acct-actions-row {
     display: flex;

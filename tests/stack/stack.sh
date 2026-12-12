@@ -21,7 +21,7 @@ wait_tcp() {
 down() {
   local name
   for name in "$DOVECOT_NAME" "$RADICALE_NAME"; do
-    if "$ENGINE" ps -a --format '{{.Names}}' | grep -x "$name" >/dev/null; then "$ENGINE" rm -f "$name" >/dev/null; fi
+    if "$ENGINE" ps -a --format '{{.Names}}' | grep -x "$name" >/dev/null; then "$ENGINE" rm -fv "$name" >/dev/null; fi
   done
   if [[ -f "$STATE/smtp.pid" ]]; then
     local pid; pid="$(cat "$STATE/smtp.pid")"

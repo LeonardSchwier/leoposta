@@ -84,6 +84,7 @@ update it as each item lands.
   - [x] 6. The IndexedDB message cache is gone (the old store is deleted on open); reading falls back to the backend copy (ADR 6)
   - [x] 7a. Hardening: a damaged database is moved aside and rebuilt (waiting changes are rescued); the copy of bodies pauses below 2 GB free disk space (`LEOPOSTA_OFFLINE_MIN_FREE_BYTES`) and says so
   - [x] 7b. Bandwidth ceiling (`LEOPOSTA_OFFLINE_MAX_KBPS`) and the CONDSTORE flag pass (changed-since); full QRESYNC (`VANISHED`) is not used: removed messages are found by comparing UIDs, which costs one UID SEARCH per folder
+  - [x] 8. Storage: Preferences > Offline shows the disk space used per account (mail, search index and lists, calendars and contacts; per folder), the size of the mailbox on the server as the estimate while the copy is incomplete, and how many messages over the 100 MB per-message limit are kept without their body. There is no per-account size limit: the spec only sets the per-message limit and the free-disk floor
 - [ ] **Native look (GNOME, then macOS)** — spec `docs/design/native-ui.md`,
   plan `docs/plans/native-ui-phase2.md`.
   - [x] Phase 1: platform detection, GNOME tokens, header bars, window
@@ -98,8 +99,20 @@ update it as each item lands.
     More menu, Show Headers with the Received route.
   - [x] Unsubscribe banner for newsletters (`docs/design/unsubscribe.md`).
   - [x] Undo Send (`docs/design/undo-send.md`).
+  - [x] macOS, step 2 only (token layer, `src/styles/macos.css`): NSColor
+    light/dark values, HIG system colors, accent colors (unverified values),
+    system font stack, 13 px base, native-style focus ring, `--color-*`
+    aliases mapped. Browsers and the PWA on macOS get it now; contrast
+    guarded by `macosContrast.test.ts`, e2e with `?platform=macos`.
+  - [ ] macOS, still open and needs a real Mac: measuring the accent colors
+    and sidebar fallback, `appearance_macos.rs` (NSColor/NSUserDefaults
+    payload), overlay title bar and traffic lights, vibrancy, native menus,
+    macOS-specific layout (sidebar 28 pt rows, selection as accent fill),
+    SVG icon set in SF style, dmg build, comparison with Mail.app. The shell
+    payload accepts only the GNOME accent names, so a macOS accent from the
+    shell falls back to `blue` until that lands.
   - [ ] Popovers; per-pane header bars and adaptive layout; preferences as
-    sidebar + cards; README screenshots (fictional data); macOS.
+    sidebar + cards; README screenshots (fictional data).
 - [x] **Privacy & Safety** (after FairEmail's features of the same names,
   each switchable) — spec `docs/design/privacy-safety.md`.
   - [x] Tracking protection (pixels never load, tracking parameters removed
@@ -605,9 +618,9 @@ Existing violations of the `agentic-pdlc` checks, recorded in shrink-only baseli
 Each item is done when its entries are gone; `npx eslint . --prune-suppressions` and
 `python3 <agentic-pdlc>/factory/check_escape_hatches.py --root . --write-baseline` then shrink the files.
 
-- [ ] **Timers outside a scheduler: 31 suppressed calls in 17 files** (`no-restricted-globals` 28, `no-restricted-properties` 3).
+- [ ] **Timers outside a scheduler: 17 suppressed calls in 11 files** (`no-restricted-globals` 17, `no-restricted-properties` 0).
   - App and server: none left (`Compose.svelte` focuses in `onMount`, no frame wait). The real periodic work already runs through `server/lib/timers.js` and `src/lib/debounce.ts` (`timerModules` in `eslint.config.js`).
-  - Tests and fakes (31): see `eslint-suppressions.json`. Done: the Compose, PGP, draft, unsent, autocomplete, Outbox and Sidebar component tests run on Vitest fake timers or `vi.waitFor`. Left: server tests, `scripts/dummy/imap.cjs`, e2e-real specs and a few small component tests. Root-cause fix: tests use Vitest fake timers or an injected clock, and e2e tests wait for the event itself.
+  - Tests and fakes (17): see `eslint-suppressions.json`. Also done: the server tests (contacts.load, idle, imappool, throttle, scheduledApi, scheduler) wait on real state, `pause` from `server/lib/timers.js` for simulated latency and quiet windows, or a plain `await`. Done: the Compose, PGP, draft, unsent, autocomplete, Outbox and Sidebar component tests run on Vitest fake timers or `vi.waitFor`. Left: `scripts/dummy/imap.cjs`, e2e-real specs and a few small component tests. Root-cause fix: tests use Vitest fake timers or an injected clock, and e2e tests wait for the event itself.
 - [x] **Svelte `$effect`**: none left (`grep '\$effect' src` finds only a test title); no suppression remains.
 - [x] **TypeScript `any`**: none left in `src`, `server` or `tests`; no suppression remains. API responses are typed once in `src/api/index.ts`, tests use typed factories.
 - [x] **Fixed sleeps in e2e tests and poll loops with `sleep` in test scripts** — done: the 15 `waitForTimeout` calls wait on `settled(page)` (`tests/e2e-real/settled.ts`: no API request in flight, then a font check and a frame) or on the real stream (`watchIdleReady` / `idleStreamReady` for the "ready" event of `/api/idle`); `tests/stack/stack.sh` (`wait_tcp`), `tests/desktop/run-desktop-smoke.sh` (backend health) and `tests/desktop/tauri-lifecycle.sh` (window opened) wait with the deadline scripts `tests/stack/wait-tcp.mjs`, `wait-greeting.mjs` and `wait-log.mjs`. `.factory/baseline.json` has no `sleep-in-test` entries left.

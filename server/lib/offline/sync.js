@@ -5,7 +5,7 @@ import { createPacer } from './bandwidth.js'
 
 const META_BATCH = 500
 const BODY_BATCH = 20
-const DEFAULT_MAX_BYTES = 100 * 1024 * 1024
+export const DEFAULT_MAX_BYTES = 100 * 1024 * 1024
 const BODY_BYTE_BUDGET = 25 * 1024 * 1024
 
 const addressText = (list) => (list || []).map((a) => (a.name ? `${a.name} <${a.address}>` : a.address)).filter(Boolean).join(', ')
@@ -111,7 +111,7 @@ export async function syncAccount({ client, store, onProgress = () => {}, maxByt
   const failed = []
   const boxes = await client.list()
   const state = { folders: boxes.length, messages: 0, bodies: 0, failed, done: false, paused: '' }
-  const report = () => { const c = store.counts(); onProgress({ ...state, messages: c.messages, bodies: c.bodies, bytes: c.bytes, failed: [...failed] }) }
+  const report = () => { const c = store.counts(); onProgress({ ...state, messages: c.messages, bodies: c.bodies, bytes: c.bytes, failed: [...failed], usage: store.usage(maxBytes) }) }
   const opened = []
   for (const box of boxes) {
     if (shouldStop()) break

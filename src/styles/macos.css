@@ -1,0 +1,118 @@
+:root[data-platform="macos"] {
+  color-scheme: light;
+  --label-color: rgb(0 0 0 / 0.847);
+  --secondary-label-color: rgb(0 0 0 / 0.498);
+  --tertiary-label-color: rgb(0 0 0 / 0.259);
+  --quaternary-label-color: rgb(0 0 0 / 0.098);
+  --separator-color: rgb(0 0 0 / 0.098);
+  --window-background-color: #ececec;
+  --control-background-color: #ffffff;
+  --control-color: #ffffff;
+  --sidebar-background-color: #e8e8e8;
+  --unemphasized-selected-color: #dcdcdc;
+  --selected-content-color: #0064e1;
+  --link-color: #0068da;
+  --system-red: #ff3b30;
+  --system-green: #28cd41;
+  --system-yellow: #ffcc00;
+  --system-orange: #ff9500;
+  --control-accent-color: #007aff;
+  --accent-text-color: #005fc4;
+  --on-accent-text-color: #ffffff;
+  --danger-text-color: #d70015;
+  --success-text-color: #1a7f2c;
+  --warn-text-color: #8a5a00;
+  --mac-radius-control: 6px;
+  --mac-radius-popover: 10px;
+  --mac-radius-sheet: 12px;
+  --mac-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+:root[data-platform="macos"][data-color-scheme="dark"] {
+  color-scheme: dark;
+  --label-color: rgb(255 255 255 / 0.847);
+  --secondary-label-color: rgb(255 255 255 / 0.549);
+  --tertiary-label-color: rgb(255 255 255 / 0.247);
+  --quaternary-label-color: rgb(255 255 255 / 0.098);
+  --separator-color: rgb(255 255 255 / 0.098);
+  --window-background-color: #323232;
+  --control-background-color: #1e1e1e;
+  --control-color: rgb(255 255 255 / 0.247);
+  --sidebar-background-color: #2b2b2b;
+  --unemphasized-selected-color: #464646;
+  --selected-content-color: #0059d1;
+  --link-color: #419cff;
+  --system-red: #ff453a;
+  --system-green: #32d74b;
+  --system-yellow: #ffd60a;
+  --system-orange: #ff9f0a;
+  --control-accent-color: #0a84ff;
+  --accent-text-color: #419cff;
+  --danger-text-color: #ff6961;
+  --success-text-color: #32d74b;
+  --warn-text-color: #ffd60a;
+}
+
+:root[data-platform="macos"][data-accent="purple"] { --control-accent-color: #953d96; --accent-text-color: #8a368b; }
+:root[data-platform="macos"][data-accent="pink"] { --control-accent-color: #f74f9e; --accent-text-color: #b00f5e; }
+:root[data-platform="macos"][data-accent="red"] { --control-accent-color: #e0383e; --accent-text-color: #b31f24; }
+:root[data-platform="macos"][data-accent="orange"] { --control-accent-color: #f7821b; --accent-text-color: #954a00; }
+:root[data-platform="macos"][data-accent="yellow"] { --control-accent-color: #ffc600; --accent-text-color: #6b5000; }
+:root[data-platform="macos"][data-accent="green"] { --control-accent-color: #62ba46; --accent-text-color: #27690f; }
+:root[data-platform="macos"][data-accent="graphite"] { --control-accent-color: #8c8c8c; --accent-text-color: #555555; }
+:root[data-platform="macos"][data-color-scheme="dark"][data-accent="purple"] { --accent-text-color: #d67bd8; }
+:root[data-platform="macos"][data-color-scheme="dark"][data-accent="pink"] { --accent-text-color: #ff7fbd; }
+:root[data-platform="macos"][data-color-scheme="dark"][data-accent="red"] { --accent-text-color: #ff7a7f; }
+:root[data-platform="macos"][data-color-scheme="dark"][data-accent="orange"] { --accent-text-color: #ffa04d; }
+:root[data-platform="macos"][data-color-scheme="dark"][data-accent="yellow"] { --accent-text-color: #ffd23f; }
+:root[data-platform="macos"][data-color-scheme="dark"][data-accent="green"] { --accent-text-color: #8fd876; }
+:root[data-platform="macos"][data-color-scheme="dark"][data-accent="graphite"] { --accent-text-color: #b5b5b5; }
+
+:root[data-platform="macos"] {
+  --font-sans: -apple-system, BlinkMacSystemFont, system-ui, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --font-size-base: 13px;
+  --color-bg: var(--control-background-color);
+  --color-bg-secondary: var(--window-background-color);
+  --color-text: var(--label-color);
+  --color-text-secondary: var(--secondary-label-color);
+  --color-text-muted: var(--secondary-label-color);
+  --color-accent: var(--accent-text-color);
+  --color-accent-hover: color-mix(in srgb, var(--accent-text-color) 88%, var(--label-color));
+  --color-accent-soft: color-mix(in srgb, var(--control-accent-color) 22%, transparent);
+  --accent-soft: color-mix(in srgb, var(--control-accent-color) 22%, transparent);
+  --color-on-accent: var(--on-accent-text-color);
+  --color-on-danger: #ffffff;
+  --color-surface: var(--control-background-color);
+  --color-border: var(--separator-color);
+  --color-sidebar: var(--sidebar-background-color);
+  --color-selected: color-mix(in srgb, var(--control-accent-color) 22%, transparent);
+  --color-hover: var(--quaternary-label-color);
+  --color-unread: var(--label-color);
+  --color-read: var(--secondary-label-color);
+  --color-star: var(--system-yellow);
+  --color-danger: var(--danger-text-color);
+  --danger-bg: color-mix(in srgb, var(--system-red) 15%, transparent);
+  --color-success: var(--success-text-color);
+  --color-warn: var(--warn-text-color);
+  --radius-sm: var(--mac-radius-control);
+  --radius-md: var(--mac-radius-popover);
+  --radius-lg: var(--mac-radius-sheet);
+  --transition: 250ms var(--mac-ease);
+}
+
+:where(:root[data-platform="macos"]) body {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-base);
+  line-height: 16px;
+  color: var(--label-color);
+  background: var(--window-background-color);
+}
+:where(:root[data-platform="macos"]) :where(code, pre, kbd, samp) {
+  font-family: var(--font-mono);
+}
+:where(:root[data-platform="macos"]) :where(button, a, input, select, textarea, summary, [tabindex],
+    [role="menuitem"], [role="option"], [role="tab"], [role="treeitem"], [contenteditable="true"]):focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--control-accent-color) 50%, transparent);
+  outline-offset: 0;
+}
