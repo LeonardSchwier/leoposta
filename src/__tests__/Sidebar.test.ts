@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import Sidebar from '../components/Sidebar.svelte'
 
@@ -133,7 +133,8 @@ describe('Sidebar folder tree', () => {
       { id: 'New', name: 'New', parentId: null, delimiter: '/' },
       { id: 'New/Child', name: 'Child', parentId: 'New', delimiter: '/' }
     ]
-    app = mount(Sidebar, { target, props: { ...handlers, folders: before, onFolderSelect: () => {}, onRenameFolder: async () => 'New' } })
+    const onRenameFolder = vi.fn(async () => 'New')
+    app = mount(Sidebar, { target, props: { ...handlers, folders: before, onFolderSelect: () => {}, onRenameFolder } })
     flushSync()
     toggleFor('Old').click(); flushSync()
     expect(names()).toEqual(['Old', 'Child'])
@@ -141,7 +142,8 @@ describe('Sidebar folder tree', () => {
     row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
     flushSync()
     ;([...target.querySelectorAll('.context-menu-item')].find((e) => e.textContent!.includes('Rename')) as HTMLElement).click()
-    await new Promise((r) => setTimeout(r, 0))
+    await vi.waitFor(() => expect(onRenameFolder).toHaveBeenCalled())
+    await onRenameFolder.mock.results[0]!.value
     unmount(app)
     target.innerHTML = ''
     app = mount(Sidebar, { target, props: { ...handlers, folders: after, onFolderSelect: () => {} } })
