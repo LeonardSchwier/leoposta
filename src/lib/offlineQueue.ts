@@ -1,10 +1,9 @@
 import { apiFetch, getActiveAccountEmail } from '../api'
 import { accountHeaders } from './accountHeader'
-import { readLocal } from './activeAccountMemory'
 const DB_NAME = 'leoposta-queue'
 const OUTBOX = 'outbox'
 const MSGS = 'messages'
-const DB_VERSION = 1
+const DB_VERSION = 2
 
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -14,9 +13,7 @@ function openDB(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(OUTBOX)) {
         db.createObjectStore(OUTBOX, { keyPath: 'id', autoIncrement: true })
       }
-      if (!db.objectStoreNames.contains(MSGS)) {
-        db.createObjectStore(MSGS, { keyPath: 'key' })
-      }
+      if (db.objectStoreNames.contains(MSGS)) db.deleteObjectStore(MSGS)
     }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
@@ -227,182 +224,4 @@ export async function queueCount(): Promise<number> {
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
-}
-
-export interface CachedMessage {
-  key: string
-  account: string
-  folder: string
-  id: string
-  message: any
-  full: boolean
-  fetchedAt: number
-}
-
-function normalizeAccount(account: string | null | undefined): string {
-  return typeof account === 'string' ? account.trim().toLowerCase() : ''
-}
-
-export function cacheScope(account?: string | null): string {
-  return account !== undefined ? normalizeAccount(account) : normalizeAccount(getActiveAccountEmail())
-}
-
-export function cacheReadScope(account?: string | null): string {
-  return normalizeAccount(account) || normalizeAccount(getActiveAccountEmail()) || normalizeAccount(readLocal()?.email)
-}
-
-export function cacheKey(folder: string, id: string, account: string): string {
-  return `${normalizeAccount(account)}\u0000${folder}:${id}`
-}
-
-function readAll(db: IDBDatabase): Promise<CachedMessage[]> {
-  return new Promise((resolve, reject) => {
-    const req = db.transaction(MSGS, 'readonly').objectStore(MSGS).getAll()
-    req.onsuccess = () => resolve(req.result as CachedMessage[])
-    req.onerror = () => reject(req.error)
-  })
-}
-
-export async function putMessageCache(
-  entry: Pick<CachedMessage, 'folder' | 'id' | 'message' | 'full'>,
-  account?: string | null
-): Promise<void> {
-  const scope = cacheScope(account)
-  if (!scope) return
-  const db = await openDB()
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(MSGS, 'readwrite')
-    tx.objectStore(MSGS).put({
-      ...entry, account: scope, key: cacheKey(entry.folder, entry.id, scope), fetchedAt: Date.now()
-    })
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
-}
-
-export async function getMessageCache(folder: string, id: string, account?: string | null): Promise<CachedMessage | undefined> {
-  const scope = cacheReadScope(account)
-  if (!scope) return undefined
-  const db = await openDB()
-  return new Promise((resolve, reject) => {
-    const req = db.transaction(MSGS, 'readonly').objectStore(MSGS).get(cacheKey(folder, id, scope))
-    req.onsuccess = () => {
-      const hit = req.result as CachedMessage | undefined
-      resolve(hit && hit.account === scope ? hit : undefined)
-    }
-    req.onerror = () => reject(req.error)
-  })
-}
-
-function deleteEntries(db: IDBDatabase, doomed: (e: CachedMessage) => boolean): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(MSGS, 'readwrite')
-    const store = tx.objectStore(MSGS)
-    const req = store.getAll()
-    req.onsuccess = () => {
-      for (const e of req.result as CachedMessage[]) if (doomed(e)) store.delete(e.key)
-    }
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-    tx.onabort = () => reject(tx.error)
-  })
-}
-
-export async function clearMessageCache(folder?: string, account?: string | null): Promise<void> {
-  const db = await openDB()
-  if (folder === undefined) {
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(MSGS, 'readwrite')
-      tx.objectStore(MSGS).clear()
-      tx.oncomplete = () => resolve()
-      tx.onerror = () => reject(tx.error)
-    })
-  }
-  const scope = cacheScope(account)
-  if (!scope) return
-  return deleteEntries(db, e => e.account === scope && e.folder === folder)
-}
-
-export async function clearAccountCache(account: string): Promise<void> {
-  const scope = normalizeAccount(account)
-  if (!scope) return
-  return deleteEntries(await openDB(), e => e.account === scope)
-}
-
-const FULL_ONLY_FIELDS = ['body', 'bodyHtml', 'pgp', 'attachments', 'cc', 'bcc', 'headers']
-
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v)
-}
-
-function mergeStoredFull(prev: Partial<CachedMessage> | undefined, row: CachedMessage, scope: string): CachedMessage {
-  if (!prev || prev.account !== scope || prev.full !== true || !isPlainObject(prev.message) || !isPlainObject(row.message)) return row
-  if (prev.message.fromAddress !== row.message.fromAddress || prev.message.date !== row.message.date) return row
-  const message: Record<string, unknown> = { ...row.message }
-  for (const [k, v] of Object.entries(prev.message)) {
-    if (FULL_ONLY_FIELDS.includes(k) || !(k in message)) message[k] = v
-  }
-  return { ...row, message, full: true }
-}
-
-export async function cacheFolderList(folder: string, messages: any[], account?: string | null): Promise<void> {
-  const scope = cacheScope(account)
-  if (!scope) return
-  const db = await openDB()
-  const now = Date.now()
-  const rows: CachedMessage[] = messages.map(m => ({
-    key: cacheKey(folder, m.id, scope),
-    account: scope,
-    folder,
-    id: m.id,
-    message: m,
-    full: false,
-    fetchedAt: now
-  }))
-  const fresh = new Set(rows.map(r => r.key))
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(MSGS, 'readwrite')
-    const store = tx.objectStore(MSGS)
-    const req = store.getAll()
-    req.onsuccess = () => {
-      const stored = new Map<string, Partial<CachedMessage>>()
-      for (const e of req.result as Partial<CachedMessage>[]) {
-        const legacy = typeof e.account !== 'string'
-        const stale = e.account === scope && e.folder === folder && !fresh.has(e.key as string)
-        if (legacy || stale) store.delete(e.key as string)
-        else if (typeof e.key === 'string') stored.set(e.key, e)
-      }
-      for (const r of rows) store.put(mergeStoredFull(stored.get(r.key), r, scope))
-    }
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-    tx.onabort = () => reject(tx.error)
-  })
-}
-
-export async function cachedMessagesForFolder(folder: string, account?: string | null): Promise<any[]> {
-  const scope = cacheReadScope(account)
-  if (!scope) return []
-  const all = await readAll(await openDB())
-  return all
-    .filter(e => e.account === scope && e.folder === folder && isPlainObject(e.message))
-    .sort(newestFirst)
-    .map(c => c.message)
-}
-
-function messageTime(e: CachedMessage): number {
-  const t = typeof e.message.date === 'string' ? Date.parse(e.message.date) : NaN
-  return Number.isFinite(t) ? t : -Infinity
-}
-
-function uidOf(e: CachedMessage): number {
-  const n = Number.parseInt(String(e.id), 10)
-  return Number.isFinite(n) ? n : 0
-}
-
-function newestFirst(a: CachedMessage, b: CachedMessage): number {
-  const ta = messageTime(a)
-  const tb = messageTime(b)
-  if (ta !== tb) return ta < tb ? 1 : -1
-  return uidOf(b) - uidOf(a) || b.fetchedAt - a.fetchedAt
 }

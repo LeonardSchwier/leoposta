@@ -42,7 +42,7 @@
   import { runMessageAction, hasFlag, type MessageAction, type UndoMove } from './lib/messageActions'
   import { batchNote, undoNote } from './lib/undo'
   import { encodeBase64, type OutboundAttachment } from './lib/attachments'
-  import { flushQueue, releaseHeldMessages, queueCount, QUEUE_CHANGED, cacheFolderList, cachedMessagesForFolder, putMessageCache, getMessageCache, cacheScope } from './lib/offlineQueue'
+  import { flushQueue, releaseHeldMessages, queueCount, QUEUE_CHANGED } from './lib/offlineQueue'
   import { beginSplitDrag } from './lib/splitHandle'
   import { specialFolderPath } from './lib/specialFolders'
   import { isSameOrBelow, movedPath } from './lib/folderTree'
@@ -289,7 +289,6 @@
     const load = listLoads.begin({ foreground: !background })
     const current = load.current
     const epoch = actionEpoch
-    const cacheAccount = cacheScope()
     try {
       const data = await MailAPI.messages(folder, PAGE)
       if (!current() || getState().activeFolder !== folder) return
@@ -303,7 +302,6 @@
         setUnreadCount(data.messages.filter((m) =>
           !m.flags?.includes('\\Seen') && !m.flags?.includes('Seen')
         ).length)
-        if (data.offline !== true) cacheFolderList(folder, data.messages, cacheAccount).catch(() => {})
       }
       if (offlineServing && data.offline !== true) MailAPI.offlineSync().catch(() => {})
       offlineServing = data.offline === true
@@ -311,20 +309,10 @@
       setError(null)
     } catch (e) {
       if (!current()) return
-      const cached = await cachedMessagesForFolder(folder, cacheAccount || undefined).catch(() => [] as MailMessage[])
-      if (!current()) return
       listTotal = 0
-      if (cached.length) {
-        setMessages(cached, 'browser cache')
-        setUnreadCount(0)
-        offlineServing = true
-        setError(null)
-        offlineNote = `Offline — showing ${cached.length} cached message${cached.length === 1 ? '' : 's'}`
-      } else {
-        setError(e instanceof Error ? e.message : String(e))
-        offlineServing = false
-        offlineNote = null
-      }
+      setError(e instanceof Error ? e.message : String(e))
+      offlineServing = false
+      offlineNote = null
     } finally {
       load.finish()
     }
@@ -557,15 +545,10 @@
       updateMessage(id, { flags: [...(opened.flags || []), '\\Seen'] })
       adjustUnseen(folder, -1)
     }
-    const cacheAccount = cacheScope()
     loadMessageBody(id, {
       fetchMessage: (mid, f) => MailAPI.message(mid, f),
       context: () => getState(),
       update: updateMessage,
-      cachePut: (f, mid, message) => message?.pgp?.decrypted
-        ? Promise.resolve()
-        : putMessageCache({ folder: f, id: mid, message, full: true }, cacheAccount),
-      cacheGet: (f, mid) => getMessageCache(f, mid, cacheAccount || undefined),
       onGone: messageGone
     }).then(() => {
       if (wasUnread) loadFolders()

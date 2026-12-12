@@ -1,6 +1,6 @@
 # 4. Offline cache and outbox in IndexedDB
 
-Status: accepted, to be superseded. The browser-side cache described here is what exists today. A full local copy owned by the backend (SQLite plus raw messages, a sync engine, an outbox for offline changes, calendars and contacts) is designed in `docs/design/offline-sync.md` and tracked in the ROADMAP; when it ships, a new ADR will replace this one and the IndexedDB message cache will be removed.
+Status: superseded by [ADR 6](0006-backend-owned-offline-copy.md) for message data. The IndexedDB message cache described here has been removed; the outbox store is still in use.
 
 ## Context
 The app should list and read recent mail and accept new mail without a connection, and

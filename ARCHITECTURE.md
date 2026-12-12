@@ -27,7 +27,7 @@ flowchart LR
   subgraph Client
     UI[Svelte UI<br/>src/components] --> Store[Store<br/>src/store]
     Store --> API[API client<br/>src/api]
-    Store <--> IDB[(IndexedDB<br/>message cache + outbox)]
+    Store <--> IDB[(IndexedDB<br/>outbox)]
     SW[Service worker<br/>PWA shell cache]
   end
   subgraph Server["Node.js backend (server/)"]
@@ -59,7 +59,7 @@ flowchart LR
    ([sanitizeHtml.ts](src/lib/sanitizeHtml.ts), an allow-list); the page's Content-Security-Policy
    is the second layer. Remote images stay blocked until allowed. The threat model is in
    [SECURITY.md](SECURITY.md).
-5. Fetched messages (list rows and full bodies) are written to IndexedDB so reading works offline.
+5. The backend copy (`DATA_DIR/offline`) serves lists and messages when the mail server cannot be reached.
 6. Sending posts to `/api/send`; the backend scrubs outbound HTML ([sanitize.js](server/lib/sanitize.js)). Offline, the message waits in the IndexedDB outbox
    and is sent when the connection returns. Scheduled mails are stored by the backend
    (`scheduled.json`) and sent by a 30-second timer.
@@ -109,11 +109,9 @@ outbox ([`davOps.js`](server/lib/offline/davOps.js)); the replay runs before the
 object deleted elsewhere keeps the edit as a separate copy under a new UID and reports it; a delete of something already
 gone counts as done. The app learns about progress through `GET /api/offline/events` (a server-sent stream read with the token header): the header bar shows "Copying mail: n of m" or the number of changes that wait, and Preferences > Offline lists every account with what is copied, what waits, what failed and why.
 
-**Browser side (what the app uses today).** The service worker keeps the app shell, and
-IndexedDB keeps the message lists and bodies you opened plus the outbox
-([ADR 4](docs/adr/0004-offline-first-storage.md)). There is no offline data for calendars or
-contacts yet. The full plan, including how reading switches to the backend copy and the
-IndexedDB message cache goes away, is in `docs/design/offline-sync.md`.
+**Browser side.** The service worker keeps the app shell, and IndexedDB keeps only the outbox
+of messages composed without a connection ([ADR 6](docs/adr/0006-backend-owned-offline-copy.md)).
+The old message cache is deleted when the app opens. The design is in `docs/design/offline-sync.md`.
 
 ## Decisions
 

@@ -13,7 +13,7 @@ function setup(fetchMessage: OpenMessageDeps['fetchMessage']) {
   const ctx = { activeFolder: 'INBOX', activeAccountId: 'a1' as string | null }
   const update = vi.fn()
   const onGone = vi.fn()
-  const deps: OpenMessageDeps = { fetchMessage, context: () => ctx, update, onGone, cachePut: vi.fn(async () => {}), cacheGet: vi.fn(async () => undefined) }
+  const deps: OpenMessageDeps = { fetchMessage, context: () => ctx, update, onGone }
   return { ctx, update, onGone, deps }
 }
 
@@ -47,14 +47,7 @@ describe('loadMessageBody', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
-  it('falls back to the full cached copy when the server is unreachable', async () => {
-    const { update, deps } = setup(async () => { throw new TypeError('Failed to fetch') })
-    deps.cacheGet = async () => ({ full: true, message: { body: 'cached body' } })
-    await loadMessageBody('1', deps)
-    expect(update).toHaveBeenCalledWith('1', expect.objectContaining({ body: 'cached body', bodyLoaded: true }))
-  })
-
-  it('shows an error instead of an empty body when nothing is cached', async () => {
+  it('shows an error instead of an empty body when the server does not answer', async () => {
     const { update, deps } = setup(async () => { throw Object.assign(new Error('Command failed'), { status: 500 }) })
     await loadMessageBody('1', deps)
     expect(update).toHaveBeenCalledWith('1', expect.objectContaining({ loadError: expect.stringContaining('Command failed') }))

@@ -81,7 +81,7 @@ update it as each item lands.
   - [x] 4a. Calendars and contacts: copy and read offline
   - [x] 4b. Calendars and contacts: offline edits (events, contacts) with `If-Match`; a conflict keeps the edit as a copy. Imports still need the server
   - [x] 5. Preferences > Offline and the status line: progress per account, calendars and contacts, changes that wait or failed (with the reason, Dismiss), Sync now. Scope and folder choice, pause and a bandwidth limit are not built, so they are not shown
-  - [ ] 6. Drop the IndexedDB message cache once the copy's coverage is visible (package 5); read from the copy while online too
+  - [x] 6. The IndexedDB message cache is gone (the old store is deleted on open); reading falls back to the backend copy (ADR 6)
   - [x] 7a. Hardening: a damaged database is moved aside and rebuilt (waiting changes are rescued); the copy of bodies pauses below 2 GB free disk space (`LEOPOSTA_OFFLINE_MIN_FREE_BYTES`) and says so
   - [ ] 7b. Hardening: bandwidth ceiling, CONDSTORE/QRESYNC
 - [ ] **Native look (GNOME, then macOS)** — spec `docs/design/native-ui.md`,
