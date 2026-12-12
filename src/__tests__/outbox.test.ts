@@ -26,9 +26,12 @@ const draft = (extra: Record<string, unknown> = {}) => ({
   to: ['anna@example.test'], subject: 'Lunch?', body: 'hi', createdAt: '2026-11-18T09:30:00.000Z', ...extra
 })
 
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] }) })
+afterEach(() => { vi.useRealTimers() })
+
 async function settle() {
   for (let i = 0; i < 10; i++) {
-    await new Promise((r) => setTimeout(r, 0))
+    await vi.advanceTimersByTimeAsync(0)
     flushSync()
   }
 }
