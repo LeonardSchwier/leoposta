@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { headerLine, bytesLabel, parseStatusEvents, accountLines, type OfflineStatus, type OfflineAccount } from '../lib/offlineStatus'
+import { headerLine, bytesLabel, parseStatusEvents, accountLines, storageLines, type OfflineStatus, type OfflineAccount } from '../lib/offlineStatus'
 
 const dav = { state: 'idle', calendars: 0, events: 0, books: 0, contacts: 0, failed: [], error: '' }
 const account = (extra: Partial<OfflineAccount> = {}): OfflineAccount => ({
-  email: 'erika@example.test', state: 'idle', paused: '', folders: 3, messages: 100, bodies: 100, bytes: 5_000_000, failed: [], done: true, lastRun: '2026-12-11T10:00:00.000Z', error: '',
+  email: 'erika@example.test', state: 'idle', paused: '', folders: 3, messages: 100, bodies: 100, bytes: 5_000_000, usage: { mail: 5_000_000, index: 1_048_576, dav: 0, total: 6_048_576, estimate: 5_000_000, tooLarge: 0, folders: [] }, messageLimit: 104_857_600, failed: [], done: true, lastRun: '2026-12-11T10:00:00.000Z', error: '',
   dav, changes: { pending: 0, failed: 0, failedList: [] }, ...extra,
 })
 const status = (...accounts: OfflineAccount[]): OfflineStatus => ({ accounts })
@@ -106,5 +106,25 @@ describe('a copy the user paused', () => {
     expect(accountLines(paused).mail).toBe('Paused: 120 of 500 messages copied (4.8 MB)')
     expect(accountLines(account({ paused: 'user', messages: 0, folders: 0, bodies: 0 })).mail).toBe('Paused. Nothing is copied while it is paused')
     expect(headerLine(status(paused))).toBe('')
+  })
+})
+
+describe('storageLines', () => {
+  it('shows the total with its areas and no estimate once everything is copied', () => {
+    const l = storageLines(account())
+    expect(l.used).toBe('5.8 MB (mail 4.8 MB, search index and lists 1.0 MB, calendars and contacts 0 B)')
+    expect(l.estimate).toBe('')
+    expect(l.tooLarge).toBe('')
+  })
+  it('shows the estimate while the copy is incomplete and says nothing yet before the first copy', () => {
+    const u = { mail: 0, index: 0, dav: 0, total: 0, estimate: 0, tooLarge: 0, folders: [] }
+    expect(storageLines(account({ usage: u, bodies: 0, done: false })).used).toBe('Nothing copied yet')
+    const half = storageLines(account({ bodies: 50, done: false }))
+    expect(half.estimate).toBe('The mailbox on the server is about 4.8 MB; the copy needs about that much disk space')
+  })
+  it('names messages over the limit in singular and plural', () => {
+    const u = { mail: 1, index: 1, dav: 0, total: 2, estimate: 9, tooLarge: 1, folders: [] }
+    expect(storageLines(account({ usage: u })).tooLarge).toBe('1 message over 100.0 MB is kept without its body; it can be read while online')
+    expect(storageLines(account({ usage: { ...u, tooLarge: 2 } })).tooLarge).toBe('2 messages over 100.0 MB are kept without their body; they can be read while online')
   })
 })

@@ -314,3 +314,16 @@ test('a damaged pause file is moved aside and nothing is paused', async () => {
   try { assert.equal(m.isPaused(acct), false) } finally { console.error = log }
   m.stop()
 })
+
+test('status reports the usage, the estimate and the per-message limit after a run', async () => {
+  const m = createManager({ hasRoom: () => true, dataDir: tmp(), accounts: () => [acct], makeClient: () => client(), maxBytes: 5 })
+  assert.equal(m.status().accounts[0].usage.total, 0)
+  await m.syncNow(acct.email)
+  const s = m.status().accounts[0]
+  assert.equal(s.messageLimit, 5)
+  assert.equal(s.usage.estimate, 10)
+  assert.equal(s.usage.tooLarge, 1)
+  assert.equal(s.usage.mail, 0)
+  assert.ok(s.usage.index > 0)
+  assert.deepEqual(s.usage.folders, [{ path: 'INBOX', messages: 1, bodies: 0, bytes: 0, tooLarge: 1 }])
+})

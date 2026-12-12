@@ -85,7 +85,8 @@ update it as each item lands.
   - [x] 7a. Hardening: a damaged database is moved aside and rebuilt (waiting changes are rescued); the copy of bodies pauses below 2 GB free disk space (`LEOPOSTA_OFFLINE_MIN_FREE_BYTES`) and says so
   - [x] 7b. Bandwidth ceiling (`LEOPOSTA_OFFLINE_MAX_KBPS`) and the CONDSTORE flag pass (changed-since); full QRESYNC (`VANISHED`) is not used: removed messages are found by comparing UIDs, which costs one UID SEARCH per folder
   - [x] 8a. Pause and Resume per account in Preferences > Offline (`POST /api/offline/pause`, survives a restart): a paused account downloads nothing (no new mail, calendars or contacts), changes made offline are still sent, "Sync now" is disabled while paused.
-  - [ ] Still open from the spec: scope (Everything / last 12 months / last 3 months) and folder choice, the storage estimate before the first copy and a per-account storage breakdown, drafts, send and folder create/rename/delete through the backend outbox (they still use the browser's outbox / go online only), a message-size limit (default 100 MB), full QRESYNC `VANISHED`, a notice in the pane a failed change concerns.
+  - [x] 8. Storage: Preferences > Offline shows the disk space used per account (mail, search index and lists, calendars and contacts; per folder), the size of the mailbox on the server as the estimate while the copy is incomplete, and how many messages over the 100 MB per-message limit are kept without their body. There is no per-account size limit: the spec only sets the per-message limit and the free-disk floor
+  - [ ] Still open from the spec: scope (Everything / last 12 months / last 3 months) and folder choice, drafts, send and folder create/rename/delete through the backend outbox (they still use the browser's outbox / go online only), full QRESYNC `VANISHED`, a notice in the pane a failed change concerns.
 - [ ] **Native look (GNOME, then macOS)** — spec `docs/design/native-ui.md`,
   plan `docs/plans/native-ui-phase2.md`.
   - [x] Phase 1: platform detection, GNOME tokens, header bars, window
@@ -100,8 +101,20 @@ update it as each item lands.
     More menu, Show Headers with the Received route.
   - [x] Unsubscribe banner for newsletters (`docs/design/unsubscribe.md`).
   - [x] Undo Send (`docs/design/undo-send.md`).
+  - [x] macOS, step 2 only (token layer, `src/styles/macos.css`): NSColor
+    light/dark values, HIG system colors, accent colors (unverified values),
+    system font stack, 13 px base, native-style focus ring, `--color-*`
+    aliases mapped. Browsers and the PWA on macOS get it now; contrast
+    guarded by `macosContrast.test.ts`, e2e with `?platform=macos`.
+  - [ ] macOS, still open and needs a real Mac: measuring the accent colors
+    and sidebar fallback, `appearance_macos.rs` (NSColor/NSUserDefaults
+    payload), overlay title bar and traffic lights, vibrancy, native menus,
+    macOS-specific layout (sidebar 28 pt rows, selection as accent fill),
+    SVG icon set in SF style, dmg build, comparison with Mail.app. The shell
+    payload accepts only the GNOME accent names, so a macOS accent from the
+    shell falls back to `blue` until that lands.
   - [ ] Popovers; per-pane header bars and adaptive layout; preferences as
-    sidebar + cards; README screenshots (fictional data); macOS.
+    sidebar + cards; README screenshots (fictional data).
 - [x] **Privacy & Safety** (after FairEmail's features of the same names,
   each switchable) — spec `docs/design/privacy-safety.md`.
   - [x] Tracking protection (pixels never load, tracking parameters removed
@@ -398,6 +411,98 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
 
 ## Later (P2)
 
+- [ ] **Consume the Leoforma shell contract instead of `src/lib/shell.ts`**
+  (blocked, plan written 2026-12-12; Leoforma issue #15).
+  - Status: not feasible today. `src/shell.ts` and `docs/shell.md` exist on
+    Leoforma `main` (PR #20) but no tag contains them: the latest tag is
+    `v0.2.0` (2026-11-07), published before the contract landed, and the
+    package `exports` of that tarball have no shell entry. Leoposta installs
+    the release-asset tarball, so there is nothing to import. Vendoring a copy
+    would create a second copy of the contract that drifts, so it is not done.
+    Unblock: a Leoforma release (v0.3.0 or later) whose tarball exports
+    `applyShellAppearance`, `sanitizeShellAppearance`, `clearShellAppearance`,
+    `watchShellAppearance`, `DEFAULT_SHELL_APPEARANCE` and the types. Bump the
+    dependency and `package-lock.json` integrity first, in its own commit.
+  - Svelte versus Preact: the contract is plain TypeScript with no Preact
+    import, so it works in a Svelte app. Import it from the package root only if
+    the bundler tree-shakes the Preact components away (`sideEffects` lists only
+    `*.css`; check the built `dist` for `preact` with `npm run build`). If it
+    does not, ask Leoforma for a `./shell` subpath export rather than importing
+    deep paths. Components stay local and Svelte; only tokens, fonts and the
+    contract are shared.
+  - What to replace in `src/lib/shell.ts`: `sanitizeShell` (use
+    `sanitizeShellAppearance`), `fontFamilyCss`, `GNOME_ACCENTS`, the button,
+    state and font validation helpers, and the attribute and property writing in
+    `startPlatform` (use `applyShellAppearance`, `clearShellAppearance` and
+    `watchShellAppearance`). Keep local: `tauriInvoke`, `windowAction`,
+    `saveToDownloads`, `pickFolder`, `relaunchApp`, `setSpellcheck`,
+    `openDownload`, `shellState`, `windowControlsReady`, the media-query
+    fallback for the browser and the focus/blur tracking. The Rust portal
+    reader in `src-tauri/src/appearance.rs` stays in Leoposta.
+  - Payload differences (Leoposta -> Leoforma):
+    - Leoposta-only fields that Leoforma drops: `platform` (required here,
+      payloads without it are rejected), `desktop`, `accentRgb`,
+      `titlebarActions`, `overlayScrolling`, `windowControls`. They drive
+      `detectPlatform`, `HeaderBar.svelte`, `WindowControls.svelte` and the
+      scrollbar rules in `src/app.css`, so they stay as a Leoposta extension
+      type (`ShellAppearance & LeopostaShell`) parsed by a thin local function
+      that calls the contract's sanitiser for the shared part.
+    - `accentName`: Leoposta accepts any of nine names and falls back to
+      `blue`; same list in Leoforma, typed as a union instead of `string`.
+    - Fonts: both use the same character pattern, ranges (size 4 to 72, scale
+      0.5 to 3) and defaults; the only difference is that Leoposta checks the
+      100 character limit before trimming and Leoforma after, so a family
+      padded with spaces beyond 100 characters is rejected here and accepted
+      there. Pin it with a test.
+    - Return value: Leoposta returns `null` for a non-object or a payload
+      without `platform`; Leoforma returns `null` only for a non-object.
+    - Attributes on `<html>`: Leoposta writes `data-color-scheme`,
+      `data-accent`, `data-contrast`, `data-reduced-motion`, `data-window-state`,
+      `data-backdrop`, `data-platform`, `data-shell`; Leoforma writes
+      `data-theme` instead of `data-color-scheme`, adds
+      `data-window-buttons-start` and `-end`, and never writes `data-platform`
+      or `data-shell`. `src/styles/gnome.css` (nine accent rules in light and
+      dark, high contrast, `[data-color-scheme="dark"]`) must move to
+      `data-theme`, or Leoposta keeps writing `data-color-scheme` itself.
+      Decide first: mapping the CSS to `data-theme` also lets Leoposta drop its
+      own GNOME accent table once Leoforma's `data-palette="adwaita"` accents
+      (leoforma#22) cover it, but that is a visual change and needs new
+      screenshots.
+    - CSS properties: Leoposta writes `--shell-font-family`,
+      `--shell-monospace-font-family` and `--shell-font-size`; Leoforma writes
+      `--ds-font-sans`, `--ds-font-mono`, `--ds-shell-font-size` and
+      `--ds-shell-text-scale`. `gnome.css` lines 133 to 135 and any `app.css`
+      user must be remapped. Leoposta currently ignores `textScale`; Leoforma's
+      Adwaita theme multiplies by it, so text can grow for users with a scale
+      other than 1.
+    - Browser fallback: Leoposta merges the shell payload with
+      `prefers-color-scheme`, `prefers-contrast` and `prefers-reduced-motion`
+      (`attributesFor`). Leoforma applies the payload only, so the fallback
+      stays local and builds a `ShellAppearance` for the browser before calling
+      `applyShellAppearance`.
+    - Rust and globals: Leoposta reads `window.__LEOPOSTA_SHELL__` and the
+      host calls `window.__leopostaShellUpdate` (`src-tauri/src/lib.rs` line
+      562, `src-tauri/src/chrome_linux.rs` line 120). Leoforma defaults are
+      `__LEOFORMA_SHELL__` and `__leoformaShellUpdate`, but both are options of
+      `watchShellAppearance`, so pass the Leoposta names and leave Rust
+      unchanged. `watchShellAppearance` hands `onChange` only the contract
+      fields, so the extra Leoposta fields must be parsed from the same global
+      at start and again in the update hook; if that proves awkward, keep the
+      local hook and call `applyShellAppearance` from it.
+  - Tests that guard it: `src/__tests__/shell.test.ts` (sanitiser, font CSS,
+    `attributesFor`, `startPlatform` with live updates, backdrop, window
+    controls probe), `src/__tests__/platform.test.ts`,
+    `src/__tests__/boot.test.ts`, the Rust tests for the payload in
+    `src-tauri`, and `tests/desktop/run-desktop-smoke.sh` (WebKitGTK). These
+    must pass with changes only to attribute and property names. Add: a
+    golden test that feeds the same payloads to the old and new sanitiser and
+    lists every difference above, and a jsdom test that the update hook still
+    ignores invalid payloads and is removed on teardown.
+  - Order of work: (1) Leoforma release; (2) dependency bump, PR 1, build and
+    bundle size check; (3) PR 2, swap the sanitiser and writers behind the
+    existing tests, keep `data-color-scheme` and `--shell-*` writes in a local
+    shim; (4) PR 3, move the CSS to `data-theme` and `--ds-*`, remove the shim,
+    take screenshots; (5) delete the dead code and update `ARCHITECTURE.md`.
 - [x] Public GitHub repo + `MIT LICENSE` + leotheca-style README —
   `LICENSE` (MIT) added in review C2; README rewritten in review C3.
 - [x] E2E tests (Playwright) — `AGENTS.md:142`.
@@ -577,9 +682,9 @@ Existing violations of the `agentic-pdlc` checks, recorded in shrink-only baseli
 Each item is done when its entries are gone; `npx eslint . --prune-suppressions` and
 `python3 <agentic-pdlc>/factory/check_escape_hatches.py --root . --write-baseline` then shrink the files.
 
-- [ ] **Timers outside a scheduler: 31 suppressed calls in 17 files** (`no-restricted-globals` 28, `no-restricted-properties` 3).
+- [ ] **Timers outside a scheduler: 17 suppressed calls in 11 files** (`no-restricted-globals` 17, `no-restricted-properties` 0).
   - App and server: none left (`Compose.svelte` focuses in `onMount`, no frame wait). The real periodic work already runs through `server/lib/timers.js` and `src/lib/debounce.ts` (`timerModules` in `eslint.config.js`).
-  - Tests and fakes (31): see `eslint-suppressions.json`. Done: the Compose, PGP, draft, unsent, autocomplete, Outbox and Sidebar component tests run on Vitest fake timers or `vi.waitFor`. Left: server tests, `scripts/dummy/imap.cjs`, e2e-real specs and a few small component tests. Root-cause fix: tests use Vitest fake timers or an injected clock, and e2e tests wait for the event itself.
+  - Tests and fakes (17): see `eslint-suppressions.json`. Also done: the server tests (contacts.load, idle, imappool, throttle, scheduledApi, scheduler) wait on real state, `pause` from `server/lib/timers.js` for simulated latency and quiet windows, or a plain `await`. Done: the Compose, PGP, draft, unsent, autocomplete, Outbox and Sidebar component tests run on Vitest fake timers or `vi.waitFor`. Left: `scripts/dummy/imap.cjs`, e2e-real specs and a few small component tests. Root-cause fix: tests use Vitest fake timers or an injected clock, and e2e tests wait for the event itself.
 - [x] **Svelte `$effect`**: none left (`grep '\$effect' src` finds only a test title); no suppression remains.
 - [x] **TypeScript `any`**: none left in `src`, `server` or `tests`; no suppression remains. API responses are typed once in `src/api/index.ts`, tests use typed factories.
 - [x] **Fixed sleeps in e2e tests and poll loops with `sleep` in test scripts** — done: the 15 `waitForTimeout` calls wait on `settled(page)` (`tests/e2e-real/settled.ts`: no API request in flight, then a font check and a frame) or on the real stream (`watchIdleReady` / `idleStreamReady` for the "ready" event of `/api/idle`); `tests/stack/stack.sh` (`wait_tcp`), `tests/desktop/run-desktop-smoke.sh` (backend health) and `tests/desktop/tauri-lifecycle.sh` (window opened) wait with the deadline scripts `tests/stack/wait-tcp.mjs`, `wait-greeting.mjs` and `wait-log.mjs`. `.factory/baseline.json` has no `sleep-in-test` entries left.
