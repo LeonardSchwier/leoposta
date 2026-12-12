@@ -32,13 +32,13 @@ Documentation: [ARCHITECTURE.md](ARCHITECTURE.md), [docs index](docs/README.md),
 
 ## Status
 
-Measured on 2026-12-10 on the default branch with the command in the last column.
+Measured on 2026-12-12 on the default branch with the command in the last column.
 
 | Area | State | Verified by |
 |------|-------|-------------|
-| Unit and component tests (Vitest) | 796 passing in 98 files | `npm test` |
-| Server tests (node:test) | 649 passing | `npm run test:server` |
-| End-to-end against real Dovecot, Radicale and an SMTP sink (Playwright) | 457 test cases in 47 files, run for the PWA and the desktop build and for both folder layouts | `npm run test:e2e:real` |
+| Unit and component tests (Vitest) | 828 passing in 103 files | `npm test` |
+| Server tests (node:test) | 787 passing | `npm run test:server` |
+| End-to-end against real Dovecot, Radicale and an SMTP sink (Playwright) | 489 test cases in 59 files, run for the PWA and the desktop build and for both folder layouts | `npm run test:e2e:real` |
 | Fast end-to-end against a fake IMAP server | 3 passing | `npm run test:e2e` |
 | Typecheck, lint, production build | clean | `npm run typecheck`, `npm run lint`, `npm run build` |
 | Dependency audit | runtime clean; build-time findings documented | [SECURITY.md](SECURITY.md) |
