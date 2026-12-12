@@ -7,6 +7,8 @@
 
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
+  import type { Attachment } from 'svelte/attachments'
+  import { after, cancelAfter, type TimerHandle } from '../lib/debounce'
   import { MOTION, exitDuration } from '../lib/motion'
   import Icon from './Icon.svelte'
 
@@ -28,12 +30,12 @@
 
   let shown = $state('')
   let leaving = $state(false)
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let timer: TimerHandle | undefined
 
-  $effect(() => {
+  const follow: Attachment = () => {
     const m = message
     untrack(() => {
-      clearTimeout(timer)
+      cancelAfter(timer)
       timer = undefined
       if (m) {
         shown = m
@@ -49,16 +51,17 @@
         return
       }
       leaving = true
-      timer = setTimeout(() => {
+      timer = after(ms, () => {
         shown = ''
         leaving = false
         timer = undefined
-      }, ms)
+      })
     })
-  })
-  onDestroy(() => clearTimeout(timer))
+  }
+  onDestroy(() => cancelAfter(timer))
 </script>
 
+<div class="toast-host" {@attach follow}></div>
 {#if shown}
   <div
     class="toast"
@@ -70,6 +73,7 @@
 {/if}
 
 <style>
+  .toast-host { display: none; }
   .toast {
     position: fixed;
     bottom: 24px;

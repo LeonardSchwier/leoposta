@@ -1,5 +1,6 @@
 export type RefreshMode = 'instant' | '5m' | '15m' | '60m' | 'off'
 
+import { every, stopEvery, type TimerHandle } from './lib/debounce'
 import { MailAPI } from './api'
 
 const REFRESH_MS: Record<Exclude<RefreshMode, 'instant' | 'off'>, number> = {
@@ -41,7 +42,7 @@ const WATCHDOG_MS = 15_000
 const STREAM_CLOSED = 2
 
 let eventSource: EventSource | null = null
-let timer: ReturnType<typeof setInterval> | null = null
+let timer: TimerHandle | null = null
 let current: RefreshMode = 'off'
 let stopResumeWatch: (() => void) | null = null
 let lastBeat = 0
@@ -53,7 +54,7 @@ function teardown(): void {
     eventSource = null
   }
   if (timer !== null) {
-    clearInterval(timer)
+    stopEvery(timer)
     timer = null
   }
   if (stopResumeWatch) {
@@ -122,7 +123,7 @@ export function startRefresh(
     ms = intervalMs(mode)
     fn = () => runRefreshTick(onTick)
   }
-  if (ms !== null) timer = setInterval(fn, ms)
+  if (ms !== null) timer = every(ms, fn)
 }
 
 export function stopRefresh(): void {

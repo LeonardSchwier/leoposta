@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { after, cancel } from './timers.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -31,16 +32,16 @@ function run(args, { input, maxBytes = Infinity, timeoutMs = 20_000 } = {}) {
     let size = 0
     let err = ''
     let tooBig = false
-    const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs)
+    const timer = after(timeoutMs, () => child.kill('SIGTERM'))
     child.stdout.on('data', (c) => {
       size += c.length
       if (size > maxBytes) { tooBig = true; child.kill('SIGTERM'); return }
       out.push(c)
     })
     child.stderr.on('data', (c) => { if (err.length < 64 * 1024) err += c.toString('utf8') })
-    child.on('error', () => { clearTimeout(timer); resolve({ code: -1, stdout: Buffer.alloc(0), stderr: 'gpg could not be started' }) })
+    child.on('error', () => { cancel(timer); resolve({ code: -1, stdout: Buffer.alloc(0), stderr: 'gpg could not be started' }) })
     child.on('close', (code) => {
-      clearTimeout(timer)
+      cancel(timer)
       resolve({ code: tooBig ? -2 : code, stdout: Buffer.concat(out), stderr: err })
     })
     child.stdin.on('error', () => { })

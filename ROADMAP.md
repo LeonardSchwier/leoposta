@@ -83,7 +83,7 @@ update it as each item lands.
   - [x] 5. Preferences > Offline and the status line: progress per account, calendars and contacts, changes that wait or failed (with the reason, Dismiss), Sync now. Scope and folder choice, pause and a bandwidth limit are not built, so they are not shown
   - [x] 6. The IndexedDB message cache is gone (the old store is deleted on open); reading falls back to the backend copy (ADR 6)
   - [x] 7a. Hardening: a damaged database is moved aside and rebuilt (waiting changes are rescued); the copy of bodies pauses below 2 GB free disk space (`LEOPOSTA_OFFLINE_MIN_FREE_BYTES`) and says so
-  - [ ] 7b. Hardening: bandwidth ceiling, CONDSTORE/QRESYNC
+  - [x] 7b. Bandwidth ceiling (`LEOPOSTA_OFFLINE_MAX_KBPS`) and the CONDSTORE flag pass (changed-since); full QRESYNC (`VANISHED`) is not used: removed messages are found by comparing UIDs, which costs one UID SEARCH per folder
 - [ ] **Native look (GNOME, then macOS)** — spec `docs/design/native-ui.md`,
   plan `docs/plans/native-ui-phase2.md`.
   - [x] Phase 1: platform detection, GNOME tokens, header bars, window

@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { every, stop } from '../lib/timers.js'
 import { resolveAccount } from '../lib/state.js'
 import { createImapClient } from '../lib/imap.js'
 
@@ -34,7 +35,7 @@ export function createIdleRouter({
     let ready = false
 
     const teardown = () => {
-      clearInterval(heartbeat)
+      stop(heartbeat)
       if (lock) {
         const l = lock
         lock = undefined
@@ -78,7 +79,7 @@ export function createIdleRouter({
     }
     client.on('close', onImapClose)
 
-    heartbeat = setInterval(() => send(': keepalive\n\n'), heartbeatMs)
+    heartbeat = every(heartbeatMs, () => send(': keepalive\n\n'))
     ready = true
     send('event: ready\ndata: {"status":"idle"}\n\n')
 

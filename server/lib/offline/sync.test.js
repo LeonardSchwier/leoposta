@@ -25,14 +25,16 @@ function fakeClient(boxes) {
       client.mailbox = { uidValidity: BigInt(b.uidValidity), uidNext: b.uidNext ?? Math.max(0, ...Object.keys(b.messages).map(Number)) + 1 }
       return { release() {} }
     },
+    async status() { const b = boxes[calls.locks.at(-1)]; return b.modseq == null ? {} : { highestModseq: BigInt(b.modseq) } },
     async search() { const p = client.mailbox; void p; return Object.keys(boxes[calls.locks.at(-1)].messages).map(Number).sort((a, b) => a - b) },
-    async *fetch(range, query) {
+    async *fetch(range, query, options = {}) {
       const b = boxes[calls.locks.at(-1)]
-      calls.fetch.push({ range, source: Boolean(query.source) })
-      const uids = String(range).split(',').flatMap((r) => { const [a, z] = r.split(':').map(Number); return z ? Array.from({ length: z - a + 1 }, (_, i) => a + i) : [a] })
+      calls.fetch.push({ range, source: Boolean(query.source), changedSince: options.changedSince })
+      const uids = String(range).split(',').flatMap((r) => { const [a, z] = r.split(':').map((x) => (x === '*' ? 1e6 : Number(x))); return z ? Array.from({ length: z - a + 1 }, (_, i) => a + i) : [a] })
       for (const uid of uids) {
         const m = b.messages[uid]
         if (!m) continue
+        if (options.changedSince !== undefined && !((m.modseq || 0) > Number(options.changedSince))) continue
         if (query.source) calls.source++
         yield { uid, flags: new Set(m.flags || []), size: m.raw.length, internalDate: new Date('2024-01-01T10:00:00Z'),
           envelope: { subject: `Mail ${uid}`, messageId: `<m${uid}@example.test>`, from: [{ name: 'Erika Muster', address: 'erika@example.test' }], to: [{ address: 'max@example.test' }] },
@@ -192,4 +194,45 @@ test('copying carries on from where it stopped once there is room again', async 
   assert.equal(progress.at(-1).paused, '')
   assert.equal(progress.at(-1).done, true)
   store.close()
+})
+
+test('with CONDSTORE a second run fetches no flags when nothing changed, and only the changed ones when something did', async () => {
+  const store = openStore(tmp())
+  const box = { uidValidity: 1, modseq: 10, messages: mk([1, 2, 3]) }
+  const client = fakeClient({ INBOX: box })
+  await syncAccount({ client, store })
+  assert.equal(store.getFolder('INBOX').highestmodseq, '10')
+
+  const before = client.calls.fetch.length
+  await syncAccount({ client, store })
+  assert.equal(client.calls.fetch.slice(before).filter((f) => !f.source).length, 0)
+
+  box.modseq = 12
+  box.messages[2] = { ...box.messages[2], flags: ['\\Seen'], modseq: 12 }
+  const mark = client.calls.fetch.length
+  await syncAccount({ client, store })
+  const flagFetches = client.calls.fetch.slice(mark).filter((f) => !f.source)
+  assert.equal(flagFetches.length, 1)
+  assert.equal(flagFetches[0].changedSince, 10n)
+  assert.deepEqual(JSON.parse(store.message('INBOX', 2).flags), ['\\Seen'])
+  assert.equal(store.getFolder('INBOX').highestmodseq, '12')
+})
+
+test('without CONDSTORE every run compares the flags of all kept messages', async () => {
+  const store = openStore(tmp())
+  const box = { uidValidity: 1, messages: mk([1, 2]) }
+  const client = fakeClient({ INBOX: box })
+  await syncAccount({ client, store })
+  box.messages[1] = { ...box.messages[1], flags: ['\\Flagged'] }
+  await syncAccount({ client, store })
+  assert.deepEqual(JSON.parse(store.message('INBOX', 1).flags), ['\\Flagged'])
+})
+
+test('the body pass reports each group it fetched to the pacer', async () => {
+  const store = openStore(tmp())
+  const client = fakeClient({ INBOX: { uidValidity: 1, messages: mk([1, 2, 3, 4]) } })
+  const paced = []
+  await syncAccount({ client, store, batch: 2, pace: async (bytes) => { paced.push(bytes) } })
+  assert.equal(paced.length, 2)
+  assert.ok(paced.every((b) => b > 0))
 })

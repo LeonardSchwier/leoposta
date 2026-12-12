@@ -9,3 +9,11 @@ export function cancel(handle) {
 export function pause(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
+
+export function every(ms, fn) {
+  return setInterval(fn, ms)
+}
+
+export function stop(handle) {
+  clearInterval(handle)
+}

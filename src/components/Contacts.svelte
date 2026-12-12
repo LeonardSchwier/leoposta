@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createDebouncer } from '../lib/debounce'
   import Icon from './Icon.svelte'
   import { onMount } from 'svelte'
   import { ContactsAPI, DefaultsAPI, type ApiContact } from '../api'
@@ -151,10 +152,9 @@
     input.value = ''
   }
 
-  let debounce: ReturnType<typeof setTimeout> | undefined
+  const searchDebounce = createDebouncer(250)
   function onSearch() {
-    clearTimeout(debounce)
-    debounce = setTimeout(() => loadContacts(q), 250)
+    searchDebounce.run(() => loadContacts(q))
   }
 
   onMount(() => { loadBooks().then(() => loadContacts()) })

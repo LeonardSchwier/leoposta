@@ -7,7 +7,8 @@
   import type { SentInfo } from '../lib/sentInfo'
   import { apiFetch, ApiError, MailAPI } from '../api'
   import { store, getState, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeScheduled, clearCompose, setComposing } from '../store'
-  import { onMount } from 'svelte'
+  import { onDestroy, onMount } from 'svelte'
+  import { createDebouncer } from '../lib/debounce'
   import { focusOnMount } from './attach'
   import { addQueuedMessage, discardQueuedMessage, holdQueuedMessage } from '../lib/offlineQueue'
   import { accountHeaders } from '../lib/accountHeader'
@@ -178,16 +179,18 @@
     pgpStatus().then(s => { ownPgp = s }).catch(() => { })
   })
 
-  $effect(() => {
+  const pgpCheck = createDebouncer(300)
+  function recheckPgp() {
+    pgpCheck.cancel()
     if (!pgpEncrypt) { pgpMissing = []; return }
     const all = [...parseRecipients(toValue), ...parseRecipients(ccValue), ...parseRecipients(bccValue)]
       .map(r => recipientAddress(r)).filter(a => /^[^\s@<>]+@[^\s@<>]+$/.test(a))
     if (!all.length) { pgpMissing = []; return }
-    const t = setTimeout(() => {
+    pgpCheck.run(() => {
       pgpLookup(all).then(r => { pgpMissing = r.missing }).catch(() => { })
-    }, 300)
-    return () => clearTimeout(t)
-  })
+    })
+  }
+  onDestroy(() => pgpCheck.cancel())
 
   async function unlockAndSend(e: Event) {
     e.preventDefault()
@@ -498,7 +501,7 @@
     <div class="field-row">
       <label class="field-label" for="compose-to">To</label>
       <div class="field-control">
-        <RecipientAutocomplete id="compose-to" bind:value={toValue} placeholder="recipient@example.com" maxSuggestions={8} />
+        <RecipientAutocomplete id="compose-to" bind:value={() => toValue, (v) => { toValue = v; recheckPgp() }} placeholder="recipient@example.com" maxSuggestions={8} />
       </div>
     </div>
 
@@ -506,7 +509,7 @@
       <div class="field-row">
         <label class="field-label" for="compose-cc">Cc</label>
         <div class="field-control">
-          <RecipientAutocomplete id="compose-cc" bind:value={ccValue} placeholder="recipient@example.com" maxSuggestions={8} />
+          <RecipientAutocomplete id="compose-cc" bind:value={() => ccValue, (v) => { ccValue = v; recheckPgp() }} placeholder="recipient@example.com" maxSuggestions={8} />
         </div>
       </div>
     {/if}
@@ -515,7 +518,7 @@
       <div class="field-row">
         <label class="field-label" for="compose-bcc">Bcc</label>
         <div class="field-control">
-          <RecipientAutocomplete id="compose-bcc" bind:value={bccValue} placeholder="recipient@example.com" maxSuggestions={8} />
+          <RecipientAutocomplete id="compose-bcc" bind:value={() => bccValue, (v) => { bccValue = v; recheckPgp() }} placeholder="recipient@example.com" maxSuggestions={8} />
         </div>
       </div>
     {/if}
@@ -632,7 +635,7 @@
         <input type="checkbox" bind:checked={pgpSign} /> Sign
       </label>
       <label class="pgp-toggle" title="Encrypt to the recipients' PGP keys (and to your own, for Sent)">
-        <input type="checkbox" bind:checked={pgpEncrypt} /> Encrypt
+        <input type="checkbox" bind:checked={() => pgpEncrypt, (v) => { pgpEncrypt = v; recheckPgp() }} /> Encrypt
       </label>
       <button type="button" class="icon-btn" title="Attach file" aria-label="Attach file" onclick={() => attachFile?.click()}>
         <span>📎</span>

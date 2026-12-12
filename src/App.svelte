@@ -1,5 +1,6 @@
 <script lang="ts">
   import DamagedFilesNotice from './components/DamagedFilesNotice.svelte'
+  import { createDebouncer, after } from './lib/debounce'
   import { toastController } from './lib/toastTimer'
   import ScheduledMail from './components/ScheduledMail.svelte'
   import GnupgConsent from './components/GnupgConsent.svelte'
@@ -338,10 +339,10 @@
     }
   }
 
-  let searchTimer: ReturnType<typeof setTimeout> | undefined
+  const searchDebounce = createDebouncer(250)
 
   function handleSearch(query: string) {
-    clearTimeout(searchTimer)
+    searchDebounce.cancel()
     if (!query.trim()) {
       if (searchQuery) {
         searchQuery = ''
@@ -350,7 +351,7 @@
       return
     }
     searchQuery = query
-    searchTimer = setTimeout(() => runSearch(query), 250)
+    searchDebounce.run(() => runSearch(query))
   }
 
   async function runSearch(query: string) {
@@ -423,7 +424,7 @@
   function handleFolderSelect(folder: string) {
     if (folder === 'scheduled') { showScheduled = true; return }
     activeView = folder
-    clearTimeout(searchTimer)
+    searchDebounce.cancel()
     searchQuery = ''
     if (folder === 'calendar') { setAppMode('calendar'); return }
     if (folder === 'contacts') { setAppMode('contacts'); return }
@@ -740,10 +741,10 @@
         break
       case '/': {
         e.preventDefault()
-        setTimeout(() => {
+        after(0, () => {
           const el = document.querySelector('[data-search-input]') as HTMLInputElement | null
           if (el) { el.focus({ preventScroll: true }); el.select() }
-        }, 0)
+        })
         break
       }
       case 'Escape':
