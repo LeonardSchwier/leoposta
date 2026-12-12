@@ -49,12 +49,17 @@ describe('offline outbox', () => {
   it('overlapping flushes send each queued message once', async () => {
     await addQueuedMessage({ to: ['a@x.test'], subject: 's', body: 'b', inReplyTo: '<p@x>', createdAt: new Date().toISOString() })
     const bodies: SentBody[] = []
+    let release!: () => void
+    const held = new Promise<void>((r) => { release = r })
     setFetch(vi.fn(async (_u: string, init?: TestInit) => {
       bodies.push(parseBody(init))
-      await new Promise((r) => setTimeout(r, 20))
+      await held
       return { ok: true, status: 200, json: async () => ({ success: true }) }
     }))
-    const [a, b] = await Promise.all([flushQueue(), flushQueue()])
+    const flushes = Promise.all([flushQueue(), flushQueue()])
+    await vi.waitFor(() => expect(bodies).toHaveLength(1))
+    release()
+    const [a, b] = await flushes
     expect(bodies).toHaveLength(1)
     expect(bodies[0].inReplyTo).toBe('<p@x>')
     expect(a).toEqual({ sent: 1, failed: 0 })

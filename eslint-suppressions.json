@@ -47,11 +47,6 @@
       "count": 1
     }
   },
-  "src/__tests__/appStartRefresh.test.ts": {
-    "no-restricted-globals": {
-      "count": 3
-    }
-  },
   "src/__tests__/compose.test.ts": {
     "no-restricted-globals": {
       "count": 1
@@ -73,16 +68,6 @@
     }
   },
   "src/__tests__/encryptedAttachmentView.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "src/__tests__/listSync.test.ts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "src/__tests__/offlineOutbox.test.ts": {
     "no-restricted-globals": {
       "count": 1
     }
