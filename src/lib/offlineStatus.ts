@@ -3,6 +3,8 @@ import { OfflineAPI } from '../api'
 
 export interface OfflineDav { state: string, calendars: number, events: number, books: number, contacts: number, failed: unknown[], error: string }
 export interface OfflineChange { kind: string, folder: string, uid: number, error: string }
+export interface OfflineFolderUsage { path: string, messages: number, bodies: number, bytes: number, tooLarge: number }
+export interface OfflineUsage { mail: number, index: number, dav: number, total: number, estimate: number, tooLarge: number, folders: OfflineFolderUsage[] }
 export interface OfflineAccount {
   email: string
   state: 'waiting' | 'syncing' | 'idle' | 'error'
@@ -11,6 +13,8 @@ export interface OfflineAccount {
   messages: number
   bodies: number
   bytes: number
+  usage: OfflineUsage
+  messageLimit: number
   failed: { folder: string, error: string }[]
   done: boolean
   lastRun: string | null
@@ -43,6 +47,14 @@ export function bytesLabel(bytes: number): string {
   let unit = 0
   while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++ }
   return `${value.toFixed(1)} ${units[unit]}`
+}
+
+export function storageLines(a: OfflineAccount): { used: string, estimate: string, tooLarge: string } {
+  const u = a.usage
+  const used = u.total === 0 ? 'Nothing copied yet' : `${bytesLabel(u.total)} (mail ${bytesLabel(u.mail)}, search index and lists ${bytesLabel(u.index)}, calendars and contacts ${bytesLabel(u.dav)})`
+  const estimate = u.estimate === 0 || (a.done && u.tooLarge === 0 && a.bodies >= a.messages) ? '' : `The mailbox on the server is about ${bytesLabel(u.estimate)}; the copy needs about that much disk space`
+  const tooLarge = u.tooLarge === 0 ? '' : `${plural(u.tooLarge, 'message', 'messages')} over ${bytesLabel(a.messageLimit)} ${u.tooLarge === 1 ? 'is' : 'are'} kept without ${u.tooLarge === 1 ? 'its' : 'their'} body; ${u.tooLarge === 1 ? 'it' : 'they'} can be read while online`
+  return { used, estimate, tooLarge }
 }
 
 export function parseStatusEvents(text: string): { statuses: OfflineStatus[], rest: string } {
