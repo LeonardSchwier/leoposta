@@ -58,7 +58,7 @@
     "vitest": "5.1.0"
   },
   "dependencies": {
-    "@leonardschwier/leoforma": "https://github.com/LeonardSchwier/leoforma/releases/download/v0.2.0/leonardschwier-leoforma-0.2.0.tgz",
+    "@leonardschwier/leoforma": "https://github.com/LeonardSchwier/leoforma/releases/download/v0.3.0/leonardschwier-leoforma-0.3.0.tgz",
     "cors": "^2.8.6",
     "dompurify": "^3.5.1",
     "express": "^5.1.0",

@@ -70,7 +70,7 @@ describe('attributesFor', () => {
     expect(attributesFor({ ...base, shell: null, prefersDark: true, highContrast: true })).toEqual({
       'data-platform': 'gnome',
       'data-shell': 'browser',
-      'data-color-scheme': 'dark',
+      'data-theme': 'dark',
       'data-accent': 'blue',
       'data-contrast': 'high',
       'data-reduced-motion': null,
@@ -89,7 +89,7 @@ describe('attributesFor', () => {
     })
     expect(attrs).toMatchObject({
       'data-shell': 'desktop',
-      'data-color-scheme': 'dark',
+      'data-theme': 'dark',
       'data-accent': 'pink',
       'data-contrast': 'high',
       'data-reduced-motion': '',
@@ -125,9 +125,9 @@ describe('startPlatform', () => {
     const html = document.documentElement
     expect(html.dataset.platform).toBe('gnome')
     expect(html.dataset.shell).toBe('browser')
-    expect(html.dataset.colorScheme).toBe('light')
+    expect(html.dataset.theme).toBe('light')
     m.fire('(prefers-color-scheme: dark)', true)
-    expect(html.dataset.colorScheme).toBe('dark')
+    expect(html.dataset.theme).toBe('dark')
     stop()
     stop = undefined
     expect(m.listeners['(prefers-color-scheme: dark)']).toEqual([])
@@ -138,14 +138,14 @@ describe('startPlatform', () => {
     stop = startPlatform(window, { matchMedia: media({}).mm })
     const html = document.documentElement
     expect(html.dataset.shell).toBe('desktop')
-    expect(html.style.getPropertyValue('--shell-font-family')).toBe('"Cantarell", system-ui, sans-serif')
-    expect(html.style.getPropertyValue('--shell-font-size')).toBe('12pt')
+    expect(html.style.getPropertyValue('--ds-font-sans')).toBe('"Cantarell", system-ui, sans-serif')
+    expect(html.style.getPropertyValue('--ds-shell-font-size')).toBe('12pt')
     expect(get(shellState)?.font.family).toBe('Cantarell')
     ;update(payload({ colorScheme: 'dark', accentName: 'green' }))
-    expect(html.dataset.colorScheme).toBe('dark')
+    expect(html.dataset.theme).toBe('dark')
     expect(html.dataset.accent).toBe('green')
     ;update('garbage')
-    expect(html.dataset.colorScheme).toBe('dark')
+    expect(html.dataset.theme).toBe('dark')
   })
 
   it('takes the backdrop state from the shell on the desktop', () => {

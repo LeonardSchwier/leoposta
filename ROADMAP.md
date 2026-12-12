@@ -396,6 +396,25 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
 
 ## Later (P2)
 
+- [x] **Shell contract from Leoforma v0.3.0** (2026-12-12). `src/lib/shell.ts`
+  uses `sanitizeShellAppearance` and `applyShellAppearance` from
+  `@leonardschwier/leoforma` (pinned to the v0.3.0 tarball). Leoposta-only
+  fields (`platform`, `desktop`, `accentRgb`, `titlebarActions`,
+  `overlayScrolling`, `windowControls`) stay a local extension parsed beside
+  the contract. `<html>` now carries `data-theme` instead of
+  `data-color-scheme`, and the fonts are `--ds-font-sans`, `--ds-font-mono`
+  and `--ds-shell-font-size` (`gnome.css`, `public/boot.js`, tests and
+  `docs/design/native-ui.md` moved). Differences are pinned in
+  `src/__tests__/shellContract.test.ts`. The package root is imported; the
+  build gained 1.1 kB and contains no Preact code, so no subpath is needed.
+  Still open: (a) the update hook and the media-query fallback stay local
+  because `watchShellAppearance` hands `onChange` only the contract fields and
+  the browser has no payload; (b) `--ds-shell-text-scale` is written but no
+  Leoposta rule multiplies by it, so a text scale other than 1 is still
+  ignored; (c) Leoposta keeps its GNOME accent table in `gnome.css` until
+  Leoforma's `data-palette="adwaita"` accents cover it (visual change, needs
+  new screenshots); (d) `data-window-buttons-start` and `-end` are written
+  but unused; (e) the full screenshot run needs Docker and was not run.
 - [x] Public GitHub repo + `MIT LICENSE` + leotheca-style README —
   `LICENSE` (MIT) added in review C2; README rewritten in review C3.
 - [x] E2E tests (Playwright) — `AGENTS.md:142`.

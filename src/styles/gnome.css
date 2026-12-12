@@ -66,7 +66,7 @@
   --motion-hover: 200ms;
 }
 
-:root[data-platform="gnome"][data-color-scheme="dark"] {
+:root[data-platform="gnome"][data-theme="dark"] {
   color-scheme: dark;
   --window-bg-color: #222226;
   --window-fg-color: #ffffff;
@@ -113,14 +113,14 @@
 :root[data-platform="gnome"][data-accent="pink"] { --accent-bg-color: #d56199; --accent-color: #a2326c; }
 :root[data-platform="gnome"][data-accent="purple"] { --accent-bg-color: #9141ac; --accent-color: #8939a4; }
 :root[data-platform="gnome"][data-accent="slate"] { --accent-bg-color: #6f8396; --accent-color: #526678; }
-:root[data-platform="gnome"][data-color-scheme="dark"][data-accent="teal"] { --accent-color: #7bdff4; }
-:root[data-platform="gnome"][data-color-scheme="dark"][data-accent="green"] { --accent-color: #8de698; }
-:root[data-platform="gnome"][data-color-scheme="dark"][data-accent="yellow"] { --accent-color: #ffc057; }
-:root[data-platform="gnome"][data-color-scheme="dark"][data-accent="orange"] { --accent-color: #ff9c5b; }
-:root[data-platform="gnome"][data-color-scheme="dark"][data-accent="red"] { --accent-color: #ff888c; }
-:root[data-platform="gnome"][data-color-scheme="dark"][data-accent="pink"] { --accent-color: #ffa0d8; }
-:root[data-platform="gnome"][data-color-scheme="dark"][data-accent="purple"] { --accent-color: #fba7ff; }
-:root[data-platform="gnome"][data-color-scheme="dark"][data-accent="slate"] { --accent-color: #bbd1e5; }
+:root[data-platform="gnome"][data-theme="dark"][data-accent="teal"] { --accent-color: #7bdff4; }
+:root[data-platform="gnome"][data-theme="dark"][data-accent="green"] { --accent-color: #8de698; }
+:root[data-platform="gnome"][data-theme="dark"][data-accent="yellow"] { --accent-color: #ffc057; }
+:root[data-platform="gnome"][data-theme="dark"][data-accent="orange"] { --accent-color: #ff9c5b; }
+:root[data-platform="gnome"][data-theme="dark"][data-accent="red"] { --accent-color: #ff888c; }
+:root[data-platform="gnome"][data-theme="dark"][data-accent="pink"] { --accent-color: #ffa0d8; }
+:root[data-platform="gnome"][data-theme="dark"][data-accent="purple"] { --accent-color: #fba7ff; }
+:root[data-platform="gnome"][data-theme="dark"][data-accent="slate"] { --accent-color: #bbd1e5; }
 
 :root[data-platform="gnome"][data-contrast="high"] {
   --border-opacity: 50%;
@@ -130,9 +130,9 @@
 }
 
 :root[data-platform="gnome"] {
-  --font-sans: var(--shell-font-family, "Adwaita Sans", Cantarell, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
-  --font-mono: var(--shell-monospace-font-family, "Adwaita Mono", "Source Code Pro", monospace);
-  --font-size-base: var(--shell-font-size, 11pt);
+  --font-sans: var(--ds-font-sans, "Adwaita Sans", Cantarell, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  --font-mono: var(--ds-font-mono, "Adwaita Mono", "Source Code Pro", monospace);
+  --font-size-base: var(--ds-shell-font-size, 11pt);
   --color-bg: var(--view-bg-color);
   --color-bg-secondary: var(--window-bg-color);
   --color-text: var(--window-fg-color);

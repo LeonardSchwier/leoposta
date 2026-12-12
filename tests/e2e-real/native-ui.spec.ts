@@ -13,7 +13,7 @@ test('GNOME skin in the browser: attributes, header bars, colours, no window con
   const html = app.locator('html')
   await expect(html).toHaveAttribute('data-platform', 'gnome')
   await expect(html).toHaveAttribute('data-shell', 'browser')
-  await expect(html).toHaveAttribute('data-color-scheme', 'light')
+  await expect(html).toHaveAttribute('data-theme', 'light')
   await expect(html).toHaveAttribute('data-accent', 'blue')
 
   const main = app.locator('header.main-headerbar')
@@ -37,11 +37,11 @@ test('GNOME skin follows the system dark style', async ({ page, account }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.goto('/')
   await expect(page.locator('.sidebar')).toBeVisible()
-  await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   expect(await rgb(page, '.main-headerbar')).toBe('rgb(46, 46, 50)')
   expect(await rgb(page, '.sidebar')).toBe('rgb(46, 46, 50)')
   await page.emulateMedia({ colorScheme: 'light' })
-  await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'light')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   expect(await rgb(page, '.main-headerbar')).toBe('rgb(255, 255, 255)')
 })
 
