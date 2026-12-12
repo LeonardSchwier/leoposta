@@ -35,6 +35,8 @@ test('status needs the token and never contains credentials', async () => {
   const body = await res.json()
   assert.equal(body.accounts[0].email, 'erika@example.test')
   assert.doesNotMatch(JSON.stringify(body), /secret-pass/)
+  assert.equal(body.accounts[0].messageLimit, 100 * 1024 * 1024)
+  assert.deepEqual(body.accounts[0].usage, { mail: 0, index: 0, dav: 0, total: 0, estimate: 0, tooLarge: 0, folders: [] })
 })
 
 test('sync without a body uses the account of the request', async () => {
