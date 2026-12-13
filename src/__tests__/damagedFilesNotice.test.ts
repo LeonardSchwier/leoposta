@@ -1,8 +1,10 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import DamagedFilesNotice from '../components/DamagedFilesNotice.svelte'
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
 const ACCOUNTS = { name: 'accounts.json', movedTo: '/data/leoposta/accounts.json.corrupt-20261202T101500Z', at: '2026-12-02T10:15:00Z' }
 const RULES = { name: 'rules.json', movedTo: '/data/leoposta/rules.json.corrupt-20261202T101500Z', at: '2026-12-02T10:15:00Z' }
 
