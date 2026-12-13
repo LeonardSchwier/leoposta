@@ -12,10 +12,11 @@ import { messageView, headOfFetch } from '../lib/messageView.js'
 import { offline } from '../lib/offline/index.js'
 import { runFlags, runMove, runDelete } from '../lib/mailOps.js'
 import { isUnreachable, copyList, copyMessage, copyHeaders, copySource, copyFolders, copySearch, markSeenInCopy } from '../lib/offline/read.js'
+import { deleteFolder } from '../lib/folderOps.js'
+import { queueFolderCreate, queueFolderRename, queueFolderDelete } from '../lib/offline/folderOps.js'
 import { parseFlagList } from '../lib/flags.js'
 import {
   childPath,
-  descendantsDeepestFirst,
   folderParam,
   imapErrorText,
   INVALID_FOLDER,
@@ -45,6 +46,16 @@ async function fromCopy(req, res, err, answer) {
   if (out === undefined || out === null) return false
   if (out.error) res.status(out.status || 500).json({ error: out.error, ...(out.code ? { code: out.code } : {}) })
   else res.json(out)
+  return true
+}
+
+async function queueFolder(req, res, err, queue) {
+  if (!isUnreachable(err)) return false
+  const acct = resolveAccount(req)
+  if (!acct) return false
+  const queued = await offline.withCopy(acct, queue).catch(() => null)
+  if (!queued) return false
+  res.json({ success: true, queued: true, ...queued })
   return true
 }
 
@@ -404,6 +415,10 @@ router.post('/folder', async (req, res) => {
     if (out.error) return res.status(500).json({ error: out.error })
     res.json({ success: true, path: out.result })
   } catch (err) {
+    if (await queueFolder(req, res, err, (store) => {
+      const path = queueFolderCreate(store, req.body)
+      return path ? { path } : null
+    })) return
     console.error('Error creating folder:', err)
     res.status(500).json({ error: err.message })
   }
@@ -431,6 +446,10 @@ router.post('/folder/rename', async (req, res) => {
     if (out.error) return res.status(500).json({ error: out.error })
     res.json({ success: true, path: out.result })
   } catch (err) {
+    if (await queueFolder(req, res, err, (store) => {
+      const path = queueFolderRename(store, { from: req.body.from, to: nonBlank(req.body.to) ? req.body.to : null, name: req.body.name })
+      return path ? { path } : null
+    })) return
     console.error('Error renaming folder:', err)
     res.status(500).json({ error: err.message })
   }
@@ -445,20 +464,11 @@ router.delete('/folder', async (req, res) => {
     if (folderPath.toUpperCase() === 'INBOX') return res.status(400).json({ error: 'INBOX cannot be deleted' })
     const pool = getPoolFor(acct)
 
-    const out = await folderOp(pool, async (client) => {
-      const list = await client.list()
-      for (const p of descendantsDeepestFirst(list, folderPath)) await client.mailboxDelete(p)
-      try {
-        await client.mailboxDelete(folderPath)
-      } catch (err) {
-        const still = (await client.list()).some((m) => m.path === folderPath)
-        if (still) throw err
-      }
-      return true
-    })
+    const out = await folderOp(pool, (client) => deleteFolder(client, folderPath))
     if (out.error) return res.status(500).json({ error: out.error })
     res.json({ success: true })
   } catch (err) {
+    if (await queueFolder(req, res, err, (store) => (queueFolderDelete(store, { path: req.query.path }) ? {} : null))) return
     console.error('Error deleting folder:', err)
     res.status(500).json({ error: err.message })
   }

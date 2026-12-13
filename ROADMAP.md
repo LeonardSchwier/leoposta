@@ -78,6 +78,7 @@ update it as each item lands.
   - [x] 1. Store and sync engine (read-only)
   - [x] 2. Read path from the copy when the mail server cannot be reached (list, message, headers, attachments, folders, search)
   - [x] 3. Offline changes for mail (outbox): flags, move, delete; drafts and send still use the browser's outbox
+  - [x] 3b. Folder create, rename and delete through the backend outbox (`folder-create`, `folder-rename`, `folder-delete`; applied to the copy at once, undone in the copy if the server refuses)
   - [x] 3c. Save Draft through the backend outbox (`draft-save`: APPEND, then the replaced draft is removed if UIDVALIDITY is unchanged). The draft shows in Drafts after it reached the server, not before
   - [ ] 3d. Send, undo send and scheduled send through the backend outbox, replacing the browser's outbox (`src/lib/offlineQueue.ts`): still open; so is showing an offline draft in the Drafts list at once
   - [x] 4a. Calendars and contacts: copy and read offline
@@ -88,7 +89,7 @@ update it as each item lands.
   - [x] 7b. Bandwidth ceiling (`LEOPOSTA_OFFLINE_MAX_KBPS`) and the CONDSTORE flag pass (changed-since); full QRESYNC (`VANISHED`) is not used: removed messages are found by comparing UIDs, which costs one UID SEARCH per folder
   - [x] 8a. Pause and Resume per account in Preferences > Offline (`POST /api/offline/pause`, survives a restart): a paused account downloads nothing (no new mail, calendars or contacts), changes made offline are still sent, "Sync now" is disabled while paused.
   - [x] 8. Storage: Preferences > Offline shows the disk space used per account (mail, search index and lists, calendars and contacts; per folder), the size of the mailbox on the server as the estimate while the copy is incomplete, and how many messages over the 100 MB per-message limit are kept without their body. There is no per-account size limit: the spec only sets the per-message limit and the free-disk floor
-  - [ ] Still open from the spec: scope (Everything / last 12 months / last 3 months) and folder choice, send and folder create/rename/delete through the backend outbox (send still uses the browser's outbox; folder operations go online only), full QRESYNC `VANISHED`, a notice in the pane a failed change concerns.
+  - [ ] Still open from the spec: scope (Everything / last 12 months / last 3 months) and folder choice, send through the backend outbox (it still uses the browser's outbox), full QRESYNC `VANISHED`, a notice in the pane a failed change concerns.
 - [ ] **Native look (GNOME, then macOS)** — spec `docs/design/native-ui.md`,
   plan `docs/plans/native-ui-phase2.md`.
   - [x] Phase 1: platform detection, GNOME tokens, header bars, window
