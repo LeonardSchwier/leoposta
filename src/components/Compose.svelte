@@ -322,7 +322,8 @@
         const rejected = Array.isArray(data.rejected) ? data.rejected.filter((r: unknown) => typeof r === 'string') : []
         if (typeof data.scheduledId === 'string' && typeof message.undoDelay === 'number') {
           onSent?.({ undo: { id: data.scheduledId, seconds: message.undoDelay, subject: subjectInput } })
-        } else onSent?.(rejected.length ? { rejected } : undefined)
+        } else if (data.queued === true) onSent?.({ queued: true })
+        else onSent?.(rejected.length ? { rejected } : undefined)
         done()
       } else if (res.status === 423 && data.code === 'pgp_locked') {
         pgpAskPass = true

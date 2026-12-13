@@ -18,7 +18,7 @@ the message back for 30 seconds by default; the time is a preference.
   the server took it (409 if it is not pending any more).
 - Not delayed: signed or encrypted mail (it cannot be stored for later yet),
   scheduled mail (it already waits), and mail sent while offline (the outbox
-  holds it).
+  holds it: the backend outbox when the mail servers cannot be reached, the browser's when the backend cannot be reached).
 - Preference `undoSendSeconds` (`GET/PUT /api/preferences`, stored in
   `ui-state.json`): Off, 5, 10, 20, 30 (default) or 60 seconds; Preferences →
   Account → Sending.

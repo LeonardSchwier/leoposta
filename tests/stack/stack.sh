@@ -30,6 +30,22 @@ down() {
   fi
 }
 
+start_smtp() {
+  IMAP_PORT="$IMAP_PORT" SMTP_PORT="$SMTP_PORT" SMTP_LOG="$STATE/smtp.jsonl" STACK_INBOX=INBOX \
+    nohup node tests/stack/smtp-sink.mjs >>"$STATE/smtp.log" 2>&1 &
+  echo $! >"$STATE/smtp.pid"
+  wait_tcp 127.0.0.1 "$SMTP_PORT" "SMTP sink"
+}
+
+stop_smtp() {
+  if [[ -f "$STATE/smtp.pid" ]]; then
+    local pid; pid="$(cat "$STATE/smtp.pid")"
+    if kill -0 "$pid" 2>/dev/null; then kill "$pid"; fi
+    rm -f "$STATE/smtp.pid"
+  fi
+  echo "smtp stopped"
+}
+
 up() {
   local layout="${1:-slash}"
   down
@@ -45,11 +61,7 @@ up() {
     "$RADICALE_IMAGE" >/dev/null
   wait_tcp 127.0.0.1 "$IMAP_PORT" "Dovecot"
   wait_tcp 127.0.0.1 "$DAV_PORT" "Radicale"
-  local inbox=INBOX
-  IMAP_PORT="$IMAP_PORT" SMTP_PORT="$SMTP_PORT" SMTP_LOG="$STATE/smtp.jsonl" STACK_INBOX="$inbox" \
-    nohup node tests/stack/smtp-sink.mjs >"$STATE/smtp.log" 2>&1 &
-  echo $! >"$STATE/smtp.pid"
-  wait_tcp 127.0.0.1 "$SMTP_PORT" "SMTP sink"
+  start_smtp
   echo "$layout" >"$STATE/layout"
   echo "stack up ($layout): imap :$IMAP_PORT smtp :$SMTP_PORT dav :$DAV_PORT"
 }
@@ -67,7 +79,9 @@ case "${1:-}" in
   down) down; echo "stack down" ;;
   stop-imap) stop_imap ;;
   start-imap) start_imap ;;
+  stop-smtp) stop_smtp ;;
+  start-smtp) start_smtp; echo "smtp started" ;;
   stop-dav) "$ENGINE" stop -t 1 "$RADICALE_NAME" >/dev/null; echo "dav stopped" ;;
   start-dav) "$ENGINE" start "$RADICALE_NAME" >/dev/null; node tests/stack/wait-greeting.mjs http "$DAV_PORT"; echo "dav started" ;;
-  *) echo "usage: $0 up [slash|dot] | down | stop-imap | start-imap | stop-dav | start-dav" >&2; exit 2 ;;
+  *) echo "usage: $0 up [slash|dot] | down | stop-imap | start-imap | stop-smtp | start-smtp | stop-dav | start-dav" >&2; exit 2 ;;
 esac

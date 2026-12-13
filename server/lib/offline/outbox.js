@@ -4,12 +4,14 @@ import { isUnreachable } from './read.js'
 import { isDavOp } from './davOps.js'
 import { isFolderOp, runFolderOp, undoFolderOp } from './folderOps.js'
 import { isDraftOp, runDraftOp } from './draftOps.js'
+import { isSendOp, runSendOp, isSendWaiting } from './sendOps.js'
 
 const GONE = 'The message is no longer on the server'
 
-function run(client, op) {
+function run(client, op, acct) {
   if (isFolderOp(op)) return runFolderOp(client, op)
   if (isDraftOp(op)) return runDraftOp(client, op)
+  if (isSendOp(op)) return runSendOp(acct, op)
   const base = { uid: op.uid, uidvalidity: op.uidvalidity }
   if (op.kind === 'flags') return runFlags(client, { folder: op.folder, add: op.payload.add, remove: op.payload.remove, ...base })
   if (op.kind === 'move') return runMove(client, { from: op.folder, to: op.payload.to, special: op.payload.special, ...base })
@@ -17,16 +19,20 @@ function run(client, op) {
   throw new MailActionError(`Unknown change: ${op.kind}`)
 }
 
-export async function flushOutbox({ client, store, shouldStop = () => false }) {
+export async function flushOutbox({ client, store, acct, shouldStop = () => false }) {
   let done = 0
   let failed = 0
   for (const op of store.pending().filter((o) => !isDavOp(o))) {
     if (shouldStop()) break
     try {
-      await run(client, op)
+      await run(client, op, acct)
       store.completeOp(op.id)
       done++
     } catch (err) {
+      if (isSendWaiting(err)) {
+        store.noteAttempt(op.id, err.message)
+        continue
+      }
       if (isUnreachable(err)) {
         store.noteAttempt(op.id, err.message)
         throw err
