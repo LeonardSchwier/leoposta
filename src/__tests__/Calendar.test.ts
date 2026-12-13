@@ -1,9 +1,11 @@
-import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { unmount } from 'svelte'
 import Calendar from '../components/Calendar.svelte'
 import { setFetch, mountWith } from './helpers'
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
 
 function stubFetch(): void {
   const handler = (input: string) => {

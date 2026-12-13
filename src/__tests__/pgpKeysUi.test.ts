@@ -6,7 +6,9 @@ import PgpOwnKeys from '../components/PgpOwnKeys.svelte'
 import { setMessages, setActiveFolder, getState, type MailMessage } from '../store'
 import { mountWith } from './helpers'
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
 interface Call { url: string, method: string, body: unknown }
 let calls: Call[] = []
 let gnupg = { available: true, enabled: null as boolean | null, keys: [{ fingerprint: 'CEB32A4FA4E74B90AAAAAAAAAAAAAAAAAAAAAAAA', userIds: ['Erika Muster <erika@example.test>'] }] }
