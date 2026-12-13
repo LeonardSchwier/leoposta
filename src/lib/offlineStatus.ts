@@ -5,6 +5,9 @@ export interface OfflineDav { state: string, calendars: number, events: number, 
 export interface OfflineChange { kind: string, folder: string, uid: number, error: string }
 export interface OfflineFolderUsage { path: string, messages: number, bodies: number, bytes: number, tooLarge: number }
 export interface OfflineUsage { mail: number, index: number, dav: number, total: number, estimate: number, tooLarge: number, folders: OfflineFolderUsage[] }
+export type OfflineScopeKind = 'all' | '12m' | '3m'
+export interface OfflineScope { scope: OfflineScopeKind, skip: string[] }
+export const SCOPE_LABELS: Record<OfflineScopeKind, string> = { all: 'Everything', '12m': 'The last 12 months', '3m': 'The last 3 months' }
 export interface OfflineAccount {
   email: string
   state: 'waiting' | 'syncing' | 'idle' | 'error'
@@ -15,6 +18,8 @@ export interface OfflineAccount {
   bytes: number
   usage: OfflineUsage
   messageLimit: number
+  scope?: OfflineScope
+  available?: string[]
   failed: { folder: string, error: string }[]
   done: boolean
   lastRun: string | null
@@ -38,6 +43,27 @@ export function headerLine(status: OfflineStatus | null): string {
   const failed = accounts.reduce((sum, a) => sum + a.changes.failed, 0)
   if (failed > 0) return `${count(failed)} ${failed === 1 ? 'change' : 'changes'} could not be sent`
   return ''
+}
+
+export function scopeOf(a: OfflineAccount): OfflineScope {
+  return a.scope ?? { scope: 'all', skip: [] }
+}
+
+export function isInbox(path: string): boolean {
+  return path.toUpperCase() === 'INBOX'
+}
+
+export function withFolder(skip: string[], path: string, copied: boolean): string[] {
+  const rest = skip.filter((p) => p !== path)
+  return copied || isInbox(path) ? rest : [...rest, path].sort()
+}
+
+export function scopeHint(s: OfflineScope): string {
+  const parts: string[] = []
+  if (s.scope !== 'all') parts.push(`Mail older than ${s.scope === '12m' ? '12' : '3'} months is not kept on this computer`)
+  if (s.skip.length > 0) parts.push(`${plural(s.skip.length, 'folder is', 'folders are')} not copied`)
+  if (parts.length === 0) return ''
+  return `${parts.join('. ')}. It stays on the mail server, and is removed from the copy at the next sync.`
 }
 
 export function bytesLabel(bytes: number): string {
