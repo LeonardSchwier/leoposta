@@ -46,7 +46,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
   }
   const entry = (acct) => {
     const k = keyOf(acct.email)
-    if (!info.has(k)) info.set(k, { email: acct.email, state: 'waiting', folders: 0, messages: 0, bodies: 0, bytes: 0, usage: emptyUsage(), messageLimit: maxBytes, failed: [], done: false, paused: '', lastRun: null, error: '', dav: { state: 'off', calendars: 0, events: 0, books: 0, contacts: 0, failed: [], error: '' } })
+    if (!info.has(k)) info.set(k, { email: acct.email, state: 'waiting', folders: 0, messages: 0, bodies: 0, bytes: 0, usage: emptyUsage(), resynced: 0, messageLimit: maxBytes, failed: [], done: false, paused: '', lastRun: null, error: '', dav: { state: 'off', calendars: 0, events: 0, books: 0, contacts: 0, failed: [], error: '' } })
     return info.get(k)
   }
 
@@ -67,7 +67,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       await flushOutbox({ client, store, acct, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
       await syncAccount({
         client, store, maxBytes, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) || paused.has(keyOf(acct.email)), hasRoom: () => (hasRoom ? hasRoom() : hasFreeSpace(dirOf(acct))),
-        onProgress: (p) => { Object.assign(e, { folders: p.folders, messages: p.messages, bodies: p.bodies, bytes: p.bytes, usage: p.usage, failed: p.failed, done: p.done, paused: p.paused }); notify() },
+        onProgress: (p) => { Object.assign(e, { folders: p.folders, resynced: p.resynced, messages: p.messages, bodies: p.bodies, bytes: p.bytes, usage: p.usage, failed: p.failed, done: p.done, paused: p.paused }); notify() },
       })
       e.state = 'idle'
       e.lastRun = new Date().toISOString()

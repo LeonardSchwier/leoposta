@@ -5,5 +5,5 @@ import { createManager } from './manager.js'
 export const offline = createManager({
   dataDir: DATA_DIR,
   accounts: () => state.accounts,
-  makeClient: createImapClient,
+  makeClient: (acct) => createImapClient(acct, { qresync: true }),
 })
