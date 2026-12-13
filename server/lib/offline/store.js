@@ -315,6 +315,13 @@ export function openStore(dir) {
         }
       })
     },
+    dropFolder(folder) {
+      if (!q.getFolder.get(folder)) return
+      inTransaction(() => {
+        removeRows(folder, q.uids.all(folder).map((r) => r.uid))
+        q.delFolder.run(folder)
+      })
+    },
     dropEmptyFolder(path) {
       if (q.rowCount.get(path).n === 0) q.delFolder.run(path)
     },

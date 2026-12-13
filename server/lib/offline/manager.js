@@ -9,6 +9,7 @@ import { flushDavOutbox } from './davOps.js'
 import { isDavConfigured } from '../dav.js'
 import { realDav } from '../davCollections.js'
 import { after, cancel } from '../timers.js'
+import { DEFAULT_SCOPE, normalizeScope } from './scope.js'
 import { readJsonFile, writeFileAtomic } from '../jsonFile.js'
 
 const emptyUsage = () => ({ mail: 0, index: 0, dav: 0, total: 0, estimate: 0, tooLarge: 0, folders: [] })
@@ -33,6 +34,24 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     writeFileAtomic(pausedFile, JSON.stringify([...paused]))
   }
   const paused = new Set()
+  const scopeFile = path.join(root, 'scope.json')
+  const scopes = new Map()
+  let scopesLoaded = false
+  const loadScopes = () => {
+    if (scopesLoaded) return
+    scopesLoaded = true
+    const saved = readJsonFile(scopeFile, { fallback: {}, isValid: (v) => v && typeof v === 'object' && !Array.isArray(v) })
+    for (const [k, v] of Object.entries(saved)) {
+      const ok = normalizeScope(v)
+      if (ok) scopes.set(k, ok)
+    }
+  }
+  const saveScopes = () => {
+    if (!scopes.size) { fs.rmSync(scopeFile, { force: true }); return }
+    fs.mkdirSync(root, { recursive: true, mode: 0o700 })
+    writeFileAtomic(scopeFile, JSON.stringify(Object.fromEntries(scopes)))
+  }
+  const scopeOf = (acct) => { loadScopes(); return scopes.get(keyOf(acct.email)) || DEFAULT_SCOPE }
 
   const keyOf = (email) => String(email).toLowerCase()
   let pausedLoaded = false
@@ -46,7 +65,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
   }
   const entry = (acct) => {
     const k = keyOf(acct.email)
-    if (!info.has(k)) info.set(k, { email: acct.email, state: 'waiting', folders: 0, messages: 0, bodies: 0, bytes: 0, usage: emptyUsage(), messageLimit: maxBytes, failed: [], done: false, paused: '', lastRun: null, error: '', dav: { state: 'off', calendars: 0, events: 0, books: 0, contacts: 0, failed: [], error: '' } })
+    if (!info.has(k)) info.set(k, { email: acct.email, state: 'waiting', folders: 0, messages: 0, bodies: 0, bytes: 0, usage: emptyUsage(), available: [], messageLimit: maxBytes, failed: [], done: false, paused: '', lastRun: null, error: '', dav: { state: 'off', calendars: 0, events: 0, books: 0, contacts: 0, failed: [], error: '' } })
     return info.get(k)
   }
 
@@ -66,8 +85,8 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       await client.connect()
       await flushOutbox({ client, store, acct, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
       await syncAccount({
-        client, store, maxBytes, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) || paused.has(keyOf(acct.email)), hasRoom: () => (hasRoom ? hasRoom() : hasFreeSpace(dirOf(acct))),
-        onProgress: (p) => { Object.assign(e, { folders: p.folders, messages: p.messages, bodies: p.bodies, bytes: p.bytes, usage: p.usage, failed: p.failed, done: p.done, paused: p.paused }); notify() },
+        client, store, maxBytes, scope: scopeOf(acct), shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) || paused.has(keyOf(acct.email)), hasRoom: () => (hasRoom ? hasRoom() : hasFreeSpace(dirOf(acct))),
+        onProgress: (p) => { Object.assign(e, { folders: p.folders, available: p.available, messages: p.messages, bodies: p.bodies, bytes: p.bytes, usage: p.usage, failed: p.failed, done: p.done, paused: p.paused }); notify() },
       })
       e.state = 'idle'
       e.lastRun = new Date().toISOString()
@@ -225,7 +244,20 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       }
     },
     accountSaved(email) { if (started && !stopped) syncNow(email) },
-    status: () => ({ accounts: accounts().map((a) => ({ ...entry(a), changes: peekChanges(a) })) }),
+    scopeOf,
+    async setScope(email, value) {
+      const acct = accounts().find((a) => keyOf(a.email) === keyOf(email))
+      const next = normalizeScope(value)
+      if (!acct || !next) return null
+      loadScopes()
+      if (next.scope === DEFAULT_SCOPE.scope && next.skip.length === 0) scopes.delete(keyOf(acct.email))
+      else scopes.set(keyOf(acct.email), next)
+      saveScopes()
+      emit()
+      if (started && !stopped) syncNow(acct.email)
+      return next
+    },
+    status: () => ({ accounts: accounts().map((a) => ({ ...entry(a), scope: scopeOf(a), changes: peekChanges(a) })) }),
     async removeCopy(acct) {
       const k = keyOf(acct.email)
       isPaused(acct)
@@ -234,6 +266,8 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       cancelled.delete(k)
       info.delete(k)
       if (paused.delete(k)) savePaused()
+      loadScopes()
+      if (scopes.delete(k)) saveScopes()
       let dir
       try { dir = dirOf(acct) } catch { return }
       fs.rmSync(dir, { recursive: true, force: true })

@@ -21,7 +21,7 @@
   import { folderLabel } from '../lib/saveRequest'
   import CollectionDefaults from './CollectionDefaults.svelte'
   import { spellAttrs } from '../lib/spell'
-  import { offlineStatus, connectOfflineStatus, accountLines, storageLines, bytesLabel } from '../lib/offlineStatus'
+  import { offlineStatus, connectOfflineStatus, accountLines, storageLines, bytesLabel, scopeOf, scopeHint, withFolder, isInbox, SCOPE_LABELS, type OfflineScopeKind } from '../lib/offlineStatus'
 
   let { onClose } = $props()
   const accounts = $derived($store.accounts)
@@ -202,6 +202,10 @@
   async function setPaused(email: string, paused: boolean) {
     offlineBusy = email; offlineError = ''
     try { await OfflineAPI.pause(email, paused) } catch (e) { offlineError = e instanceof Error ? e.message : String(e) } finally { offlineBusy = '' }
+  }
+  async function saveScope(email: string, scope: OfflineScopeKind, skip: string[]) {
+    offlineBusy = email; offlineError = ''
+    try { await OfflineAPI.setScope(email, scope, skip) } catch (e) { offlineError = e instanceof Error ? e.message : String(e) } finally { offlineBusy = '' }
   }
   async function dismissFailed(email: string) {
     offlineBusy = email; offlineError = ''
@@ -626,8 +630,9 @@
         {#if !$offlineStatus || !$offlineStatus.accounts.length}
           <div class="form-section"><p class="hint">No account is set up, so there is nothing to copy.</p></div>
         {/if}
-        {#each $offlineStatus?.accounts ?? [] as acct (acct.email)}
+        {#each $offlineStatus?.accounts ?? [] as acct, ai (acct.email)}
           {@const lines = accountLines(acct)}
+          {@const scope = scopeOf(acct)}
           {@const storage = storageLines(acct)}
           <div class="form-section" data-testid="offline-account">
             <h3>{acct.email}</h3>
@@ -647,6 +652,27 @@
                 </ul>
               </details>
             {/if}
+            <div class="form-group" data-testid="offline-scope">
+              <label for="offline-scope-{ai}">Copy to this computer</label>
+              <select id="offline-scope-{ai}" value={scope.scope} disabled={offlineBusy === acct.email} onchange={(e) => saveScope(acct.email, (e.currentTarget as HTMLSelectElement).value as OfflineScopeKind, scope.skip)}>
+                {#each Object.entries(SCOPE_LABELS) as [value, label] (value)}<option {value}>{label}</option>{/each}
+              </select>
+            </div>
+            {#if acct.available?.length}
+              <details class="offline-folders" data-testid="offline-folder-choice">
+                <summary>Folders to copy ({acct.available.length - scope.skip.filter((p) => acct.available?.includes(p)).length} of {acct.available.length})</summary>
+                {#each acct.available as folder, fi (folder)}
+                  <div class="form-group checkbox">
+                    <label for="offline-folder-{ai}-{fi}">
+                      <input id="offline-folder-{ai}-{fi}" type="checkbox" checked={isInbox(folder) || !scope.skip.includes(folder)} disabled={isInbox(folder) || offlineBusy === acct.email}
+                        onchange={(e) => saveScope(acct.email, scope.scope, withFolder(scope.skip, folder, (e.currentTarget as HTMLInputElement).checked))} />
+                      {folder}
+                    </label>
+                  </div>
+                {/each}
+              </details>
+            {/if}
+            {#if scopeHint(scope)}<p class="hint" data-testid="offline-scope-hint">{scopeHint(scope)}</p>{/if}
             {#if acct.changes.pending > 0}
               <p class="offline-line"><span class="offline-what">Waiting for the server</span><span data-testid="offline-pending">{acct.changes.pending} {acct.changes.pending === 1 ? 'change' : 'changes'}</span></p>
             {/if}

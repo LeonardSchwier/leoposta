@@ -2,6 +2,7 @@ import { simpleParser } from 'mailparser'
 import { listEntry, LIST_QUERY } from '../messageEntry.js'
 import { cleanSnippet } from '../snippet.js'
 import { createPacer } from './bandwidth.js'
+import { DEFAULT_SCOPE, sinceOf, isCopied } from './scope.js'
 
 const META_BATCH = 500
 const BODY_BATCH = 20
@@ -107,10 +108,13 @@ async function bodyPass(client, store, folder, { maxBytes, batch, onBody, hasRoo
   return enough
 }
 
-export async function syncAccount({ client, store, onProgress = () => {}, maxBytes = DEFAULT_MAX_BYTES, batch = BODY_BATCH, shouldStop = () => false, hasRoom = () => true, pace = createPacer() }) {
+export async function syncAccount({ client, store, onProgress = () => {}, maxBytes = DEFAULT_MAX_BYTES, batch = BODY_BATCH, shouldStop = () => false, hasRoom = () => true, pace = createPacer(), scope = DEFAULT_SCOPE, now = () => new Date() }) {
   const failed = []
-  const boxes = await client.list()
-  const state = { folders: boxes.length, messages: 0, bodies: 0, failed, done: false, paused: '' }
+  const listed = await client.list()
+  const boxes = listed.filter((b) => isCopied(scope, b.path))
+  const since = sinceOf(scope.scope, now())
+  for (const b of listed) if (!isCopied(scope, b.path)) store.dropFolder(b.path)
+  const state = { folders: boxes.length, available: listed.map((b) => b.path), messages: 0, bodies: 0, failed, done: false, paused: '' }
   const report = () => { const c = store.counts(); onProgress({ ...state, messages: c.messages, bodies: c.bodies, bytes: c.bytes, failed: [...failed], usage: store.usage(maxBytes) }) }
   const opened = []
   for (const box of boxes) {
@@ -128,7 +132,8 @@ export async function syncAccount({ client, store, onProgress = () => {}, maxByt
       store.setFolder(box.path, { delimiter: box.delimiter, specialUse: box.specialUse })
       if (known && known.uidvalidity != null && known.uidvalidity !== validity) store.resetFolder(box.path, validity)
       store.setFolder(box.path, { uidvalidity: validity, uidnext: Number(client.mailbox.uidNext) || null })
-      const serverUids = await client.search({ all: true }, { uid: true })
+      const serverUids = await client.search(since ? { since } : { all: true }, { uid: true })
+      if (!Array.isArray(serverUids)) throw new Error('The mail server did not list the messages')
       const modseq = await modseqOf(client, box.path)
       await metadataPass(client, store, box.path, serverUids, modseq)
       store.setFolder(box.path, { syncedAt: new Date().toISOString(), highestmodseq: modseq })
