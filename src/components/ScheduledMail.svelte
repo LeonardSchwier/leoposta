@@ -76,6 +76,8 @@
     error = ''
     try {
       const full = await MailAPI.scheduledMessage(m.id)
+      const waiting = m.status === 'pending'
+      if (waiting) await MailAPI.cancelScheduled(m.id)
       openInCompose({
         to: recipientList(full.to),
         cc: recipientList(full.cc),
@@ -83,7 +85,7 @@
         subject: full.subject === '(No Subject)' ? '' : (full.subject || ''),
         body: full.text || '',
         attachments: Array.isArray(full.attachments) ? full.attachments : []
-      }, { scheduledId: m.id })
+      }, waiting ? {} : { scheduledId: m.id })
       onClose()
     } catch (e) {
       error = `"${title(m)}" could not be opened: ${describe(e)}`
@@ -142,6 +144,7 @@
           {/if}
           <div class="item-actions">
             {#if m.status === 'pending'}
+              <button type="button" disabled={busy !== null} aria-label={`Edit "${title(m)}"`} onclick={() => edit(m)}>Edit</button>
               <button type="button" class="danger" disabled={busy !== null} aria-label={`Cancel "${title(m)}"`} onclick={() => remove(m, 'Cancel')}>Cancel sending</button>
             {:else if m.status === 'failed'}
               <button type="button" disabled={busy !== null} aria-label={`Edit "${title(m)}"`} onclick={() => edit(m)}>Edit</button>
