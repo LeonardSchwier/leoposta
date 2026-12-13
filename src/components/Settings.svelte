@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { apiFetch, AccountAPI, GoaAPI, OfflineAPI, setActiveAccountEmail, type GoaAccount } from '../api'
   import {
     store, getState, setAccounts, setActiveAccount, setRefreshInterval
@@ -21,9 +21,9 @@
   import { folderLabel } from '../lib/saveRequest'
   import CollectionDefaults from './CollectionDefaults.svelte'
   import { spellAttrs } from '../lib/spell'
-  import { offlineStatus, connectOfflineStatus, accountLines, storageLines, bytesLabel, scopeOf, scopeHint, withFolder, isInbox, SCOPE_LABELS, type OfflineScopeKind } from '../lib/offlineStatus'
+  import { offlineStatus, connectOfflineStatus, accountLines, storageLines, bytesLabel, CHANGE_LABEL, scopeOf, scopeHint, withFolder, isInbox, SCOPE_LABELS, type OfflineScopeKind } from '../lib/offlineStatus'
 
-  let { onClose } = $props()
+  let { onClose, initialPage = 'accounts' }: { onClose: () => void, initialPage?: 'accounts' | 'general' | 'privacy' | 'rules' | 'offline' } = $props()
   const accounts = $derived($store.accounts)
 
   let email = $state('')
@@ -182,17 +182,10 @@
     { id: 'offline', label: 'Offline', icon: 'offline' },
     { id: 'rules', label: 'Rules', icon: 'rules' },
   ] as const
-  let page = $state<'accounts' | 'general' | 'privacy' | 'rules' | 'offline'>('accounts')
+  let page = $state<'accounts' | 'general' | 'privacy' | 'rules' | 'offline'>(untrack(() => initialPage))
 
   connectOfflineStatus()
 
-  const CHANGE_LABEL: Record<string, string> = {
-    flags: 'Mark or star a message', move: 'Move a message', delete: 'Delete a message',
-    'folder-create': 'Create a folder', 'folder-rename': 'Rename a folder', 'folder-delete': 'Delete a folder',
-    send: 'Send a message',
-    'draft-save': 'Save a draft',
-    'dav-put': 'Save an event or contact', 'dav-delete': 'Delete an event or contact',
-  }
   let offlineBusy = $state('')
   let offlineError = $state('')
   async function syncNow(email: string) {
