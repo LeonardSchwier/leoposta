@@ -92,6 +92,36 @@ export function accountLines(a: OfflineAccount): { mail: string, dav: string, pr
   return { mail, dav, problems: a.failed.map((f) => `${f.folder}: ${f.error}`) }
 }
 
+export const CHANGE_LABEL: Record<string, string> = {
+  flags: 'Mark or star a message', move: 'Move a message', delete: 'Delete a message',
+  'folder-create': 'Create a folder', 'folder-rename': 'Rename a folder', 'folder-delete': 'Delete a folder',
+  send: 'Send a message',
+  'draft-save': 'Save a draft',
+  'dav-put': 'Save an event or contact', 'dav-delete': 'Delete an event or contact',
+}
+
+export function newFailureNotice(seen: Set<string>, status: OfflineStatus | null): string {
+  const fresh: OfflineChange[] = []
+  const counts = new Map<string, number>()
+  for (const account of status?.accounts ?? []) {
+    for (const change of account.changes.failedList) {
+      const base = `${account.email}|${change.kind}|${change.folder}|${change.uid}|${change.error}`
+      const n = (counts.get(base) ?? 0) + 1
+      counts.set(base, n)
+      const key = `${base}#${n}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      fresh.push(change)
+    }
+  }
+  if (fresh.length === 0) return ''
+  const first = fresh[0]
+  const what = CHANGE_LABEL[first.kind] ?? first.kind
+  const where = first.folder ? ` in ${first.folder}` : ''
+  if (fresh.length === 1) return `${what}${where} could not be sent: ${first.error}`
+  return `${count(fresh.length)} changes could not be sent. ${what}${where}: ${first.error}`
+}
+
 export const offlineStatus = writable<OfflineStatus | null>(null)
 
 let running: AbortController | null = null
