@@ -432,12 +432,25 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     the contract accepts a payload without `platform`, and it drops the
     Leoposta-only fields. The Rust side is unchanged: the host globals stay
     `__LEOPOSTA_SHELL__` and `__leopostaShellUpdate`.
-  - Not done: (a) `watchShellAppearance` is not used. It hands `onChange` only
-    the contract fields, and the extra Leoposta fields must be parsed from the
-    same payload, so the update hook and the browser media-query fallback
-    (`prefers-color-scheme`, `-contrast`, `-reduced-motion`) stay local.
-    (b) `--ds-shell-text-scale` is written but no Leoposta rule multiplies by
-    it, so a text scale other than 1 is still ignored. (c) The GNOME accent
+  - Evaluated, not adopted: (a) `watchShellAppearance` (2026-12-13). It reads
+    the payload from `__LEOFORMA_SHELL__` and `__leoformaShellUpdate` (both keys
+    can be set through its options, so the host globals could stay), but it
+    hands `onChange` only the contract fields, drops the rest, and applies a
+    payload even when `platform` is missing, which `sanitizeShell` rejects
+    today. The Leoposta-only fields could only be parsed by wrapping the update
+    hook it installs, so the payload would be read twice and every update would
+    call `applyShellAppearance` before Leoposta's own `apply()`, which merges
+    `prefers-reduced-motion` into `data-reduced-motion` and sets `data-platform`,
+    `data-shell` and the browser media-query fallbacks; the two would write the
+    same attributes in turn. No regression-free gain, so `startPlatform` keeps
+    its own hook and listeners.
+    (b) Done: `--font-size-base` in `gnome.css` is the shell font size times
+    `--ds-shell-text-scale` (1 when the shell sends none), so the base font of
+    the GNOME skin follows a text scale other than 1, live. Text sized in px
+    elsewhere in the components does not scale with it. Tests:
+    `src/__tests__/shellTextScale.test.ts`,
+    `tests/e2e-real/shell-text-scale.spec.ts`.
+    (c) The GNOME accent
     table in `gnome.css` stays until Leoforma's `data-palette="adwaita"`
     accents (leoforma#22) cover it; that is a visual change and needs new
     screenshots. (d) `data-window-buttons-start` and `-end` are written but
