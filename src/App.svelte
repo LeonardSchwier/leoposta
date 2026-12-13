@@ -28,7 +28,7 @@
   import SaveDialog from './components/SaveDialog.svelte'
   import { saveRequest, folderLabel } from './lib/saveRequest'
   import { restartNeeded, dueForCheck } from './lib/updateCheck'
-  import { offlineStatus, connectOfflineStatus, disconnectOfflineStatus, headerLine } from './lib/offlineStatus'
+  import { offlineStatus, connectOfflineStatus, disconnectOfflineStatus, headerLine, newFailureNotice } from './lib/offlineStatus'
   import Banner from './components/Banner.svelte'
   import { pwaUpdate, watchPwaUpdates, checkPwaUpdate } from './lib/pwaUpdate'
   import HeaderBar from './components/HeaderBar.svelte'
@@ -52,6 +52,7 @@
   let activeView = $state('inbox')
   let appMode = $state<'mail' | 'calendar' | 'contacts'>('mail')
   let showSettings = $state(false)
+  let settingsPage = $state<'accounts' | 'offline'>('accounts')
   let showShortcuts = $state(false)
   let showAbout = $state(false)
   let primaryMenuOpen = $state(false)
@@ -811,10 +812,15 @@
     const stopAccountWatch = store.subscribe((s) => { onActiveAccountChange(s.activeAccountId); syncRefresh() })
     const stopSpell = syncShellSpellcheck(preferences)
     window.addEventListener('focus', checkForUpdate)
+    const seenFailures = new Set<string>()
+    const stopFailureNotice = offlineStatus.subscribe((status) => {
+      const notice = newFailureNotice(seenFailures, status)
+      if (notice) showActionToast(notice, { label: 'Open Offline preferences', run: () => { settingsPage = 'offline'; showSettings = true } }, 10000)
+    })
     connectOfflineStatus()
     window.addEventListener('focus', connectOfflineStatus)
     document.addEventListener('visibilitychange', onVisible)
-    return () => { stopRefresh(); stopRememberingAccount(); stopBodies(); stopAccountWatch(); stopSpell(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { stopRefresh(); stopRememberingAccount(); stopBodies(); stopAccountWatch(); stopSpell(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
   })
 
   let prevRefreshKey = ''
@@ -948,7 +954,7 @@
   {/if}
 
   {#if showSettings}
-    <Settings onClose={() => showSettings = false} />
+    <Settings initialPage={settingsPage} onClose={() => { showSettings = false; settingsPage = 'accounts' }} />
   {/if}
 
   {#if showShortcuts}

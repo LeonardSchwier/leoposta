@@ -89,7 +89,8 @@ update it as each item lands.
   - [x] 7b. Bandwidth ceiling (`LEOPOSTA_OFFLINE_MAX_KBPS`) and the CONDSTORE flag pass (changed-since); full QRESYNC (`VANISHED`) is not used: removed messages are found by comparing UIDs, which costs one UID SEARCH per folder
   - [x] 8a. Pause and Resume per account in Preferences > Offline (`POST /api/offline/pause`, survives a restart): a paused account downloads nothing (no new mail, calendars or contacts), changes made offline are still sent, "Sync now" is disabled while paused.
   - [x] 8. Storage: Preferences > Offline shows the disk space used per account (mail, search index and lists, calendars and contacts; per folder), the size of the mailbox on the server as the estimate while the copy is incomplete, and how many messages over the 100 MB per-message limit are kept without their body. There is no per-account size limit: the spec only sets the per-message limit and the free-disk floor
-  - [ ] Still open from the spec: scope (Everything / last 12 months / last 3 months) and folder choice, send through the backend outbox (it still uses the browser's outbox), full QRESYNC `VANISHED`, a notice in the pane a failed change concerns.
+  - [x] 8b. A change the server refuses shows a toast in the app at once, with the reason and an "Open Offline preferences" button (once per failure, not again after a restart of the pane)
+  - [ ] Still open from the spec: scope (Everything / last 12 months / last 3 months) and folder choice, full QRESYNC `VANISHED`.
 - [ ] **Native look (GNOME, then macOS)** — spec `docs/design/native-ui.md`,
   plan `docs/plans/native-ui-phase2.md`.
   - [x] Phase 1: platform detection, GNOME tokens, header bars, window
