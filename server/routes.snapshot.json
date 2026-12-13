@@ -57,6 +57,7 @@
   "POST /message/:id/invitation/reply",
   "POST /message/:id/move",
   "POST /offline/dismiss-failed",
+  "POST /offline/pause",
   "POST /offline/sync",
   "POST /pgp/lock",
   "POST /pgp/lookup",

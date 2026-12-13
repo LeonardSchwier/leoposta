@@ -24,6 +24,15 @@ router.post('/offline/sync', (req, res) => {
   res.status(202).json({ started: true })
 })
 
+router.post('/offline/pause', async (req, res) => {
+  const named = req.body && typeof req.body.email === 'string' ? req.body.email : ''
+  const email = named || (req.get('x-account') ? (resolveAccount(req)?.email ?? '') : '')
+  if (!email) return res.status(400).json({ error: 'email is required' })
+  if (typeof req.body.paused !== 'boolean') return res.status(400).json({ error: 'paused must be true or false' })
+  if (!(await offline.setPaused(email, req.body.paused))) return res.status(404).json({ error: 'account not found' })
+  res.json({ paused: req.body.paused })
+})
+
 router.post('/offline/dismiss-failed', async (req, res) => {
   const named = req.body && typeof req.body.email === 'string' ? req.body.email : ''
   const email = named || (req.get('x-account') ? (resolveAccount(req)?.email ?? '') : '')
