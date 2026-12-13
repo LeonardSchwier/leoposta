@@ -188,6 +188,7 @@
 
   const CHANGE_LABEL: Record<string, string> = {
     flags: 'Mark or star a message', move: 'Move a message', delete: 'Delete a message',
+    'folder-create': 'Create a folder', 'folder-rename': 'Rename a folder', 'folder-delete': 'Delete a folder',
     send: 'Send a message',
     'draft-save': 'Save a draft',
     'dav-put': 'Save an event or contact', 'dav-delete': 'Delete an event or contact',

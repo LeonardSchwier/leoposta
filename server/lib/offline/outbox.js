@@ -2,12 +2,14 @@ import { MailActionError, MessageNotFoundError } from '../removal.js'
 import { runFlags, runMove, runDelete } from '../mailOps.js'
 import { isUnreachable } from './read.js'
 import { isDavOp } from './davOps.js'
+import { isFolderOp, runFolderOp, undoFolderOp } from './folderOps.js'
 import { isDraftOp, runDraftOp } from './draftOps.js'
 import { isSendOp, runSendOp, isSendWaiting } from './sendOps.js'
 
 const GONE = 'The message is no longer on the server'
 
 function run(client, op, acct) {
+  if (isFolderOp(op)) return runFolderOp(client, op)
   if (isDraftOp(op)) return runDraftOp(client, op)
   if (isSendOp(op)) return runSendOp(acct, op)
   const base = { uid: op.uid, uidvalidity: op.uidvalidity }
@@ -39,6 +41,7 @@ export async function flushOutbox({ client, store, acct, shouldStop = () => fals
         store.completeOp(op.id)
         done++
       } else {
+        if (isFolderOp(op)) undoFolderOp(store, op)
         store.failOp(op.id, err instanceof MessageNotFoundError ? GONE : (err && err.message) || 'The change could not be applied')
         failed++
       }

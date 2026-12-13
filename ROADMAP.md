@@ -78,6 +78,7 @@ update it as each item lands.
   - [x] 1. Store and sync engine (read-only)
   - [x] 2. Read path from the copy when the mail server cannot be reached (list, message, headers, attachments, folders, search)
   - [x] 3. Offline changes for mail (outbox): flags, move, delete; drafts and send still use the browser's outbox
+  - [x] 3b. Folder create, rename and delete through the backend outbox (`folder-create`, `folder-rename`, `folder-delete`; applied to the copy at once, undone in the copy if the server refuses)
   - [x] 3c. Save Draft through the backend outbox (`draft-save`: APPEND, then the replaced draft is removed if UIDVALIDITY is unchanged). The draft shows in Drafts after it reached the server, not before
   - [x] 3d. Send through the backend outbox when neither the SMTP nor the IMAP server can be reached (`send`: the whole message with its Message-ID and date; sent and filed in Sent once the server is back; a refusal is listed with its reason; a failure after the connection was made is never sent again). Scheduled and undo-send mail were already kept by the backend (`scheduled.json`, retries up to 24 h). Still open: the browser's IndexedDB outbox stays for the case that the backend itself cannot be reached (a remote backend, no network), together with its Unsent panel; sends are retried on the next sync (every 5 minutes, or Sync now), and there is no list of scheduled or queued sends yet
   - [x] 4a. Calendars and contacts: copy and read offline
