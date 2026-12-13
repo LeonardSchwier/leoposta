@@ -184,3 +184,14 @@ test('a pass without the event methods on the client (an older fake or client) k
   assert.deepEqual(store.uids('INBOX'), [1, 2])
   store.close()
 })
+
+test('with a time window in the scope the full comparison is used, because the window needs the whole list', async () => {
+  const store = openStore(tmp())
+  const server = fakeServer([1, 2])
+  await syncAccount({ client: fakeClient(server), store, now: at(0), scope: { scope: '12m', skip: [] } })
+  const client = fakeClient(server)
+  await syncAccount({ client, store, now: at(1000), scope: { scope: '12m', skip: [] } })
+  assert.equal(client.calls.locks[0], null)
+  assert.ok(client.calls.searches.length > 0)
+  store.close()
+})
