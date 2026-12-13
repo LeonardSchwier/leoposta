@@ -96,6 +96,8 @@ export function openStore(dir) {
       VALUES (@path, @delimiter, @special_use, @uidvalidity, @uidnext, @highestmodseq, @synced_at)
       ON CONFLICT(path) DO UPDATE SET delimiter = @delimiter, special_use = @special_use, uidvalidity = @uidvalidity,
         uidnext = @uidnext, highestmodseq = @highestmodseq, synced_at = @synced_at`),
+    getMeta: db.prepare('SELECT value FROM meta WHERE key = ?'),
+    putMeta: db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
     folders: db.prepare('SELECT * FROM folders ORDER BY path'),
     putMessage: db.prepare(`INSERT INTO messages (folder, uid, flags, date, size, message_id, subject, sender, recipients, has_attachment, entry)
       VALUES (@folder, @uid, @flags, @date, @size, @message_id, @subject, @sender, @recipients, @has_attachment, @entry)
@@ -192,6 +194,8 @@ export function openStore(dir) {
     dir,
     recovered: () => recovered,
     close: () => db.close(),
+    getMeta: (key) => q.getMeta.get(key)?.value ?? null,
+    setMeta: (key, value) => { q.putMeta.run(key, String(value)) },
     folders: () => q.folders.all(),
     getFolder: (p) => q.getFolder.get(p) || null,
     setFolder(p, f = {}) {

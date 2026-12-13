@@ -19,7 +19,7 @@ function safeLogout(c) {
   if (p && typeof p.catch === 'function') p.catch(() => {})
 }
 
-export function createImapClient(acct) {
+export function createImapClient(acct, { qresync = false } = {}) {
   const isIP = /^[0-9.]+$/.test(acct.imapHost)
   const servername = isIP ? 'imap.example.com' : acct.imapHost
   const client = new ImapFlow({
@@ -32,6 +32,7 @@ export function createImapClient(acct) {
       user: acct.imapUser || acct.email,
       pass: acct.imapPass
     },
+    qresync,
     logger: false
   })
   client.on('error', (err) => {

@@ -8,6 +8,7 @@ const META_BATCH = 500
 const BODY_BATCH = 20
 export const DEFAULT_MAX_BYTES = 100 * 1024 * 1024
 const BODY_BYTE_BUDGET = 25 * 1024 * 1024
+export const FULL_CHECK_MS = 24 * 60 * 60 * 1000
 
 const addressText = (list) => (list || []).map((a) => (a.name ? `${a.name} <${a.address}>` : a.address)).filter(Boolean).join(', ')
 const chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size))
@@ -47,17 +48,64 @@ async function modseqOf(client, path) {
   }
 }
 
+async function fetchFresh(client, store, folder, uids) {
+  for (const batch of chunks(uids.slice().reverse(), META_BATCH)) {
+    const rows = []
+    for await (const m of client.fetch(batch.join(','), { ...LIST_QUERY, size: true }, { uid: true })) rows.push(rowOf(m, folder))
+    store.putMessages(folder, rows)
+  }
+}
+
+const fullCheckKey = (folder) => `fullcheck:${folder}`
+
+function recentlyChecked(store, folder, now) {
+  const at = Date.parse(store.getMeta(fullCheckKey(folder)) || '')
+  return Number.isFinite(at) && now.getTime() - at < FULL_CHECK_MS && now.getTime() >= at
+}
+
+function canResync(client, store, folder, since, now) {
+  if (since || !(client.enabled instanceof Set) || !client.enabled.has('QRESYNC')) return null
+  if (typeof client.on !== 'function' || typeof client.off !== 'function') return null
+  const known = store.getFolder(folder)
+  if (!known || known.uidvalidity == null || known.highestmodseq == null || known.synced_at == null) return null
+  if (!recentlyChecked(store, folder, now)) return null
+  try {
+    return { changedSince: BigInt(known.highestmodseq), uidValidity: BigInt(known.uidvalidity) }
+  } catch {
+    return null
+  }
+}
+
+function watchChanges(client, folder) {
+  const seen = { vanished: [], flags: new Map() }
+  const onExpunge = (e) => { if (e && e.path === folder && e.vanished && Number.isInteger(e.uid)) seen.vanished.push(e.uid) }
+  const onFlags = (e) => { if (e && e.path === folder && Number.isInteger(e.uid) && e.flags) seen.flags.set(e.uid, [...e.flags]) }
+  client.on('expunge', onExpunge)
+  client.on('flags', onFlags)
+  return { seen, stop: () => { client.off('expunge', onExpunge); client.off('flags', onFlags) } }
+}
+
+async function resyncPass(client, store, folder, seen) {
+  const local = new Set(store.uids(folder))
+  const gone = seen.vanished.filter((u) => local.has(u))
+  if (gone.length) store.removeUids(folder, gone)
+  for (const [uid, flags] of seen.flags) {
+    const row = store.message(folder, uid)
+    if (row && JSON.stringify(JSON.parse(row.flags)) !== JSON.stringify(flags)) store.setFlags(folder, uid, flags)
+  }
+  const top = Math.max(0, ...store.uids(folder))
+  const found = await client.search({ uid: `${top + 1}:*` }, { uid: true })
+  if (!Array.isArray(found)) return false
+  await fetchFresh(client, store, folder, found.filter((u) => u > top))
+  return Number(client.mailbox.exists) === store.uids(folder).length
+}
+
 async function metadataPass(client, store, folder, serverUids, current) {
   const local = new Set(store.uids(folder))
   const server = new Set(serverUids)
   const gone = [...local].filter((u) => !server.has(u))
   if (gone.length) store.removeUids(folder, gone)
-  const fresh = serverUids.filter((u) => !local.has(u))
-  for (const batch of chunks(fresh.slice().reverse(), META_BATCH)) {
-    const rows = []
-    for await (const m of client.fetch(batch.join(','), { ...LIST_QUERY, size: true }, { uid: true })) rows.push(rowOf(m, folder))
-    store.putMessages(folder, rows)
-  }
+  await fetchFresh(client, store, folder, serverUids.filter((u) => !local.has(u)))
   const kept = serverUids.filter((u) => local.has(u))
   const stored = store.getFolder(folder)?.highestmodseq
   const delta = stored != null && current != null
@@ -114,29 +162,42 @@ export async function syncAccount({ client, store, onProgress = () => {}, maxByt
   const boxes = listed.filter((b) => isCopied(scope, b.path))
   const since = sinceOf(scope.scope, now())
   for (const b of listed) if (!isCopied(scope, b.path)) store.dropFolder(b.path)
-  const state = { folders: boxes.length, available: listed.map((b) => b.path), messages: 0, bodies: 0, failed, done: false, paused: '' }
+  const state = { folders: boxes.length, available: listed.map((b) => b.path), messages: 0, bodies: 0, failed, done: false, paused: '', resynced: 0 }
   const report = () => { const c = store.counts(); onProgress({ ...state, messages: c.messages, bodies: c.bodies, bytes: c.bytes, failed: [...failed], usage: store.usage(maxBytes) }) }
   const opened = []
   for (const box of boxes) {
     if (shouldStop()) break
     let lock
+    const resync = canResync(client, store, box.path, since, now())
+    const watcher = resync ? watchChanges(client, box.path) : null
     try {
-      lock = await client.getMailboxLock(box.path)
+      lock = await (resync ? client.getMailboxLock(box.path, resync) : client.getMailboxLock(box.path))
     } catch (e) {
+      watcher?.stop()
       failed.push({ folder: box.path, error: e.message })
       continue
     }
+    watcher?.stop()
     try {
       const validity = Number(client.mailbox.uidValidity)
       const known = store.getFolder(box.path)
+      const resynced = resync && client.mailbox.qresync === true && client.mailbox.highestModseq && known && known.uidvalidity === validity
+        ? await resyncPass(client, store, box.path, watcher.seen)
+        : false
       store.setFolder(box.path, { delimiter: box.delimiter, specialUse: box.specialUse })
       if (known && known.uidvalidity != null && known.uidvalidity !== validity) store.resetFolder(box.path, validity)
       store.setFolder(box.path, { uidvalidity: validity, uidnext: Number(client.mailbox.uidNext) || null })
-      const serverUids = await client.search(since ? { since } : { all: true }, { uid: true })
-      if (!Array.isArray(serverUids)) throw new Error('The mail server did not list the messages')
-      const modseq = await modseqOf(client, box.path)
-      await metadataPass(client, store, box.path, serverUids, modseq)
-      store.setFolder(box.path, { syncedAt: new Date().toISOString(), highestmodseq: modseq })
+      if (resynced) {
+        state.resynced++
+        store.setFolder(box.path, { syncedAt: now().toISOString(), highestmodseq: client.mailbox.highestModseq })
+      } else {
+        const serverUids = await client.search(since ? { since } : { all: true }, { uid: true })
+        if (!Array.isArray(serverUids)) throw new Error('The mail server did not list the messages')
+        const modseq = await modseqOf(client, box.path)
+        await metadataPass(client, store, box.path, serverUids, modseq)
+        store.setFolder(box.path, { syncedAt: now().toISOString(), highestmodseq: modseq })
+        store.setMeta(fullCheckKey(box.path), now().toISOString())
+      }
       opened.push(box.path)
       report()
       if (!state.paused && !(await bodyPass(client, store, box.path, { maxBytes, batch, onBody: report, hasRoom, pace }))) state.paused = 'low-disk'
