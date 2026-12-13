@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { offline } from '../lib/offline/index.js'
+import { normalizeScope } from '../lib/offline/scope.js'
 import { resolveAccount, state } from '../lib/state.js'
 
 const router = Router()
@@ -31,6 +32,16 @@ router.post('/offline/pause', async (req, res) => {
   if (typeof req.body.paused !== 'boolean') return res.status(400).json({ error: 'paused must be true or false' })
   if (!(await offline.setPaused(email, req.body.paused))) return res.status(404).json({ error: 'account not found' })
   res.json({ paused: req.body.paused })
+})
+
+router.post('/offline/scope', async (req, res) => {
+  const named = req.body && typeof req.body.email === 'string' ? req.body.email : ''
+  const email = named || (req.get('x-account') ? (resolveAccount(req)?.email ?? '') : '')
+  if (!email) return res.status(400).json({ error: 'email is required' })
+  if (!normalizeScope(req.body)) return res.status(400).json({ error: 'scope must be all, 12m or 3m, and skip a list of folder names' })
+  const saved = await offline.setScope(email, req.body)
+  if (!saved) return res.status(404).json({ error: 'account not found' })
+  res.json(saved)
 })
 
 router.post('/offline/dismiss-failed', async (req, res) => {

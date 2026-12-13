@@ -2,6 +2,7 @@ import { simpleParser } from 'mailparser'
 import { listEntry, LIST_QUERY } from '../messageEntry.js'
 import { cleanSnippet } from '../snippet.js'
 import { createPacer } from './bandwidth.js'
+import { DEFAULT_SCOPE, sinceOf, isCopied } from './scope.js'
 
 const META_BATCH = 500
 const BODY_BATCH = 20
@@ -62,8 +63,8 @@ function recentlyChecked(store, folder, now) {
   return Number.isFinite(at) && now.getTime() - at < FULL_CHECK_MS && now.getTime() >= at
 }
 
-function canResync(client, store, folder, now) {
-  if (!(client.enabled instanceof Set) || !client.enabled.has('QRESYNC')) return null
+function canResync(client, store, folder, since, now) {
+  if (since || !(client.enabled instanceof Set) || !client.enabled.has('QRESYNC')) return null
   if (typeof client.on !== 'function' || typeof client.off !== 'function') return null
   const known = store.getFolder(folder)
   if (!known || known.uidvalidity == null || known.highestmodseq == null || known.synced_at == null) return null
@@ -155,16 +156,19 @@ async function bodyPass(client, store, folder, { maxBytes, batch, onBody, hasRoo
   return enough
 }
 
-export async function syncAccount({ client, store, onProgress = () => {}, maxBytes = DEFAULT_MAX_BYTES, batch = BODY_BATCH, shouldStop = () => false, hasRoom = () => true, pace = createPacer(), now = () => new Date() }) {
+export async function syncAccount({ client, store, onProgress = () => {}, maxBytes = DEFAULT_MAX_BYTES, batch = BODY_BATCH, shouldStop = () => false, hasRoom = () => true, pace = createPacer(), scope = DEFAULT_SCOPE, now = () => new Date() }) {
   const failed = []
-  const boxes = await client.list()
-  const state = { folders: boxes.length, messages: 0, bodies: 0, failed, done: false, paused: '', resynced: 0 }
+  const listed = await client.list()
+  const boxes = listed.filter((b) => isCopied(scope, b.path))
+  const since = sinceOf(scope.scope, now())
+  for (const b of listed) if (!isCopied(scope, b.path)) store.dropFolder(b.path)
+  const state = { folders: boxes.length, available: listed.map((b) => b.path), messages: 0, bodies: 0, failed, done: false, paused: '', resynced: 0 }
   const report = () => { const c = store.counts(); onProgress({ ...state, messages: c.messages, bodies: c.bodies, bytes: c.bytes, failed: [...failed], usage: store.usage(maxBytes) }) }
   const opened = []
   for (const box of boxes) {
     if (shouldStop()) break
     let lock
-    const resync = canResync(client, store, box.path, now())
+    const resync = canResync(client, store, box.path, since, now())
     const watcher = resync ? watchChanges(client, box.path) : null
     try {
       lock = await (resync ? client.getMailboxLock(box.path, resync) : client.getMailboxLock(box.path))
@@ -187,7 +191,8 @@ export async function syncAccount({ client, store, onProgress = () => {}, maxByt
         state.resynced++
         store.setFolder(box.path, { syncedAt: now().toISOString(), highestmodseq: client.mailbox.highestModseq })
       } else {
-        const serverUids = await client.search({ all: true }, { uid: true })
+        const serverUids = await client.search(since ? { since } : { all: true }, { uid: true })
+        if (!Array.isArray(serverUids)) throw new Error('The mail server did not list the messages')
         const modseq = await modseqOf(client, box.path)
         await metadataPass(client, store, box.path, serverUids, modseq)
         store.setFolder(box.path, { syncedAt: now().toISOString(), highestmodseq: modseq })
