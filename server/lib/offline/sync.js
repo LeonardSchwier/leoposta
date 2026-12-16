@@ -9,6 +9,8 @@ const BODY_BATCH = 20
 export const DEFAULT_MAX_BYTES = 100 * 1024 * 1024
 const BODY_BYTE_BUDGET = 25 * 1024 * 1024
 export const FULL_CHECK_MS = 24 * 60 * 60 * 1000
+const REPORT_MS = 2000
+const REPORT_COST_FACTOR = 20
 
 const addressText = (list) => (list || []).map((a) => (a.name ? `${a.name} <${a.address}>` : a.address)).filter(Boolean).join(', ')
 const chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size))
@@ -156,14 +158,22 @@ async function bodyPass(client, store, folder, { maxBytes, batch, onBody, hasRoo
   return enough
 }
 
-export async function syncAccount({ client, store, onProgress = () => {}, maxBytes = DEFAULT_MAX_BYTES, batch = BODY_BATCH, shouldStop = () => false, hasRoom = () => true, pace = createPacer(), scope = DEFAULT_SCOPE, now = () => new Date() }) {
+export async function syncAccount({ client, store, onProgress = () => {}, maxBytes = DEFAULT_MAX_BYTES, batch = BODY_BATCH, shouldStop = () => false, hasRoom = () => true, pace = createPacer(), scope = DEFAULT_SCOPE, now = () => new Date(), clock = () => performance.now() }) {
   const failed = []
   const listed = await client.list()
   const boxes = listed.filter((b) => isCopied(scope, b.path))
   const since = sinceOf(scope.scope, now())
   for (const b of listed) if (!isCopied(scope, b.path)) store.dropFolder(b.path)
   const state = { folders: boxes.length, available: listed.map((b) => b.path), messages: 0, bodies: 0, failed, done: false, paused: '', resynced: 0 }
-  const report = () => { const c = store.counts(); onProgress({ ...state, messages: c.messages, bodies: c.bodies, bytes: c.bytes, failed: [...failed], usage: store.usage(maxBytes) }) }
+  let nextReport = 0
+  const report = () => {
+    const startedAt = clock()
+    const c = store.counts()
+    onProgress({ ...state, messages: c.messages, bodies: c.bodies, bytes: c.bytes, failed: [...failed], usage: store.usage(maxBytes) })
+    const endedAt = clock()
+    nextReport = endedAt + Math.max(REPORT_MS, (endedAt - startedAt) * REPORT_COST_FACTOR)
+  }
+  const reportIfDue = () => { if (clock() >= nextReport) report() }
   const opened = []
   for (const box of boxes) {
     if (shouldStop()) break
@@ -199,8 +209,8 @@ export async function syncAccount({ client, store, onProgress = () => {}, maxByt
         store.setMeta(fullCheckKey(box.path), now().toISOString())
       }
       opened.push(box.path)
-      report()
-      if (!state.paused && !(await bodyPass(client, store, box.path, { maxBytes, batch, onBody: report, hasRoom, pace }))) state.paused = 'low-disk'
+      reportIfDue()
+      if (!state.paused && !(await bodyPass(client, store, box.path, { maxBytes, batch, onBody: reportIfDue, hasRoom, pace }))) state.paused = 'low-disk'
     } finally {
       lock.release()
     }

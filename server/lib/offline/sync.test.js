@@ -251,3 +251,29 @@ test('progress carries the usage; a message over the limit keeps its row but no 
   assert.equal(last.done, true)
   store.close()
 })
+
+test('progress is not recomputed for every downloaded message', async () => {
+  const store = openStore(tmp())
+  let computed = 0
+  const usage = store.usage
+  store.usage = (max) => { computed++; return usage(max) }
+  const client = fakeClient({ INBOX: { uidValidity: 1, messages: mk(Array.from({ length: 60 }, (_, i) => i + 1)) } })
+  const seen = []
+  await syncAccount({ client, store, onProgress: (p) => seen.push(p), clock: () => 0 })
+  assert.equal(computed, 2)
+  assert.equal(seen.at(-1).bodies, 60)
+  assert.equal(seen.at(-1).done, true)
+  store.close()
+})
+
+test('progress still arrives during a long body download', async () => {
+  const store = openStore(tmp())
+  const client = fakeClient({ INBOX: { uidValidity: 1, messages: mk([1, 2, 3, 4]) } })
+  const seen = []
+  let time = 0
+  const saveBody = store.saveBody
+  store.saveBody = (...args) => { time += 1000; return saveBody(...args) }
+  await syncAccount({ client, store, onProgress: (p) => seen.push(p.bodies), clock: () => time })
+  assert.ok(seen.includes(2), `progress seen: ${seen}`)
+  store.close()
+})

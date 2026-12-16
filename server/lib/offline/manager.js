@@ -165,7 +165,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     let dir
     try { dir = dirOf(acct) } catch { return none }
     if (!fs.existsSync(path.join(dir, 'store.sqlite'))) return none
-    const store = openStore(dir)
+    const store = openStore(dir, { check: false })
     try {
       const c = store.outboxCounts()
       return { ...c, failedList: store.failedOps().map((o) => ({ kind: o.kind, folder: o.folder, uid: o.uid, error: o.error })) }
@@ -233,7 +233,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       let dir
       try { dir = dirOf(acct) } catch { return undefined }
       if (!fs.existsSync(path.join(dir, 'store.sqlite'))) return undefined
-      const store = openStore(dir)
+      const store = openStore(dir, { check: false })
       const before = store.outboxCounts()
       try {
         return await fn(store)
