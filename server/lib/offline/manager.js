@@ -12,6 +12,8 @@ import { after, cancel } from '../timers.js'
 import { DEFAULT_SCOPE, normalizeScope } from './scope.js'
 import { readJsonFile, writeFileAtomic } from '../jsonFile.js'
 
+
+const isDamaged = (e) => e?.code === 'ERR_SQLITE_ERROR' && [11, 26].includes(e.errcode & 0xff)
 const emptyUsage = () => ({ mail: 0, index: 0, dav: 0, total: 0, estimate: 0, tooLarge: 0, folders: [] })
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
@@ -165,12 +167,22 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     let dir
     try { dir = dirOf(acct) } catch { return none }
     if (!fs.existsSync(path.join(dir, 'store.sqlite'))) return none
-    const store = openStore(dir, { check: false })
+    const read = (options) => {
+      let store
+      try {
+        store = openStore(dir, options)
+        const c = store.outboxCounts()
+        return { ...c, failedList: store.failedOps().map((o) => ({ kind: o.kind, folder: o.folder, uid: o.uid, error: o.error })) }
+      } finally {
+        store?.close()
+      }
+    }
+    // The integrity check reads the whole database, so it only runs once a read shows damage.
     try {
-      const c = store.outboxCounts()
-      return { ...c, failedList: store.failedOps().map((o) => ({ kind: o.kind, folder: o.folder, uid: o.uid, error: o.error })) }
-    } finally {
-      store.close()
+      return read({ check: false })
+    } catch (e) {
+      if (!isDamaged(e)) throw e
+      return read()
     }
   }
 
@@ -233,14 +245,24 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       let dir
       try { dir = dirOf(acct) } catch { return undefined }
       if (!fs.existsSync(path.join(dir, 'store.sqlite'))) return undefined
-      const store = openStore(dir, { check: false })
-      const before = store.outboxCounts()
+      const use = async (options) => {
+        let store
+        try {
+          store = openStore(dir, options)
+          const before = store.outboxCounts()
+          const out = await fn(store)
+          const after = store.outboxCounts()
+          if (after.pending !== before.pending || after.failed !== before.failed) notify()
+          return out
+        } finally {
+          store?.close()
+        }
+      }
       try {
-        return await fn(store)
-      } finally {
-        const after = store.outboxCounts()
-        store.close()
-        if (after.pending !== before.pending || after.failed !== before.failed) notify()
+        return await use({ check: false })
+      } catch (e) {
+        if (!isDamaged(e)) throw e
+        return use()
       }
     },
     accountSaved(email) { if (started && !stopped) syncNow(email) },
