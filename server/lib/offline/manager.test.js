@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -326,4 +327,28 @@ test('status reports the usage, the estimate and the per-message limit after a r
   assert.equal(s.usage.mail, 0)
   assert.ok(s.usage.index > 0)
   assert.deepEqual(s.usage.folders, [{ path: 'INBOX', messages: 1, bodies: 0, bytes: 0, tooLarge: 1 }])
+})
+
+test('status and short reads do not re-check the whole database', async (t) => {
+  const m = createManager({ hasRoom: () => true, dataDir: tmp(), accounts: () => [acct], makeClient: () => client() })
+  await m.syncNow(acct.email)
+  const prepare = t.mock.method(DatabaseSync.prototype, 'prepare')
+  m.status()
+  assert.equal(await m.withCopy(acct, (store) => store.uids('INBOX').length), 1)
+  assert.equal(prepare.mock.calls.filter((c) => String(c.arguments[0]).includes('quick_check')).length, 0)
+  m.stop()
+})
+
+test('a damaged database does not break a status update or a short read: it is rebuilt', async () => {
+  for (const use of [(m) => m.status(), (m) => m.withCopy(acct, (store) => store.uids('INBOX'))]) {
+    const dir = tmp()
+    const m = createManager({ hasRoom: () => true, dataDir: dir, accounts: () => [acct], makeClient: () => client() })
+    await m.syncNow(acct.email)
+    const file = path.join(dir, 'offline', 'acct-1', 'store.sqlite')
+    const bytes = fs.readFileSync(file)
+    fs.writeFileSync(file, Buffer.concat([bytes.subarray(0, 4096), Buffer.alloc(8192, 0xff), bytes.subarray(12288)]))
+    await use(m)
+    assert.ok(fs.readdirSync(path.dirname(file)).some((f) => f.includes('.corrupt-')))
+    m.stop()
+  }
 })

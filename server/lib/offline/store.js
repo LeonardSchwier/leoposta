@@ -26,11 +26,11 @@ function isHealthy(db) {
   try { return db.prepare('PRAGMA quick_check').get().quick_check === 'ok' } catch { return false }
 }
 
-function openChecked(file) {
+function openChecked(file, check) {
   try {
     const db = new DatabaseSync(file)
     db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON')
-    if (isHealthy(db)) return { db, saved: [], recovered: false }
+    if (!check || isHealthy(db)) return { db, saved: [], recovered: false }
     db.close()
   } catch {
     return rebuild(file)
@@ -49,12 +49,12 @@ function rebuild(file) {
   return { db, saved, recovered: true }
 }
 
-export function openStore(dir) {
+export function openStore(dir, { check = true } = {}) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   const mailDir = path.join(dir, 'mail')
   fs.mkdirSync(mailDir, { recursive: true, mode: 0o700 })
   const file = path.join(dir, 'store.sqlite')
-  const { db, saved, recovered } = openChecked(file)
+  const { db, saved, recovered } = openChecked(file, check)
   db.exec(`
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS folders (

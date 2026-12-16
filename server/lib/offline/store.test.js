@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -308,4 +309,15 @@ test('usage breaks the copy down per folder and per area, and counts messages ov
     { path: 'INBOX', messages: 2, bodies: 1, bytes: 40, tooLarge: 1 },
   ])
   s.close()
+})
+
+test('the integrity check, which reads the whole database, can be skipped for short reads', (t) => {
+  const dir = tmp()
+  openStore(dir).close()
+  const prepare = t.mock.method(DatabaseSync.prototype, 'prepare')
+  const checks = () => prepare.mock.calls.filter((c) => String(c.arguments[0]).includes('quick_check')).length
+  openStore(dir, { check: false }).close()
+  assert.equal(checks(), 0)
+  openStore(dir).close()
+  assert.equal(checks(), 1)
 })
