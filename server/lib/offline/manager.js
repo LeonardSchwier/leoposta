@@ -177,7 +177,6 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
         store?.close()
       }
     }
-    // The integrity check reads the whole database, so it only runs once a read shows damage.
     try {
       return read({ check: false })
     } catch (e) {
