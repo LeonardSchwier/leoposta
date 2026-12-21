@@ -43,6 +43,7 @@ export interface MailMessage {
   folder: string
   headers: Record<string, string>
   messageId?: string
+  inReplyTo?: string
   references?: string[]
   replyTo?: string[]
   unsubscribe?: UnsubscribeHeader | null
@@ -92,6 +93,9 @@ export interface Folder {
 }
 
 export interface ComposeDraft {
+  inReplyTo?: string
+  references?: string
+  bodyHtml?: string
   uid?: string
   attachments: OutboundAttachment[]
   outboxId?: number

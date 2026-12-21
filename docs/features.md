@@ -18,6 +18,10 @@ How it protects you: [SECURITY.md](../SECURITY.md).
   dialog, image and PDF preview), all headers, the chain of servers a message passed.
 - Reply, Reply all, Forward with threading headers; Compose with rich text, Cc/Bcc,
   priority, signature, drafts, recipient autocomplete from your contacts.
+- Paste formatted text into new mail or replies to keep emphasis, links, lists
+  and tables. Pasted images and external styles are removed. For Markdown,
+  choose **Format Markdown** to render it or **Paste as text** to keep the
+  source. Escape cancels the paste. Formatted messages include a plain text copy.
 - Send now, **Undo send** (30 seconds by default, 0 turns it off), or schedule for a
   date and time. A scheduled mail that fails for a temporary reason is retried.
 - Archive, delete (to Trash, for good only from Trash), move, star, mark read or unread.

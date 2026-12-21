@@ -38,6 +38,11 @@ update it as each item lands.
 
 ## Next (P1 — in-flight or near-term)
 
+- [~] **Formatted paste in Compose and replies**. Keep pasted formatting, offer
+  Markdown conversion and preserve both message parts across draft and queue
+  edits. Implementation and regression tests in place. Full Dovecot and GnuPG
+  verification pending. See [the design](docs/design/formatted-paste.md).
+
 - [x] **Ask where to save attachments** (desktop): Download opens "Save
   Attachment" with the folder (Downloads first), "Choose Folder…" (native
   GTK folder chooser, `pick_folder`) and "Remember this folder and don't

@@ -1,3 +1,5 @@
+import { splitRecipients } from './recipients'
+import type { ScheduledFull } from '../api'
 import type { OutboundAttachment } from './attachments'
 import {
   clearCompose, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject,
@@ -10,6 +12,9 @@ export interface UnsentMessage {
   bcc?: string[]
   subject: string
   body: string
+  bodyHtml?: string
+  inReplyTo?: string
+  references?: string
   attachments?: OutboundAttachment[]
 }
 
@@ -20,12 +25,31 @@ export function openInCompose(m: UnsentMessage, source: { outboxId?: number, sch
   setComposeBcc(m.bcc ?? [])
   setComposeSubject(m.subject)
   setComposeBody(m.body)
-  setComposeDraft({ attachments: m.attachments ?? [], ...source })
+  setComposeDraft({
+    attachments: m.attachments ?? [],
+    ...(m.bodyHtml ? { bodyHtml: m.bodyHtml } : {}),
+    ...(m.inReplyTo ? { inReplyTo: m.inReplyTo, references: m.references } : {}),
+    ...source
+  })
   setComposing(true)
 }
 
 export function recipientList(v: unknown): string[] {
   if (Array.isArray(v)) return v.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim())
-  if (typeof v === 'string') return v.split(',').map((x) => x.trim()).filter(Boolean)
+  if (typeof v === 'string') return splitRecipients(v)
   return []
+}
+
+export function scheduledForEdit(full: ScheduledFull): UnsentMessage {
+  return {
+    to: recipientList(full.to),
+    cc: recipientList(full.cc),
+    bcc: recipientList(full.bcc),
+    subject: full.subject === '(No Subject)' ? '' : (full.subject || ''),
+    body: full.text || '',
+    bodyHtml: full.html,
+    inReplyTo: full.inReplyTo,
+    references: full.references,
+    attachments: Array.isArray(full.attachments) ? full.attachments : []
+  }
 }

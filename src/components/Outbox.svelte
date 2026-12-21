@@ -76,7 +76,7 @@
       return
     }
     openInCompose(
-      { to: m.to, cc: m.cc, bcc: m.bcc, subject: m.subject, body: m.body, attachments: m.attachments },
+      m,
       { outboxId: m.id, ...(m.account ? { account: m.account } : {}) }
     )
     onClose()

@@ -1,3 +1,4 @@
+import { scrubOutboundHtml } from './sanitize.js'
 import MailComposer from 'nodemailer/lib/mail-composer'
 import { MailActionError } from './removal.js'
 
@@ -14,7 +15,7 @@ export async function findDraftsPath(client) {
   return named ? named.path : null
 }
 
-export async function buildDraftSource(acct, { to, cc, bcc, subject, body, attachments } = {}) {
+export async function buildDraftSource(acct, { to, cc, bcc, subject, body, bodyHtml, inReplyTo, references, attachments } = {}) {
   const list = (v) => (Array.isArray(v) ? v.join(', ') : v) || undefined
   const mail = {
     from: { name: acct.name || acct.email, address: acct.email },
@@ -24,6 +25,9 @@ export async function buildDraftSource(acct, { to, cc, bcc, subject, body, attac
     subject: subject || '',
     text: body || ''
   }
+  if (typeof inReplyTo === 'string') mail.inReplyTo = inReplyTo
+  if (typeof references === 'string') mail.references = references
+  if (typeof bodyHtml === 'string' && bodyHtml) mail.html = scrubOutboundHtml(bodyHtml)
   if (Array.isArray(attachments) && attachments.length > 0) {
     mail.attachments = attachments.map((a) => ({
       filename: a.filename,

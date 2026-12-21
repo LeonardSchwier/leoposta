@@ -13,6 +13,9 @@ export function scrubOutboundHtml(html) {
     allowedAttributes: {
       a: ['href', 'target', 'rel'],
       img: ['src', 'alt', 'width', 'height'],
+      ol: ['start'],
+      td: ['colspan', 'rowspan'],
+      th: ['colspan', 'rowspan'],
       '*': ['style']
     },
     allowedSchemes: ['https', 'http', 'mailto', 'tel', 'cid'],

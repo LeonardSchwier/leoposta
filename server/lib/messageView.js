@@ -40,6 +40,7 @@ export async function messageView({ head, source, flags, acct, folder, uid }) {
   let attachments = []
   let pgpPayload = null
   let messageId = head.messageId
+  let inReplyTo
   let references = []
   let replyTo = []
   let unsubscribe = null
@@ -54,6 +55,7 @@ export async function messageView({ head, source, flags, acct, folder, uid }) {
       auth = authResults(parsed.headerLines)
       const calendarPart = findCalendarPart(parsed)
       if (calendarPart) invitation = readInvitation(calendarPart, [acct.email])
+      if (typeof parsed.inReplyTo === 'string') inReplyTo = parsed.inReplyTo
       if (parsed.references) references = [].concat(parsed.references)
       if (parsed.replyTo) replyTo = parsed.replyTo.value.filter((a) => a.address).map((a) => (a.name ? `"${a.name.replace(/(["\\])/g, '\\$1')}" <${a.address}>` : a.address))
       if (parsed.html) bodyHtml = parsed.html
@@ -85,7 +87,7 @@ export async function messageView({ head, source, flags, acct, folder, uid }) {
     date: head.date,
     flags,
     attachments: finalAttachments,
-    messageId, references, replyTo, unsubscribe, auth, invitation,
+    messageId, inReplyTo, references, replyTo, unsubscribe, auth, invitation,
     folder, headers: {}
   }
 }
