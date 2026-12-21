@@ -13,6 +13,7 @@ const domTests = [
   'src/__tests__/appStartRefresh.test.ts',
   'src/__tests__/boot.test.ts',
   'src/__tests__/compose.test.ts',
+  'src/__tests__/composePaste.test.ts',
   'src/__tests__/composePgp.test.ts',
   'src/__tests__/contextMenuKeyboard.test.ts',
   'src/__tests__/contextMenuIcons.test.ts',

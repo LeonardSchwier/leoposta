@@ -259,3 +259,24 @@ test('DELETE /api/drafts/:uid for a draft that is already gone succeeds with dis
   assert.equal(res.status, 200)
   assert.deepEqual(await res.json(), { success: true, discarded: false })
 })
+
+test('draft MIME preserves the plain alternative and sanitized formatting', async () => {
+  const { buildDraftSource } = await import('./lib/drafts.js')
+  const { simpleParser } = await import('mailparser')
+  const raw = await buildDraftSource({ email: EMAIL }, { body: 'Hello', bodyHtml: '<b>Hello</b><script>bad()</script>' })
+  const parsed = await simpleParser(raw)
+  assert.equal(parsed.text.trim(), 'Hello')
+  assert.equal(parsed.html.trim(), '<b>Hello</b>')
+})
+
+test('saving and opening a reply draft retains the parent and reference chain', async () => {
+  const { buildDraftSource } = await import('./lib/drafts.js')
+  const { messageView } = await import('./lib/messageView.js')
+  const acct = { email: EMAIL }
+  const inReplyTo = '<q@example.test>'
+  const references = ['<root@example.test>', inReplyTo]
+  const source = await buildDraftSource(acct, { body: 'Answer', inReplyTo, references: references.join(' ') })
+  const view = await messageView({ head: {}, source, flags: ['\\Draft'], acct, folder: 'Drafts', uid: 1 })
+  assert.equal(view.inReplyTo, inReplyTo)
+  assert.deepEqual(view.references, references)
+})

@@ -204,3 +204,12 @@ test('preferences: spell check is on by default and the language is auto, German
   assert.equal((await put({ spellcheck: 1 })).status, 400)
   assert.equal((await put({ spellcheck: true, spellLang: 'auto' })).status, 200)
 })
+
+test('late Undo cannot remove a completed send and report success', async () => {
+  const { scheduledId } = await (await send({ undoDelay: 30 })).json()
+  const url = `${base}/api/scheduled/${scheduledId}`
+  const headers = as(ERIKA)
+  assert.equal((await fetch(url + '/send-now', { method: 'POST', headers })).status, 200)
+  assert.equal((await fetch(url, { method: 'DELETE', headers })).status, 409)
+  assert.equal(state.scheduledMessages[0].status, 'sent')
+})

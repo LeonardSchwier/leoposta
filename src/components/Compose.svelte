@@ -7,7 +7,9 @@
   import type { SentInfo } from '../lib/sentInfo'
   import { apiFetch, ApiError, MailAPI } from '../api'
   import { store, getState, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeScheduled, clearCompose, setComposing } from '../store'
-  import { onDestroy, onMount } from 'svelte'
+  import Dialog from './Dialog.svelte'
+  import { cleanBody, markdownBody, plainHtml, textAlternative } from '../lib/composePaste'
+  import { flushSync, onDestroy, onMount } from 'svelte'
   import { createDebouncer } from '../lib/debounce'
   import { focusOnMount } from './attach'
   import { addQueuedMessage, discardQueuedMessage, holdQueuedMessage } from '../lib/offlineQueue'
@@ -30,6 +32,104 @@
 
   let subjectInput = $state(getState().composeSubject || '')
   let bodyInput    = $state(getState().composeBody || '')
+
+  let plain = $state<HTMLTextAreaElement>()!
+  let editor = $state<HTMLDivElement>()!
+  const initialHtml = cleanBody(draft?.bodyHtml || '')
+  let bodyHtml = $state(initialHtml)
+  let rich = $state(Boolean(initialHtml))
+  let pending = $state.raw<{ text: string, html: string, range?: Range } | null>(null)
+
+  function updateRich() {
+    bodyHtml = editor.innerHTML
+    bodyInput = editor.innerText ?? editor.textContent ?? ''
+    setComposeBody(bodyInput)
+  }
+
+  function messageBody() {
+    const thread = fullOriginal && mode ? threadHeaders(fullOriginal, mode)
+      : draft?.inReplyTo ? { inReplyTo: draft.inReplyTo, references: draft.references } : {}
+    const html = rich ? cleanBody(bodyHtml) : ''
+    return html ? { body: textAlternative(html), bodyHtml: html, ...thread } : { body: bodyInput, ...thread }
+  }
+
+  function paste(event: ClipboardEvent) {
+    const data = event.clipboardData
+    if (!data) {
+      if (rich) event.preventDefault()
+      return
+    }
+    const text = data.getData('text/plain')
+    const rawHtml = data.getData('text/html')
+    const html = cleanBody(rawHtml)
+    if (!text && !html) {
+      if (rich) event.preventDefault()
+      return
+    }
+    const formatted = /<(?:a|strong|b|em|i|u|del|ul|ol|table|h[1-6]|blockquote)\b/i.test(html)
+    const rendered = formatted ? null : markdownBody(text)
+    if (!rendered && !rawHtml && !rich) return
+    event.preventDefault()
+    const selection = window.getSelection()
+    const range = rich && selection?.rangeCount && editor.contains(selection.getRangeAt(0).commonAncestorContainer)
+      ? selection.getRangeAt(0).cloneRange() : undefined
+    if (rendered) {
+      pending = { text, html: rendered, range }
+      return
+    }
+    insertPaste(text, html, range)
+  }
+
+  function choosePaste(format: boolean) {
+    const item = pending
+    if (!item) return
+    flushSync(() => { pending = null })
+    insertPaste(item.text, format ? item.html : '', item.range)
+  }
+
+  function insertPaste(text: string, html: string, range?: Range) {
+    if (!html && !text) return
+    if (!rich && !html) {
+      plain.focus()
+      if (!document.execCommand?.('insertText', false, text)) {
+        plain.setRangeText(text, plain.selectionStart, plain.selectionEnd, 'end')
+        plain.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      return
+    }
+    if (!rich) {
+      const { selectionStart, selectionEnd, value } = plain
+      flushSync(() => { rich = true })
+      const selected = document.createTextNode(value.slice(selectionStart, selectionEnd))
+      editor.innerHTML = plainHtml(value.slice(0, selectionStart))
+      editor.append(selected)
+      editor.insertAdjacentHTML('beforeend', plainHtml(value.slice(selectionEnd)))
+      range = document.createRange()
+      range.setStartBefore(selected)
+      range.setEndAfter(selected)
+    }
+    editor.focus()
+    if (!range) {
+      range = document.createRange()
+      range.selectNodeContents(editor)
+      range.collapse(false)
+    }
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+    const source = html || plainHtml(text)
+    if (!document.execCommand?.('insertHTML', false, source)) {
+      const fragment = range.createContextualFragment(source)
+      const last = fragment.lastChild
+      range.deleteContents()
+      range.insertNode(fragment)
+      if (last) {
+        range.setStartAfter(last)
+        range.collapse(true)
+      }
+    }
+    updateRich()
+  }
 
   const original = getState().composeOriginalMessage
   const mode: ReplyMode | null = original ? (getState().composeForward ? 'forward' : 'reply') : null
@@ -60,16 +160,25 @@
     } catch { return null }
   }
   let seeded = $state(false)
-  const initialBody = bodyInput
+  let disposed = false
+  onDestroy(() => { disposed = true })
+  const initialBody = getState().composeBody
   async function seedBody() {
     const [sig, orig] = await Promise.all([loadSignature(), loadOriginal()])
+    if (disposed) return
     const untouched = snapshot() === pristine
     const quoted = orig && mode ? quoteOriginal(orig, mode) : null
     const extra = sig ? applySignature(sig, quoted) : (quoted ? '\n--\n' + quoted : '')
     if (extra && initialBody === '') {
       const typed = bodyInput
-      bodyInput = typed ? typed + (extra.startsWith('\n') ? '' : '\n\n') + extra : extra
-      setComposeBody(bodyInput)
+      const suffix = (typed && !extra.startsWith('\n') ? '\n\n' : '') + extra
+      if (rich) {
+        editor.insertAdjacentHTML('beforeend', plainHtml(suffix))
+        updateRich()
+      } else {
+        bodyInput = typed + suffix
+        setComposeBody(bodyInput)
+      }
     }
     if (orig && mode === 'forward') await attachForwarded(orig)
     if (untouched) pristine = snapshot()
@@ -77,13 +186,14 @@
   }
 
   function snapshot(): string {
-    return JSON.stringify([toValue, ccValue, bccValue, subjectInput, bodyInput, attachments.map(a => a.filename + ':' + a.content.length)])
+    return JSON.stringify([toValue, ccValue, bccValue, subjectInput, bodyInput, bodyHtml, attachments.map(a => a.filename + ':' + a.content.length)])
   }
   let pristine = ''
   let confirmClose = $state(false)
   function requestClose() {
-    if (savingDraft) return
-    if (snapshot() === pristine) { onClose(); return }
+    if (savingDraft || sending) return
+    const onlyCopy = draft && !draft.uid && !draft.scheduledId && draft.outboxId === undefined
+    if (!onlyCopy && snapshot() === pristine) { onClose(); return }
     confirmClose = true
   }
 
@@ -102,8 +212,8 @@
     }
   }
 
-  let showCc = $state(ccValue !== '')
-  let showBcc = $state(bccValue !== '')
+  let showCc = $state(getState().composeCc.length > 0)
+  let showBcc = $state(getState().composeBcc.length > 0)
   let showSchedule = $state(false)
   let scheduleDate = $state('')
   let scheduleTime = $state('')
@@ -123,6 +233,7 @@
   }
 
   function handleKeyDown(e: KeyboardEvent) {
+    if (pending) return
     if (e.key === 'Escape' && !e.defaultPrevented) {
       e.preventDefault()
       if (confirmClose) confirmClose = false
@@ -211,7 +322,7 @@
   }
 
   async function handleSend() {
-    if (sending) return
+    if (sending || savingDraft) return
     const to   = parseRecipients(toValue)
     const cc   = parseRecipients(ccValue)
     const bcc  = parseRecipients(bccValue)
@@ -264,9 +375,8 @@
       cc,
       bcc,
       subject: subjectInput,
-      body: bodyInput,
-      scheduled: getState().composeScheduled,
-      ...(fullOriginal && mode ? threadHeaders(fullOriginal, mode) : {})
+      ...messageBody(),
+      scheduled: getState().composeScheduled
     }
     if (attachments.length) message.attachments = attachments
     if (usePgp) message.pgp = pgp
@@ -291,13 +401,12 @@
         const queued: Parameters<typeof addQueuedMessage>[0] = {
           to, cc, bcc,
           subject: subjectInput,
-          body: bodyInput,
+          ...messageBody(),
           scheduled: getState().composeScheduled,
-          ...(fullOriginal && mode ? threadHeaders(fullOriginal, mode) : {}),
           ...(draft?.account ? { account: draft.account } : {}),
           createdAt: new Date().toISOString()
         }
-        if (attachments.length) queued.attachments = attachments
+        if (attachments.length) queued.attachments = $state.snapshot(attachments)
         try {
           await addQueuedMessage(queued)
         } catch (qerr) {
@@ -355,19 +464,19 @@
   let savingDraft = $state(false)
 
   async function handleSaveDraft() {
-    if (savingDraft) return
+    if (savingDraft || sending) return
     savingDraft = true
     const payload: Record<string, unknown> = {
       to: parseRecipients(toValue),
       cc: parseRecipients(ccValue),
       bcc: parseRecipients(bccValue),
       subject: subjectInput,
-      body: bodyInput
+      ...messageBody()
     }
     if (attachments.length) payload.attachments = attachments
     if (draft?.uid) payload.replaceUid = draft.uid
     try {
-      const data = await MailAPI.saveDraft(payload)
+      const data = await MailAPI.saveDraft(payload, draft?.account)
       await settleSource()
       if (data.queued === true) onDraftSaved?.(data.folder, true)
       else onDraftSaved?.(data.folder)
@@ -448,6 +557,7 @@
   }
 
   onMount(() => {
+    if (rich) editor.innerHTML = bodyHtml
     pristine = snapshot()
     if (!draft) void seedBody()
     else seeded = true
@@ -550,17 +660,31 @@
     </div>
 
     <div class="compose-editor">
-      <textarea
-        id="compose-body"
-        data-seeded={seeded ? 'true' : undefined}
-        bind:value={bodyInput}
-        oninput={() => setComposeBody(bodyInput)}
-        placeholder="Write your message..."
-        rows="8"
-        spellcheck={spell.spellcheck}
-        lang={spell.lang}
-        onblur={() => checkGrammar(true)}
-      ></textarea>
+      {#if rich}
+        <div
+          id="compose-body" class="rich" contenteditable="true" role="textbox"
+          aria-label="Message body" aria-multiline="true" tabindex="0"
+          data-seeded={seeded ? 'true' : undefined}
+          bind:this={editor}
+          onpaste={paste} oninput={updateRich} ondrop={(e) => e.preventDefault()}
+          spellcheck={spell.spellcheck} lang={spell.lang}
+          onblur={() => checkGrammar(true)}
+        ></div>
+      {:else}
+        <textarea
+          bind:this={plain}
+          onpaste={paste}
+          id="compose-body"
+          data-seeded={seeded ? 'true' : undefined}
+          bind:value={bodyInput}
+          oninput={(event) => setComposeBody(event.currentTarget.value)}
+          placeholder="Write your message..."
+          rows="8"
+          spellcheck={spell.spellcheck}
+          lang={spell.lang}
+          onblur={() => checkGrammar(true)}
+        ></textarea>
+      {/if}
       {#if $preferences.grammarCheck}
         <div class="grammar" data-testid="grammar">
           <div class="grammar-bar">
@@ -676,18 +800,27 @@
       <p class="send-error" role="alert">{sendError}</p>
     {/if}
     <div class="footer-right">
-      <button type="button" class="btn-secondary" onclick={handleSaveDraft} disabled={savingDraft}>Save Draft</button>
+      <button type="button" class="btn-secondary" onclick={handleSaveDraft} disabled={savingDraft || sending}>Save Draft</button>
       <button
         type="button"
         class="btn-primary"
         onclick={handleSend}
-        disabled={sending}
+        disabled={sending || savingDraft}
       >
         {#if sending}Sending...{:else}Send{/if}
       </button>
     </div>
   </div>
 </div>
+{#if pending}
+  <Dialog label="Format pasted Markdown?" onClose={() => { pending = null }}>
+    <p>Apply the formatting or keep the original Markdown characters.</p>
+    <div class="confirm-actions">
+      <button type="button" class="btn-secondary" onclick={() => choosePaste(false)}>Paste as text</button>
+      <button type="button" class="btn-primary" onclick={() => choosePaste(true)}>Format Markdown</button>
+    </div>
+  </Dialog>
+{/if}
 </div>
 
 <style>
@@ -855,7 +988,7 @@
     margin-top: 12px;
   }
 
-  .compose-editor textarea {
+  .compose-editor textarea, .compose-editor .rich {
     flex: 1 1 0;
     min-height: 0;
     width: 100%;
@@ -872,7 +1005,15 @@
     font-family: inherit;
   }
 
-  .compose-editor textarea:focus {
+  .rich { overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .rich :global(ul) { list-style: disc; padding-left: 1.5em; }
+  .rich :global(ol) { list-style: decimal; padding-left: 1.5em; }
+  .rich :global(a) { color: var(--color-accent); text-decoration: underline; }
+  .rich :global(blockquote) { border-left: 3px solid var(--color-border); padding-left: 10px; }
+  .rich :global(h1), .rich :global(h2), .rich :global(h3) { font-weight: bold; font-size: 1.25em; }
+  .rich :global(pre) { white-space: pre-wrap; }
+  .rich :global(td), .rich :global(th) { border: 1px solid var(--color-border); padding: 3px 6px; }
+  .compose-editor textarea:focus, .compose-editor .rich:focus {
     outline: none;
     border-color: var(--color-accent);
   }

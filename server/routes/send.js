@@ -275,6 +275,9 @@ router.delete('/scheduled/:id', (req, res) => {
   const acct = resolveAccount(req)
   const idx = state.scheduledMessages.findIndex(m => m.id === req.params.id && belongsTo(m, acct))
   if (idx === -1) return res.status(404).json({ error: 'Message not found' })
+  if (state.scheduledMessages[idx].status === 'sent') {
+    return res.status(409).json({ error: 'The message was already sent', code: 'already_sent' })
+  }
   if (inFlight.has(state.scheduledMessages[idx])) {
     return res.status(409).json({ error: 'The message is already being sent', code: 'already_sending' })
   }

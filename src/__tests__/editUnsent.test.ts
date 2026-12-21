@@ -4,6 +4,7 @@ import { unmount, flushSync } from 'svelte'
 const queue = vi.hoisted(() => ({ discarded: [] as number[], items: [] as unknown[], holds: [] as [number, boolean][] }))
 vi.mock('../lib/offlineQueue', async (orig) => ({
   ...(await orig<typeof import('../lib/offlineQueue')>()),
+  addQueuedMessage: async (item: unknown) => { queue.items.push(structuredClone(item)) },
   discardQueuedMessage: async (id: number) => { queue.discarded.push(id) },
   holdQueuedMessage: async (id: number, held: boolean) => { queue.holds.push([id, held]) },
   getQueuedMessages: async () => queue.items
@@ -13,7 +14,7 @@ import Compose from '../components/Compose.svelte'
 import Outbox from '../components/Outbox.svelte'
 import ScheduledMail from '../components/ScheduledMail.svelte'
 import { clearCompose, getState } from '../store'
-import { openInCompose } from '../lib/reopenInCompose'
+import { openInCompose, recipientList } from '../lib/reopenInCompose'
 import { mountWith } from './helpers'
 
 const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms)
@@ -231,4 +232,65 @@ describe('Scheduled panel', () => {
     expect(m.target.querySelector('[role="alert"]')?.textContent).toContain('boom')
     unmount(m.c)
   })
+})
+
+it('keeps a comma inside a quoted display name when reopening a scheduled message', () => {
+  expect(recipientList('"Muster, Erika" <erika@example.test>, b@example.test'))
+    .toEqual(['"Muster, Erika" <erika@example.test>', 'b@example.test'])
+})
+
+it('restores a formatted queued reply with threading intact', async () => {
+  const thread = { inReplyTo: '<q@example.test>', references: '<root@example.test> <q@example.test>' }
+  openInCompose({ to: ['b@example.test'], subject: 'Re: Plan', body: 'Yes', bodyHtml: '<strong>Yes</strong>', ...thread }, { outboxId: 3 })
+  const { c, target } = mountIt(Compose, { onClose: () => {} })
+  await sleep(30)
+  expect(target.querySelector('#compose-body strong')?.textContent).toBe('Yes')
+  button(target, 'Send').click()
+  await sleep(30)
+  expect(calls.find(x => x.url.endsWith('/api/send'))?.body).toMatchObject({ body: 'Yes', bodyHtml: '<strong>Yes</strong>', ...thread })
+  await unmount(c)
+})
+
+it('asks before losing the only copy after Undo Send', async () => {
+  openInCompose({ to: ['b@example.test'], subject: 'Undone', body: 'Keep me' }, {})
+  const onClose = vi.fn()
+  const { c, target } = mountIt(Compose, { onClose })
+  await sleep(30)
+  target.querySelector<HTMLButtonElement>('.close-btn')!.click()
+  flushSync()
+  expect(onClose).not.toHaveBeenCalled()
+  expect(target.querySelector('[role=alertdialog]')).toBeTruthy()
+  await unmount(c)
+})
+
+it('stores attachments with the rich body in the offline queue', async () => {
+  const message = { to: ['b@example.test'], subject: 'Offline', body: 'A', bodyHtml: '<b>A</b>', attachments: [ATT] }
+  openInCompose(message, {})
+  const network = globalThis.fetch
+  globalThis.fetch = (input, init) => String(input).includes('/api/send')
+    ? Promise.reject(new TypeError('offline')) : network(input, init)
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  const { c, target } = mountIt(Compose, { onClose: () => {} })
+  await sleep(30)
+  button(target, 'Send').click()
+  await sleep(30)
+  expect(queue.items[0]).toMatchObject(message)
+  await unmount(c)
+})
+
+it('saves an edited outbox item as a draft in its original account', async () => {
+  const account = 'original@example.test'
+  openInCompose({ to: ['b@example.test'], subject: 'Plan', body: 'A' }, { outboxId: 3, account })
+  const network = globalThis.fetch
+  const headers: (string | null)[] = []
+  globalThis.fetch = (input, init) => {
+    if (String(input).endsWith('/api/drafts')) headers.push(new Headers(init?.headers).get('x-account'))
+    return network(input, init)
+  }
+  const { c, target } = mountIt(Compose, { onClose: () => {} })
+  await sleep(30)
+  button(target, 'Save Draft').click()
+  await sleep(30)
+  expect(headers).toEqual([account])
+  await unmount(c)
 })

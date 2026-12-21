@@ -67,6 +67,9 @@ export interface ScheduledListItem {
   attachmentCount: number
 }
 export interface ScheduledFull {
+  inReplyTo?: string
+  references?: string
+  html?: string
   to?: string | string[] | null
   cc?: string | string[] | null
   bcc?: string | string[] | null
@@ -145,8 +148,8 @@ export const MailAPI = {
   offlineSync: (): Promise<{ started: boolean }> => api('/offline/sync', { method: 'POST', body: '{}' }),
   search: (query: string, folder = 'INBOX') => api<MessageListResponse>(`/search?q=${enc(query)}&folder=${enc(folder)}`),
   send: (data: SavePayload) => api<{ success?: boolean, rejected?: string[] }>('/send', { method: 'POST', body: JSON.stringify(data) }),
-  saveDraft: (data: SavePayload): Promise<{ success: boolean, folder: string, uid?: number, replaced?: boolean, queued?: boolean }> =>
-    api('/drafts', { method: 'POST', body: JSON.stringify(data) }),
+  saveDraft: (data: SavePayload, account?: string): Promise<{ success: boolean, folder: string, uid?: number, replaced?: boolean, queued?: boolean }> =>
+    api('/drafts', { ...asAccount(account), method: 'POST', body: JSON.stringify(data) }),
   discardDraft: (uid: string): Promise<{ success: boolean, discarded: boolean }> =>
     api(`/drafts/${enc(uid)}`, { method: 'DELETE' }),
   delete: (id: string, folder: string): Promise<{ success: boolean, trashed: boolean, folder: string, uid?: number }> =>

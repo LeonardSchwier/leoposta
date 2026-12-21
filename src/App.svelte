@@ -23,7 +23,7 @@
   import type { SentInfo } from './lib/sentInfo'
   import { loadPreferences, preferences } from './lib/preferences'
   import { syncShellSpellcheck } from './lib/spell'
-  import { openInCompose, recipientList } from './lib/reopenInCompose'
+  import { openInCompose, scheduledForEdit } from './lib/reopenInCompose'
   import { openDownload, relaunchApp, tauriInvoke } from './lib/shell'
   import SaveDialog from './components/SaveDialog.svelte'
   import { saveRequest, folderLabel } from './lib/saveRequest'
@@ -474,14 +474,7 @@
     try {
       const full = await MailAPI.scheduledMessage(id)
       await MailAPI.cancelScheduled(id)
-      openInCompose({
-        to: recipientList(full.to),
-        cc: recipientList(full.cc),
-        bcc: recipientList(full.bcc),
-        subject: full.subject === '(No Subject)' ? '' : (full.subject || ''),
-        body: full.text || '',
-        attachments: Array.isArray(full.attachments) ? full.attachments : []
-      }, full.accountId ? { account: full.accountId } : {})
+      openInCompose(scheduledForEdit(full), full.accountId ? { account: full.accountId } : {})
     } catch (e) {
       showToast(e instanceof ApiError && (e.status === 409 || e.status === 404)
         ? 'Too late to undo: the message is already on its way'
@@ -529,7 +522,10 @@
       setComposeBcc(data.bcc || [])
       setComposeSubject(data.subject === '(No Subject)' ? '' : (data.subject || ''))
       setComposeBody(data.body || '')
-      setComposeDraft({ uid: id, attachments })
+      setComposeDraft({
+        uid: id, attachments, bodyHtml: data.bodyHtml,
+        inReplyTo: data.inReplyTo, references: data.references?.join(' ')
+      })
       setComposing(true)
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) messageGone(id)
