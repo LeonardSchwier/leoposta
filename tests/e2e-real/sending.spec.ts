@@ -101,7 +101,7 @@ test('Reply: to the sender, "Re:", threaded headers, quoted original', async ({ 
   const subject = unique('Question')
   await mailbox.seed('INBOX', [{
     from: `Erika Muster <${ext.email}>`, to: user, subject,
-    text: 'First line of the question?\nSecond line.',
+    text: 'First line of the question?\nSecond line.' + '\nMore detail.'.repeat(60),
     messageId: `<orig-${Date.now()}@example.test>`, references: '<root@example.test>'
   }])
   await app.reload()
@@ -112,8 +112,10 @@ test('Reply: to the sender, "Re:", threaded headers, quoted original', async ({ 
   await waitSeeded(app)
   await expect(compose.locator('#compose-to')).toHaveValue(`Erika Muster <${ext.email}>`)
   const ta = compose.locator('#compose-body')
-  await ta.press('Control+Home')
-  await ta.pressSequentially('My answer.')
+  await expect(ta).toHaveValue(/> First line of the question[?]\n> Second line[.]/)
+  await expect(ta).toBeFocused()
+  expect(await ta.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd, el.scrollTop])).toEqual([0, 0, 0])
+  await app.keyboard.type('My answer.')
   await sendAndClose(app)
 
   const [m] = await waitParsed(ext, 'INBOX')
@@ -140,6 +142,8 @@ test('Reply all: sender + other To in To, Cc kept, own address left out', async 
   await openMessage(app, subject)
   await app.locator('.message-view').getByRole('button', { name: 'Reply all' }).click()
   await waitSeeded(app)
+  await expect(app.locator('#compose-body')).toHaveValue(/> Hi all[.]/)
+  await expect(app.locator('#compose-body')).toBeFocused()
   await sendAndClose(app)
 
   for (const r of [ext, other, ccd]) {

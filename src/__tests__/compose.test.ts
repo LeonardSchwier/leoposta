@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { unmount } from 'svelte'
 import Compose from '../components/Compose.svelte'
-import { clearCompose, setComposeTo, setComposeCc, setComposeBcc } from '../store'
+import { clearCompose, setComposeOriginalMessage, setComposeTo, setComposeCc, setComposeBcc } from '../store'
+import { MailAPI } from '../api'
 import { setFetch, mountWith, type TestInit, type SentBody } from './helpers'
 
 const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms)
@@ -55,6 +56,24 @@ function raInputInRow(el: Element | null): HTMLInputElement | null {
   const row = el?.closest('.field-row') || el
   return row ? (row.querySelector('input.ra-input') as HTMLInputElement) : null
 }
+
+describe('Reply editor', () => {
+  it('opens above the already loaded message without fetching it again', async () => {
+    const fetchMessage = vi.spyOn(MailAPI, 'message')
+    setComposeOriginalMessage({
+      id: '42', from: 'sender@example.test', to: [], subject: 'Question', flags: [], headers: {},
+      date: '2026-01-02T03:04:05Z', folder: 'INBOX', bodyLoaded: true, body: 'Ready?'
+    })
+    const c = mountWith(Compose, target, { onClose: vi.fn() })
+    await sleep(0)
+    const body = target.querySelector<HTMLTextAreaElement>('#compose-body')!
+    expect(fetchMessage).not.toHaveBeenCalled()
+    expect(body.value).toContain('> Ready?')
+    expect(document.activeElement).toBe(body)
+    expect([body.selectionStart, body.selectionEnd]).toEqual([0, 0])
+    unmount(c)
+  })
+})
 
 describe('Compose — shared RecipientAutocomplete in To field', () => {
   it('To field contains a .ra-input input (RecipientAutocomplete mounted)', async () => {

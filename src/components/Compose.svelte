@@ -136,6 +136,7 @@
   let fullOriginal: MailMessage | null = original
   async function loadOriginal(): Promise<MailMessage | null> {
     if (!original) return null
+    if (mode === 'reply' && original.bodyLoaded && !original.loadError) return original
     try {
       const full = await MailAPI.message(original.id, original.folder || getState().activeFolder)
       if (full) fullOriginal = { ...original, ...full }
@@ -176,7 +177,8 @@
         editor.insertAdjacentHTML('beforeend', plainHtml(suffix))
         updateRich()
       } else {
-        bodyInput = typed + suffix
+        plain.setRangeText(suffix, typed.length, typed.length, 'preserve')
+        bodyInput = plain.value
         setComposeBody(bodyInput)
       }
     }
@@ -562,8 +564,8 @@
     if (!draft) void seedBody()
     else seeded = true
     window.addEventListener('keydown', handleKeyDown)
-    ;(document.querySelector<HTMLElement>('.modal.compose input.ra-input')
-      ?? document.querySelector<HTMLElement>('.modal.compose textarea'))?.focus()
+    if (mode === 'reply' && !rich) plain.focus()
+    else (document.querySelector<HTMLElement>('.modal.compose input.ra-input') ?? plain)?.focus()
     return () => window.removeEventListener('keydown', handleKeyDown)
   })
   const spell = $derived(spellAttrs($preferences))
