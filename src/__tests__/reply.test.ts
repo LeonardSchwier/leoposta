@@ -53,6 +53,9 @@ describe('quoteOriginal', () => {
     const q = quoteOriginal(base, 'reply')
     expect(q).toMatch(/^On .+, Erika Muster <erika@x\.test> wrote:\n> Line one\n> Line two$/)
   })
+  it('uses the HTML message when the plain alternative is blank', () => {
+    expect(quoteOriginal({ ...base, body: '  \n ', bodyHtml: '<p>Question?</p>' }, 'replyAll')).toContain('> Question?')
+  })
   it('quotes the text of an HTML-only mail, not its markup', () => {
     const q = quoteOriginal({ ...base, body: '', bodyHtml: '<p>Hello <b>you</b></p><p>Bye</p><script>x()</script>' }, 'reply')
     expect(q).toContain('> Hello you')
