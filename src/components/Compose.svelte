@@ -177,7 +177,6 @@
         editor.insertAdjacentHTML('beforeend', plainHtml(suffix))
         updateRich()
       } else {
-        // Append without moving the caret below a long quote or losing a selection.
         plain.setRangeText(suffix, typed.length, typed.length, 'preserve')
         bodyInput = plain.value
         setComposeBody(bodyInput)
