@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import Icon from './Icon.svelte'
+  import type { IconName } from '../lib/icons'
 
   export interface PaletteCommand {
     id: string
     label: string
     hint?: string
-    icon?: string
+    icon?: IconName
     run: () => void
   }
 
@@ -114,7 +116,7 @@
             onclick={() => run(cmd)}
             onmousemove={() => (pickedIndex = i)}
           >
-            {#if cmd.icon}<span class="palette-item-icon">{cmd.icon}</span>{/if}
+            {#if cmd.icon}<span class="palette-item-icon"><Icon name={cmd.icon} /></span>{/if}
             <span class="palette-item-label">{cmd.label}</span>
             {#if cmd.hint}<span class="palette-item-hint">{cmd.hint}</span>{/if}
           </button>
@@ -202,7 +204,7 @@
   .palette-item:hover { background: var(--color-hover, rgba(35,35,35,0.05)); }
   .palette-item.active { background: var(--color-accent-soft, rgba(63,95,86,0.12)); }
   .palette-item.active.palette-item { box-shadow: inset 0 0 0 1px var(--color-accent, #3f5f56); }
-  .palette-item-icon { font-size: 15px; width: 20px; text-align: center; }
+  .palette-item-icon { display: flex; justify-content: center; width: 20px; color: var(--color-text-secondary); }
   .palette-item-label { flex: 1; }
   .palette-item-hint {
     color: var(--color-text-secondary, #71706a);

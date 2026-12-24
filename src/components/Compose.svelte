@@ -14,11 +14,12 @@
   import { focusOnMount } from './attach'
   import { addQueuedMessage, discardQueuedMessage, holdQueuedMessage } from '../lib/offlineQueue'
   import { accountHeaders } from '../lib/accountHeader'
-  import { buildMessageBody, normalizeAccount, type Signature } from '../lib/signature'
+  import { arrangeBody, normalizeAccount, type Signature } from '../lib/signature'
   import { fileToAttachment, type OutboundAttachment, AttachmentTooLargeError } from '../lib/attachments'
   import RecipientAutocomplete from './RecipientAutocomplete.svelte'
   import { splitRecipients, recipientAddress } from '../lib/recipients'
-  import { quoteOriginal, threadHeaders, type ReplyMode } from '../lib/reply'
+  import { quoteOriginal, quoteOriginalHtml, threadHeaders, type ReplyMode } from '../lib/reply'
+  import Icon from './Icon.svelte'
   import type { MailMessage } from '../store'
   import { pgpStatus, pgpLookup, pgpUnlock, pgpSendProblem, type PgpStatus } from '../lib/pgp'
 
@@ -144,10 +145,6 @@
     return fullOriginal
   }
 
-  function applySignature(sig: Signature, quoted: string | null): string {
-    if (!sig || !sig.enabled || !sig.text.trim()) return quoted ? '\n--\n' + quoted : ''
-    return buildMessageBody(sig, '', quoted)
-  }
   async function loadSignature(): Promise<Signature | null> {
     const s = getState()
     const account = s.accounts.find(a => a.id === s.activeAccountId)
@@ -164,24 +161,53 @@
   let disposed = false
   onDestroy(() => { disposed = true })
   const initialBody = getState().composeBody
+  function seedRich(html: string) {
+    const refocus = !rich && document.activeElement === plain
+    if (!rich) {
+      const typed = bodyInput
+      flushSync(() => { rich = true })
+      editor.innerHTML = plainHtml(typed)
+    }
+    const typedNodes = editor.childNodes.length
+    editor.insertAdjacentHTML('beforeend', html)
+    updateRich()
+    if (!refocus) return
+    editor.focus()
+    const range = document.createRange()
+    range.setStart(editor, typedNodes)
+    range.collapse(true)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+  }
+
+  function seedText(orig: MailMessage | null, sig: Signature | null) {
+    const signature = sig && sig.enabled && sig.text.trim() ? sig.text : ''
+    const position = sig?.position ?? 'standard'
+    const formatted = orig && mode ? quoteOriginalHtml(orig, mode) : ''
+    const quote = orig && mode ? quoteOriginal(orig, mode) : ''
+    if (!formatted && !rich) {
+      const extra = arrangeBody(signature, position, '', quote, '\n')
+      if (!extra) return
+      const typed = bodyInput
+      plain.setRangeText(extra, typed.length, typed.length, 'preserve')
+      bodyInput = plain.value
+      setComposeBody(bodyInput)
+      return
+    }
+    const block = formatted || (quote ? `<div>${plainHtml(quote)}</div>` : '')
+    const sign = plainHtml(signature)
+    if (!block && !sign) return
+    if (!block) seedRich('<br><br>' + sign)
+    else if (position === 'after_quote') seedRich('<br><br>' + block + (sign ? '<br>' + sign : ''))
+    else seedRich('<br><br>' + (sign ? sign + '<br><br>' : '') + block)
+  }
+
   async function seedBody() {
     const [sig, orig] = await Promise.all([loadSignature(), loadOriginal()])
     if (disposed) return
     const untouched = snapshot() === pristine
-    const quoted = orig && mode ? quoteOriginal(orig, mode) : null
-    const extra = sig ? applySignature(sig, quoted) : (quoted ? '\n--\n' + quoted : '')
-    if (extra && initialBody === '') {
-      const typed = bodyInput
-      const suffix = (typed && !extra.startsWith('\n') ? '\n\n' : '') + extra
-      if (rich) {
-        editor.insertAdjacentHTML('beforeend', plainHtml(suffix))
-        updateRich()
-      } else {
-        plain.setRangeText(suffix, typed.length, typed.length, 'preserve')
-        bodyInput = plain.value
-        setComposeBody(bodyInput)
-      }
-    }
+    if (initialBody === '') seedText(orig, sig)
     if (orig && mode === 'forward') await attachForwarded(orig)
     if (untouched) pristine = snapshot()
     seeded = true
@@ -335,6 +361,7 @@
 
     if (to.length === 0) {
       sendError = 'Please add at least one recipient'
+      document.querySelector<HTMLElement>('#compose-to')?.focus()
       return
     }
     const invalid = [...to, ...cc, ...bcc].filter(r => !/^[^\s@<>]+@[^\s@<>]+$/.test(recipientAddress(r)))
@@ -606,7 +633,7 @@
     <h2 class="compose-title">
       {#if draft}Edit Draft{:else if $store.composeReplyTo}Reply{:else if $store.composeForward}Forward{:else}New Message{/if}
     </h2>
-    <button class="close-btn" onclick={requestClose} aria-label="Close compose (Esc)">✕</button>
+    <button class="close-btn" onclick={requestClose} aria-label="Close compose (Esc)"><Icon name="close" /></button>
   </div>
 
   <div class="compose-body">
@@ -764,14 +791,14 @@
         <input type="checkbox" bind:checked={() => pgpEncrypt, (v) => { pgpEncrypt = v; recheckPgp() }} /> Encrypt
       </label>
       <button type="button" class="icon-btn" title="Attach file" aria-label="Attach file" onclick={() => attachFile?.click()}>
-        <span>📎</span>
+        <Icon name="attachment" />
       </button>
       <input type="file" multiple bind:this={attachFile} onchange={handleAttach} hidden />
       <div class="attachment-chips" class:empty={attachments.length === 0}>
         {#each attachments as att, i (att.filename + i)}
           <span class="attachment-chip" title="{att.contentType}">
             <span class="attachment-name">{att.filename}</span>
-            <button type="button" class="attachment-remove" onclick={() => removeAttachment(i)} aria-label="Remove {att.filename}">✕</button>
+            <button type="button" class="attachment-remove" onclick={() => removeAttachment(i)} aria-label="Remove {att.filename}"><Icon name="close" size={12} /></button>
           </span>
         {/each}
       </div>
@@ -786,12 +813,12 @@
         class:active={showSchedule || $store.composeScheduled}
         onclick={toggleSchedulePanel}
       >
-        <span>⏰</span>
+        <Icon name="schedule" />
       </button>
       {#if $store.composeScheduled}
         <span class="schedule-badge">
           Scheduled: {formatDateTime(new Date($store.composeScheduled))}
-          <button type="button" aria-label="Clear scheduled time" onclick={() => setComposeScheduled(null)}>✕</button>
+          <button type="button" aria-label="Clear scheduled time" onclick={() => setComposeScheduled(null)}><Icon name="close" size={12} /></button>
         </span>
       {/if}
     </div>
@@ -809,7 +836,7 @@
         onclick={handleSend}
         disabled={sending || savingDraft}
       >
-        {#if sending}Sending...{:else}Send{/if}
+        {#if sending}Sending…{:else}Send{/if}
       </button>
     </div>
   </div>
@@ -1007,14 +1034,24 @@
     font-family: inherit;
   }
 
-  .rich { overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
-  .rich :global(ul) { list-style: disc; padding-left: 1.5em; }
-  .rich :global(ol) { list-style: decimal; padding-left: 1.5em; }
+  .rich { overflow: auto; overflow-wrap: anywhere; }
+  .rich :global(p) { margin: 0 0 1em; }
+  .rich :global(ul), .rich :global(ol) { margin: 0 0 1em; padding-left: 1.5em; }
+  .rich :global(ul) { list-style: disc; }
+  .rich :global(ol) { list-style: decimal; }
+  .rich :global(li > ul), .rich :global(li > ol) { margin-bottom: 0; }
   .rich :global(a) { color: var(--color-accent); text-decoration: underline; }
-  .rich :global(blockquote) { border-left: 3px solid var(--color-border); padding-left: 10px; }
-  .rich :global(h1), .rich :global(h2), .rich :global(h3) { font-weight: bold; font-size: 1.25em; }
-  .rich :global(pre) { white-space: pre-wrap; }
-  .rich :global(td), .rich :global(th) { border: 1px solid var(--color-border); padding: 3px 6px; }
+  .rich :global(blockquote) { margin: 0 0 0 .8ex; padding-left: 1ex; border-left: 2px solid var(--color-border); color: var(--color-text-secondary); }
+  .rich :global(blockquote[style]) { border-left-color: var(--color-border) !important; }
+  .rich :global(h1), .rich :global(h2), .rich :global(h3), .rich :global(h4), .rich :global(h5), .rich :global(h6) { margin: .8em 0 .4em; font-weight: bold; line-height: 1.25; }
+  .rich :global(h1) { font-size: 1.5em; }
+  .rich :global(h2) { font-size: 1.3em; }
+  .rich :global(h3) { font-size: 1.15em; }
+  .rich :global(pre) { white-space: pre-wrap; margin: 0 0 1em; font-family: ui-monospace, monospace; font-size: .92em; }
+  .rich :global(code) { font-family: ui-monospace, monospace; font-size: .92em; }
+  .rich :global(hr) { margin: 1em 0; border: 0; border-top: 1px solid var(--color-border); }
+  .rich :global(table) { border-collapse: collapse; margin: 0 0 1em; }
+  .rich :global(td), .rich :global(th) { border: 1px solid var(--color-border); padding: 3px 6px; text-align: left; }
   .compose-editor textarea:focus, .compose-editor .rich:focus {
     outline: none;
     border-color: var(--color-accent);
@@ -1065,9 +1102,9 @@
   .schedule-error {
     margin: 0 0 10px;
     padding: 8px 10px;
-    background: rgba(220, 38, 38, 0.08);
-    color: #b91c1c;
-    border: 1px solid rgba(220, 38, 38, 0.3);
+    background: color-mix(in srgb, var(--color-danger) 8%, transparent);
+    color: var(--color-danger);
+    border: 1px solid color-mix(in srgb, var(--color-danger) 30%, transparent);
     border-radius: 6px;
     font-size: 13px;
   }
@@ -1183,6 +1220,7 @@
     border: 1px solid var(--color-border);
     border-radius: var(--radius-sm);
     font-size: 16px;
+    color: var(--color-text);
     cursor: pointer;
     transition: all var(--transition);
     box-sizing: border-box;

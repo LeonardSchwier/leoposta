@@ -12,6 +12,7 @@
   import Compose from './components/Compose.svelte'
   import CommandPalette from './components/CommandPalette.svelte'
   import { type PaletteCommand } from './components/CommandPalette.svelte'
+  import type { IconName } from './lib/icons'
   import Settings from './components/Settings.svelte'
   import Outbox from './components/Outbox.svelte'
   import ShortcutsDialog from './components/ShortcutsDialog.svelte'
@@ -102,7 +103,6 @@
   }
 
   const mainTitle = $derived.by(() => {
-    if ($store.isComposing) return 'New Message'
     if (appMode === 'calendar') return 'Calendar'
     if (appMode === 'contacts') return 'Contacts'
     if (searchQuery) return 'Search'
@@ -113,7 +113,7 @@
   })
   const offlineLine = $derived(headerLine($offlineStatus))
   const mainSubtitle = $derived(
-    appMode === 'mail' && !$store.isComposing && !searchQuery && $store.unreadCount > 0
+    appMode === 'mail' && !searchQuery && $store.unreadCount > 0
       ? `${$store.unreadCount} unread` : ''
   )
 
@@ -130,22 +130,23 @@
     return map[view] || view
   }
 
+  const PALETTE_ICONS: Record<string, IconName> = { inbox: 'inbox', sent: 'send', drafts: 'edit', trash: 'trash', archive: 'archive' }
   let paletteCommands = $derived.by((): PaletteCommand[] => {
     const s = getState()
     const cmds: PaletteCommand[] = [
-      { id: 'new', label: 'New Message', hint: 'n', icon: '✉', run: () => openCompose() },
-      { id: 'settings', label: 'Open Preferences', icon: '⚙', run: () => { showSettings = true } },
-      { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: '⌨', run: () => { showShortcuts = true } },
-      { id: 'about', label: 'About Leoposta', icon: 'ℹ', run: () => { showAbout = true } },
-      { id: 'calendar', label: 'Go to Calendar', icon: '📅', run: () => handleFolderSelect('calendar') },
-      { id: 'contacts', label: 'Go to Contacts', icon: '👥', run: () => handleFolderSelect('contacts') },
+      { id: 'new', label: 'New Message', hint: 'n', icon: 'compose', run: () => openCompose() },
+      { id: 'settings', label: 'Open Preferences', icon: 'general', run: () => { showSettings = true } },
+      { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: 'keyboard', run: () => { showShortcuts = true } },
+      { id: 'about', label: 'About Leoposta', icon: 'about', run: () => { showAbout = true } },
+      { id: 'calendar', label: 'Go to Calendar', icon: 'calendar', run: () => handleFolderSelect('calendar') },
+      { id: 'contacts', label: 'Go to Contacts', icon: 'contacts', run: () => handleFolderSelect('contacts') },
     ]
     const views = ['inbox', 'sent', 'drafts', 'trash', 'archive', 'flagged']
     for (const v of views) {
-      cmds.push({ id: 'folder:' + v, label: 'Go to ' + viewLabel(v), icon: '📁', run: () => handleFolderSelect(v) })
+      cmds.push({ id: 'folder:' + v, label: 'Go to ' + viewLabel(v), icon: v === 'flagged' ? 'starred' : PALETTE_ICONS[v], run: () => handleFolderSelect(v) })
     }
     for (const f of s.folders) {
-      cmds.push({ id: 'folder:' + f.id, label: 'Go to ' + (f.name || f.id), icon: '📁', run: () => handleFolderSelect(f.id) })
+      cmds.push({ id: 'folder:' + f.id, label: 'Go to ' + (f.name || f.id), icon: 'folder', run: () => handleFolderSelect(f.id) })
     }
     const selected = s.selectedMessageId
     for (const m of s.messages.slice(0, 40)) {
@@ -153,7 +154,7 @@
         id: 'msg:' + m.id,
         label: m.subject || m.from || '(no subject)',
         hint: m.from || m.id,
-        icon: selected === m.id ? '✓' : '✉',
+        icon: selected === m.id ? 'read' : 'unread',
         run: () => handleSelectMessage(m.id),
       })
     }
@@ -682,7 +683,7 @@
     const isN = key === 'n'
     const typing = isTyping(e)
     const wantsNewMessage = ((e.ctrlKey || e.metaKey) && isN) || (!typing && isN && !e.ctrlKey && !e.metaKey)
-    if (wantsNewMessage && !getState().isComposing) {
+    if (wantsNewMessage && !getState().isComposing && !modalOpen()) {
       e.preventDefault()
       openCompose()
       return
@@ -876,19 +877,13 @@
     {:else if $pwaUpdate}
       <Banner testId="update-ready" title="A new version of Leoposta is ready." actionLabel="Reload" onAction={() => { void $pwaUpdate?.() }} secondaryLabel="Later" onSecondary={() => pwaUpdate.set(null)} />
     {/if}
-    {#if accountsLoaded && accountsReachable && $store.accounts.length === 0 && !$store.isComposing}
+    {#if accountsLoaded && accountsReachable && $store.accounts.length === 0}
       <div class="first-run" data-testid="first-run">
         <StatusPage icon="inbox" title="Welcome to Leoposta" description="No mail account is set up yet. Add your IMAP/SMTP account to read and send mail; calendar and contacts use the optional CalDAV/CardDAV address of the same account.">
           <button class="first-run-btn" onclick={() => showSettings = true}>Set up an account</button>
           <GnupgConsent mode="setup" />
         </StatusPage>
       </div>
-    {:else if $store.isComposing}
-      <Compose
-        onClose={() => { setComposing(false); clearCompose() }}
-        onDraftSaved={handleDraftSaved}
-        onSent={handleSent}
-      />
     {:else if appMode === 'calendar'}
       <Calendar showToast={showToast} />
     {:else if appMode === 'contacts'}
@@ -933,6 +928,13 @@
           </div>
         {/if}
       </div>
+    {/if}
+    {#if $store.isComposing}
+      <Compose
+        onClose={() => { setComposing(false); clearCompose() }}
+        onDraftSaved={handleDraftSaved}
+        onSent={handleSent}
+      />
     {/if}
   </main>
 

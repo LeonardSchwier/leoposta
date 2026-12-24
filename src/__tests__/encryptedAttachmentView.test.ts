@@ -101,8 +101,8 @@ describe('MessageView: encrypted attachments', () => {
     const c = mount(MessageView, { target, props: {} })
     flushSync()
     expect(attButton('notes.txt.asc').title).toBe('Decrypt and preview notes.txt.asc')
-    expect(attButton('notes.txt.asc').textContent).toContain('🔐')
-    expect(attButton('plain.txt').textContent).not.toContain('🔐')
+    expect(attButton('notes.txt.asc').querySelector('.att-icon .icon')?.getAttribute('data-icon')).toBe('secure')
+    expect(attButton('plain.txt').querySelector('.att-icon .icon')?.getAttribute('data-icon')).toBe('file-text')
     unmount(c)
   })
 

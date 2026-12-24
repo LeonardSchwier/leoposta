@@ -42,6 +42,7 @@ export interface SentBody {
   cc?: string[]
   bcc?: string[]
   body?: string
+  bodyHtml?: string
   replaceUid?: string
   attachments?: unknown[]
   inReplyTo?: string

@@ -12,6 +12,10 @@ describe('sanitizeHtml', () => {
     const a = el('<a href="https://x" target="_blank">x</a>').querySelector('a')!
     expect(a.getAttribute('rel')).toBe('noopener noreferrer')
   })
+  it('drops the text of script, style and title elements, not only their tags', () => {
+    const d = el('<title>Order page</title><style>p{color:red}</style><p>Hello</p><script type="application/ld+json">{"@type":"Order"}</script><script>track()</script>')
+    expect(d.textContent).toBe('Hello')
+  })
   it('drops javascript: href', () => {
     expect(el('<a href="javascript:alert(1)">x</a>').querySelector('a')!.hasAttribute('href')).toBe(false)
   })

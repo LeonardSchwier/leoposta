@@ -113,6 +113,7 @@ test('Reply: to the sender, "Re:", threaded headers, quoted original', async ({ 
   await expect(compose.locator('#compose-to')).toHaveValue(`Erika Muster <${ext.email}>`)
   const ta = compose.locator('#compose-body')
   await expect(ta).toHaveValue(/> First line of the question[?]\n> Second line[.]/)
+  await expect(ta).toHaveValue(/^\n\nOn .+ wrote:\n> First line/)
   await expect(ta).toBeFocused()
   expect(await ta.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd, el.scrollTop])).toEqual([0, 0, 0])
   await app.keyboard.type('My answer.')
@@ -125,10 +126,80 @@ test('Reply: to the sender, "Re:", threaded headers, quoted original', async ({ 
   expect(m.inReplyTo).toBe(origId)
   expect(m.references).toEqual(['<root@example.test>', origId])
   const text = m.text!.replace(/\r\n/g, '\n')
-  expect(text.startsWith('My answer.')).toBe(true)
+  expect(text.startsWith('My answer.\n\nOn ')).toBe(true)
+  expect(text).not.toMatch(/^--$/m)
+  expect(m.html).toBe(false)
   expect(text).toContain(`Erika Muster <${ext.email}> wrote:`)
   expect(text).toContain('> First line of the question?\n> Second line.')
   expect(addrs(m.to)).toEqual([ext.email])
+})
+
+test('Reply to a formatted mail: the quote keeps bold, links and lists, the answer goes above it', async ({ app, mailbox, user }) => {
+  const ext = await newRecipient('ext')
+  const subject = unique('Formatted')
+  await mailbox.seed('INBOX', [{
+    from: `Erika Muster <${ext.email}>`, to: user, subject,
+    text: 'The plan, see the document.',
+    html: '<p>The <b>plan</b>, see <a href="https://example.test/plan">the document</a>:</p>\n<ul><li>Monday</li><li>Tuesday</li></ul>' +
+      '<img src="https://example.test/pixel.gif" width="1" height="1"><blockquote>Earlier mail</blockquote>',
+    messageId: `<fmt-${Date.now()}@example.test>`
+  }])
+  await app.reload()
+  await openMessage(app, subject)
+  await app.locator('.message-view').getByRole('button', { name: 'Reply', exact: true }).click()
+  await waitSeeded(app)
+  const editor = app.locator('.modal.compose #compose-body')
+  await expect(editor.locator('blockquote b')).toHaveText('plan')
+  await expect(editor.locator('blockquote li')).toHaveCount(2)
+  await expect(editor.locator('img')).toHaveCount(0)
+  await expect(editor).toBeFocused()
+  await app.keyboard.type('My answer.')
+  await sendAndClose(app)
+
+  const [m] = await waitParsed(ext, 'INBOX')
+  expect(m.subject).toBe(`Re: ${subject}`)
+  expect(m.inReplyTo).toMatch(/^<fmt-/)
+  const html = String(m.html)
+  expect(html.indexOf('My answer.')).toBeGreaterThanOrEqual(0)
+  expect(html.indexOf('My answer.')).toBeLessThan(html.indexOf('<blockquote'))
+  expect(html).toContain('<b>plan</b>')
+  expect(html).toContain('href="https://example.test/plan"')
+  expect(html).toContain('<li>Monday</li>')
+  expect(html).not.toContain('pixel')
+  const text = m.text!.replace(/\r\n/g, '\n')
+  expect(text.startsWith('My answer.\n\nOn ')).toBe(true)
+  expect(text).toContain(`Erika Muster <${ext.email}> wrote:\n> The plan, see the document <https://example.test/plan>:`)
+  expect(text).toContain('> - Monday\n> - Tuesday')
+  expect(text).toContain('>> Earlier mail')
+  expect(text).not.toMatch(/^--$/m)
+})
+
+test('Forward of a formatted mail keeps its formatting below the forwarded header', async ({ app, mailbox, user }) => {
+  const fwd = await newRecipient('fwd')
+  const subject = unique('Formatted report')
+  await mailbox.seed('INBOX', [{
+    from: 'Boss <boss@example.test>', to: user, subject, text: 'Read the report.',
+    html: '<p>Read the <i>report</i>.</p><table><tr><th>Item</th><th>Qty</th></tr><tr><td>Tea</td><td>2</td></tr></table>'
+  }])
+  await app.reload()
+  await openMessage(app, subject)
+  await app.locator('.message-view').getByRole('button', { name: 'Forward' }).click()
+  await waitSeeded(app)
+  await expect(app.locator('#compose-body table td').first()).toHaveText('Tea')
+  await typeRecipients(app, 'to', fwd.email)
+  await sendAndClose(app)
+
+  const [m] = await waitParsed(fwd, 'INBOX')
+  expect(m.subject).toBe(`Fwd: ${subject}`)
+  const html = String(m.html)
+  expect(html).toMatch(/---------- Forwarded message ----------<br ?\/?>From: Boss &lt;boss@example\.test&gt;/)
+  expect(html).toContain('<i>report</i>')
+  expect(html).toContain('<td>Tea</td>')
+  expect(html).not.toContain('<blockquote')
+  const text = m.text!.replace(/\r\n/g, '\n')
+  expect(text).toContain('---------- Forwarded message ----------\nFrom: Boss <boss@example.test>')
+  expect(text).toContain('Read the report.')
+  expect(text).toContain('Tea\t2')
 })
 
 test('Reply all: sender + other To in To, Cc kept, own address left out', async ({ app, mailbox, user }) => {
@@ -200,12 +271,12 @@ test('signature set in Settings is appended to a new mail', async ({ app }) => {
 
   await openCompose(app)
   await waitSeeded(app)
-  await expect(app.locator('#compose-body')).toHaveValue('Beste Grüße\nLeo 🖋')
+  await expect(app.locator('#compose-body')).toHaveValue('\n\nBeste Grüße\nLeo 🖋')
   await typeRecipients(app, 'to', rcpt.email)
   await app.locator('#compose-subject').fill(subject)
   const ta = app.locator('#compose-body')
   await ta.press('Control+Home')
-  await ta.pressSequentially('Body text.\n\n')
+  await ta.pressSequentially('Body text.')
   await sendAndClose(app)
 
   const [m] = await waitParsed(rcpt, 'INBOX')

@@ -72,7 +72,7 @@ test.describe('search box', () => {
 
     await searchBox(app).fill('')
     await expectList(app, ['Re: Quarterly report', 'Grüße aus Köln', 'Lunch?', 'Quarterly report'])
-    await expect(app.locator('.folder-title')).toHaveText('INBOX')
+    await expect(app.locator('.folder-title')).toHaveText('Inbox')
   })
 
   test('searches inside the open folder, not the Inbox', async ({ mailbox, app }) => {

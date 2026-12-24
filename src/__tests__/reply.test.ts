@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { prefixSubject, replyRecipients, quoteOriginal, threadHeaders, formatAddress, htmlToText, type Original } from '../lib/reply'
+import { prefixSubject, replyRecipients, quoteOriginal, quoteOriginalHtml, threadHeaders, formatAddress, htmlToText, type Original } from '../lib/reply'
 
 const base: Original = {
   id: '7', from: 'Erika Muster', fromAddress: 'erika@x.test', to: ['me@x.test', 'other@x.test'],
@@ -66,6 +66,30 @@ describe('quoteOriginal', () => {
     const q = quoteOriginal(base, 'forward')
     expect(q).toContain('---------- Forwarded message ----------\nFrom: Erika Muster <erika@x.test>')
     expect(q).toContain('Subject: Plan\nTo: me@x.test, other@x.test\nCc: cc@x.test, ME@x.test\n\nLine one\nLine two')
+  })
+})
+
+describe('quoteOriginalHtml', () => {
+  const html = '<div style="position:fixed"><p>Hello <b>you</b>, see <a href="https://example.test/plan" onclick="x()">the plan</a></p>' +
+    '<ul><li>One</li></ul><img src="https://example.test/pixel.gif"><script>x()</script><blockquote>Earlier</blockquote></div>'
+  it('reply: attribution line and the formatted original in a blockquote', () => {
+    const q = quoteOriginalHtml({ ...base, bodyHtml: html }, 'reply')
+    expect(q).toMatch(/^<div>On .+, Erika Muster &lt;erika@x\.test&gt; wrote:<\/div><blockquote/)
+    expect(q).toContain('<b>you</b>')
+    expect(q).toContain('href="https://example.test/plan"')
+    expect(q).toContain('<li>One</li>')
+    expect(q.match(/<blockquote/g)).toHaveLength(2)
+    expect(q).not.toMatch(/script|onclick|<img|pixel|position/)
+  })
+  it('forward: header block and the formatted original without a quote bar', () => {
+    const q = quoteOriginalHtml({ ...base, bodyHtml: '<p>Hello <i>all</i></p>' }, 'forward')
+    expect(q).toContain('---------- Forwarded message ----------<br>From: Erika Muster &lt;erika@x.test&gt;')
+    expect(q).toContain('<p>Hello <i>all</i></p>')
+    expect(q).not.toContain('<blockquote')
+  })
+  it('is empty for a plain mail and for HTML with nothing visible, so the text quote is used', () => {
+    expect(quoteOriginalHtml(base, 'reply')).toBe('')
+    expect(quoteOriginalHtml({ ...base, bodyHtml: '<img src="https://example.test/x.png">' }, 'reply')).toBe('')
   })
 })
 

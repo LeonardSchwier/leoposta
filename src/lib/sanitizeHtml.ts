@@ -48,7 +48,6 @@ const CONFIG: Config = {
     'face','height','href','hreflang','lang','rel','role','scope','shape','size','span',
     'src','start','style','summary','target','title','valign','width','data-remote-src','hidden'
   ],
-  FORBID_CONTENTS: ['style'],
   ADD_ATTR: ['target', 'rel'],
   FORBID_ATTR: ['srcset'],
   ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|tel:|cid:)\S*$/i
