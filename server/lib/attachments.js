@@ -66,11 +66,14 @@ export function listAttachments(attachments = []) {
 }
 
 export function mergePgpAttachments(attachments, pgpAttachments = []) {
-  const known = new Set(attachments.map((a) => a.filename))
-  const extra = pgpAttachments
-    .map((p, i) => ({ ...p, id: `pgp-${i}` }))
-    .filter((p) => !known.has(p.filename))
-  return [...attachments, ...extra]
+  const covered = pgpAttachments.map((p, i) => ({ ...p, id: `pgp-${i}` }))
+  const outside = attachments.map(({ inline: _inline, ...a }) => ({ ...a, outside: true }))
+  return [...covered, ...outside]
+}
+
+export function outsideAttachments(attachments, all, covered) {
+  const same = (a, b) => (a.filename || '') === (b.filename || '') && a.contentType === b.contentType && !!a.content && !!b.content && Buffer.compare(a.content, b.content) === 0
+  return attachments.filter((a) => !covered.some((c) => same(all[Number(a.id)], c)))
 }
 
 export function attachmentAt(attachments, id) {

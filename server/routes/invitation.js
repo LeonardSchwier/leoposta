@@ -1,6 +1,7 @@
 import express, { Router } from 'express'
 import { attachmentSource } from './mail.js'
 import { buildMessageData } from './send.js'
+import { coveredMessage } from '../lib/pgp.js'
 import { findCalendarPart, readInvitation, storedState, planAdd, planReply, planRemove, PARTSTATS } from '../lib/invitation.js'
 import { davRequest, resolveDavBase, joinDavPath, extractDataBlocks, isDavConfigured, davErrorResponse, decodeXmlText } from '../lib/dav.js'
 import { createSmtpTransporter, saveToSentFolder } from '../lib/imap.js'
@@ -22,7 +23,7 @@ function calendarParam(req) {
 async function loadInvitation(req) {
   const src = await attachmentSource(req)
   if (src.error) return src
-  const ics = findCalendarPart(src.parsed)
+  const ics = findCalendarPart(await coveredMessage(src.parsed, src.source))
   const inv = ics ? readInvitation(ics, [src.acct.email]) : null
   if (!inv) return { status: 404, error: 'no_invitation' }
   return { acct: src.acct, parsed: src.parsed, ics, inv }

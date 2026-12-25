@@ -108,7 +108,7 @@ export async function reloadMessage(id: string, folder: string, onGone?: (id: st
     if (onGone && e instanceof ApiError && e.status === 404) { onGone(id); return }
     throw e
   }
-  if (data) updateMessage(id, { body: data.body, bodyHtml: data.bodyHtml, pgp: data.pgp, attachments: data.attachments, cc: data.cc, bcc: data.bcc })
+  if (data) updateMessage(id, { body: data.body, bodyHtml: data.bodyHtml, pgp: data.pgp, attachments: data.attachments, cc: data.cc, bcc: data.bcc, invitation: data.invitation ?? null })
 }
 
 export async function pgpRemoveOwnKey(fingerprint: string, account?: string | null): Promise<void> {

@@ -35,6 +35,7 @@ export interface MailMessage {
     keyIds?: string[]
     gnupgKey?: string
     via?: string
+    outside?: { text: string; html: boolean }
   }
   date: string
   flags: string[]
@@ -58,6 +59,7 @@ export interface Attachment {
   contentId?: string
   inline?: boolean
   encrypted?: boolean
+  outside?: boolean
 }
 
 export interface MailAccount {

@@ -188,17 +188,17 @@ test('safeContentType passes a plain type/subtype and refuses everything else', 
   }
 })
 
-test('mergePgpAttachments appends decrypted attachments with a pgp-<index> id and skips duplicates by name', () => {
+test('mergePgpAttachments lists the protected attachments first and marks the others as outside, also with the same name', () => {
   const own = [{ id: '0', filename: 'a.pdf', size: 1 }]
   const pgp = [
     { id: 'a.pdf', filename: 'a.pdf', size: 1 },
     { id: 'b.txt', filename: 'b.txt', size: 2, contentType: 'text/plain' }
   ]
   const merged = mergePgpAttachments(own, pgp)
-  assert.deepEqual(merged.map((a) => a.filename), ['a.pdf', 'b.txt'])
-  assert.equal(merged[0].id, '0')
-  assert.equal(merged[1].id, 'pgp-1', 'index in the decrypted message, so the download route finds it')
-  assert.deepEqual(mergePgpAttachments(own, undefined), own)
+  assert.deepEqual(merged.map((a) => a.filename), ['a.pdf', 'b.txt', 'a.pdf'])
+  assert.deepEqual(merged.map((a) => a.id), ['pgp-0', 'pgp-1', '0'], 'index in the decrypted message, so the download route finds it')
+  assert.deepEqual(merged.map((a) => a.outside), [undefined, undefined, true])
+  assert.deepEqual(mergePgpAttachments(own, undefined), [{ ...own[0], outside: true }])
 })
 
 test('contentDispositionHeader survives a lone surrogate and drops bidi controls', () => {

@@ -5,7 +5,7 @@ import * as openpgp from 'openpgp'
 import { simpleParser } from 'mailparser'
 import { DATA_DIR, state, getSetting } from './state.js'
 import { secretKeyFor, gnupgDecrypt } from './gnupg.js'
-import { isEncryptedFile } from './attachments.js'
+import { isEncryptedFile, listAttachments, parseMessageSource } from './attachments.js'
 import { armorLine, armoredBlock, armoredBlocks, PRIVATE_KEY_BLOCK } from './armor.js'
 import { writeFileAtomic, removeStaleTempFiles } from './jsonFile.js'
 
@@ -326,11 +326,32 @@ export async function unlockFromPassphrase(acct, passphrase) {
   if (!opened) throw new BadPassphraseError()
 }
 
+function outsideOf(text, html) {
+  const rest = String(text || '').trim()
+  return rest || html ? { outside: { text: rest, html: !!html } } : {}
+}
+
+function textAround(text, { start, end }, html) {
+  return outsideOf(`${text.slice(0, start).trimEnd()}\n${text.slice(end).trimStart()}`, html)
+}
+
+function encryptedText(text, html) {
+  const found = armoredBlock(text, 'MESSAGE')
+  return found ? { armored: found.block, hide: [], ...textAround(text, found, html) } : null
+}
+
+function clearsignedText(text, html) {
+  const found = armoredBlock(text, 'SIGNED MESSAGE', 'SIGNATURE')
+  return found ? { clearsigned: found.block, hide: [], ...textAround(text, found, html) } : null
+}
+
 const encryptedBlock = (text) => armoredBlock(text, 'MESSAGE')?.block ?? null
 
 export function findPgpPayload(parsed, source) {
   const ct = parsed && parsed.headers && parsed.headers.get && parsed.headers.get('content-type')
   const atts = (parsed && parsed.attachments) || []
+  const text = (parsed && parsed.text) || ''
+  const html = (parsed && parsed.html) || ''
   const isPgpMime = ct && ct.value === 'multipart/encrypted' && /application\/pgp-encrypted/i.test(String(ct.params && ct.params.protocol))
   const ctlIdx = atts.findIndex(a => /application\/pgp-encrypted/i.test(a.contentType || '') &&
     !!a.content && /^\s*Version:\s*1\s*$/i.test(a.content.subarray(0, 256).toString('utf-8')))
@@ -338,21 +359,20 @@ export function findPgpPayload(parsed, source) {
     let armored = null
     const dataIdx = atts.findIndex((a, i) => i !== ctlIdx && a.content && (armored = encryptedBlock(a.content.toString('utf-8'))) !== null)
     if (dataIdx !== -1) {
-      return { armored, mime: true, hide: [ctlIdx, dataIdx].filter(i => i >= 0) }
+      return { armored, mime: true, hide: [ctlIdx, dataIdx].filter(i => i >= 0), ...outsideOf(text, html) }
     }
   }
   const isSigned = ct && ct.value === 'multipart/signed' && /application\/pgp-signature/i.test(String(ct.params && ct.params.protocol))
   if (isSigned && source) {
     const sigIdx = atts.findIndex(a => /application\/pgp-signature/i.test(a.contentType || ''))
-    const data = signedPart(source, ct.params.boundary)
-    if (sigIdx !== -1 && data !== null) {
-      return { signed: { data, signature: atts[sigIdx].content.toString('utf-8') }, hide: [sigIdx] }
+    const part = splitSignedPart(source, ct.params.boundary)
+    if (sigIdx !== -1 && part) {
+      return { signed: { ...part, signature: atts[sigIdx].content.toString('utf-8') }, hide: [sigIdx] }
     }
   }
-  const text = (parsed && parsed.text) || ''
-  const armored = encryptedBlock(text)
-  if (armored) return { armored, mime: false, hide: [], text }
-  return encryptedAscWrapper(atts, text)
+  const inline = encryptedText(text, html)
+  if (inline) return { ...inline, mime: false }
+  return encryptedAscWrapper(atts, text) || clearsignedText(text, html)
 }
 
 const MAX_WRAPPER_NOTE_CHARS = 300
@@ -373,19 +393,35 @@ function encryptedAscWrapper(atts, text) {
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-export function signedPart(source, boundary) {
+function splitSignedPart(source, boundary) {
   if (!boundary) return null
-  const raw = Buffer.isBuffer(source) ? source.toString('utf-8') : String(source)
+  const bytes = Buffer.from(source)
+  const raw = bytes.toString('latin1')
   const headEnd = raw.search(/\r?\n\r?\n/)
   if (headEnd === -1) return null
   const body = raw.slice(headEnd)
   const b = escapeRe(boundary)
   const open = new RegExp(`(?:^|\\r?\\n)--${b}[ \\t]*\\r?\\n`).exec(body)
   if (!open) return null
-  const start = open.index + open[0].length
-  const close = new RegExp(`\\r?\\n--${b}(?:--)?[ \\t]*(?:\\r?\\n|$)`).exec(body.slice(start))
+  const start = headEnd + open.index + open[0].length
+  const close = new RegExp(`\\r?\\n--${b}(?:--)?[ \\t]*(?:\\r?\\n|$)`).exec(raw.slice(start))
   if (!close) return null
-  return body.slice(start, start + close.index)
+  const end = start + close.index
+  return { data: bytes.subarray(start, end), rest: Buffer.concat([bytes.subarray(0, start), bytes.subarray(end)]) }
+}
+
+export function signedPart(source, boundary) {
+  return splitSignedPart(source, boundary)?.data ?? null
+}
+
+function signedMessage(signed) {
+  signed.message ??= parseMessageSource(signed.data)
+  return signed.message
+}
+
+export async function coveredMessage(parsed, source, payload = findPgpPayload(parsed, source)) {
+  if (!payload) return parsed
+  return payload.signed ? signedMessage(payload.signed) : { attachments: [] }
 }
 
 async function verificationKeys() {
@@ -403,11 +439,32 @@ export async function encryptionCandidates() {
 async function verifyDetached({ data, signature }) {
   try {
     const res = await openpgp.verify({
-      message: await openpgp.createMessage({ text: data }),
+      message: await openpgp.createMessage({ binary: new Uint8Array(data) }),
       signature: await openpgp.readSignature({ armoredSignature: signature }),
       verificationKeys: await verificationKeys()
     })
-    return { encrypted: false, signed: true, ...await signatureStatus(res.signatures) }
+    return await signatureStatus(res.signatures)
+  } catch {
+    return { verified: false, signer: null }
+  }
+}
+
+async function readSigned(signed) {
+  const [status, message, rest] = await Promise.all([verifyDetached(signed), signedMessage(signed), parseMessageSource(signed.rest).catch(() => ({}))])
+  const attachments = message.attachments || []
+  return {
+    encrypted: false, signed: true, ...status,
+    text: message.text || '', html: message.html || '',
+    attachments: listAttachments(attachments), parts: attachments.map((a) => a.content),
+    ...outsideOf(rest.text, rest.html)
+  }
+}
+
+async function readClearsigned({ clearsigned, outside }) {
+  try {
+    const message = await openpgp.readCleartextMessage({ cleartextMessage: clearsigned })
+    const res = await openpgp.verify({ message, verificationKeys: await verificationKeys() })
+    return { encrypted: false, signed: true, ...await signatureStatus(res.signatures), text: message.getText(), html: '', attachments: [], parts: [], ...(outside ? { outside } : {}) }
   } catch {
     return { encrypted: false, signed: true, verified: false, signer: null }
   }
@@ -460,22 +517,11 @@ async function signatureStatus(signatures) {
 }
 
 export async function processPgp(input, acct) {
-  let payload = input
-  if (typeof input === 'string') {
-    const block = encryptedBlock(input)
-    if (!block) {
-      const signed = armoredBlock(input, 'SIGNED MESSAGE', 'SIGNATURE')
-      if (!signed) return null
-      try {
-        const msg = await openpgp.readCleartextMessage({ cleartextMessage: signed.block })
-        const res = await openpgp.verify({ message: msg, verificationKeys: await verificationKeys() })
-        return { encrypted: false, signed: true, ...await signatureStatus(res.signatures) }
-      } catch { return { encrypted: false, signed: true, verified: false, signer: null } }
-    }
-    payload = { armored: block, mime: undefined, hide: [], text: input }
-  }
-  if (payload && payload.signed) return verifyDetached(payload.signed)
-  if (!payload || !payload.armored) return null
+  const payload = typeof input === 'string' ? encryptedText(input, '') || clearsignedText(input, '') : input
+  if (!payload) return null
+  if (payload.signed) return readSigned(payload.signed)
+  if (payload.clearsigned) return readClearsigned(payload)
+  const outside = payload.outside ? { outside: payload.outside } : {}
   const armored = payload.armored
   try {
     const outer = await openpgp.readMessage({ armoredMessage: armored })
@@ -543,14 +589,13 @@ export async function processPgp(input, acct) {
       } catch {}
       if (!text && !html && !attachments.length) text = plain.trim()
     } else {
-      const around = payload.text || armored
-      text = around.replace(armored, plain.trimEnd())
+      text = plain.trimEnd()
     }
     if (viaGnupg) {
-      return { encrypted: true, decrypted: true, text, html, attachments, parts, signed: viaGnupg.signed, verified: viaGnupg.verified, signer: viaGnupg.signer, via: 'gnupg' }
+      return { encrypted: true, decrypted: true, text, html, attachments, parts, signed: viaGnupg.signed, verified: viaGnupg.verified, signer: viaGnupg.signer, via: 'gnupg', ...outside }
     }
     const { verified, signer } = await signatureStatus(signatures)
-    return { encrypted: true, decrypted: true, text, html, attachments, parts, signed: !!(signatures && signatures.length), verified, signer }
+    return { encrypted: true, decrypted: true, text, html, attachments, parts, signed: !!(signatures && signatures.length), verified, signer, ...outside }
   } catch (err) {
     return { encrypted: true, decrypted: false, armored, error: err.message }
   }

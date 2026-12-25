@@ -1,9 +1,9 @@
 import { parseFromAddr, messageDate } from './address.js'
-import { processPgp, findPgpPayload } from './pgp.js'
+import { processPgp, findPgpPayload, coveredMessage } from './pgp.js'
 import { listUnsubscribe } from './unsubscribe.js'
 import { authResults } from './authResults.js'
 import { findCalendarPart, readInvitation } from './invitation.js'
-import { listAttachments, mergePgpAttachments, parseMessageSource } from './attachments.js'
+import { listAttachments, mergePgpAttachments, outsideAttachments, parseMessageSource } from './attachments.js'
 
 export function headOfFetch(msg) {
   const from = parseFromAddr(msg.from?.[0] || msg.envelope?.from?.[0])
@@ -53,8 +53,6 @@ export async function messageView({ head, source, flags, acct, folder, uid }) {
       if (parsed.messageId) messageId = parsed.messageId
       unsubscribe = listUnsubscribe(parsed.headerLines)
       auth = authResults(parsed.headerLines)
-      const calendarPart = findCalendarPart(parsed)
-      if (calendarPart) invitation = readInvitation(calendarPart, [acct.email])
       if (typeof parsed.inReplyTo === 'string') inReplyTo = parsed.inReplyTo
       if (parsed.references) references = [].concat(parsed.references)
       if (parsed.replyTo) replyTo = parsed.replyTo.value.filter((a) => a.address).map((a) => (a.name ? `"${a.name.replace(/(["\\])/g, '\\$1')}" <${a.address}>` : a.address))
@@ -63,19 +61,24 @@ export async function messageView({ head, source, flags, acct, folder, uid }) {
       attachments.push(...listAttachments(parsed.attachments))
       pgpPayload = findPgpPayload(parsed, source)
       if (pgpPayload && pgpPayload.hide.length) attachments = attachments.filter((_, i) => !pgpPayload.hide.includes(i))
+      const covered = await coveredMessage(parsed, source, pgpPayload)
+      if (pgpPayload?.signed) attachments = outsideAttachments(attachments, parsed.attachments, covered.attachments || [])
+      const calendarPart = findCalendarPart(covered)
+      if (calendarPart) invitation = readInvitation(calendarPart, [acct.email])
     } catch {
+      pgpPayload = null
+      invitation = null
       body = source.toString('utf-8')
     }
   }
 
   const pgpResult = pgpPayload ? await processPgp(pgpPayload, acct) : await processPgp(body, acct)
-  const { parts: _parts, ...pgp } = pgpResult || {}
+  const { parts: _parts, text, html, attachments: pgpAttachments, ...pgp } = pgpResult || {}
+  const bound = text !== undefined
   const locked = !!(pgpResult && pgpResult.encrypted && !pgpResult.decrypted)
-  const finalBody = pgpResult?.decrypted ? pgp.text : (locked ? '' : body)
-  const finalHtml = pgpResult?.decrypted ? (pgp.html || '') : (locked ? '' : bodyHtml)
-  const finalAttachments = pgpResult?.decrypted && pgp.attachments?.length
-    ? mergePgpAttachments(attachments, pgp.attachments)
-    : attachments
+  const finalBody = bound ? text : (locked ? '' : body)
+  const finalHtml = bound ? html : (locked ? '' : bodyHtml)
+  const finalAttachments = bound ? mergePgpAttachments(attachments, pgpAttachments) : attachments
   return {
     id: head.id || String(uid),
     from: head.from,

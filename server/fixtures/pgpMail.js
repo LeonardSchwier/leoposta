@@ -84,3 +84,32 @@ export async function encryptedAscWrapper({ from, to, subject, text, attachments
     attachments: [{ filename: 'encrypted.asc', content: armored, contentType: 'application/octet-stream' }]
   })
 }
+
+export async function signedEntity(entity, privateArmored) {
+  const bytes = Buffer.from(entity)
+  const signature = await openpgp.sign({
+    message: await openpgp.createMessage({ binary: new Uint8Array(bytes) }),
+    signingKeys: await openpgp.readPrivateKey({ armoredKey: privateArmored }),
+    detached: true
+  })
+  return { bytes, signature: String(signature) }
+}
+
+export function multipartSigned({ from, to, subject }, { bytes, signature }, appended = [], prepended = []) {
+  const boundary = 'signed-boundary'
+  const signaturePart = ['Content-Type: application/pgp-signature; name="signature.asc"', 'Content-Disposition: attachment; filename="signature.asc"', '', signature.trimEnd().replace(/\r?\n/g, '\r\n')].join('\r\n')
+  const parts = [...prepended, bytes, signaturePart, ...appended]
+  return Buffer.concat([
+    Buffer.from([`From: ${from}`, `To: ${to}`, `Subject: ${subject}`, 'MIME-Version: 1.0', `Content-Type: multipart/signed; micalg=pgp-sha512; protocol="application/pgp-signature"; boundary="${boundary}"`, '', ''].join('\r\n')),
+    ...parts.flatMap((p) => [Buffer.from(`--${boundary}\r\n`), Buffer.from(p), Buffer.from('\r\n')]),
+    Buffer.from(`--${boundary}--\r\n`)
+  ])
+}
+
+export async function clearsigned(text, privateArmored) {
+  const signed = await openpgp.sign({
+    message: await openpgp.createCleartextMessage({ text }),
+    signingKeys: await openpgp.readPrivateKey({ armoredKey: privateArmored })
+  })
+  return String(signed).trimEnd().replace(/\r\n/g, '\n')
+}

@@ -68,7 +68,8 @@
   }
   const plainSegments = $derived(current && !currentHtml && current.body ? linkify(current.body) : [])
   const smime = $derived((current?.attachments || []).some(a => /^application\/(x-)?pkcs7-mime$/i.test(a.contentType) || /\.p7m$/i.test(a.filename)))
-  const files = $derived((current?.attachments || []).filter(a => !a.inline))
+  const files = $derived((current?.attachments || []).filter(a => !a.inline && !a.outside))
+  const outsideFiles = $derived((current?.attachments || []).filter(a => a.outside))
 
   function formatFullDate(dateStr: string) {
     return formatDateTime(new Date(dateStr), localeFor($preferences.dateLocale))
@@ -412,6 +413,35 @@
   }
 </script>
 
+{#snippet attachmentRow(att: Attachment)}
+  <div class="attachment-item">
+    <button
+      class="att-main"
+      disabled={!att.id || downloadingId !== null}
+      title={att.id
+        ? (att.encrypted ? `Decrypt and preview ${att.filename}` : attachmentPreviewKind(att) ? `Preview ${att.filename}` : `Download ${att.filename}`)
+        : 'Download is not available for this attachment yet'}
+      onclick={() => void openAttachment(att)}
+    >
+      <span class="att-icon"><Icon name={attachmentIcon(att)} size={20} /></span>
+      <div class="att-info">
+        <span class="att-name">{att.filename}</span>
+        <span class="att-size">{formatSize(att.size)}</span>
+      </div>
+      {#if att.id && (att.encrypted || attachmentPreviewKind(att))}
+        <span class="att-preview-hint"><Icon name="preview" /></span>
+      {/if}
+    </button>
+    <button
+      class="att-download"
+      disabled={!att.id || downloadingId !== null}
+      title={`Download ${att.filename}`}
+      aria-label={`Download ${att.filename}`}
+      onclick={() => void handleDownloadAttachment(att)}
+    ><Icon name="download" /></button>
+  </div>
+{/snippet}
+
 {#if $store.selectedMessageId}
   {@const msg = $store.messages.find(m => m.id === $store.selectedMessageId)}
   {#if msg}
@@ -559,38 +589,30 @@
           <h3><Icon name="attachment" size={14} /> {files.length} Attachment{files.length !== 1 ? 's' : ''}</h3>
           <div class="attachment-list">
             {#each files as att, i (i)}
-              <div class="attachment-item">
-                <button
-                  class="att-main"
-                  disabled={!att.id || downloadingId !== null}
-                  title={att.id
-                    ? (att.encrypted ? `Decrypt and preview ${att.filename}` : attachmentPreviewKind(att) ? `Preview ${att.filename}` : `Download ${att.filename}`)
-                    : 'Download is not available for this attachment yet'}
-                  onclick={() => void openAttachment(att)}
-                >
-                  <span class="att-icon"><Icon name={attachmentIcon(att)} size={20} /></span>
-                  <div class="att-info">
-                    <span class="att-name">{att.filename}</span>
-                    <span class="att-size">{formatSize(att.size)}</span>
-                  </div>
-                  {#if att.id && (att.encrypted || attachmentPreviewKind(att))}
-                    <span class="att-preview-hint"><Icon name="preview" /></span>
-                  {/if}
-                </button>
-                <button
-                  class="att-download"
-                  disabled={!att.id || downloadingId !== null}
-                  title={`Download ${att.filename}`}
-                  aria-label={`Download ${att.filename}`}
-                  onclick={() => void handleDownloadAttachment(att)}
-                ><Icon name="download" /></button>
-              </div>
+              {@render attachmentRow(att)}
             {/each}
           </div>
-          {#if attachmentError && attachmentError.messageId === msg.id}
-            <p class="att-error" role="alert">{attachmentError.text}</p>
-          {/if}
         </div>
+      {/if}
+
+      {#if msg.pgp && (msg.pgp.outside || outsideFiles.length > 0)}
+        <section class="pgp-outside" data-testid="pgp-outside" aria-labelledby="pgp-outside-title">
+          <h3 id="pgp-outside-title"><Icon name="warning" size={14} /> {msg.pgp.encrypted ? 'Outside the encrypted part' : 'Not signed'}</h3>
+          <p>{msg.pgp.encrypted ? 'This was not encrypted' + (msg.pgp.signed ? ' and the signature does not cover it' : '') : 'The signature does not cover this'}. Anyone could have added it to the mail.</p>
+          {#if msg.pgp.outside?.html}<p>It has a formatted (HTML) part, which is not shown.</p>{/if}
+          {#if msg.pgp.outside?.text}<div class="plain-body pgp-outside-text">{msg.pgp.outside.text}</div>{/if}
+          {#if outsideFiles.length > 0}
+            <div class="attachment-list">
+              {#each outsideFiles as att, i (i)}
+                {@render attachmentRow(att)}
+              {/each}
+            </div>
+          {/if}
+        </section>
+      {/if}
+
+      {#if attachmentError && attachmentError.messageId === msg.id}
+        <p class="att-error" role="alert">{attachmentError.text}</p>
       {/if}
     </div>
   {:else}
@@ -737,6 +759,10 @@
     font-size: 11px; line-height: 1.4; white-space: pre-wrap; word-break: break-word;
   }
   .attachments { padding: 16px 24px; border-top: 1px solid var(--color-border); background: var(--color-bg); }
+  .pgp-outside { flex-shrink: 0; max-height: 40%; overflow-y: auto; padding: 16px 24px; border-top: 1px solid var(--color-border); background: var(--color-bg-secondary); font-size: 13px; color: var(--color-text-secondary); }
+  .pgp-outside h3 { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--color-star); }
+  .pgp-outside p { margin: 0 0 8px; }
+  .pgp-outside-text { margin-bottom: 8px; overflow-wrap: anywhere; }
   .attachments h3 { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--color-text-secondary); margin-bottom: 12px; }
   .attachment-list { display: flex; flex-direction: column; gap: 8px; }
   .attachment-item { display: flex; align-items: stretch; gap: 4px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sm); transition: all var(--transition); }
@@ -744,7 +770,7 @@
   .att-main { flex: 1; display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: transparent; border: none; cursor: pointer; text-align: left; min-width: 0; color: var(--color-text); }
   .att-main:disabled { opacity: 0.6; cursor: not-allowed; }
   .att-preview-hint { display: flex; color: var(--color-text-secondary); flex-shrink: 0; }
-  .att-error { margin-top: 10px; font-size: 13px; color: var(--color-danger); }
+  .att-error { margin: 10px 24px; font-size: 13px; color: var(--color-danger); }
   .att-icon { display: flex; color: var(--color-text-secondary); flex-shrink: 0; }
   .att-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
   .att-name { font-size: 13px; font-weight: 500; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
