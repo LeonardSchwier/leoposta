@@ -3,6 +3,9 @@ import type { MailMessage } from '../store'
 import { getState, clearCompose, setComposeTo, setComposeCc, setComposeSubject, setComposeReplyTo, setComposeForward, setComposeOriginalMessage, setComposing } from '../store'
 import { recipientAddress } from './recipients'
 import { AccountAPI } from '../api'
+import { cleanBody, plainHtml } from './composePaste'
+import { sanitizeHtml } from './sanitizeHtml'
+import { safeView } from './safeView'
 
 export type ReplyMode = 'reply' | 'replyAll' | 'forward'
 
@@ -67,22 +70,33 @@ function when(date: string): string {
   return Number.isNaN(d.getTime()) ? date : formatDateTime(d)
 }
 
+function forwardHead(msg: Original, sender: string): string[] {
+  const head = [
+    '---------- Forwarded message ----------',
+    `From: ${sender}`,
+    `Date: ${when(msg.date)}`,
+    `Subject: ${msg.subject || ''}`,
+    `To: ${(msg.to || []).join(', ')}`
+  ]
+  if (msg.cc && msg.cc.length) head.push(`Cc: ${msg.cc.join(', ')}`)
+  return head
+}
+
 export function quoteOriginal(msg: Original, mode: ReplyMode): string {
   const sender = formatAddress(msg.from, msg.fromAddress || recipientAddress(msg.from || ''))
   const text = originalText(msg)
-  if (mode === 'forward') {
-    const head = [
-      '---------- Forwarded message ----------',
-      `From: ${sender}`,
-      `Date: ${when(msg.date)}`,
-      `Subject: ${msg.subject || ''}`,
-      `To: ${(msg.to || []).join(', ')}`
-    ]
-    if (msg.cc && msg.cc.length) head.push(`Cc: ${msg.cc.join(', ')}`)
-    return head.join('\n') + '\n\n' + text
-  }
+  if (mode === 'forward') return forwardHead(msg, sender).join('\n') + '\n\n' + text
   const quoted = text.split('\n').map((l) => (l.startsWith('>') ? '>' + l : l ? '> ' + l : '>')).join('\n')
   return `On ${when(msg.date)}, ${sender} wrote:\n${quoted}`
+}
+
+export function quoteOriginalHtml(msg: Original, mode: ReplyMode): string {
+  if (!msg.bodyHtml) return ''
+  const content = cleanBody(safeView(sanitizeHtml(msg.bodyHtml)))
+  if (!content) return ''
+  const sender = formatAddress(msg.from, msg.fromAddress || recipientAddress(msg.from || ''))
+  if (mode === 'forward') return `<div>${plainHtml(forwardHead(msg, sender).join('\n'))}</div><br><div>${content}</div>`
+  return `<div>${plainHtml(`On ${when(msg.date)}, ${sender} wrote:`)}</div><blockquote>${content}</blockquote>`
 }
 
 export function threadHeaders(msg: Original, mode: ReplyMode): { inReplyTo?: string; references?: string } {

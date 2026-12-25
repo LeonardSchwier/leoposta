@@ -421,6 +421,53 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
 
 ## Later (P2)
 
+- [ ] **Android app (APK)** (user-requested, 2026-12-25). Leoposta as an
+  installable APK, built for Android and GrapheneOS, not the PWA in a wrapper.
+  - Scope: the features Leoposta has today (`docs/features.md`), not a larger set.
+    (Read from the request as "navigation like FairEmail, features as Leoposta
+    has now"; confirm with the owner before the design is written.)
+  - Navigation: as easy as FairEmail's on a phone. One hand, a folder drawer,
+    list to message to back, swipe to the next message, swipe actions on rows,
+    actions at the thumb. The look stays Leoposta's own; no copied design.
+  - GrapheneOS: works without Google Play services (no Firebase Cloud Messaging;
+    new mail through a connection the app keeps itself), no proprietary
+    dependency, no tracker, only the permissions it needs, a signed APK that can
+    be installed and updated without a store, screen lock with the system's
+    biometric or PIN prompt.
+  - Open decisions for `docs/design/android.md` (brainstorm first, AGENTS.md
+    workflow): where the IMAP/SMTP/DAV code runs on the phone (the backend is
+    Node today), how much of the Svelte UI is shared, where mail and keys are
+    stored, how battery and data use are kept low, the lowest Android version.
+  - Not started. No code, no design document yet.
+
+- **Taken over from FairEmail** (user-requested, 2026-12-25; chosen from a
+  comparison of its feature list with `docs/features.md` and the code). Each is
+  open; specify it (AGENTS.md workflow) before building it.
+  - [ ] **Unified inbox** over all accounts. Today one account is shown at a time.
+  - [ ] **Conversation view**: the messages of a thread shown together. The
+    "Group messages by thread" option was removed because nothing was behind it.
+  - [ ] **Notification for new mail.**
+  - [ ] **Formatting bar in the editor** (bold, italic, lists, links, size,
+    colour). Formatting arrives today only by paste, Markdown or a quoted original.
+  - [ ] **S/MIME sign and encrypt.** OpenPGP is there; an S/MIME mail is only
+    recognised.
+  - [ ] **Snooze**: hide a message until a chosen time.
+  - [ ] **Export of the settings** (and import, so the export can be used).
+
+- [ ] **Further candidates from the same comparison** (not agreed; pick and
+  specify one before building it).
+  - Several sender addresses (identities, aliases) per account.
+  - Reply templates.
+  - POP3 accounts.
+  - Sign-in with OAuth for providers that require it.
+  - Colours for accounts and folders, avatars, coloured stars.
+  - Notification actions (archive, delete, reply) and settings per account or folder.
+  - Sync schedule (times at which mail is not fetched).
+  - Automatic classification of mail into folders learned from what you move.
+  - App lock with PIN or biometrics (belongs to the Android app above).
+  - Home-screen widget with the message list (Android app).
+  - Read receipt request and message priority.
+
 - [ ] **Consume the Leoforma shell contract instead of `src/lib/shell.ts`**
   (Leoforma issue #15; unblocked by Leoforma v0.3.0, mostly done in PR #111,
   2026-12-12).

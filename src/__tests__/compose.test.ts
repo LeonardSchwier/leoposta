@@ -68,9 +68,49 @@ describe('Reply editor', () => {
     await sleep(0)
     const body = target.querySelector<HTMLTextAreaElement>('#compose-body')!
     expect(fetchMessage).not.toHaveBeenCalled()
-    expect(body.value).toContain('> Ready?')
+    expect(body.value).toMatch(/^\n\nOn .+ wrote:\n> Ready\?$/)
     expect(document.activeElement).toBe(body)
     expect([body.selectionStart, body.selectionEnd]).toEqual([0, 0])
+    unmount(c)
+  })
+})
+
+describe('Reply to a formatted mail', () => {
+  it('quotes the original with its formatting, starts above it and sends HTML with a "> " text alternative', async () => {
+    setComposeTo(['sender@example.test'])
+    setComposeOriginalMessage({
+      id: '43', from: 'Erika Muster', fromAddress: 'sender@example.test', to: [], subject: 'Plan', flags: [], headers: {},
+      date: '2026-01-02T03:04:05Z', folder: 'INBOX', bodyLoaded: true, body: 'Plan text',
+      bodyHtml: '<p>The <b>plan</b>, see <a href="https://example.test/p">here</a></p><script>bad()</script>'
+    })
+    let sent: SentBody | null = null
+    const origFetch = globalThis.fetch
+    setFetch((input: string, init?: TestInit) => {
+      if (String(input).includes('/api/send')) {
+        sent = JSON.parse(init?.body || '{}') as SentBody
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ success: true }) })
+      }
+      return origFetch(input)
+    })
+    const c = mountWith(Compose, target, { onClose: vi.fn() })
+    await sleep(0)
+    const editor = target.querySelector<HTMLElement>('#compose-body')!
+    expect(editor.getAttribute('contenteditable')).toBe('true')
+    expect(editor.dataset.seeded).toBe('true')
+    expect(editor.querySelector('blockquote b')?.textContent).toBe('plan')
+    expect(editor.querySelector('blockquote a')?.getAttribute('href')).toBe('https://example.test/p')
+    expect(editor.innerHTML).not.toMatch(/script|bad\(\)/)
+    expect(editor.innerHTML).not.toContain('--<br>')
+    expect(document.activeElement).toBe(editor)
+    const range = window.getSelection()!.getRangeAt(0)
+    expect([range.startContainer, range.startOffset, range.collapsed]).toEqual([editor, 0, true])
+    editor.prepend('Thanks.')
+    editor.dispatchEvent(new Event('input', { bubbles: true }))
+    Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Send')!.click()
+    await sleep(100)
+    globalThis.fetch = origFetch
+    expect(sent!.bodyHtml).toMatch(/^Thanks\.<br><br><div>On .+ wrote:<\/div><blockquote style="[^"]+"><p>The <b>plan<\/b>/)
+    expect(sent!.body).toMatch(/^Thanks\.\n\nOn .+, Erika Muster <sender@example\.test> wrote:\n> The plan, see here <https:\/\/example\.test\/p>$/)
     unmount(c)
   })
 })

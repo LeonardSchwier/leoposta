@@ -178,6 +178,11 @@
     selectMessage(message.id)
     if (onSelectMessage) onSelectMessage(message.id)
   }
+  const folderTitle = $derived.by(() => {
+    const id = $store.activeFolder
+    if (id.toUpperCase() === 'INBOX') return 'Inbox'
+    return $store.folders.find((f) => f.id === id)?.name || id
+  })
   function rowTabIndex(id: string): 0 | -1 {
     const sel = $store.selectedMessageId
     const anchor = sel && messages.some((m) => m.id === sel) ? sel : messages[0]?.id
@@ -188,7 +193,7 @@
 <div class="message-list-container">
   <div class="list-header">
     <h2 class="folder-title">
-      {searchQuery ? `"${searchQuery}"` : $store.activeFolder}
+      {searchQuery ? `“${searchQuery}”` : folderTitle}
     </h2>
     <div class="search-box">
       <input

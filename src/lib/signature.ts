@@ -35,23 +35,18 @@ export function buildMessageBody(
   replyText: string,
   original?: string | null
 ): string {
-  const active = isSigActive(sig)
-  const hasQuote = original !== undefined && original !== null
+  return arrangeBody(isSigActive(sig) ? sig.text : '', sig.position, replyText, original ?? '', '\n')
+}
 
-  if (!hasQuote) {
-    return active ? sig.text : ''
-  }
-
-  const orig = original as string
-  const head = replyText ? replyText + '\n' : ''
-
-  if (sig.position === 'standard') {
-    if (active) {
-      return head + '\n' + sig.text + '\n\n--\n' + orig
-    }
-    return head + '\n--\n' + orig
-  }
-
-  const tail = active ? '\n\n' + sig.text : ''
-  return head + '\n--\n' + orig + tail
+export function arrangeBody(
+  signature: string,
+  position: Signature['position'],
+  reply: string,
+  quote: string,
+  newline: string
+): string {
+  const gap = newline + newline
+  const parts = position === 'after_quote' ? [quote, signature] : [signature, quote]
+  const rest = parts.filter(Boolean).join(gap)
+  return rest ? reply + gap + rest : reply
 }

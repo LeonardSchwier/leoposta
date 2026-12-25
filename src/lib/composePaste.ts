@@ -18,9 +18,14 @@ export function markdownBody(text: string): string | null {
 
 export function plainHtml(text: string): string {
   const box = document.createElement('div')
-  box.textContent = text
-  return box.innerHTML.replace(/\r?\n/g, '<br>')
+  box.textContent = text.replace(/\t/g, '    ')
+  return box.innerHTML
+    .replace(/^ /gm, '&nbsp;')
+    .replace(/ {2}/g, ' &nbsp;')
+    .replace(/\r?\n/g, '<br>')
 }
+
+const QUOTE_STYLE = 'margin:0 0 0 .8ex;border-left:2px solid #ccc;padding-left:1ex'
 
 const properties = ['font-weight', 'font-style', 'text-decoration-line', 'color', 'background-color', 'text-align']
 
@@ -77,29 +82,69 @@ export function cleanBody(html: string): string {
     while (node.firstChild) del.append(node.firstChild)
     node.replaceWith(del)
   }
+  for (const quote of fragment.querySelectorAll('blockquote')) quote.setAttribute('style', QUOTE_STYLE)
   const box = document.createElement('div')
   box.append(fragment)
   return box.innerHTML
 }
 
+const BLOCK = 'p,div,li,tr,blockquote,pre,h1,h2,h3,h4,h5,h6,ul,ol,table,hr'
+
+function breaksLine(node: Node | null, parent: Element | null, box: HTMLElement): boolean {
+  if (node) return node instanceof Element && node.matches(BLOCK + ',br')
+  return !parent || parent === box || parent.matches(BLOCK + ',td,th')
+}
+
+function collapseSpace(box: HTMLElement): void {
+  const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
+  const texts: Text[] = []
+  while (walker.nextNode()) texts.push(walker.currentNode as Text)
+  for (const text of texts) {
+    if (text.parentElement?.closest('pre')) {
+      text.data = text.data.replace(/ /g, '\u00a0')
+      continue
+    }
+    text.data = text.data.replace(/[ \t\n\r\f]+/g, ' ')
+    const parent = text.parentElement
+    if (text.data === ' ' && (breaksLine(text.previousSibling, parent, box) || breaksLine(text.nextSibling, parent, box))) text.remove()
+  }
+}
+
 export function textAlternative(cleanHtml: string): string {
   const box = document.createElement('div')
   box.innerHTML = cleanHtml
+  collapseSpace(box)
   for (const link of box.querySelectorAll('a[href]')) {
     const href = link.getAttribute('href')!
-    if (link.textContent.trim() !== href) link.append(' <' + href + '>')
+    const label = link.textContent.trim()
+    if (label && label !== href) link.append(' <' + href + '>')
   }
   for (const list of box.querySelectorAll('ol,ul')) {
     let n = Number(list.getAttribute('start') ?? 1)
     for (const item of list.querySelectorAll(':scope > li')) {
-      item.prepend(list.tagName === 'OL' ? n++ + '. ' : '- ')
+      let first: Element = item
+      while (first.firstChild instanceof Element && first.firstChild.matches('p,div')) first = first.firstChild
+      first.prepend(list.tagName === 'OL' ? n++ + '. ' : '- ')
     }
   }
   for (const cell of box.querySelectorAll('td + td, th + th, td + th, th + td')) cell.prepend('\t')
   for (const br of box.querySelectorAll('br')) br.replaceWith('\n')
-  for (const block of box.querySelectorAll('p,div,li,tr,blockquote,pre,h1,h2,h3,h4,h5,h6,ul,ol')) {
-    if (block.previousSibling && !block.previousSibling.textContent?.endsWith('\n')) block.before('\n')
+  const blocks = Array.from(box.querySelectorAll('p,div,li,tr,blockquote,pre,h1,h2,h3,h4,h5,h6,ul,ol'))
+  for (const block of blocks.toReversed()) {
     if (!block.matches('ul,ol') && !block.textContent.endsWith('\n')) block.append('\n')
   }
-  return box.textContent.replace(/\u00a0/g, ' ').trimEnd()
+  for (const block of blocks) {
+    if (block.previousSibling && !block.previousSibling.textContent?.endsWith('\n')) block.before('\n')
+  }
+  for (const paragraph of box.querySelectorAll('p')) {
+    if (paragraph.nextElementSibling) paragraph.append('\n')
+  }
+  for (const quote of Array.from(box.querySelectorAll('blockquote')).reverse()) {
+    const lines = quote.textContent.trimEnd().split('\n')
+    quote.textContent = lines.map((line) => {
+      const text = line.replace(/^ +| +$/g, '')
+      return text.startsWith('>') ? '>' + text : text ? '> ' + text : '>'
+    }).join('\n') + '\n'
+  }
+  return box.textContent.replace(/^ +| +$/gm, '').replace(/\u00a0/g, ' ').trimEnd()
 }

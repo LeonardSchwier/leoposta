@@ -45,3 +45,31 @@ it('includes link destinations, numbering and blank lines in the plain alternati
   const html = '<ol start="3"><li><a href="https://example.test/">Guide</a></li><li>Next</li></ol><br>Done'
   expect(textAlternative(html)).toBe('3. Guide <https://example.test/>\n4. Next\n\nDone')
 })
+
+it('writes a quote as "> " lines in the plain alternative, nested quotes as ">>"', () => {
+  const html = 'Answer<br><br><div>On Monday, Erika wrote:</div><blockquote><p>Hi <b>Leo</b>,</p>\n  <p>see\n the plan.</p><blockquote>Earlier</blockquote></blockquote>'
+  expect(textAlternative(html)).toBe('Answer\n\nOn Monday, Erika wrote:\n> Hi Leo,\n>\n> see the plan.\n>\n>> Earlier')
+})
+
+it('separates paragraphs by an empty line and ignores markup indentation in the plain alternative', () => {
+  expect(textAlternative('<p>One</p>\n  <p>Two</p>\n<pre>a\n  b</pre>')).toBe('One\n\nTwo\n\na\n  b')
+})
+
+it('keeps indentation and runs of spaces of plain text in HTML', () => {
+  expect(plainHtml('a  b\n  c\td')).toBe('a &nbsp;b<br>&nbsp; c &nbsp; &nbsp;d')
+  expect(textAlternative(plainHtml('a  b\n  c'))).toBe('a  b\n  c')
+})
+
+it('gives every quote a bar that mail clients without a quote style still draw', () => {
+  expect(cleanBody('<blockquote style="position:fixed">Q</blockquote>')).toBe('<blockquote style="margin:0 0 0 .8ex;border-left:2px solid #ccc;padding-left:1ex">Q</blockquote>')
+})
+
+it('keeps a space that stands alone in an inline element, and the bullet on the line of a paragraph in a list item', () => {
+  expect(textAlternative('<b>Hello</b><span> </span><b>World</b> foo<i> </i>bar')).toBe('Hello World foo bar')
+  expect(textAlternative('<ul><li><p>Monday</p></li><li><div>Tuesday</div></li></ul>')).toBe('- Monday\n- Tuesday')
+  expect(textAlternative('Dear all<div><div>One</div><div><div>Two</div></div></div>Bye')).toBe('Dear all\nOne\nTwo\nBye')
+})
+
+it('writes no address for a link that lost its only content, an image', () => {
+  expect(textAlternative(cleanBody('Hi <a href="https://example.test/t"><img src="https://example.test/p.gif"></a>there'))).toBe('Hi there')
+})

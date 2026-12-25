@@ -118,7 +118,7 @@
     }
   }
   
-  const activeFolder = $derived($store.activeFolder)
+  const activeFolder = $derived(activeViewProp === 'calendar' || activeViewProp === 'contacts' ? '' : $store.activeFolder)
   function unseenOf(path: string): number {
     const f = (apiFolders || []).find((x) => x.id === path)
     return typeof f?.unseen === 'number' ? f.unseen : 0
