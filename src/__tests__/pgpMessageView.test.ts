@@ -56,3 +56,36 @@ describe('content the signature or encryption does not cover', () => {
     expect(byId('pgp-outside')).toBeNull()
   })
 })
+
+describe('who signed', () => {
+  const signedBy = (addresses: string[] | undefined, more: MailMessage['pgp'] = {}) =>
+    ({ signed: true, verified: true, signer: '0123456789abcdef', signerAddresses: addresses, ...more })
+
+  it('is green only for a key of the sender (addresses compared without case)', () => {
+    show({ pgp: signedBy(['other@example.test', 'erika@example.test']) })
+    expect(target.querySelector('.pgp-chip')?.classList.contains('verified')).toBe(true)
+    expect(text(byId('pgp-signed'))).toContain('signature verified')
+    expect(text(byId('pgp-signer'))).toBe('Signed by erika@example.test')
+  })
+
+  for (const encrypted of [false, true]) {
+    it(`warns about a valid signature of somebody else (${encrypted ? 'encrypted' : 'signed only'})`, () => {
+      show({ pgp: signedBy(['mallory@example.test'], encrypted ? { encrypted: true, decrypted: true } : {}) })
+      expect(target.querySelector('.pgp-chip.verified')).toBeNull()
+      expect(target.textContent).not.toContain('signature verified')
+      expect(text(target.querySelector('.pgp-chip'))).toBe('⚠ Signed by mallory@example.test, not by the sender')
+    })
+  }
+
+  it('warns when the key names no address, and shows its key ID', () => {
+    show({ pgp: signedBy(undefined) })
+    expect(target.querySelector('.pgp-chip.verified')).toBeNull()
+    expect(text(target.querySelector('.pgp-chip'))).toBe('⚠ Signed by key 0123456789ABCDEF, not confirmed as the sender')
+  })
+
+  it('names the key of a signature that is invalid or cannot be checked', () => {
+    show({ pgp: { signed: true, verified: false, signer: '0123456789abcdef', signerAddresses: [] } })
+    expect(text(byId('pgp-signed'))).toContain('signature invalid')
+    expect(text(byId('pgp-signer'))).toBe('Key ID 0123456789ABCDEF')
+  })
+})

@@ -25,7 +25,7 @@
   import { desktopSaveDeps } from '../lib/saveRequest'
   import { attachmentPreviewKind } from '../lib/attachments'
   import { fetchDecryptedAttachment, fetchDecryptedInfo, type DecryptedInfo, type DecryptedPart } from '../lib/encryptedAttachment'
-  import { pgpUnlock } from '../lib/pgp'
+  import { pgpUnlock, signatureVerdict } from '../lib/pgp'
   import GnupgConsent from './GnupgConsent.svelte'
   import PgpUnlock from './PgpUnlock.svelte'
   import PdfPreview from './PdfPreview.svelte'
@@ -69,6 +69,7 @@
   const plainSegments = $derived(current && !currentHtml && current.body ? linkify(current.body) : [])
   const smime = $derived((current?.attachments || []).some(a => /^application\/(x-)?pkcs7-mime$/i.test(a.contentType) || /\.p7m$/i.test(a.filename)))
   const files = $derived((current?.attachments || []).filter(a => !a.inline && !a.outside))
+  const signature = $derived(current?.pgp?.signed ? signatureVerdict(current.pgp, current.fromAddress) : null)
   const outsideFiles = $derived((current?.attachments || []).filter(a => a.outside))
 
   function formatFullDate(dateStr: string) {
@@ -206,6 +207,7 @@
     info: DecryptedInfo | null
   }
   let preview = $state<PreviewState | null>(null)
+  const previewSignature = $derived(preview?.info?.signed ? signatureVerdict(preview.info, $store.messages.find(m => m.id === preview?.messageId)?.fromAddress) : null)
   let previewObjectUrl = $state<string | null>(null)
   let unlockPassphrase = $state('')
   let unlockBusy = $state(false)
@@ -315,12 +317,6 @@
     }
   }
 
-  function signatureText(info: DecryptedInfo): string {
-    if (info.verified === true) return '✓ signature verified'
-    if (info.verified === false) return '✕ signature invalid'
-    return 'Signed, unknown key'
-  }
-
   async function unlockAndDecrypt(e: Event) {
     e.preventDefault()
     if (unlockBusy || !preview) return
@@ -412,6 +408,13 @@
     return flags.includes('\\' + flag) || flags.includes(flag)
   }
 </script>
+
+{#snippet signatureChip()}
+  {#if signature}
+    <span class="pgp-chip" class:verified={signature.trusted}>{signature.label}</span>
+    {#if signature.who}<span class="pgp-signer" data-testid="pgp-signer">{signature.who}</span>{/if}
+  {/if}
+{/snippet}
 
 {#snippet attachmentRow(att: Attachment)}
   <div class="attachment-item">
@@ -510,13 +513,7 @@
               {:else}
                 <span class="pgp-title">Encrypted message — <b>cannot decrypt</b></span>
               {/if}
-              {#if msg.pgp.signed}
-                <span class="pgp-chip" class:verified={!!msg.pgp.verified}>
-                  {#if msg.pgp.verified === true}✓ signature verified
-                  {:else if msg.pgp.verified === false}✕ signature invalid
-                  {:else}signed (not verified){/if}
-                </span>
-              {/if}
+              {@render signatureChip()}
             </div>
             <PgpUnlock {msg} {onGone} />
             {#if !msg.pgp.decrypted}
@@ -528,16 +525,12 @@
               {/if}
             {/if}
           </div>
-        {:else if msg.pgp && msg.pgp.signed}
-          <div class="pgp-banner" class:pgp-banner-decrypted={msg.pgp.verified === true} data-testid="pgp-signed">
+        {:else if signature}
+          <div class="pgp-banner" class:pgp-banner-decrypted={signature.trusted} data-testid="pgp-signed">
             <div class="pgp-banner-row">
               <span class="pgp-ico">🔏</span>
               <span class="pgp-title">Signed message</span>
-              <span class="pgp-chip" class:verified={!!msg.pgp.verified}>
-                {#if msg.pgp.verified === true}✓ signature verified
-                {:else if msg.pgp.verified === false}✕ signature invalid
-                {:else}signed (not verified: the signer's public key is unknown){/if}
-              </span>
+              {@render signatureChip()}
             </div>
           </div>
         {/if}
@@ -640,8 +633,8 @@
       <div class="preview-header">
         <span class="att-icon"><Icon name={attachmentIcon(preview.att)} size={20} /></span>
         <span class="preview-title">{preview.title}</span>
-        {#if preview.info?.signed}
-          <span class="pgp-chip" class:verified={preview.info.verified === true} data-testid="preview-signature" title={preview.info.signer ? `Key ID ${preview.info.signer}` : ''}>{signatureText(preview.info)}</span>
+        {#if previewSignature}
+          <span class="pgp-chip" class:verified={previewSignature.trusted} data-testid="preview-signature" title={previewSignature.who}>{previewSignature.label}</span>
         {/if}
         <span class="preview-size">{formatSize(preview.blob ? preview.blob.size : preview.att.size || 0)}</span>
         {#if !preview.att.encrypted || preview.blob}
@@ -751,6 +744,7 @@
   }
   .pgp-chip.verified { background: var(--accent-soft); color: var(--color-success); }
   .pgp-chip:not(.verified) { background: var(--accent-soft); color: var(--color-star); }
+  .pgp-signer { font-size: 12px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
   .pgp-armor { margin: 8px 0 0 26px; }
   .pgp-armor summary { cursor: pointer; font-size: 12px; color: var(--color-text-secondary); }
   .pgp-armor pre {

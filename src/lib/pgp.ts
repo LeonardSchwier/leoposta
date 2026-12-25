@@ -131,3 +131,21 @@ export async function setGnupg(enabled: boolean): Promise<void> {
   const r = await apiFetch(`${API_BASE}/api/pgp/gnupg`, { method: 'PUT', body: JSON.stringify({ enabled }) })
   if (!r.ok) throw new Error(`Saving the GnuPG setting failed (${r.status})`)
 }
+
+export interface SignatureVerdict { trusted: boolean, label: string, who: string }
+
+export function signatureVerdict(
+  sig: { verified?: boolean | null, signer?: string | null, signerAddresses?: string[] },
+  fromAddress: string | undefined
+): SignatureVerdict {
+  const key = sig.signer ? sig.signer.toUpperCase() : ''
+  const who = key ? `Key ID ${key}` : ''
+  if (sig.verified === false) return { trusted: false, label: '✕ signature invalid', who }
+  if (sig.verified !== true) return { trusted: false, label: 'signed (not verified, unknown key)', who }
+  const from = (fromAddress || '').trim().toLowerCase()
+  const addresses = sig.signerAddresses || []
+  const match = addresses.find((a) => a.toLowerCase() === from)
+  if (match) return { trusted: true, label: '✓ signature verified', who: `Signed by ${match}` }
+  if (addresses.length) return { trusted: false, label: `⚠ Signed by ${addresses.join(', ')}, not by the sender`, who }
+  return { trusted: false, label: `⚠ Signed by ${key ? `key ${key}` : 'an unknown key'}, not confirmed as the sender`, who }
+}

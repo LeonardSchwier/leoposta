@@ -15,6 +15,7 @@ export interface DecryptedInfo {
   signed: boolean
   verified: boolean | null
   signer: string | null
+  signerAddresses?: string[]
   parts: DecryptedPart[]
 }
 

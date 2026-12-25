@@ -438,14 +438,15 @@ export async function encryptionCandidates() {
 
 async function verifyDetached({ data, signature }) {
   try {
+    const keys = await verificationKeys()
     const res = await openpgp.verify({
       message: await openpgp.createMessage({ binary: new Uint8Array(data) }),
       signature: await openpgp.readSignature({ armoredSignature: signature }),
-      verificationKeys: await verificationKeys()
+      verificationKeys: keys
     })
-    return await signatureStatus(res.signatures)
+    return await signatureStatus(res.signatures, keys)
   } catch {
-    return { verified: false, signer: null }
+    return { verified: false, signer: null, signerAddresses: [] }
   }
 }
 
@@ -463,10 +464,11 @@ async function readSigned(signed) {
 async function readClearsigned({ clearsigned, outside }) {
   try {
     const message = await openpgp.readCleartextMessage({ cleartextMessage: clearsigned })
-    const res = await openpgp.verify({ message, verificationKeys: await verificationKeys() })
-    return { encrypted: false, signed: true, ...await signatureStatus(res.signatures), text: message.getText(), html: '', attachments: [], parts: [], ...(outside ? { outside } : {}) }
+    const keys = await verificationKeys()
+    const res = await openpgp.verify({ message, verificationKeys: keys })
+    return { encrypted: false, signed: true, ...await signatureStatus(res.signatures, keys), text: message.getText(), html: '', attachments: [], parts: [], ...(outside ? { outside } : {}) }
   } catch {
-    return { encrypted: false, signed: true, verified: false, signer: null }
+    return { encrypted: false, signed: true, verified: false, signer: null, signerAddresses: [] }
   }
 }
 
@@ -501,19 +503,40 @@ function looksLikeMime(s) {
   return /^(?:[\w-]+:[^\r\n]*\r?\n(?:[ \t][^\r\n]*\r?\n)*)*content-type:/i.test(s.trimStart())
 }
 
-async function signatureStatus(signatures) {
+const keyIdOf = (signature) => (signature.keyID && signature.keyID.toHex && signature.keyID.toHex()) || null
+
+async function certifiedAddresses(key) {
+  const addresses = []
+  for (const user of key.users) {
+    const email = user.userID && user.userID.email
+    if (email && await user.verify().then(() => true, () => false)) addresses.push(email.trim().toLowerCase())
+  }
+  return addresses
+}
+
+async function signerAddressesOf(signature, keys) {
+  const matching = keys.filter((k) => k.getKeys(signature.keyID).length > 0)
+  if (new Set(matching.map((k) => k.getFingerprint())).size !== 1) return []
+  return (await Promise.all(matching.map(certifiedAddresses))).flat()
+}
+
+async function signatureStatus(signatures, keys) {
   let verified = null
   let signer = null
+  let unverifiedSigner = null
+  const addresses = new Set()
   for (const s of signatures || []) {
-    signer = signer || (s.keyID && s.keyID.toHex && s.keyID.toHex()) || null
+    unverifiedSigner = unverifiedSigner || keyIdOf(s)
     try {
       await s.verified
-      return { verified: true, signer: (s.keyID && s.keyID.toHex && s.keyID.toHex()) || signer }
+      verified = true
+      signer = signer || keyIdOf(s)
+      for (const a of await signerAddressesOf(s, keys)) addresses.add(a)
     } catch (e) {
-      if (!/could not find signing key/i.test(String(e && e.message))) verified = false
+      if (verified === null && !/could not find signing key/i.test(String(e && e.message))) verified = false
     }
   }
-  return { verified, signer }
+  return { verified, signer: signer || unverifiedSigner, signerAddresses: [...addresses] }
 }
 
 export async function processPgp(input, acct) {
@@ -540,6 +563,7 @@ export async function processPgp(input, acct) {
     }
     const innerKeys = await allUsableOwnKeys(acct)
     let current = armored
+    const verifyWith = await verificationKeys()
     let signatures = null
     let plain = ''
     for (let depth = 0; depth <= MAX_PGP_NESTING; depth++) {
@@ -552,7 +576,7 @@ export async function processPgp(input, acct) {
       }
       try {
         const msg = depth === 0 ? outer : await openpgp.readMessage({ armoredMessage: current })
-        const res = await openpgp.decrypt({ message: msg, decryptionKeys: depth === 0 ? found.keys : innerKeys, verificationKeys: await verificationKeys(), expectSigned: false, config: { maxDecompressedMessageSize: MAX_DECRYPTED_BYTES } })
+        const res = await openpgp.decrypt({ message: msg, decryptionKeys: depth === 0 ? found.keys : innerKeys, verificationKeys: verifyWith, expectSigned: false, config: { maxDecompressedMessageSize: MAX_DECRYPTED_BYTES } })
         data = res.data
         if (depth === 0) signatures = res.signatures
       } catch (err) {
@@ -592,10 +616,10 @@ export async function processPgp(input, acct) {
       text = plain.trimEnd()
     }
     if (viaGnupg) {
-      return { encrypted: true, decrypted: true, text, html, attachments, parts, signed: viaGnupg.signed, verified: viaGnupg.verified, signer: viaGnupg.signer, via: 'gnupg', ...outside }
+      return { encrypted: true, decrypted: true, text, html, attachments, parts, signed: viaGnupg.signed, verified: viaGnupg.verified, signer: viaGnupg.signer, signerAddresses: viaGnupg.signerAddresses, via: 'gnupg', ...outside }
     }
-    const { verified, signer } = await signatureStatus(signatures)
-    return { encrypted: true, decrypted: true, text, html, attachments, parts, signed: !!(signatures && signatures.length), verified, signer, ...outside }
+    const status = await signatureStatus(signatures, verifyWith)
+    return { encrypted: true, decrypted: true, text, html, attachments, parts, signed: !!(signatures && signatures.length), ...status, ...outside }
   } catch (err) {
     return { encrypted: true, decrypted: false, armored, error: err.message }
   }
@@ -624,7 +648,7 @@ export async function decryptFile(content, acct) {
           if (g && g.use) {
             const r = await gnupgDecrypt(bytes, { maxBytes: MAX_DECRYPTED_BYTES })
             if (!r.ok) return { decrypted: false, error: r.error === 'gpg_failed' ? 'pgp_decrypt_failed' : r.error }
-            return { decrypted: true, data: r.data, filename: r.filename, signed: r.signed, verified: r.verified, signer: r.signer, via: 'gnupg' }
+            return { decrypted: true, data: r.data, filename: r.filename, signed: r.signed, verified: r.verified, signer: r.signer, signerAddresses: r.signerAddresses, via: 'gnupg' }
           }
           const why = g || found
           return { decrypted: false, error: why.error, ...(why.keyIds ? { keyIds: why.keyIds } : {}), ...(why.gnupgKey ? { gnupgKey: why.gnupgKey } : {}) }
@@ -642,8 +666,7 @@ export async function decryptFile(content, acct) {
       break
     }
   }
-  const { verified, signer } = await signatureStatus(signatures)
-  return { decrypted: true, data: bytes, filename, signed: signatures.length > 0, verified, signer }
+  return { decrypted: true, data: bytes, filename, signed: signatures.length > 0, ...await signatureStatus(signatures, verifyWith) }
 }
 
 const TYPE_BY_EXTENSION = {

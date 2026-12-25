@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import * as openpgp from 'openpgp'
 
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-pgpbinding-'))
 process.env.LEOPOSTA_DATA_DIR = DATA_DIR
@@ -14,7 +15,7 @@ const { coveredMessage } = await import('./lib/pgp.js')
 const { parseMessageSource } = await import('./lib/attachments.js')
 const { armoredBlock } = await import('./lib/armor.js')
 const { findCalendarPart } = await import('./lib/invitation.js')
-const { makeKey, signedEntity, multipartSigned, clearsigned, inlineEncrypted, pgpMimeEncrypted } = await import('./fixtures/pgpMail.js')
+const { makeKey, signedEntity, multipartSigned, clearsigned, inlineEncrypted, pgpMimeEncrypted, encryptFile } = await import('./fixtures/pgpMail.js')
 
 const acct = { id: 'acct-binding', email: 'max@example.test' }
 const HEAD = { id: '1', from: 'Erika Muster', fromAddress: 'erika@example.test', to: [acct.email], cc: [], bcc: [], subject: 's', date: '2026-11-01T09:00:00.000Z', messageId: '' }
@@ -162,4 +163,34 @@ test('a message that is not PGP is not touched', async () => {
   assert.equal(v.pgp, null)
   assert.equal(v.body.trim(), 'Hello')
   assert.deepEqual(v.attachments.map((a) => [a.id, a.outside]), [['0', undefined]])
+})
+
+test('the addresses of the signing key are returned, so a signature by somebody else can be told from one by the sender', async () => {
+  const mallory = await makeKey({ email: 'Mallory@Example.test' })
+  await pgp.savePgp(acct, { publicAsc: mallory.publicKey })
+  const entity = crlf('Content-Type: text/plain', '', 'Genuine text')
+  const by = async (key) => (await view(multipartSigned(mail, await signedEntity(entity, key.privateKey)))).pgp
+  assert.deepEqual((await by(erika)).signerAddresses, ['erika@example.test'])
+  const other = await by(mallory)
+  assert.equal(other.verified, true)
+  assert.deepEqual(other.signerAddresses, ['mallory@example.test'])
+  const stranger = await by(await makeKey({ email: 'erika@example.test' }))
+  assert.equal(stranger.verified, null)
+  assert.deepEqual(stranger.signerAddresses, [], 'an unverified signature names nobody')
+
+  const encrypted = await view(await inlineEncrypted({ ...mail, text: 'x', publicKey: max.publicKey, signWith: mallory.privateKey }))
+  assert.deepEqual(encrypted.pgp.signerAddresses, ['mallory@example.test'])
+  const file = await pgp.decryptFile(await encryptFile(Buffer.from('x'), max.publicKey, { signWith: mallory.privateKey }), acct)
+  assert.deepEqual([file.verified, file.signerAddresses], [true, ['mallory@example.test']])
+})
+
+test('a user ID that the key did not certify itself does not count as an address of the signer', async () => {
+  const mallory = await makeKey({ email: 'mallory@example.test' })
+  const forged = await openpgp.readKey({ armoredKey: mallory.publicKey })
+  forged.users.push((await openpgp.readKey({ armoredKey: erika.publicKey })).users[0])
+  assert.equal((await openpgp.readKey({ armoredKey: forged.armor() })).users.length, 2, 'the forged user ID is in the key')
+  await pgp.savePgp(acct, { publicAsc: forged.armor() })
+  const v = await view(multipartSigned(mail, await signedEntity(crlf('Content-Type: text/plain', '', 'x'), mallory.privateKey)))
+  assert.equal(v.pgp.verified, true)
+  assert.deepEqual(v.pgp.signerAddresses, ['mallory@example.test'])
 })

@@ -577,6 +577,7 @@ router.get('/message/:id/attachment/:attachmentId/decrypted/info', async (req, r
       signed: d.r.signed,
       verified: d.r.verified,
       signer: d.r.signer,
+      signerAddresses: d.r.signerAddresses || [],
       parts: d.file.parts.map((p, i) => ({ id: String(i), filename: p.filename, contentType: p.contentType, size: p.content.length }))
     })
   } catch (err) {

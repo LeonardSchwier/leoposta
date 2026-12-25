@@ -28,8 +28,9 @@ export interface MailMessage {
     encrypted?: boolean
     decrypted?: boolean
     signed?: boolean
-    verified?: boolean
-    signer?: string
+    verified?: boolean | null
+    signer?: string | null
+    signerAddresses?: string[]
     error?: string
     armored?: string
     keyIds?: string[]

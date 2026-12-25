@@ -59,7 +59,7 @@ function stub(opts: { locked?: boolean, status?: number, hold?: boolean, pass?: 
       if (isInfo) {
         return new Response(JSON.stringify({
           filename: opts.pdf ? 'report.pdf' : 'notes.txt', contentType: opts.pdf ? 'application/pdf' : 'text/plain', size: 17,
-          signed: !!opts.signed, verified: opts.signed ? opts.verified ?? null : null, signer: opts.signed ? '0123456789abcdef' : null,
+          signed: !!opts.signed, verified: opts.signed ? opts.verified ?? null : null, signer: opts.signed ? '0123456789abcdef' : null, signerAddresses: opts.verified ? ['max@example.test'] : [],
           parts: opts.parts ? [{ id: '0', filename: 'plan.bin', contentType: 'application/octet-stream', size: 3 }] : []
         }), { status: 200, headers: { 'content-type': 'application/json' } })
       }
