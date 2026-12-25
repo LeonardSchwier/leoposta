@@ -12,6 +12,7 @@ const domTests = [
   'src/__tests__/appDialogs.test.ts',
   'src/__tests__/appAccountSwitch.test.ts',
   'src/__tests__/appSearch.test.ts',
+  'src/__tests__/appFocus.test.ts',
   'src/__tests__/appNavigation.test.ts',
   'src/__tests__/appBulk.test.ts',
   'src/__tests__/appPalette.test.ts',

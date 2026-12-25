@@ -52,9 +52,14 @@
       if (id === shown) return
       shown = id
       if (!id || !scrollEl) return
+      const onRow = !!document.activeElement?.classList.contains('message-row') && scrollEl.contains(document.activeElement)
       const to = scrollToReveal({ index: s.messages.findIndex((m) => m.id === id), itemHeight: ROW_HEIGHT, viewportHeight: scrollEl.clientHeight, scrollTop: scrollEl.scrollTop, totalItems: s.messages.length })
       if (to !== null) scrollEl.scrollTop = to
-      void tick().then(() => scrollEl?.querySelector<HTMLElement>('.message-row.active')?.scrollIntoView({ block: 'nearest' }))
+      void tick().then(() => {
+        const active = scrollEl?.querySelector<HTMLElement>('.message-row.active')
+        active?.scrollIntoView({ block: 'nearest' })
+        if (onRow) active?.focus({ preventScroll: true })
+      })
     })
   })
   const virtual = $derived(computeVirtualRange({ totalItems: messages.length, viewportHeight: scrollState.viewportHeight, scrollTop: scrollState.scrollTop, itemHeight: ROW_HEIGHT }))
@@ -255,7 +260,7 @@
           ondragend={handleDragEnd}
           onmousedown={(e) => { if (e.shiftKey) e.preventDefault() }}
           onclick={(e) => handleSelect(message, e.shiftKey, e.ctrlKey || e.metaKey)}
-          onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelect(message) } }}
+          onkeydown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelect(message) } }}
           oncontextmenu={(e) => showMenu(e, message)}
         >
           <div class="row-lead">
