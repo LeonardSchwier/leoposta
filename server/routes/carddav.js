@@ -4,7 +4,7 @@ import {
   davRequest, resolveDavBase, extractResponseSet, extractAddressData, joinDavPath, multigetWithRetry,
   isDavConfigured, davErrorResponse, sameHref, DavNotConfiguredError
 } from '../lib/dav.js'
-import { parseVcf, parseCard } from '../lib/vcf.js'
+import { parseVcf, parseCard, MAX_CARDS_PER_IMPORT } from '../lib/vcf.js'
 import { TTL_LONG } from '../lib/davcache.js'
 import { trimEndChar } from '../lib/trim.js'
 import { listAddressBooks } from '../lib/davCollections.js'
@@ -195,8 +195,13 @@ router.post('/contacts/import', async (req, res) => {
   try {
     const { book, vcf } = req.body || {}
     if (!book || !vcf) return res.status(400).json({ error: 'book and vcf required' })
-    const { cards, errors } = parseVcf(vcf)
-    if (errors.length) return res.status(400).json({ error: errors[0], errors })
+    const { cards, errors, overLimit = 0 } = parseVcf(vcf)
+    if (!cards.length) return res.status(400).json({ error: errors[0] || 'no cards found', errors })
+    const unreadable = [
+      ...(overLimit ? errors.slice(0, -1) : errors),
+      ...Array(overLimit).fill(`over the limit of ${MAX_CARDS_PER_IMPORT} cards per import`)
+    ].map((error) => ({ uid: '', error }))
+    const total = cards.length + unreadable.length
     const basePath = (await resolveDavBase(acct, 'cards')).basePath
     let imported = 0
     const failed = []
@@ -211,9 +216,9 @@ router.post('/contacts/import', async (req, res) => {
     }
     invalidateAccountDavCache(acct.id)
     if (!imported && failed.length) {
-      return res.status(502).json({ error: `The server rejected all ${failed.length} contact(s): ${failed[0].error}`, imported, total: cards.length, failed })
+      return res.status(502).json({ error: `The server rejected all ${failed.length} contact(s): ${failed[0].error}`, imported, total, failed: [...unreadable, ...failed] })
     }
-    res.json({ success: true, imported, total: cards.length, failed })
+    res.json({ success: true, imported, total, failed: [...unreadable, ...failed] })
   } catch (err) {
     fail(res, err, acct, 'import')
   }

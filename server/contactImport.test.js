@@ -93,16 +93,32 @@ test('POST /api/contacts/import rejects an oversized card with 400', async () =>
   assert.match((await res.json()).error, /too large/i)
 })
 
-test('POST /api/contacts/import rejects a too-many-cards payload with 400', async () => {
-  davLastBody = null
-  const many = 'BEGIN:VCARD\r\nVERSION:4.0\r\nUID:u\r\nEND:VCARD\r\n'.repeat(501)
-  const res = await fetch(`${base}/api/contacts/import`, {
-    method: 'POST',
-    headers: { ...authed, 'content-type': 'application/json' },
-    body: JSON.stringify({ book: '/dav/path', vcf: many }),
-  })
-  assert.equal(res.status, 400)
-  assert.match((await res.json()).error, /too many cards/i)
+const importVcf = (vcf) => fetch(`${base}/api/contacts/import`, {
+  method: 'POST',
+  headers: { ...authed, 'content-type': 'application/json' },
+  body: JSON.stringify({ book: '/dav/path', vcf }),
+})
+
+test('POST /api/contacts/import takes the first 500 cards and reports the ones over the limit', async () => {
+  const many = 'BEGIN:VCARD\r\nVERSION:4.0\r\nUID:u\r\nEND:VCARD\r\n'.repeat(502)
+  const res = await importVcf(many)
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(body.imported, 500)
+  assert.equal(body.total, 502)
+  assert.equal(body.failed.length, 2)
+  assert.match(body.failed[0].error, /limit of 500/)
+})
+
+test('POST /api/contacts/import imports the good cards next to broken and oversized ones', async () => {
+  const good = 'BEGIN:VCARD\r\nVERSION:4.0\r\nUID:ok\r\nFN:Ok\r\nEND:VCARD\r\n'
+  const big = 'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:' + 'x'.repeat(70 * 1024) + '\r\nEND:VCARD\r\n'
+  const res = await importVcf(good + big + 'BEGIN:VCARD\r\nUID:nov\r\nEND:VCARD\r\n')
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.deepEqual([body.imported, body.total, body.failed.length], [1, 3, 2])
+  assert.match(body.failed[0].error, /too large/)
+  assert.match(body.failed[1].error, /VERSION/)
 })
 
 test('POST /api/contacts/import accepts valid cards and PUTs each to DAV', async () => {

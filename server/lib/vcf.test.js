@@ -111,3 +111,10 @@ test('parseVcf: a card without FN gets one from N (servers reject cards without 
   const withFn = parseVcf('BEGIN:VCARD\r\nVERSION:4.0\r\nUID:x2\r\nFN:Kept\r\nEND:VCARD\r\n').cards[0].raw
   assert.equal(withFn.match(/FN:/g).length, 1)
 })
+
+test('parseVcf: a card without END does not swallow the next one', () => {
+  const { cards, errors } = parseVcf('BEGIN:VCARD\r\nVERSION:4.0\r\nUID:broken\r\nBEGIN:VCARD\r\nVERSION:4.0\r\nUID:good\r\nEND:VCARD\r\n')
+  assert.deepEqual(cards.map((c) => c.uid), ['good'])
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /unterminated/)
+})
