@@ -16,8 +16,9 @@ How it protects you: [SECURITY.md](../SECURITY.md).
   several messages; the list follows the selection.
 - Reading pane with cleaned HTML, inline images (`cid:`), attachments (save with a
   dialog, image and PDF preview), all headers, the chain of servers a message passed.
-- Reply, Reply all, Forward with threading headers; Compose with rich text, Cc/Bcc,
-  priority, signature, drafts, recipient autocomplete from your contacts.
+- Reply, Reply all, Forward with threading headers and the original quoted with its
+  formatting; Compose with rich text, Cc/Bcc, signature, drafts, recipient
+  autocomplete from your contacts.
 - Paste formatted text into new mail or replies to keep emphasis, links, lists
   and tables. Pasted images and external styles are removed. For Markdown,
   choose **Format Markdown** to render it or **Paste as text** to keep the
