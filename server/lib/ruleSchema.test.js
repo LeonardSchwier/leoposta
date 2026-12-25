@@ -17,8 +17,8 @@ test('validateRules: accepts what the Rules tab sends and returns clean copies',
   assert.notEqual(r.rules[0], input[0])
 })
 
-test('validateRules: an empty value and a move without a folder stay allowed (the engine ignores them)', () => {
-  const r = validateRules([{ enabled: true, conditions: [{ field: 'from', operator: 'contains', value: '' }], action: { type: 'move' } }])
+test('validateRules: an unfinished disabled rule and a move without a folder stay allowed (the engine ignores them)', () => {
+  const r = validateRules([{ enabled: false, conditions: [{ field: 'from', operator: 'contains', value: '' }], action: { type: 'flag' } }, { enabled: true, conditions: [{ field: 'from', operator: 'contains', value: 'x' }], action: { type: 'move' } }])
   assert.equal(r.ok, true)
 })
 
@@ -50,13 +50,13 @@ test('validateRules: rejects every malformed shape with a message that names the
 
 test('validateRules: rules saved before this check do not block the whole list', () => {
   const legacy = [
-    { id: 5, enabled: 1, conditions: [{ field: 'from', operator: 'contains' }], action: { type: 'flag', value: undefined } },
+    { id: 5, enabled: 1, conditions: [{ field: 'from', operator: 'contains', value: 'x' }], action: { type: 'flag', value: undefined } },
     { enabled: undefined, conditions: [{ field: 'subject', operator: 'regex', value: null }], action: { type: 'label', value: 'x' } }
   ]
   const r = validateRules(legacy)
   assert.equal(r.ok, true)
   assert.deepEqual(r.rules, [
-    { enabled: true, conditions: [{ field: 'from', operator: 'contains', value: '' }], action: { type: 'flag' } },
+    { enabled: true, conditions: [{ field: 'from', operator: 'contains', value: 'x' }], action: { type: 'flag' } },
     { enabled: false, conditions: [{ field: 'subject', operator: 'regex', value: '' }], action: { type: 'label', value: 'x' } }
   ])
 })
@@ -66,4 +66,11 @@ test('validateRules: bounds the number of rules and conditions', () => {
   assert.match(validateRules(Array.from({ length: MAX_RULES + 1 }, good)).error, /at most/)
   const many = { ...good(), conditions: Array.from({ length: MAX_CONDITIONS + 1 }, () => good().conditions[0]) }
   assert.match(validateRules([many]).error, /Rule 1.*at most/)
+})
+
+test('validateRules: an enabled rule that would match every message is refused', () => {
+  const at = (conditions) => validateRules([{ enabled: true, conditions, action: { type: 'flag' } }])
+  assert.match(at([]).error, /Rule 1: add a condition/)
+  assert.match(at([{ field: 'from', operator: 'contains', value: '' }]).error, /Rule 1, condition 1: enter a value/)
+  assert.match(at([{ field: 'from', operator: 'contains', value: 'x' }, { field: 'subject', operator: 'regex', value: ' ' }]).error, /Rule 1, condition 2: enter a value/)
 })

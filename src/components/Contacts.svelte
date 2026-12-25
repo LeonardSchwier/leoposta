@@ -1,11 +1,13 @@
 <script lang="ts">
   import { createDebouncer } from '../lib/debounce'
   import Icon from './Icon.svelte'
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { ContactsAPI, DefaultsAPI, type ApiContact } from '../api'
   import { pickCollection } from '../lib/invitation'
   import { contactToVCFObj } from '../lib/vcf'
   import { QUEUED_NOTE } from '../lib/messageActions'
+  import Dialog from './Dialog.svelte'
+  import { focusOnMount } from './attach'
 
   let { showToast } = $props()
 
@@ -19,6 +21,8 @@
   let busy = $state(false)
   let err = $state('')
   let q = $state('')
+  let shownSearch = $state('')
+  let loadSeq = 0
   let selectedUid = $state<string | null>(null)
   let showEditor = $state(false)
   let editingUid = $state<string | null>(null)
@@ -33,6 +37,8 @@
   let fRegion = $state('')
   let fZip = $state('')
   let fBookUri = $state('')
+
+  const focusName = (el: HTMLElement) => { void tick().then(() => focusOnMount(el)) }
 
   let defaultBook = $state('')
   let offlineCopy = $state(false)
@@ -57,13 +63,20 @@
 
   async function loadContacts(search?: string) {
     if (!currentBook) return
+    const seq = ++loadSeq
     try {
       loading = true
       const data = await ContactsAPI.contacts(currentBook.uri, search)
+      if (seq !== loadSeq) return
       contacts = data.contacts || []
+      shownSearch = search?.trim() ?? ''
       offlineCopy = data.offline === true
       err = ''
-    } catch (e) { err = e instanceof Error ? e.message : String(e) } finally { loading = false }
+    } catch (e) {
+      if (seq === loadSeq) err = e instanceof Error ? e.message : String(e)
+    } finally {
+      if (seq === loadSeq) loading = false
+    }
   }
 
   function openCreate() {
@@ -94,7 +107,9 @@
     showEditor = true
   }
 
-  async function saveContact() {
+  async function saveContact(e: SubmitEvent) {
+    e.preventDefault()
+    if (busy) return
     if (!fName.trim() && !fEmail.trim() && !fPhone.trim()) { showToast('Add a name, email, or phone'); return }
     const targetUri = editingUid ? (currentBook?.uri || fBookUri) : (fBookUri || currentBook?.uri || books[0]?.uri || '')
     if (!targetUri) { showToast('No address book available'); return }
@@ -137,7 +152,7 @@
         busy = true
         const r = await ContactsAPI.importVCF(currentBook.uri, vcf)
         await loadContacts(q)
-        const failed = r.failed?.length ? `, ${r.failed.length} rejected` : ''
+        const failed = r.failed?.length ? `, ${r.failed.length} rejected: ${r.failed[0].error}` : ''
         showToast(`Imported ${r.imported} of ${r.total} contact(s)${failed}`, failed ? 6000 : 3000)
       } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false }
     }
@@ -212,7 +227,7 @@
       {#if loading}
         <p class="hint">Loading…</p>
       {:else if contacts.length === 0}
-        <p class="hint">No contacts here yet. Add one or import a .vcf file.</p>
+        <p class="hint">{shownSearch ? `No contacts match "${shownSearch}".` : 'No contacts here yet. Add one or import a .vcf file.'}</p>
       {:else}
         {#each contacts as c (c.uid)}
           {@const name = c.name || c.displayName || (c.emails && c.emails[0]) || '(unnamed)'}
@@ -237,8 +252,8 @@
   </div>
 
   {#if showEditor}
-    <div class="modal-back lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) showEditor = false }}>
-      <div class="modal lp-dialog" role="dialog" aria-modal="true" aria-label={editingUid ? 'Edit contact' : 'New contact'} tabindex="-1">
+    <Dialog label={editingUid ? 'Edit contact' : 'New contact'} showTitle={false} onClose={() => showEditor = false}>
+      <form class="editor" onsubmit={saveContact} novalidate>
         <h4>{editingUid ? 'Edit contact' : 'New contact'}</h4>
         <label>
           <span>{editingUid ? 'Address book' : 'Create in'}</span>
@@ -248,7 +263,7 @@
             {/each}
           </select>
         </label>
-        <label><span>Name</span><input type="text" bind:value={fName} placeholder="Jane Appleseed" /></label>
+        <label><span>Name</span><input type="text" bind:value={fName} {@attach focusName} placeholder="Jane Appleseed" /></label>
         <label><span>Email</span><input type="email" bind:value={fEmail} placeholder="jane@example.com" /></label>
         <label><span>Phone</span><input type="tel" bind:value={fPhone} placeholder="+1 555 0100" /></label>
         <label><span>Organization</span><input type="text" bind:value={fOrg} /></label>
@@ -259,13 +274,13 @@
         <label><span>State</span><input type="text" bind:value={fRegion} placeholder="State/Province" /></label>
         <label><span>ZIP / Postal code</span><input type="text" bind:value={fZip} placeholder="12345" /></label>
         <div class="actions">
-          {#if editingUid}<button class="danger" onclick={() => { showEditor = false; if (editingContact) deleteContact(editingContact) }}>Delete</button>{/if}
+          {#if editingUid}<button type="button" class="danger" onclick={() => { showEditor = false; if (editingContact) deleteContact(editingContact) }}>Delete</button>{/if}
           <span class="spacer"></span>
-          <button class="ghost" onclick={() => showEditor = false}>Cancel</button>
-          <button class="primary" onclick={saveContact} disabled={busy}>{editingUid ? 'Save changes' : 'Create'}</button>
+          <button type="button" class="ghost" onclick={() => showEditor = false}>Cancel</button>
+          <button type="submit" class="primary" disabled={busy}>{editingUid ? 'Save changes' : 'Create'}</button>
         </div>
-      </div>
-    </div>
+      </form>
+    </Dialog>
   {/if}
 </section>
 
@@ -285,7 +300,9 @@
   .c-import { padding: 10px; border-top: 1px solid var(--color-border); }
   .import-btn { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px dashed var(--color-border); border-radius: 6px; font-size: 12px; color: var(--color-text-secondary); cursor: pointer; font-weight: 500; }
   .import-btn:hover { border-color: var(--color-accent); color: var(--color-accent); }
-  .import-btn input { display: none; }
+  .import-btn { position: relative; }
+  .import-btn:focus-within { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+  .import-btn input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 
   .c-main { flex: 1; overflow: hidden; display: flex; flex-direction: column; background: var(--color-bg); }
   .offline-copy { margin: 0; padding: 6px 16px; font-size: 12px; text-align: center; color: var(--color-text-secondary, #666); background: var(--color-bg-secondary, #f3f3f3); border-bottom: 1px solid var(--color-border, #ddd); }
@@ -309,15 +326,13 @@
   .del { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; background: transparent; border: none; color: var(--color-text); cursor: pointer; padding: 0; border-radius: var(--radius-sm); opacity: 0.7; }
   .del:hover { opacity: 1; background: var(--color-hover); }
 
-  .modal-back { position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 150; display: flex; align-items: center; justify-content: center; padding: 20px; }
-  .modal { background: var(--color-bg); border-radius: 14px; padding: 18px 20px 14px; width: min(460px, 92vw); max-height: 90vh; overflow-y: auto; box-shadow: 0 18px 60px rgba(0,0,0,0.35); border: 1px solid var(--color-border); }
-  .modal h4 { font-size: 15px; font-weight: 700; margin: 0 0 12px; }
-  .modal label { display: block; margin-bottom: 10px; font-size: 12px; color: var(--color-text-secondary); font-weight: 600; }
-  .modal input, .modal textarea, .modal select { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 6px; font-size: 13px; background: var(--color-bg); color: var(--color-text); font-family: inherit; }
-  .modal select:focus { outline: none; border-color: var(--color-accent); }
-  .modal select:disabled { opacity: 0.6; cursor: not-allowed; }
-  .modal textarea { resize: vertical; min-height: 50px; }
-  .modal input:focus, .modal textarea:focus { outline: none; border-color: var(--color-accent); }
+  .editor h4 { font-size: 15px; font-weight: 700; margin: 0 0 12px; }
+  .editor label { display: block; margin-bottom: 10px; font-size: 12px; color: var(--color-text-secondary); font-weight: 600; }
+  .editor input, .editor textarea, .editor select { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 6px; font-size: 13px; background: var(--color-bg); color: var(--color-text); font-family: inherit; }
+  .editor select:focus { outline: none; border-color: var(--color-accent); }
+  .editor select:disabled { opacity: 0.6; cursor: not-allowed; }
+  .editor textarea { resize: vertical; min-height: 50px; }
+  .editor input:focus, .editor textarea:focus { outline: none; border-color: var(--color-accent); }
   .actions { display: flex; gap: 8px; margin-top: 6px; }
   .actions .spacer { flex: 1; }
   .actions button { padding: 8px 14px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: 1px solid var(--color-border); background: var(--color-bg-secondary); color: var(--color-text); }

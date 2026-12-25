@@ -27,6 +27,12 @@ export function parseVcf(blob) {
     const spanEnd = endM.index + endM[0].length
     const raw = text.slice(beginIdx, spanEnd).trim()
     cursor = spanEnd
+    const next = raw.slice(1).search(/\nBEGIN:[ \t]*VCARD/i)
+    if (next >= 0) {
+      errors.push(`card #${cards.length + errors.length + 1}: unterminated (no END:VCARD)`)
+      cursor = beginRe.lastIndex = beginIdx + next + 2
+      continue
+    }
     if (!raw) continue
     if (!/^[ \t]*BEGIN:[ \t]*VCARD/.test(raw)) {
       errors.push(`card #${cards.length + errors.length + 1}: does not start with BEGIN:VCARD`)
@@ -53,11 +59,9 @@ export function parseVcf(blob) {
     cards.push({ uid, raw: card + '\r\n' })
   }
 
-  if (cards.length > MAX_CARDS_PER_IMPORT) {
-    errors.push(`too many cards (${cards.length} > ${MAX_CARDS_PER_IMPORT})`)
-    return { cards: cards.slice(0, MAX_CARDS_PER_IMPORT), errors }
-  }
-  return { cards, errors }
+  const overLimit = Math.max(0, cards.length - MAX_CARDS_PER_IMPORT)
+  if (overLimit) errors.push(`too many cards (${cards.length} > ${MAX_CARDS_PER_IMPORT})`)
+  return { cards: cards.slice(0, MAX_CARDS_PER_IMPORT), errors, overLimit }
 }
 
 export function parseCard(vcf) {
