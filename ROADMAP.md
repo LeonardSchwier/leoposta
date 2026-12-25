@@ -440,26 +440,30 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     stored, how battery and data use are kept low, the lowest Android version.
   - Not started. No code, no design document yet.
 
-- [ ] **Backlog from a comparison with FairEmail** (2026-12-25; its feature list
-  in its README against `docs/features.md` and the code). Each line is a
-  candidate, not a commitment; pick and specify one before building it.
-  - Unified inbox over all accounts (today one account is shown at a time).
-  - Conversation view (the "Group messages by thread" option was removed
-    because nothing was behind it).
-  - Notification for new mail, with actions (archive, delete, reply) and
-    settings per account or folder.
+- **Taken over from FairEmail** (user-requested, 2026-12-25; chosen from a
+  comparison of its feature list with `docs/features.md` and the code). Each is
+  open; specify it (AGENTS.md workflow) before building it.
+  - [ ] **Unified inbox** over all accounts. Today one account is shown at a time.
+  - [ ] **Conversation view**: the messages of a thread shown together. The
+    "Group messages by thread" option was removed because nothing was behind it.
+  - [ ] **Notification for new mail.**
+  - [ ] **Formatting bar in the editor** (bold, italic, lists, links, size,
+    colour). Formatting arrives today only by paste, Markdown or a quoted original.
+  - [ ] **S/MIME sign and encrypt.** OpenPGP is there; an S/MIME mail is only
+    recognised.
+  - [ ] **Snooze**: hide a message until a chosen time.
+  - [ ] **Export of the settings** (and import, so the export can be used).
+
+- [ ] **Further candidates from the same comparison** (not agreed; pick and
+  specify one before building it).
   - Several sender addresses (identities, aliases) per account.
-  - Formatting controls in the editor (size, colour, lists). Formatting arrives
-    today only by paste, Markdown or a quoted original.
-  - Snooze a message until a chosen time.
   - Reply templates.
-  - S/MIME sign and encrypt (OpenPGP is there; an S/MIME mail is only recognised).
   - POP3 accounts.
   - Sign-in with OAuth for providers that require it.
   - Colours for accounts and folders, avatars, coloured stars.
+  - Notification actions (archive, delete, reply) and settings per account or folder.
   - Sync schedule (times at which mail is not fetched).
   - Automatic classification of mail into folders learned from what you move.
-  - Export and import of the settings.
   - App lock with PIN or biometrics (belongs to the Android app above).
   - Home-screen widget with the message list (Android app).
   - Read receipt request and message priority.
