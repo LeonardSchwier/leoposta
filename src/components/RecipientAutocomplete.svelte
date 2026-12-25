@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte'
+  import { onDestroy, onMount, tick } from 'svelte'
   import { createContactsCache, type Contact } from '../lib/contacts'
   import { ContactsAPI } from '../api/index'
   import type { Attachment } from 'svelte/attachments'
@@ -19,6 +19,8 @@
   } = $props()
 
   let input: HTMLInputElement
+  let list: HTMLDivElement | undefined = $state()
+  let suggestionsFor = ''
 
   const fetcher = {
     fetchBooks: async () => (await ContactsAPI.addressBooks()).addressBooks ?? [],
@@ -64,6 +66,7 @@
   }
 
   function refreshFromToken(v: string): void {
+    suggestionsFor = v
     const token = searchText(activeToken(v))
     if (!token) {
       suggestions = []
@@ -74,6 +77,32 @@
     suggestions = cache
       .matches(token, maxSuggestions)
       .filter((c) => !taken.has(c.email.toLowerCase()))
+    suggestionIndex = -1
+  }
+
+  function catchUp(): void {
+    if (!cacheReady || suggestionsFor === value) return
+    refresh.cancel()
+    refreshFromToken(value)
+  }
+
+  function typedAddress(): string {
+    const raw = activeToken(value)
+    return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(recipientAddress(raw)) ? raw : ''
+  }
+
+  function choice(): string {
+    if (suggestionIndex >= 0) return suggestions[suggestionIndex].email
+    return typedAddress() || suggestions[0].email
+  }
+
+  function move(step: number): void {
+    suggestionIndex = Math.min(Math.max(suggestionIndex + step, 0), suggestions.length - 1)
+    void tick().then(() => list?.querySelector('.active')?.scrollIntoView?.({ block: 'nearest' }))
+  }
+
+  function dismiss(): void {
+    suggestions = []
     suggestionIndex = -1
   }
 
@@ -93,57 +122,37 @@
   }
 
   function onKeyDown(e: KeyboardEvent): void {
+    if (['ArrowDown', 'ArrowUp', 'Tab', ',', 'Enter'].includes(e.key)) catchUp()
     const open = suggestions.length > 0
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       if (!open) return
       e.preventDefault()
-      suggestionIndex = Math.min(suggestionIndex + 1, suggestions.length - 1)
-      return
-    }
-    if (e.key === 'ArrowUp') {
-      if (!open) return
-      e.preventDefault()
-      suggestionIndex = Math.max(suggestionIndex - 1, 0)
+      move(e.key === 'ArrowDown' ? 1 : -1)
       return
     }
     if (e.key === 'Escape') {
       if (!open) return
       e.preventDefault()
-      suggestions = []
-      suggestionIndex = -1
+      dismiss()
       return
     }
     if (e.key === 'Tab') {
       if (!open) return
+      if (suggestionIndex < 0 && typedAddress()) { dismiss(); return }
       e.preventDefault()
-      commit(suggestions[Math.max(suggestionIndex, 0)].email)
+      commit(choice())
       return
     }
     if (e.key === ',') {
       if (segments(value).open) return
-      if (open) {
-        commit(suggestions[Math.max(suggestionIndex, 0)].email)
-      } else {
-        commit(activeToken(value))
-      }
+      commit(open ? choice() : activeToken(value))
       return
     }
     if (e.key === 'Enter') {
-      if (open) {
-        e.preventDefault()
-        commit(suggestions[Math.max(suggestionIndex, 0)].email)
-        suggestions = []
-        suggestionIndex = -1
-        return
-      }
-      const raw = activeToken(value)
-      if (raw) {
-        e.preventDefault()
-        commit(raw)
-        suggestions = []
-        suggestionIndex = -1
-      }
-      return
+      const text = open ? choice() : activeToken(value)
+      if (!text) return
+      e.preventDefault()
+      commit(text)
     }
   }
 
@@ -175,7 +184,7 @@
     onblur={onBlur}
   />
   {#if suggestions.length}
-    <div class="suggestions" role="listbox">
+    <div class="suggestions" role="listbox" bind:this={list}>
       {#each suggestions as c, i (c.email)}
         <div
           class="suggestion"

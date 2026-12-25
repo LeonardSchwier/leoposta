@@ -150,4 +150,67 @@ describe('RecipientAutocomplete', () => {
     expect(input.value).toBe('a@x.test, "Doe')
     unmount(c)
   })
+
+  async function open(value: string) {
+    const target = makeTarget()
+    targets.push(target)
+    const c = mountWith(RecipientAutocomplete, target, { value })
+    await sleep(300)
+    const input = target.querySelector('input.ra-input') as HTMLInputElement
+    const press = async (key: string) => {
+      const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      input.dispatchEvent(e)
+      await sleep(0)
+      return e
+    }
+    return { c, target, input, press }
+  }
+
+  it.each(['Enter', 'Tab', ','])('a complete typed address is not replaced by a longer contact on %j', async (key) => {
+    const { c, input, press } = await open('1@x.test')
+    await press(key)
+    expect(input.value).toBe('1@x.test')
+    unmount(c)
+  })
+
+  it('Tab with a complete address and nothing chosen lets the focus move on', async () => {
+    const { c, target, press } = await open('1@x.test')
+    const e = await press('Tab')
+    expect(e.defaultPrevented).toBe(false)
+    expect(target.querySelector('.suggestions')).toBeNull()
+    unmount(c)
+  })
+
+  it('a suggestion chosen with the arrow keys still wins over a complete address', async () => {
+    const { c, input, press } = await open('1@x.test')
+    await press('ArrowDown')
+    await press('Enter')
+    expect(input.value).toBe('m1@x.test')
+    unmount(c)
+  })
+
+  it('Enter inside the debounce does not commit a suggestion of the previous text', async () => {
+    const { c, input, press } = await open('multi')
+    input.value = 'jane'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await sleep(10)
+    await press('Enter')
+    expect(input.value).toBe('jane@example.com')
+    unmount(c)
+  })
+
+  it('arrowing through the list scrolls the chosen row into view', async () => {
+    const seen: (string | null)[] = []
+    Element.prototype.scrollIntoView = function (this: Element, arg?: unknown) {
+      expect(arg).toEqual({ block: 'nearest' })
+      seen.push(this.querySelector('.sug-email')!.textContent)
+    }
+    const { c, press } = await open('multi')
+    await press('ArrowDown')
+    await press('ArrowDown')
+    await press('ArrowUp')
+    expect(seen).toEqual(['m1@x.test', 'm2@x.test', 'm1@x.test'])
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    unmount(c)
+  })
 })
