@@ -115,6 +115,7 @@ test.describe('damaged state file', () => {
     })
     const base = `http://127.0.0.1:${port}`
     await expect.poll(async () => (await fetch(`${base}/api/health`).catch(() => null))?.status ?? 0, { timeout: 20_000 }).toBe(200)
+    await open.createFolder('OnlyInTheOpenAccount')
     await open.seed('INBOX', [{ subject: 'Belongs to the open account' }])
     await shut.seed('INBOX', [{ subject: 'Belongs to the shut account' }])
 
@@ -122,9 +123,10 @@ test.describe('damaged state file', () => {
     const held = new Promise<void>((resolve) => { release = resolve })
     let asked = () => {}
     const listAsked = new Promise<void>((resolve) => { asked = resolve })
-    await page.route(/\/api\/messages\?folder=INBOX/, async (route) => {
+    const slow = /\/api\/(folders$|messages\?folder=INBOX)/
+    await page.route(slow, async (route) => {
       if (route.request().headers()['x-account'] !== open.email) return route.continue()
-      asked()
+      if (route.request().url().includes('/api/messages')) asked()
       await held
       await route.continue()
     })
@@ -139,13 +141,14 @@ test.describe('damaged state file', () => {
     })
     const switcher = page.getByLabel('Account', { exact: true })
     await switcher.selectOption('acct-shut')
-    const late = page.waitForResponse(/\/api\/messages\?folder=INBOX/)
+    const late = ['/api/messages', '/api/folders'].map((path) => page.waitForResponse((r) => new URL(r.url()).pathname === path))
     release()
-    await (await late).finished()
+    await Promise.all(late.map(async (r) => (await r).finished()))
     await openPreferences(page)
     await page.keyboard.press('Escape')
     await expect(page.locator('.settings-modal')).toHaveCount(0)
     await expect(page.locator('.message-row')).toHaveCount(0)
+    await expect(page.getByText('OnlyInTheOpenAccount')).toHaveCount(0)
 
     const searched = page.waitForRequest(/\/api\/search/, { timeout: 1500 }).then(() => true, () => false)
     await page.getByPlaceholder(/^Search/).first().fill('account')
