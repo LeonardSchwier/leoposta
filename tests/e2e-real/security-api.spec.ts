@@ -48,7 +48,8 @@ test('the app is served with a strict CSP and still works under it', async ({ ap
   await expect(app.locator('.message-content').getByText('under')).toBeVisible()
 })
 
-test('a file path or URL in place of mail text is refused by send and drafts', async ({ user, mailbox, baseURL }) => {
+test('a file path or URL in place of mail text is refused by send and drafts', async ({ account, user, mailbox, baseURL }) => {
+  void account
   const headers = { 'x-leoposta-token': TOKEN, 'x-account': user, 'content-type': 'application/json' }
   const subject = `file-read ${Date.now()}`
   const hostile = [
