@@ -23,9 +23,9 @@ function invitationIcs(user: string, uid: string, { method = 'REQUEST', sequence
   ].join('\r\n')
 }
 
-function invitationMail(user: string, subject: string, calendar: string, method = 'REQUEST') {
+function invitationMail(user: string, subject: string, calendar: string, method = 'REQUEST', from = `Olga Organizer <${ORGANIZER}>`) {
   return rawMessage({
-    self: user, subject, from: `Olga Organizer <${ORGANIZER}>`,
+    self: user, subject, from,
     headers: ['Content-Type: multipart/alternative; boundary="inv"'],
     body: ['--inv', 'Content-Type: text/plain; charset=utf-8', '', 'You are invited.', '--inv', `Content-Type: text/calendar; charset=utf-8; method=${method}`, '', calendar, '--inv--', ''].join('\r\n')
   })
@@ -227,12 +227,8 @@ test.describe('one date of a series that is already in the calendar', () => {
 
 test('an invitation whose organizer is not the sender says where the answer goes', async ({ app, user, mailbox }) => {
   const title = unique('Borrowed')
-  const mail = rawMessage({
-    self: user, subject: title, from: 'Eve <eve@example.test>',
-    headers: ['Content-Type: text/calendar; charset=utf-8; method=REQUEST'],
-    body: invitationIcs(user, `borrowed-${Date.now()}@example.test`, { summary: title })
-  })
-  await appendRaw(mailbox, 'INBOX', [mail])
+  const calendar = invitationIcs(user, `borrowed-${Date.now()}@example.test`, { summary: title })
+  await appendRaw(mailbox, 'INBOX', [invitationMail(user, title, calendar, 'REQUEST', 'Eve <eve@example.test>')])
   await openMessage(app, title)
   await expect(card(app).getByTestId('invitation-sender-warning')).toHaveText(`This mail came from eve@example.test, but an answer goes to ${ORGANIZER}.`)
 })
