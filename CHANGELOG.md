@@ -4,6 +4,13 @@ All notable changes. No tagged release has been published yet.
 
 ## Unreleased
 
+### Security
+- PGP: content that was never signed could stand under "signature verified": a part added to a signed mail, text or HTML around a clearsigned block, text around an encrypted block, or a file with the name of a decrypted one. The text, HTML, attachments and invitation under the signature now come only from the signed (or encrypted) bytes; everything else is shown apart as "Not signed" or "Outside the encrypted part". An HTML version that is not covered is not shown.
+- PGP: a signature is green only when the key that made it belongs to the sender's address. A signature by another known key says "Signed by <address>, not by the sender", also for encrypted files. The signer is always named.
+- PGP: Reply, Reply All and Forward of a decrypted mail turn Encrypt on. Sending the quote or a decrypted file without encryption, or saving it as a draft (drafts are stored unencrypted), asks first and offers to remove the quote.
+- A received mail with many "BEGIN PGP" lines and no end could block the backend for minutes; the lines are now read in linear time.
+- The PGP status is in the header of the message, where the mail cannot draw an imitation, and the HTML of a mail can no longer use the colours of the app theme (`var()` in styles is removed).
+
 ### Changed
 - Preferences has one row per setting: the label and its explanation on the left, the switch, selection or field on the right, with a line between rows. Checkboxes are switches, a selection is as wide as its content, the account list is a plain list with an "Active" badge, the Rules page says when there are no rules, and each page opens at its top. In a narrow window the pages are a strip of tabs above the content instead of a column that left no room for it.
 - macOS look: the panes are divided by a hairline instead of a grey bar, the mail list and the reading pane have the white (dark: the dark) content background, and a row of the mail list is a rounded row without a coloured bar at its left edge.
@@ -21,6 +28,7 @@ All notable changes. No tagged release has been published yet.
 - Send without a recipient puts the cursor in the To field.
 
 ### Fixed
+- PGP: clearsigned mail was never checked, and a signed mail with text that is not UTF-8 was reported as invalid.
 - An invitation or a cancellation for one date of a repeating event replaced or deleted the whole series in the calendar. The date is now merged into the series (accept, update) or excluded from it (decline, cancel).
 - Calendar: moving a repeating event brought deleted dates back and left changed dates behind; a move across a daylight-saving change was off by one hour; editing a date that had its own changes edited the other dates too; changing Start did not move End; the editor could be closed while it was saving and did not take the keyboard focus; an event saved into a calendar that was switched off disappeared; an attendee written as "Name <address>" was stored with a broken address.
 - The mail keys worked while Calendar or Contacts was open, so Delete moved a mail to the Trash that was not on the screen. They also fired with Alt held and inside a selection field.

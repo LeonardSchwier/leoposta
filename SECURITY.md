@@ -58,6 +58,18 @@ script out. This is the first place to look when reviewing a change to rendering
 | Account and PGP-unlock routes limit attempts (5 wrong PGP passphrases lock the route for a minute) | [`throttle.js`](server/lib/throttle.js), `routes/pgp.js`, `routes/account.js` | `accounts.ratelimit.test.js`, `server.test.js` (`too_many_attempts`) |
 | The set of routes is pinned, so a new route cannot appear unnoticed | [`routes.snapshot.json`](server/routes.snapshot.json) | `routes.snapshot.test.js` |
 
+### OpenPGP
+
+| Protection | Where | Proven by |
+|------------|-------|-----------|
+| Text, HTML, attachments and invitation shown with a signature come only from the signed or encrypted bytes; the rest is shown apart and labelled | [`pgp.js`](server/lib/pgp.js), [`messageView.js`](server/lib/messageView.js) | `pgpbinding.test.js`, `pgpMessageView.test.ts`, `tests/e2e-real/pgp.spec.ts` |
+| "Signature verified" needs a key with a self-certified user ID of the From address. Leoposta trusts every key you import; it does not check who owns it | `signatureStatus` in `pgp.js`, `signatureVerdict` in [`pgp.ts`](src/lib/pgp.ts) | `pgpbinding.test.js`, `gnupg.test.js`, `pgpMessageView.test.ts` |
+| Decrypted text leaves unencrypted only after a question | [`decryptedQuote.ts`](src/lib/decryptedQuote.ts), `Compose.svelte` | `composeDecryptedReply.test.ts`, `tests/e2e-real/pgp.spec.ts` |
+| Armored blocks are found in linear time | [`armor.js`](server/lib/armor.js) | `redos.test.js`, `npm run check:redos` |
+| The PGP status is outside the area where mail HTML is drawn, and mail styles cannot use theme variables | `MessageView.svelte`, [`sanitizeHtml.ts`](src/lib/sanitizeHtml.ts) | `pgpMessageView.test.ts`, `sanitizeHtml.test.ts` |
+
+The headers of a mail (subject, date, recipients) are not signed.
+
 ### Secrets at rest
 
 - The data directory is created with mode 0700, files inside with 0600
@@ -67,6 +79,8 @@ script out. This is the first place to look when reviewing a change to rendering
   (`mustStartTls` in [`imap.js`](server/lib/imap.js)).
 - PGP private keys stay passphrase-protected; the passphrase is never stored and is
   kept in memory for 15 minutes after unlock.
+- Drafts are stored on the mail server without encryption. Leoposta asks before it
+  saves the text of a decrypted mail in one.
 - Mail and calendar data kept for offline use is **not encrypted by Leoposta**. Use
   full-disk encryption. The files are mode 0600 in the 0700 data directory, and the status stream `GET /api/offline/events` needs the API token in the header like every other route. Details: `docs/design/offline-sync.md`.
 
