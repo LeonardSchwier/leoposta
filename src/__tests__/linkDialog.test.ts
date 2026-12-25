@@ -58,3 +58,19 @@ describe('LinkDialog', () => {
     unmount(c)
   })
 })
+
+describe('LinkDialog: redirects', () => {
+  it('names the target site and its warnings, not the redirector', () => {
+    const { c, target } = open('https://www.google.com/url?q=http%3A%2F%2F192.0.2.7%2Fx', 'x')
+    expect(target.querySelector('.link-host')!.textContent).toBe('192.0.2.7')
+    expect(target.textContent).toContain('numeric IP address')
+    expect(target.textContent).toContain('This is a redirect')
+    unmount(c)
+  })
+  it('never offers to open a script address', () => {
+    const { c, target, onOpen } = open('https://www.google.com/url?q=javascript:alert(1)', 'x')
+    button(target, 'Open').click()
+    expect(onOpen).toHaveBeenCalledWith('https://www.google.com/url?q=javascript:alert(1)')
+    unmount(c)
+  })
+})

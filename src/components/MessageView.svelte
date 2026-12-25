@@ -18,7 +18,7 @@
   import { preferences } from '../lib/preferences'
   import { formatDateTime, localeFor } from '../lib/dateFormat'
   import { authVerdict, displayNameSpoof } from '../lib/authCheck'
-  import { analyzeLink, cleanUrl, type LinkAnalysis } from '../lib/cleanUrl'
+  import { analyzeLink, cleanUrl, isWebUrl, type LinkAnalysis } from '../lib/cleanUrl'
   import LinkDialog from './LinkDialog.svelte'
   import { MailAPI } from '../api'
   import { downloadAttachment, fileSaver, type Saved } from '../lib/attachmentDownload'
@@ -64,6 +64,7 @@
   const remoteBlocked = $derived(!!currentHtml && !allowRemote && safeHtml.includes('data-remote-src'))
   let linkToOpen = $state<LinkAnalysis | null>(null)
   function openWeb(url: string) {
+    if (!isWebUrl(url)) return
     window.open(url, '_blank', 'noopener,noreferrer')
   }
   const plainSegments = $derived(current && !currentHtml && current.body ? linkify(current.body) : [])
