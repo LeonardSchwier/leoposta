@@ -87,7 +87,7 @@ test('Ctrl+N does not open a compose window underneath an open attachment previe
   }])
   await app.reload()
   await openMessage(app, 'Notes inside')
-  await app.getByRole('button', { name: 'Preview notes.txt' }).click()
+  await app.locator('.attachment-item .att-main').click()
   const preview = app.getByRole('dialog', { name: 'Preview notes.txt' })
   await expect(preview).toContainText('line one')
   await app.keyboard.press('Control+n')
