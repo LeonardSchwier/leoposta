@@ -98,13 +98,13 @@ if (savedAccounts !== undefined) {
   const { opened, hadPlain } = unsealAccounts(savedAccounts)
   state.accounts = opened
   if (hadPlain) sealStoredPasswords()
-  state.accounts = restoreEnvPasswordsForRuntime(state.accounts)
+  state.accounts = withEnvOverrides(state.accounts)
 } else if (!hadAccountsFile) {
   const legacy = readJsonFile(LEGACY_ACCOUNT_FILE, { isValid: isObject, label: 'account.json', onAside: noteAside })
   if (legacy !== undefined) {
     state.accounts = unsealAccounts([{ ...legacy, id: legacy.id || 'acct-legacy' }]).opened
     if (sealStoredPasswords()) { try { fs.unlinkSync(LEGACY_ACCOUNT_FILE) } catch {} }
-    state.accounts = restoreEnvPasswordsForRuntime(state.accounts)
+    state.accounts = withEnvOverrides(state.accounts)
   }
 }
 state.scheduledMessages = readJsonFile(SCHEDULED_FILE, { fallback: [], isValid: isListOfObjects, label: 'scheduled.json', onAside: noteAside })
@@ -182,7 +182,7 @@ function stripEnvPasswordsBeforePersist(accounts) {
   })
 }
 
-function restoreEnvPasswordsForRuntime(accounts) {
+function withEnvOverrides(accounts) {
   return accounts.map((a, i) => {
     if (i !== 0) return a
     const out = { ...a }
@@ -251,7 +251,7 @@ export function addAccount(body) {
   }
   state.accounts.push(acct)
   saveAccounts()
-  state.accounts[state.accounts.length - 1] = restoreEnvPasswordsForRuntime(state.accounts).pop()
+  state.accounts[state.accounts.length - 1] = withEnvOverrides(state.accounts).pop()
   return state.accounts[state.accounts.length - 1]
 }
 
@@ -279,7 +279,7 @@ export function updateAccount(email, body) {
   const cur = state.accounts[idx]
   state.accounts[idx] = mergeAccount(cur, body)
   saveAccounts()
-  state.accounts[idx] = restoreEnvPasswordsForRuntime(state.accounts)[idx]
+  state.accounts[idx] = withEnvOverrides(state.accounts)[idx]
   invalidateAccountDavCache(cur.id)
   return state.accounts[idx]
 }

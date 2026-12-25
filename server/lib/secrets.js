@@ -149,7 +149,7 @@ export function createSecrets({ env = process.env, dataDir, run = spawnSync, pla
       const raw = Buffer.from(match[2], 'base64')
       if (raw.length < NONCE_BYTES + TAG_BYTES) return undefined
       try {
-        const decipher = crypto.createDecipheriv('aes-256-gcm', key, raw.subarray(0, NONCE_BYTES))
+        const decipher = crypto.createDecipheriv('aes-256-gcm', key, raw.subarray(0, NONCE_BYTES), { authTagLength: TAG_BYTES })
         decipher.setAAD(Buffer.from(context))
         decipher.setAuthTag(raw.subarray(NONCE_BYTES, NONCE_BYTES + TAG_BYTES))
         return Buffer.concat([decipher.update(raw.subarray(NONCE_BYTES + TAG_BYTES)), decipher.final()]).toString('utf8')
