@@ -26,7 +26,7 @@
     "test:e2e:real": "bash tests/stack/run-e2e.sh",
     "check:svelte": "svelte-check --tsconfig ./tsconfig.app.json --threshold error",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json && npm run check:svelte",
-    "lint": "eslint .",
+    "lint": "eslint . && python3 node_modules/agentic-pdlc/factory/check_comments.py --root .",
     "screenshots": "bash tests/desktop/screenshots.sh",
     "setup": "npm ci && playwright install chromium",
     "check": "npm run lint && npm run typecheck && npm test && npm run test:server && npm run check:pii && npm run build",
