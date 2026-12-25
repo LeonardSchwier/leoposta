@@ -88,6 +88,7 @@ test('an invitation from a mail: Add to Calendar, Accept tells the organizer and
   await expect.poll(async () => (await stored(dav, work)).length).toBe(0)
   await expect(card(app).getByRole('button', { name: 'Decline' })).toHaveAttribute('aria-pressed', 'true')
   await expect(card(app).getByRole('button', { name: 'Add to Calendar' })).toBeVisible()
+  await expect(card(app).getByTestId('invitation-status')).toHaveText('You declined')
 
   await card(app).getByRole('button', { name: 'Add to Calendar' }).click()
   await expect.poll(async () => (await stored(dav, work)).length).toBe(1)

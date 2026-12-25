@@ -370,6 +370,81 @@ test.describe('calendar', () => {
     await expect(cell(app, new Date(y + 2, m, 10)).locator('.chip', { hasText: 'Anniversary' })).toHaveCount(0)
   })
 
+  test('editing in a series: End follows Start, deleted and changed dates stay, a changed date is edited alone', async ({ app, user }) => {
+    const dav = new Dav(user)
+    const cal = await dav.mkcalendar('personal', 'Personal')
+    const now = new Date()
+    const d = (day: number) => ymd(new Date(now.getFullYear(), now.getMonth(), day))
+    const at = (day: number, time: string) => `;TZID=Europe/Berlin:${d(day)}T${time}`
+    await dav.put(`${cal}s.ics`, ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//e2e//EN',
+      'BEGIN:VEVENT', 'UID:s', 'DTSTAMP:20260101T000000Z', `DTSTART${at(5, '090000')}`, `DTEND${at(5, '093000')}`, 'RRULE:FREQ=DAILY;COUNT=5', `EXDATE${at(6, '090000')}`, 'SUMMARY:Daily', 'END:VEVENT',
+      'BEGIN:VEVENT', 'UID:s', 'DTSTAMP:20260101T000000Z', `RECURRENCE-ID${at(7, '090000')}`, `DTSTART${at(7, '140000')}`, `DTEND${at(7, '150000')}`, 'SUMMARY:Special', 'END:VEVENT',
+      'END:VCALENDAR', ''].join('\r\n'), 'text/calendar')
+    await openCalendar(app)
+    const onDay = (day: number) => cell(app, new Date(now.getFullYear(), now.getMonth(), day))
+    const body = async () => Object.values(await dav.list(cal))[0].replace(/\r?\n[ \t]/g, '')
+
+    await onDay(8).locator('.chip', { hasText: 'Daily' }).click()
+    await app.getByLabel('Start time').fill('10:00')
+    await expect(app.getByLabel('End time')).toHaveValue('10:30')
+    await app.getByRole('button', { name: 'Save changes' }).click()
+    await expect(onDay(8).locator('.chip', { hasText: 'Daily' })).toContainText('10:00')
+    await expect(onDay(6).locator('.chip')).toHaveCount(0)
+    await expect(onDay(7).locator('.chip')).toHaveCount(1)
+    expect(await body()).toContain(`EXDATE;TZID=Europe/Berlin:${d(6)}T100000`)
+    expect(await body()).toContain(`RECURRENCE-ID;TZID=Europe/Berlin:${d(7)}T100000`)
+
+    await onDay(7).locator('.chip', { hasText: 'Special' }).click()
+    await expect(app.getByText('your edits apply to this date only')).toBeVisible()
+    await app.getByLabel('Title', { exact: true }).fill('Special, renamed')
+    await app.getByLabel('Title', { exact: true }).press('Enter')
+    await expect(onDay(7).locator('.chip', { hasText: 'Special, renamed' })).toBeVisible()
+    await expect(onDay(8).locator('.chip', { hasText: 'Daily' })).toBeVisible()
+    expect(await body()).toContain('SUMMARY:Daily')
+  })
+
+  test('moving an event across the daylight-saving change keeps the wall time', async ({ app, user }) => {
+    const dav = new Dav(user)
+    const cal = await dav.mkcalendar('personal', 'Personal')
+    const year = new Date().getFullYear() + 1
+    const lastSunday = new Date(year, 2, 31 - new Date(year, 2, 31).getDay())
+    const before = new Date(year, 2, lastSunday.getDate() - 1)
+    const after = new Date(year, 2, lastSunday.getDate() + 1)
+    await dav.put(`${cal}b.ics`, ics('brunch', [`DTSTART;TZID=Europe/Berlin:${ymd(before)}T100000`, `DTEND;TZID=Europe/Berlin:${ymd(before)}T110000`, 'SUMMARY:Brunch']), 'text/calendar')
+    await openCalendar(app)
+    await app.getByRole('button', { name: 'Year', exact: true }).click()
+    await app.getByRole('button', { name: 'Next year', exact: true }).click()
+    await app.locator(`.year-cell[data-date="${iso(before)}"] .year-ev`).click()
+    await app.getByLabel('Start', { exact: true }).fill(iso(after))
+    await expect(app.getByLabel('End', { exact: true })).toHaveValue(iso(after))
+    await app.getByRole('button', { name: 'Save changes' }).click()
+    await expect.poll(async () => Object.values(await dav.list(cal))[0]).toContain(`DTSTART;TZID=Europe/Berlin:${ymd(after)}T100000`)
+  })
+
+  test('"+N more", the editor keyboard, an unticked target calendar and a named attendee', async ({ app, user }) => {
+    const dav = new Dav(user)
+    const cal = await dav.mkcalendar('personal', 'Personal')
+    const now = new Date()
+    const day = new Date(now.getFullYear(), now.getMonth(), 12)
+    for (let i = 0; i < 5; i++) await dav.put(`${cal}m${i}.ics`, ics(`m${i}`, [`DTSTART;VALUE=DATE:${ymd(day)}`, `SUMMARY:Item ${i}`]), 'text/calendar')
+    await openCalendar(app)
+    await cell(app, day).getByRole('button', { name: `Show all events on ${iso(day)}` }).click()
+    await expect(app.getByRole('dialog')).toHaveCount(0)
+    await expect(cell(app, day).locator('.chip')).toHaveCount(5)
+
+    await app.locator('.cal-item', { hasText: 'Personal' }).locator('input').uncheck()
+    await app.getByRole('button', { name: '+ New event' }).click()
+    await expect(app.getByLabel('Title', { exact: true })).toBeFocused()
+    await app.keyboard.type('Lunch')
+    await app.getByLabel('Attendees', { exact: true }).fill('Bob <bob@example.test>')
+    await app.getByLabel('Title', { exact: true }).press('Enter')
+    await expect(app.getByRole('dialog')).toHaveCount(0)
+    await expect(app.locator('.cal-item', { hasText: 'Personal' }).locator('input')).toBeChecked()
+    await expect(app.locator('.chip', { hasText: 'Lunch' })).toBeVisible()
+    const saved = Object.values(await dav.list(cal)).find((o) => o.includes('SUMMARY:Lunch'))!.replace(/\r?\n[ \t]/g, '')
+    expect(saved).toMatch(/ATTENDEE[^\r\n]*CN=Bob[^\r\n]*:mailto:bob@example\.test/i)
+  })
+
   test('imports an .ics with several events', async ({ app, user }) => {
     const dav = new Dav(user)
     const cal = await dav.mkcalendar('personal', 'Personal')
