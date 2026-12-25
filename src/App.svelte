@@ -567,9 +567,8 @@
   function followRemovedSelection() {
     const s = getState()
     const before = shownInPane
-    const current = s.selectedMessageId ? s.messages.find((m) => m.id === s.selectedMessageId) : undefined
     const followed = !!before && before !== s.selectedMessageId && !s.messages.some((m) => m.id === before)
-    shownInPane = followed ? (current?.id ?? null) : current && current.bodyLoaded ? current.id : null
+    shownInPane = s.selectedMessageId
     if (followed) loadSelectedBody()
   }
   const actingOn = new Set<string>()
@@ -600,7 +599,7 @@
       }).then(() => {
         actionEpoch++
         if (getState().activeAccountId === account && !getState().messages.some((m) => m.id === id)) listTotal = Math.max(0, listTotal - 1)
-      }).finally(() => { actingOn.delete(id) })
+      }).finally(() => { actingOn.delete(id); loadSelectedBody() })
     })
     void Promise.all(runs).then(() => {
       const note = batchNote(notes)

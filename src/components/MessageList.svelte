@@ -66,7 +66,6 @@
   function showMenu(e: MouseEvent, message: MailMessage) {
     e.preventDefault()
     e.stopPropagation()
-    if (!getState().selectedIds.includes(message.id)) selectMessage(message.id)
     menuPos = { x: e.clientX, y: e.clientY }
     menuFor = message
   }
@@ -118,7 +117,6 @@
   }
 
   function handleDragStart(e: DragEvent, message: MailMessage) {
-    if (!getState().selectedIds.includes(message.id)) selectMessage(message.id)
     const ids = messageDragIds(getState().selectedIds, message.id)
     const payload = encodeDragIds(ids)
     if (e.dataTransfer) {
@@ -237,6 +235,7 @@
           class:unread={!isRead(message)}
           class:selected={$store.selectedIds.includes(message.id)}
           class:active={$store.selectedMessageId === message.id}
+          class:menu-target={menuFor?.id === message.id}
           role="option"
           aria-selected={$store.selectedIds.includes(message.id)}
           tabindex={rowTabIndex(message.id)}
@@ -431,6 +430,10 @@
   .message-row.selected {
     background: var(--color-selected);
     transition-duration: 0s;
+  }
+  .message-row.menu-target {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
   }
   .message-row.dragging {
     opacity: 0.5;
