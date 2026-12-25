@@ -2,7 +2,7 @@ import { Router } from 'express'
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit'
 import { tokenMatcher } from './auth.js'
 
-const STREAM_PATHS = new Set(['/idle', '/offline/status'])
+const STREAM_PATHS = new Set(['/idle', '/offline/status', '/new-mail/stream'])
 
 export const DEFAULT_LIMITS = Object.freeze({ windowMs: 60_000, authLimit: 3000, badTokenLimit: 20 })
 

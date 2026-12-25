@@ -24,6 +24,7 @@ import carddavRoutes from './routes/carddav.js'
 import pgpRoutes from './routes/pgp.js'
 import sendRoutes, { processScheduledMessages } from './routes/send.js'
 import idleRoutes from './routes/idle.js'
+import newMailRoutes from './routes/newMail.js'
 import goaRoutes from './routes/goa.js'
 import versionRoutes from './routes/version.js'
 import offlineRoutes from './routes/offline.js'
@@ -81,6 +82,7 @@ app.use('/api', carddavRoutes)
 app.use('/api', pgpRoutes)
 app.use('/api', sendRoutes)
 app.use('/api', idleRoutes)
+app.use('/api', newMailRoutes)
 app.use('/api', goaRoutes)
 app.use('/api', versionRoutes)
 app.use('/api', offlineRoutes)

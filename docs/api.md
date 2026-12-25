@@ -11,10 +11,11 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
   sets the cookie (`HttpOnly`, `SameSite=Strict`, one year). The cookie counts only
   for requests of the app's own page: `Sec-Fetch-Site: same-origin`, or, where the
   browser does not send that, the header `x-leoposta-client: 1`. `GET /api/idle`
-  also takes `?token=` because `EventSource` cannot set headers. See [SECURITY.md](../SECURITY.md).
+  and `GET /api/new-mail/stream` also take `?token=` because `EventSource` cannot set headers. See [SECURITY.md](../SECURITY.md).
 - **Rate limit.** Per client address (the socket address; `x-forwarded-for` is
   ignored), per minute: 20 requests with a missing or wrong token, 3000 with the
-  right token. `GET /api/idle` and `GET /api/offline/status` are not counted, and
+  right token. `GET /api/idle`, `GET /api/new-mail/stream` and
+  `GET /api/offline/status` are not counted, and
   `GET /api/health` is open. Over the limit the answer is `429` with a
   `Retry-After` header (seconds) and
   `{ "error": "Too many requests. Wait N seconds and try again." }`.
@@ -36,6 +37,10 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 | `GET /api/status` | Accounts configured, scheduled count, state files set aside |
 | `GET /api/version` | Running version and the version installed on disk (update banner) |
 | `GET /api/idle` | Server-sent events: new-mail notices for the account |
+| `GET /api/new-mail/settings` | Whether to notify about new mail, and the watched folders per account |
+| `PUT /api/new-mail/settings` | Saves `{ enabled, folders: { "<email>": ["INBOX"] } }`; no entry means INBOX |
+| `POST /api/new-mail/check` | Checks the watched folders now |
+| `GET /api/new-mail/stream` | Server-sent events `new-mail`: account, folder, count and up to three of the new unread messages |
 
 ## Accounts
 
