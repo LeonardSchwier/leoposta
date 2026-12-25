@@ -16,7 +16,7 @@ a dev setup, a [container image](docs/running-in-a-container.md), and a Tauri de
 | `tests/e2e/` | Fast legacy journeys against a local fictional IMAP server |
 | `tests/desktop/` | WebKitGTK smoke test of the desktop bundle, and the README screenshots (`screenshots.sh`) |
 | `scripts/` | `dummy/imap.cjs` (test IMAP server), `bundle-backend.sh` (desktop bundle), `container-smoke.sh` (image check) |
-| `container/`, `Dockerfile` | Container image definition and entrypoint |
+| `Dockerfile` | Container image definition |
 | `docs/` | [Index](docs/README.md), [features](docs/features.md), [API reference](docs/api.md), [decision records](docs/adr), [design documents](docs/design), [glossary](docs/glossary.md) |
 | `.github/` | CI, image and release workflows, Dependabot, templates |
 
@@ -38,7 +38,7 @@ flowchart LR
     Routes --> Data[(Data dir<br/>JSON files, PGP keys)]
     Static[Static files<br/>dist/]
   end
-  API -- "HTTP + x-leoposta-token" --> Auth
+  API -- "HTTP + session cookie or x-leoposta-token" --> Auth
   IMAP -- IMAP --> Mailbox[(Mail provider)]
   Routes -- SMTP --> Mailbox
   DAV -- "HTTP (CalDAV, CardDAV)" --> Dav[(Calendar and contacts server)]
@@ -51,9 +51,9 @@ flowchart LR
 1. The browser loads the built app from the backend's static `dist/` folder (or from
    Vite in development). The service worker caches the app shell.
 2. The UI asks the store for a folder; the store calls the API client, which sends
-   `GET /api/messages` with the `x-leoposta-token` header and an `x-account` header
+   `GET /api/messages` with the session cookie (desktop app: the `x-leoposta-token` header) and an `x-account` header
    that selects the account ([API reference](docs/api.md)).
-3. The backend checks the token in constant time ([auth.js](server/lib/auth.js)),
+3. The backend checks the cookie or token in constant time ([auth.js](server/lib/auth.js)),
    resolves the account, reuses a pooled IMAP connection and returns message summaries.
 4. Opening a message fetches the body. The frontend sanitises the HTML before rendering
    ([sanitizeHtml.ts](src/lib/sanitizeHtml.ts), an allow-list); the page's Content-Security-Policy

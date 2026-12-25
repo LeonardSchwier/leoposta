@@ -2,10 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-TOKEN=e2e-real-token
-VITE_LEOPOSTA_TOKEN=$TOKEN npx vite build --outDir dist-e2e --emptyOutDir >/dev/null
-LEOPOSTA_DESKTOP=1 VITE_LEOPOSTA_TOKEN=injected-by-desktop-shell \
-  npx vite build --outDir dist-e2e-desktop --emptyOutDir >/dev/null
+npx vite build --outDir dist-e2e --emptyOutDir >/dev/null
+LEOPOSTA_DESKTOP=1 npx vite build --outDir dist-e2e-desktop --emptyOutDir >/dev/null
 echo "built dist-e2e (pwa) and dist-e2e-desktop (desktop)"
 
 status=0

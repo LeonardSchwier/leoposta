@@ -21,12 +21,12 @@ describe('authHeaders merging', () => {
     expect(c.headers().get('content-type')).toBe('application/json')
   })
 
-  it('keeps the token and account headers on the drafts call', async () => {
+  it('keeps the client and account headers on the drafts call', async () => {
     setActiveAccountEmail('me@example.test')
     const c = capture()
     await MailAPI.saveDraft({ subject: 'x' })
     expect(c.headers().get('content-type')).toBe('application/json')
     expect(c.headers().get('x-account')).toBe('me@example.test')
-    expect(c.headers().has('x-leoposta-token')).toBe(true)
+    expect(c.headers().get('x-leoposta-client')).toBe('1')
   })
 })

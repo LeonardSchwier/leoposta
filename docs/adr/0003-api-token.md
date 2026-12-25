@@ -1,6 +1,6 @@
 # 3. Shared API token, compared in constant time
 
-Status: accepted
+Status: accepted; the frontend gets the token as described in [ADR 7](0007-browser-session.md)
 
 ## Context
 The backend listens on a local port. Without authentication, any local process or any web

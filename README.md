@@ -58,7 +58,8 @@ podman build -t leoposta .                              # on Debian: docker buil
 podman run -d --name leoposta -p 127.0.0.1:3001:3001 -v leoposta-data:/data leoposta
 ```
 
-Then open <http://localhost:3001>. Ports, volume, environment variables and the
+Print your sign-in link with `podman exec leoposta node server/link.js` and open it once in each browser.
+After that, <http://localhost:3001> is enough. Ports, volume, environment variables and the
 verification record are in [docs/running-in-a-container.md](docs/running-in-a-container.md).
 
 ## Tech Stack
@@ -90,7 +91,7 @@ npm install
 # Start the backend
 npm run server
 
-# Start the frontend (in a new terminal)
+# Start the frontend (in a new terminal); it prints the sign-in link to open
 npm run dev
 ```
 
@@ -98,7 +99,8 @@ npm run dev
 
 ```bash
 npm run build
-npm run preview
+npm run server   # serves the app and the API on http://localhost:3001
+npm run -s link  # prints the sign-in link; open it once in each browser
 ```
 
 ## Credentials
@@ -110,6 +112,7 @@ What is stored where. All files live in the data directory, which is created wit
 | `accounts.json` | All accounts, including the IMAP and SMTP passwords in plain text (unless supplied by environment, see below) |
 | `scheduled.json` | Queued scheduled mails: recipients, bodies, attachments |
 | `rules.json`, `rule-cursors.json` | Filter rules and how far each rule has processed |
+| `api-token` | The API token; whoever reads it can use your mail through the local server |
 | `ui-state.json` | The active account and the settings of the Preferences dialog |
 | `pgp-keys/<account id>.asc` | The PGP private key of each account (stays passphrase protected if it was imported that way); removed with its account |
 | `pgp_publics.asc` | Public keys of other people (one keyring for all accounts) |
@@ -126,10 +129,18 @@ To keep passwords out of `account.json`, set `LEOPOSTA_IMAP_PASS` and/or `LEOPOS
 
 Every `/api` route except `GET /api/health` requires the header
 `x-leoposta-token`. Set `LEOPOSTA_TOKEN` for the server; if unset, a random
-token is generated and printed once at start. Give the frontend the same value
-through `VITE_LEOPOSTA_TOKEN` at build time. (`GET /api/idle` also accepts
-`?token=` because `EventSource` cannot set headers. Attachment downloads send the
-header, so their URLs carry no token.)
+token is generated and kept in `api-token` in the data directory (an existing
+checkout keeps using `server/.dev-token`). The token is not in the files the
+server hands out.
+
+A browser signs in once with the link that `npm run -s link` prints. The token
+stands behind the `#`, which a browser does not send to a server; the app
+exchanges it for a session cookie that scripts cannot read and removes it from
+the address. To sign out all browsers, stop the server, delete the token file and
+start it again. If the server gets `LEOPOSTA_TOKEN` or `LEOPOSTA_DATA_DIR` from
+its environment, run the link command with the same values.
+
+The desktop app gets the token from its shell and needs no link.
 
 ## API
 

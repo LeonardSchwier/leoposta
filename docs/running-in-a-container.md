@@ -19,7 +19,11 @@ podman build -t leoposta .
 podman run -d --name leoposta -p 127.0.0.1:3001:3001 -v leoposta-data:/data leoposta
 ```
 
-Open <http://localhost:3001>, then add your mail account under Settings.
+Print the sign-in link and open it once in each browser, then add your mail account under Settings:
+
+```bash
+podman exec leoposta node server/link.js
+```
 
 ## Debian (docker or podman)
 
@@ -39,7 +43,7 @@ No secret is baked into the image. All settings are optional.
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `LEOPOSTA_TOKEN` | random per start | API token. Letters, digits, `.`, `_`, `-` only. Set it to keep it stable across restarts. |
+| `LEOPOSTA_TOKEN` | random, kept in `/data/api-token` | API token. A new value signs all browsers out. |
 | `LEOPOSTA_IMAP_PASS`, `LEOPOSTA_SMTP_PASS` | unset | Passwords for the first account, kept out of the data volume ([README](../README.md#credentials)) |
 | `ALLOWED_ORIGINS` | `http://localhost:3001,http://127.0.0.1:3001` | Comma-separated browser origins allowed by CORS. Set it when you open the app under another host name. |
 | `ALLOWED_HOSTS` | (empty) | Extra host names the server answers for. Loopback names and the host names in `ALLOWED_ORIGINS` are always allowed; any other `Host` header gets `403 host_not_allowed` (DNS-rebinding guard). |
@@ -55,9 +59,9 @@ Example: `-e LEOPOSTA_TOKEN=change-me-to-a-long-random-string -e ALLOWED_ORIGINS
 | User | `node` (uid 1000), never root |
 | Healthcheck | `GET /api/health`, every 30 s |
 
-Security note: the API token is embedded in the page the container serves, so anyone
-who can open the page can use the API. Publish the port on loopback as shown, or put
-it behind an authenticating proxy ([ADR 0003](adr/0003-api-token.md)).
+Security note: the page itself holds no token, and mail is readable only after sign-in.
+The connection is plain HTTP, though: publish the port on loopback as shown, or put it
+behind a proxy with TLS ([ADR 7](adr/0007-browser-session.md)).
 
 ## Check your build
 
@@ -69,7 +73,7 @@ scripts/container-smoke.sh leoposta
 
 Run by [scripts/container-smoke.sh](../scripts/container-smoke.sh) against the built image:
 `/api/health` returns `{"ok":true}`, `/` serves the app, `/api` rejects a request without
-a token (401), the runtime token replaces the placeholder in the served JavaScript, the
+a token (401), the served files hold no token, the sign-in link opens a session, the
 process is not root (uid 1000), and the engine reports the healthcheck as healthy.
 
 | Where | Engine | Result |
