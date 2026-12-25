@@ -116,3 +116,37 @@
   outline: 3px solid color-mix(in srgb, var(--control-accent-color) 50%, transparent);
   outline-offset: 0;
 }
+
+:root[data-platform="macos"] .split-handle {
+  width: 5px;
+  min-width: 5px;
+  margin: 0 -3px 0 -2px;
+  background: transparent;
+}
+:root[data-platform="macos"] .split-handle:is(:hover, :active) {
+  background: transparent;
+  opacity: 1;
+}
+:root[data-platform="macos"] .message-list-container {
+  background: var(--control-background-color);
+  box-shadow: inset -1px 0 var(--separator-color);
+}
+:root[data-platform="macos"] :is(.message-view, .reading-empty) {
+  background: var(--control-background-color);
+}
+:root[data-platform="macos"] .message-list {
+  padding-top: 6px;
+}
+:root[data-platform="macos"] .message-row {
+  height: 78px;
+  margin: 0 8px 2px;
+  padding: 9px 12px 9px 6px;
+  border-bottom: none;
+  border-radius: 8px;
+}
+:root[data-platform="macos"] .message-row .message-info {
+  gap: 3px;
+}
+:root[data-platform="macos"] .message-row.active {
+  box-shadow: none;
+}
