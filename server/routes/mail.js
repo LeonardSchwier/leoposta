@@ -28,7 +28,8 @@ import {
   isEncryptedFile,
   contentDispositionHeader,
   parseMessageSource,
-  safeContentType
+  safeContentType,
+  safeFilename
 } from '../lib/attachments.js'
 
 const router = Router()
@@ -571,13 +572,13 @@ router.get('/message/:id/attachment/:attachmentId/decrypted/info', async (req, r
     if (d.error) return res.status(d.status).json(decryptError(d))
     res.set('Cache-Control', 'private, no-store')
     res.json({
-      filename: d.file.filename,
+      filename: safeFilename(d.file.filename),
       contentType: d.file.contentType,
       size: d.file.data.length,
       signed: d.r.signed,
       verified: d.r.verified,
       signer: d.r.signer,
-      parts: d.file.parts.map((p, i) => ({ id: String(i), filename: p.filename, contentType: p.contentType, size: p.content.length }))
+      parts: d.file.parts.map((p, i) => ({ id: String(i), filename: safeFilename(p.filename), contentType: p.contentType, size: p.content.length }))
     })
   } catch (err) {
     attachmentError(res, 'Error decrypting attachment:', err)

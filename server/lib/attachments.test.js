@@ -338,3 +338,13 @@ test('the calendar part of an invitation is not a download; an .ics file with a 
   assert.equal(file.inline, undefined)
   assert.equal(file.id, '1')
 })
+
+test('attachment names lose bidirectional and control characters wherever they are listed', () => {
+  const spoof = 'invoice\u202Efdp\u2066\u200F\u0007\u0085.exe'
+  const clean = 'invoicefdp.exe'
+  assert.equal(listAttachments([{ filename: spoof }])[0].filename, clean)
+  const tree = { type: 'multipart/mixed', childNodes: [{ type: 'application/pdf', disposition: 'attachment', dispositionParameters: { filename: spoof } }] }
+  assert.equal(bodyStructureAttachments(tree)[0].filename, clean)
+  assert.equal(mergePgpAttachments([], [{ filename: spoof }])[0].filename, clean)
+  assert.equal(mergePgpAttachments([{ id: '0', filename: clean }], [{ filename: spoof }]).length, 1)
+})

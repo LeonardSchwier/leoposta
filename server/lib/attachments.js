@@ -56,7 +56,7 @@ export function isEncryptedFile(att) {
 export function listAttachments(attachments = []) {
   return attachments.map((att, index) => ({
     id: String(index),
-    filename: att.filename || `${FALLBACK_NAME}-${index + 1}`,
+    filename: att.filename ? safeFilename(att.filename) : `${FALLBACK_NAME}-${index + 1}`,
     contentType: att.contentType || '',
     size: att.content?.length ?? att.size ?? 0,
     contentId: att.contentId || undefined,
@@ -68,7 +68,7 @@ export function listAttachments(attachments = []) {
 export function mergePgpAttachments(attachments, pgpAttachments = []) {
   const known = new Set(attachments.map((a) => a.filename))
   const extra = pgpAttachments
-    .map((p, i) => ({ ...p, id: `pgp-${i}` }))
+    .map((p, i) => ({ ...p, filename: safeFilename(p.filename), id: `pgp-${i}` }))
     .filter((p) => !known.has(p.filename))
   return [...attachments, ...extra]
 }
@@ -91,7 +91,7 @@ export function bodyStructureAttachments(root) {
     const filename = node.dispositionParameters?.filename || node.parameters?.name
     if (filename || node.disposition === 'attachment' || type === 'message/rfc822') {
       found.push({
-        filename: filename || FALLBACK_NAME,
+        filename: safeFilename(filename),
         contentType: type,
         size: node.size || 0,
         contentId: node.id || undefined
@@ -102,10 +102,10 @@ export function bodyStructureAttachments(root) {
   return found
 }
 
-function safeFilename(name) {
+export function safeFilename(name) {
   const cleaned = String(name ?? '')
     .toWellFormed()
-    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
     .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .replace(/[\\/]/g, '_')
     .trim()
