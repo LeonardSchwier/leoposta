@@ -89,16 +89,20 @@ test('new mail is announced for the chosen folders of every account, and a click
   await expect(app.locator('.message-row').filter({ hasText: report })).toBeVisible()
   await expect(app.locator('.message-row').filter({ hasText: other })).toHaveCount(0)
 
+  await app.reload()
+  await untilWatched(app, mailbox, 'Work')
+
   await openPreferences(app, 'General')
+  const streamClosed = app.waitForEvent('requestfailed', (r) => r.url().includes('/api/new-mail/stream'))
   await enableSwitch(app).uncheck()
+  await streamClosed
   await expect.poll(async () => (await (await request.get(`${baseURL}/api/new-mail/settings`, { headers: H })).json()).enabled).toBe(false)
   await closePreferences(app)
   const count = (await shown(app)).length
   const silent = unique('After switching off')
-  await mailbox.seed('Work', [{ subject: silent }])
-  await expect(app.locator('.message-row').filter({ hasText: report })).toBeVisible()
   await app.locator('.sidebar .folder-item', { hasText: 'Inbox' }).first().click()
-  await expect(app.locator('.message-row').filter({ hasText: lunch })).toBeVisible()
+  await mailbox.seed('INBOX', [{ subject: silent }])
+  await expect(app.locator('.message-row').filter({ hasText: silent })).toBeVisible({ timeout: 20_000 })
   expect((await shown(app)).length).toBe(count)
 })
 

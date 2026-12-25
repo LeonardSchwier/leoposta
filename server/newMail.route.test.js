@@ -12,7 +12,8 @@ async function app() {
   let checks = 0
   const watcher = {
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
-    async check() { checks++ }
+    async check() { checks++ },
+    settingsChanged() {}
   }
   const router = createNewMailRouter({ watcher, read: () => stored.newMail ?? null, write: (v) => { stored.newMail = v } })
   const server = express().use(express.json()).use('/api', router).listen(0, '127.0.0.1')

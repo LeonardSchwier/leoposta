@@ -248,6 +248,7 @@
 
   async function handleOnline() {
     online = true
+    syncNewMail()
     if (!accountsReachable) {
       const { reachable } = await loadAccounts()
       accountsReachable = reachable
@@ -403,6 +404,10 @@
     showSettings = false
     if (account.id !== getState().activeAccountId) setActiveAccount(account.id)
     handleFolderSelect(folder)
+  }
+
+  function syncNewMail() {
+    NewMailAPI.settings().then((s) => newMailSwitch.set(s.enabled === true)).catch((e) => console.warn('[leoposta] notification settings not loaded:', e))
   }
 
   function refreshNow() {
@@ -852,7 +857,7 @@
       accountsLoaded = true
       if (reachable) loadPreferences().catch((e) => console.warn('[leoposta] preferences not loaded, using the defaults:', e))
       if (reachable && navigator.onLine) drainOutbox()
-      if (reachable) NewMailAPI.settings().then((s) => newMailSwitch.set(s.enabled === true)).catch((e) => console.warn('[leoposta] notification settings not loaded:', e))
+      if (reachable) syncNewMail()
       if (accounts.length || !reachable) {
         loadFolders()
         loadMessages('INBOX')
@@ -871,6 +876,7 @@
     const stopNewMail = newMailSwitch.subscribe((enabled) => newMail.apply(enabled))
     window.addEventListener('focus', checkForUpdate)
     window.addEventListener('focus', recheckLocked)
+    window.addEventListener('focus', syncNewMail)
     const seenFailures = new Set<string>()
     const stopFailureNotice = offlineStatus.subscribe((status) => {
       const notice = newFailureNotice(seenFailures, status)
@@ -879,7 +885,7 @@
     connectOfflineStatus()
     window.addEventListener('focus', connectOfflineStatus)
     document.addEventListener('visibilitychange', onVisible)
-    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopBodies(); stopAccountWatch(); stopSpell(); stopNewMail(); newMail.apply(false); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', recheckLocked); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopBodies(); stopAccountWatch(); stopSpell(); stopNewMail(); newMail.apply(false); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', recheckLocked); window.removeEventListener('focus', syncNewMail); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
   })
 
   let prevRefreshKey = ''

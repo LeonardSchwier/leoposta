@@ -641,7 +641,7 @@ mod tests {
         assert_eq!(cap["local"], false);
         assert_eq!(cap["windows"], serde_json::json!(["main"]));
         assert_eq!(cap["remote"]["urls"], serde_json::json!(["http://127.0.0.1:43123/*"]));
-        assert_eq!(cap["permissions"], serde_json::json!(["allow-window-action", "allow-save-download", "allow-open-download", "allow-pick-folder", "allow-relaunch", "allow-set-spellcheck"]));
+        assert_eq!(cap["permissions"], serde_json::json!(["allow-window-action", "allow-save-download", "allow-open-download", "allow-pick-folder", "allow-relaunch", "allow-set-spellcheck", "allow-notify"]));
     }
 
     #[test]

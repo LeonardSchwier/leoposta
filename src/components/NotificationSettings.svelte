@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from 'svelte'
   import { NewMailAPI, type NewMailSettings } from '../api'
   import { folderLabel } from '../lib/messageActions'
-  import { askNotificationPermission, newMailSwitch } from '../lib/newMailNotify'
+  import { askNotificationPermission, newMailSwitch, notificationState } from '../lib/newMailNotify'
   import { store, type Folder, type MailAccount } from '../store'
 
   let settings = $state<NewMailSettings>({ enabled: false, folders: {} })
@@ -10,6 +10,8 @@
   let loading = $state(true)
   let saving = $state(false)
   let error = $state('')
+  let failed = $state(false)
+  let permission = $state(notificationState())
   let gone = false
 
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -20,8 +22,10 @@
       const saved = await NewMailAPI.settings()
       if (gone) return
       settings = saved
+      newMailSwitch.set(saved.enabled)
       if (saved.enabled) void loadFolders()
     } catch (e) {
+      if (!gone) failed = true
       if (!gone) error = `Notification settings could not be loaded: ${message(e)}`
     } finally {
       if (!gone) loading = false
@@ -66,12 +70,13 @@
     error = ''
     if (enabled) {
       saving = true
-      const permission = await askNotificationPermission()
+      const answer = await askNotificationPermission()
       if (gone) return
       saving = false
-      if (permission !== 'granted') {
+      permission = notificationState()
+      if (answer !== 'granted') {
         box.checked = false
-        error = permission === 'denied'
+        error = answer === 'denied'
           ? 'Notifications are blocked for this page. Allow them in the site settings of your browser, then switch this on again.'
           : 'This browser cannot show notifications.'
         return
@@ -80,6 +85,13 @@
     if (!await save({ ...settings, enabled })) box.checked = settings.enabled
     else if (enabled) void loadFolders()
   }
+
+  async function allow() {
+    await askNotificationPermission()
+    if (!gone) permission = notificationState()
+  }
+
+  const missing = (email: string, list: Folder[]) => watched(email).filter((id) => !list.some((f) => f.id === id))
 
   async function choose(email: string, folder: string, e: Event) {
     const box = e.currentTarget as HTMLInputElement
@@ -93,12 +105,22 @@
   <h3>Notifications</h3>
   <div class="form-group checkbox">
     <label>
-      <input type="checkbox" checked={settings.enabled} disabled={loading || saving} onchange={toggle} />
+      <input type="checkbox" checked={settings.enabled} disabled={loading || saving || failed} onchange={toggle} />
       Notify me about new mail
     </label>
     <p class="hint">Sender and subject appear on the screen, while Leoposta is open.</p>
   </div>
   {#if settings.enabled}
+    {#if permission !== 'granted'}
+      <div class="form-group">
+        {#if permission === 'ask'}
+          <p class="hint" role="status">This browser has not allowed notifications yet.</p>
+          <button type="button" class="btn-secondary" onclick={allow}>Allow notifications</button>
+        {:else}
+          <p class="hint" role="status">{permission === 'denied' ? 'This browser blocks notifications for Leoposta. Allow them in its site settings.' : 'This browser cannot show notifications.'}</p>
+        {/if}
+      </div>
+    {/if}
     {#each $store.accounts as account (account.email)}
       {@const list = folders[account.email]}
       <div class="form-group">
@@ -114,6 +136,14 @@
                 <label>
                   <input type="checkbox" checked={watched(account.email).includes(f.id)} disabled={saving} onchange={(e) => choose(account.email, f.id, e)} />
                   {folderLabel(list, f.id)}
+                </label>
+              </div>
+            {/each}
+            {#each missing(account.email, list) as id (id)}
+              <div class="form-group checkbox">
+                <label>
+                  <input type="checkbox" checked disabled={saving} onchange={(e) => choose(account.email, id, e)} />
+                  {id} (no longer there)
                 </label>
               </div>
             {/each}

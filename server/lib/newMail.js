@@ -2,6 +2,8 @@ import { every, stop } from './timers.js'
 import { createImapClient, isUsable } from './imap.js'
 
 const SHOWN = 3
+const MAX_PASSES_SKIPPED = 30
+const CONNECTION_FIELDS = ['imapHost', 'imapPort', 'imapTls', 'imapUser', 'imapPass']
 
 export function watchedFolders(settings, email) {
   const chosen = settings.folders?.[email]
@@ -13,6 +15,8 @@ function view(m) {
   return { uid: m.uid, from: sender.name || sender.address || '', subject: m.envelope?.subject || '' }
 }
 
+const fingerprint = (acct) => JSON.stringify(CONNECTION_FIELDS.map((f) => acct[f] ?? null))
+
 export function createNewMailWatcher({
   accounts,
   settings,
@@ -22,48 +26,59 @@ export function createNewMailWatcher({
   log = (message) => console.warn(message)
 }) {
   const listeners = new Set()
-  const clients = new Map()
-  const cursors = new Map()
+  const states = new Map()
   let timer
-  let running = null
-  let again = false
 
-  function drop(email) {
-    const client = clients.get(email)
-    if (!client) return
-    clients.delete(email)
-    try { client.close() } catch {}
+  function drop(state) {
+    const client = state.client
+    state.client = null
+    if (client) {
+      try { client.close() } catch {}
+    }
   }
 
-  function dropAll() {
-    for (const email of [...clients.keys()]) drop(email)
+  function forget(email) {
+    const state = states.get(email)
+    if (!state) return
+    states.delete(email)
+    drop(state)
   }
 
-  async function clientFor(acct) {
-    const existing = clients.get(acct.email)
-    if (existing && isUsable(existing)) return existing
-    drop(acct.email)
+  function stateFor(acct) {
+    const print = fingerprint(acct)
+    if (states.get(acct.email)?.print !== print) {
+      forget(acct.email)
+      states.set(acct.email, { print, client: null, cursors: new Map(), failures: 0, skip: 0, running: null, again: false })
+    }
+    return states.get(acct.email)
+  }
+
+  const live = (email, state) => states.get(email) === state
+
+  async function clientFor(acct, state) {
+    if (state.client && isUsable(state.client)) return state.client
+    drop(state)
     const client = connect(acct)
     client.on?.('error', () => {})
-    clients.set(acct.email, client)
+    state.client = client
     await client.connect()
     return client
   }
 
-  async function checkFolder(client, acct, folder) {
-    const key = JSON.stringify([acct.email, folder])
+  async function checkFolder(client, acct, state, folder) {
     const lock = await client.getMailboxLock(folder, { readOnly: true })
     try {
       await client.noop()
-      const uidValidity = String(client.mailbox?.uidValidity ?? '')
-      const exists = client.mailbox?.exists || 0
-      const cursor = cursors.get(key)
+      if (!client.mailbox) throw new Error('the connection to the mail server was lost')
+      const uidValidity = String(client.mailbox.uidValidity ?? '')
+      const exists = client.mailbox.exists || 0
+      const cursor = state.cursors.get(folder)
       if (!cursor || cursor.uidValidity !== uidValidity) {
         let top = 0
         if (exists > 0) {
           for await (const m of client.fetch('*', { uid: true })) top = Math.max(top, m.uid || 0)
         }
-        cursors.set(key, { uidValidity, lastUid: top })
+        state.cursors.set(folder, { uidValidity, lastUid: top })
         return
       }
       if (exists === 0) return
@@ -74,6 +89,7 @@ export function createNewMailWatcher({
         top = Math.max(top, m.uid)
         if (!m.flags?.has('\\Seen')) fresh.push(m)
       }
+      if (listeners.size === 0 || !live(acct.email, state) || state.cursors.get(folder) !== cursor) return
       cursor.lastUid = top
       if (fresh.length === 0) return
       fresh.sort((a, b) => a.uid - b.uid)
@@ -84,54 +100,71 @@ export function createNewMailWatcher({
     }
   }
 
-  async function pass() {
-    const current = settings()
-    if (!current.enabled) {
-      cursors.clear()
-      dropAll()
+  async function checkAccount(acct, state) {
+    if (state.skip > 0) {
+      state.skip--
       return
     }
-    for (const acct of accounts()) {
-      if (listeners.size === 0) return
-      const folders = watchedFolders(current, acct.email)
-      if (isLocked(acct) || folders.length === 0) {
-        drop(acct.email)
-        continue
-      }
-      try {
-        const client = await clientFor(acct)
-        for (const folder of folders) {
-          try {
-            await checkFolder(client, acct, folder)
-          } catch (err) {
-            log(`New mail check of a folder failed: ${err.message}`)
-          }
+    try {
+      const client = await clientFor(acct, state)
+      for (const folder of watchedFolders(settings(), acct.email)) {
+        try {
+          await checkFolder(client, acct, state, folder)
+        } catch (err) {
+          if (!client.mailbox && !isUsable(client)) throw err
+          log(`New mail check of a folder failed: ${err.message}`)
         }
-      } catch (err) {
-        drop(acct.email)
-        log(`New mail check of an account failed: ${err.message}`)
       }
+      state.failures = 0
+    } catch (err) {
+      drop(state)
+      state.failures++
+      state.skip = Math.min(2 ** (state.failures - 1) - 1, MAX_PASSES_SKIPPED)
+      log(`New mail check of an account failed: ${err.message}`)
     }
-    if (listeners.size === 0) dropAll()
+    if (listeners.size === 0 || !live(acct.email, state)) drop(state)
   }
 
-  function check() {
-    if (running) {
-      again = true
-      return running
+  function runAccount(acct, state) {
+    if (state.running) {
+      state.again = true
+      return state.running
     }
-    if (listeners.size === 0) return Promise.resolve()
-    running = (async () => {
+    state.running = (async () => {
       try {
         do {
-          again = false
-          await pass()
-        } while (again && listeners.size > 0)
+          state.again = false
+          await checkAccount(acct, state)
+        } while (state.again && listeners.size > 0 && live(acct.email, state))
       } finally {
-        running = null
+        state.running = null
       }
     })()
-    return running
+    return state.running
+  }
+
+  function settingsChanged() {
+    const current = settings()
+    for (const [email, state] of states) {
+      const folders = current.enabled ? watchedFolders(current, email) : []
+      if (folders.length === 0) {
+        forget(email)
+        continue
+      }
+      for (const folder of [...state.cursors.keys()]) if (!folders.includes(folder)) state.cursors.delete(folder)
+      state.skip = 0
+    }
+  }
+
+  async function check() {
+    if (listeners.size === 0) return
+    const current = settings()
+    const wanted = current.enabled
+      ? accounts().filter((a) => !isLocked(a) && watchedFolders(current, a.email).length > 0)
+      : []
+    const emails = new Set(wanted.map((a) => a.email))
+    for (const email of [...states.keys()]) if (!emails.has(email)) forget(email)
+    await Promise.all(wanted.map((acct) => runAccount(acct, stateFor(acct))))
   }
 
   function subscribe(listener) {
@@ -143,9 +176,9 @@ export function createNewMailWatcher({
     return () => {
       if (!listeners.delete(listener) || listeners.size > 0) return
       stop(timer)
-      dropAll()
+      for (const state of states.values()) drop(state)
     }
   }
 
-  return { subscribe, check }
+  return { subscribe, check, settingsChanged }
 }

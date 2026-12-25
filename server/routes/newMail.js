@@ -40,6 +40,7 @@ export function createNewMailRouter({
     const settings = parseSettings(req.body)
     if (!settings) return res.status(400).json({ error: 'invalid notification settings' })
     write(settings)
+    watch.settingsChanged()
     watch.check()
     res.json(settings)
   })

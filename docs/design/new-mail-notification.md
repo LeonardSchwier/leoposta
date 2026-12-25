@@ -12,7 +12,7 @@ notifies". Event reminders will reuse the delivery part.
   default, everything else is not.
 - One notification per new unread message: sender as title, subject as body.
   More than three new messages in one check give one summary ("5 new messages")
-  per account.
+  per account and folder.
 - Clicking a browser notification brings Leoposta to the front and opens that
   account and folder. The desktop notification only informs.
 - Nothing is shown for mail that was already there when watching started, for
@@ -37,8 +37,11 @@ notifies". Event reminders will reuse the delivery part.
   announced at once.
 - Accounts with a locked password are skipped. A folder or account that fails
   is logged and tried again at the next check; it does not stop the others.
-- Settings are stored by the backend (`ui-state.json`), so every window of this
-  installation agrees.
+- Settings are stored by the backend (`ui-state.json`). Another window picks up
+  a change when it gets the focus. Permission is per browser; Preferences says
+  so when the switch is on but this browser may not notify.
+- A refused or failing account is retried ever more rarely (up to every 30th
+  check). Accounts are checked independently.
 - Delivery: in a browser the Web Notification API; in the desktop app a Tauri
   command `notify` (WebKitGTK has no Web Notification support for a page).
 - Several open windows each receive the event. A notification carries the tag

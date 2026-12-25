@@ -13,6 +13,9 @@ function server() {
     return boxes.get(key)
   }
   const broken = new Set()
+  const dropped = new Set()
+  const hanging = new Set()
+  const seen = new Set()
   const clients = []
   const connect = (acct) => {
     const client = {
@@ -20,6 +23,7 @@ function server() {
       closed: false,
       async connect() {
         if (broken.has(acct.email)) throw new Error('refused')
+        if (hanging.has(acct.email)) await new Promise(() => {})
         this.usable = true
       },
       async getMailboxLock(folder, options) {
@@ -30,9 +34,15 @@ function server() {
           this.current = b
           this.mailbox = { uidValidity: b.uidValidity, exists: b.messages.length }
         }
-        return { release() {} }
+        return { release() { seen.add(acct.email) } }
       },
       async noop() {
+        if (dropped.delete(acct.email)) {
+          this.usable = false
+          this.mailbox = false
+          this.current = null
+          return
+        }
         if (this.current) this.mailbox.exists = this.current.messages.length
       },
       async *fetch(range) {
@@ -53,8 +63,10 @@ function server() {
     const b = box(acct.email, folder)
     b.messages.push({ uid: b.next++, subject, from: 'Anna', ...extra })
   }
-  return { box, broken, clients, connect, deliver }
+  return { box, broken, dropped, hanging, seen, clients, connect, deliver }
 }
+
+const until = async (done) => { while (!done()) await new Promise((resolve) => setImmediate(resolve)) }
 
 const open = []
 afterEach(() => open.splice(0).forEach((stop) => stop()))
@@ -202,4 +214,68 @@ test('mail that arrived while nobody listened is announced when a listener retur
   await watcher.check()
   assert.deepEqual(subjects(events), ['during the reload'])
   second()
+})
+
+test('a connection that dies during a check loses no mail', async () => {
+  const { mail, watcher, events, listen } = setup()
+  listen()
+  await watcher.check()
+  mail.deliver(ACCT, 'INBOX', 'while asleep')
+  mail.dropped.add(ACCT.email)
+  await watcher.check()
+  await watcher.check()
+  assert.deepEqual(subjects(events), ['while asleep'])
+})
+
+test('a changed account gets a new connection and starts over; a removed one is disconnected', async () => {
+  const { mail, config, watcher, events, listen } = setup()
+  listen()
+  await watcher.check()
+  config.accounts = [{ ...ACCT, imapHost: 'other.example.test' }]
+  mail.deliver(ACCT, 'INBOX', 'on the new server already')
+  await watcher.check()
+  assert.equal(mail.clients.length, 2)
+  assert.equal(mail.clients[0].closed, true)
+  assert.deepEqual(events, [])
+  config.accounts = []
+  await watcher.check()
+  assert.equal(mail.clients[1].closed, true)
+})
+
+test('switching off, or unticking a folder, forgets the position even when no check ran in between', async () => {
+  const { mail, config, watcher, events, listen } = setup()
+  listen()
+  await watcher.check()
+  config.settings = { enabled: false, folders: {} }
+  watcher.settingsChanged()
+  mail.deliver(ACCT, 'INBOX', 'while off')
+  config.settings = { enabled: true, folders: {} }
+  watcher.settingsChanged()
+  await watcher.check()
+  config.settings = { enabled: true, folders: { [ACCT.email]: [] } }
+  watcher.settingsChanged()
+  mail.deliver(ACCT, 'INBOX', 'while unticked')
+  config.settings = { enabled: true, folders: {} }
+  watcher.settingsChanged()
+  await watcher.check()
+  assert.deepEqual(events, [])
+})
+
+test('a refused login is retried ever more rarely', async () => {
+  const { mail, watcher, listen } = setup()
+  mail.broken.add(ACCT.email)
+  listen()
+  for (let i = 0; i < 20; i++) await watcher.check()
+  assert.ok(mail.clients.length <= 5, `${mail.clients.length} attempts`)
+})
+
+test('an account that hangs does not hold up the others', async () => {
+  const { mail, watcher, events, listen } = setup({ accounts: [OTHER, ACCT] })
+  mail.hanging.add(OTHER.email)
+  listen()
+  await until(() => mail.seen.has(ACCT.email))
+  mail.deliver(ACCT, 'INBOX', 'arrives')
+  watcher.check()
+  await until(() => events.length > 0)
+  assert.deepEqual(subjects(events), ['arrives'])
 })
