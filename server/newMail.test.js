@@ -15,6 +15,8 @@ function server() {
   const broken = new Set()
   const dropped = new Set()
   const hanging = new Set()
+  const refused = new Set()
+  const hooks = { onOpen: null }
   const seen = new Set()
   const clients = []
   const connect = (acct) => {
@@ -22,13 +24,15 @@ function server() {
       usable: false,
       closed: false,
       async connect() {
-        if (broken.has(acct.email)) throw new Error('refused')
+        if (refused.has(acct.email)) throw Object.assign(new Error('login refused'), { authenticationFailed: true })
+        if (broken.has(acct.email)) throw new Error('unreachable')
         if (hanging.has(acct.email)) await new Promise(() => {})
         this.usable = true
       },
       async getMailboxLock(folder, options) {
         assert.equal(options?.readOnly, true)
         if (broken.has(`${acct.email}/${folder}`)) throw new Error('no such folder')
+        hooks.onOpen?.(folder)
         const b = box(acct.email, folder)
         if (this.current !== b || this.mailbox.uidValidity !== b.uidValidity) {
           this.current = b
@@ -63,7 +67,7 @@ function server() {
     const b = box(acct.email, folder)
     b.messages.push({ uid: b.next++, subject, from: 'Anna', ...extra })
   }
-  return { box, broken, dropped, hanging, seen, clients, connect, deliver }
+  return Object.assign(hooks, { box, broken, refused, dropped, hanging, seen, clients, connect, deliver })
 }
 
 const until = async (done) => { while (!done()) await new Promise((resolve) => setImmediate(resolve)) }
@@ -71,16 +75,18 @@ const until = async (done) => { while (!done()) await new Promise((resolve) => s
 const open = []
 afterEach(() => open.splice(0).forEach((stop) => stop()))
 
-function setup({ accounts = [ACCT], settings = { enabled: true, folders: {} }, locked = () => false } = {}) {
+function setup({ accounts = [ACCT], settings = { enabled: true, folders: {} }, locked = () => false, interval = 3_600_000 } = {}) {
   const mail = server()
   const config = { accounts, settings }
   const events = []
+  const clock = { at: 0 }
   const watcher = createNewMailWatcher({
     accounts: () => config.accounts,
     settings: () => config.settings,
     isLocked: locked,
     connect: mail.connect,
-    intervalMs: 3_600_000,
+    intervalMs: interval,
+    now: () => clock.at,
     log: () => {}
   })
   const listen = () => {
@@ -88,7 +94,7 @@ function setup({ accounts = [ACCT], settings = { enabled: true, folders: {} }, l
     open.push(stop)
     return stop
   }
-  return { mail, config, watcher, events, listen }
+  return { mail, config, watcher, events, listen, clock }
 }
 
 const subjects = (events) => events.flatMap((e) => e.messages.map((m) => m.subject))
@@ -261,12 +267,49 @@ test('switching off, or unticking a folder, forgets the position even when no ch
   assert.deepEqual(events, [])
 })
 
-test('a refused login is retried ever more rarely', async () => {
-  const { mail, watcher, listen } = setup()
-  mail.broken.add(ACCT.email)
+async function attemptsInAnHour({ mail, watcher, clock }) {
+  const times = []
+  for (let second = 0; second < 3600; second += 5) {
+    clock.at = second * 1000
+    const before = mail.clients.length
+    await watcher.check()
+    if (mail.clients.length > before) times.push(second)
+  }
+  return times
+}
+
+test('a refused login is retried ever more rarely, however often a check is asked for', async () => {
+  const run = setup({ interval: 60_000 })
+  run.mail.refused.add(ACCT.email)
+  run.listen()
+  const times = await attemptsInAnHour(run)
+  assert.ok(times.length <= 8, `${times.length} attempts`)
+})
+
+test('an unreachable server is retried within five minutes', async () => {
+  const run = setup({ interval: 60_000 })
+  run.mail.broken.add(ACCT.email)
+  run.listen()
+  const times = await attemptsInAnHour(run)
+  const gaps = times.slice(1).map((t, i) => t - times[i])
+  assert.ok(Math.max(...gaps) <= 300, `longest wait ${Math.max(...gaps)} s`)
+})
+
+test('a folder unticked while a check runs does not keep its position', async () => {
+  const { mail, config, watcher, events, listen } = setup({ settings: { enabled: true, folders: { [ACCT.email]: ['INBOX', 'Work'] } } })
+  mail.onOpen = (folder) => {
+    if (folder !== 'INBOX') return
+    mail.onOpen = null
+    config.settings = { enabled: true, folders: { [ACCT.email]: ['INBOX'] } }
+    watcher.settingsChanged()
+  }
   listen()
-  for (let i = 0; i < 20; i++) await watcher.check()
-  assert.ok(mail.clients.length <= 5, `${mail.clients.length} attempts`)
+  await watcher.check()
+  mail.deliver(ACCT, 'Work', 'while unticked')
+  config.settings = { enabled: true, folders: { [ACCT.email]: ['INBOX', 'Work'] } }
+  watcher.settingsChanged()
+  await watcher.check()
+  assert.deepEqual(events, [])
 })
 
 test('an account that hangs does not hold up the others', async () => {

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import { get } from 'svelte/store'
 import NotificationSettings from '../components/NotificationSettings.svelte'
-import { newMailSwitch, openNewMailStream } from '../lib/newMailNotify'
+import { newMailSwitch, openNewMailStream, showNotification } from '../lib/newMailNotify'
 import { setAccounts, type MailAccount } from '../store'
 
 const EMAIL = 'erika@example.test'
@@ -75,5 +75,16 @@ describe('openNewMailStream', () => {
     made[1].readyState = 2
     await vi.advanceTimersByTimeAsync(32_000)
     expect(made).toHaveLength(2)
+  })
+})
+
+describe('showNotification', () => {
+  it('goes through the service worker where a page may not construct one', async () => {
+    const shown: string[] = []
+    vi.stubGlobal('Notification', Object.assign(function () { throw new TypeError('Illegal constructor') }, { permission: 'granted' }))
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: async () => ({ showNotification: async (title: string) => { shown.push(title) } }) } })
+    showNotification({ title: 'Anna', body: 'hello', tag: 't' }, () => {})
+    await vi.advanceTimersByTimeAsync(1)
+    expect(shown).toEqual(['Anna'])
   })
 })

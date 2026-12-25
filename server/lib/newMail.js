@@ -2,7 +2,8 @@ import { every, stop } from './timers.js'
 import { createImapClient, isUsable } from './imap.js'
 
 const SHOWN = 3
-const MAX_PASSES_SKIPPED = 30
+const MAX_INTERVALS_AFTER_REFUSAL = 30
+const MAX_INTERVALS_UNREACHABLE = 5
 const CONNECTION_FIELDS = ['imapHost', 'imapPort', 'imapTls', 'imapUser', 'imapPass']
 
 export function watchedFolders(settings, email) {
@@ -23,6 +24,7 @@ export function createNewMailWatcher({
   isLocked = () => false,
   connect = createImapClient,
   intervalMs = 60_000,
+  now = () => Date.now(),
   log = (message) => console.warn(message)
 }) {
   const listeners = new Set()
@@ -48,7 +50,7 @@ export function createNewMailWatcher({
     const print = fingerprint(acct)
     if (states.get(acct.email)?.print !== print) {
       forget(acct.email)
-      states.set(acct.email, { print, client: null, cursors: new Map(), failures: 0, skip: 0, running: null, again: false })
+      states.set(acct.email, { print, client: null, cursors: new Map(), failures: 0, retryAt: 0, running: null, again: false })
     }
     return states.get(acct.email)
   }
@@ -65,6 +67,8 @@ export function createNewMailWatcher({
     return client
   }
 
+  const watched = (email, folder) => watchedFolders(settings(), email).includes(folder)
+
   async function checkFolder(client, acct, state, folder) {
     const lock = await client.getMailboxLock(folder, { readOnly: true })
     try {
@@ -78,7 +82,7 @@ export function createNewMailWatcher({
         if (exists > 0) {
           for await (const m of client.fetch('*', { uid: true })) top = Math.max(top, m.uid || 0)
         }
-        state.cursors.set(folder, { uidValidity, lastUid: top })
+        if (watched(acct.email, folder)) state.cursors.set(folder, { uidValidity, lastUid: top })
         return
       }
       if (exists === 0) return
@@ -101,13 +105,11 @@ export function createNewMailWatcher({
   }
 
   async function checkAccount(acct, state) {
-    if (state.skip > 0) {
-      state.skip--
-      return
-    }
+    if (now() < state.retryAt) return
     try {
       const client = await clientFor(acct, state)
       for (const folder of watchedFolders(settings(), acct.email)) {
+        if (!watched(acct.email, folder)) continue
         try {
           await checkFolder(client, acct, state, folder)
         } catch (err) {
@@ -119,7 +121,8 @@ export function createNewMailWatcher({
     } catch (err) {
       drop(state)
       state.failures++
-      state.skip = Math.min(2 ** (state.failures - 1) - 1, MAX_PASSES_SKIPPED)
+      const most = err.authenticationFailed ? MAX_INTERVALS_AFTER_REFUSAL : MAX_INTERVALS_UNREACHABLE
+      state.retryAt = now() + Math.min(2 ** (state.failures - 1) - 1, most) * intervalMs
       log(`New mail check of an account failed: ${err.message}`)
     }
     if (listeners.size === 0 || !live(acct.email, state)) drop(state)
@@ -152,7 +155,7 @@ export function createNewMailWatcher({
         continue
       }
       for (const folder of [...state.cursors.keys()]) if (!folders.includes(folder)) state.cursors.delete(folder)
-      state.skip = 0
+      state.retryAt = 0
     }
   }
 

@@ -105,8 +105,11 @@ export function showNotification(n: NewMailNotification, onClick: () => void, wi
   try {
     shown = new window.Notification(n.title, { body: n.body, tag: n.tag })
   } catch {
-    void navigator.serviceWorker?.ready
-      .then((registration) => registration.showNotification(n.title, { body: n.body, tag: n.tag }))
+    void navigator.serviceWorker?.getRegistration()
+      .then((registration) => {
+        if (!registration) throw new Error('this browser only shows notifications of an installed app')
+        return registration.showNotification(n.title, { body: n.body, tag: n.tag })
+      })
       .catch((err: unknown) => console.warn('[leoposta] notification failed:', err))
     return
   }

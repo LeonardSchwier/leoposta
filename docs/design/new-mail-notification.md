@@ -14,7 +14,8 @@ notifies". Event reminders will reuse the delivery part.
   More than three new messages in one check give one summary ("5 new messages")
   per account and folder.
 - Clicking a browser notification brings Leoposta to the front and opens that
-  account and folder. The desktop notification only informs.
+  account and folder. The desktop notification only informs, and so does one in
+  a browser that shows notifications only through the service worker (mobile).
 - Nothing is shown for mail that was already there when watching started, for
   mail that is already read, or while the switch is off.
 - Notifications work while Leoposta is open (window, tab or installed PWA). Push
@@ -40,8 +41,8 @@ notifies". Event reminders will reuse the delivery part.
 - Settings are stored by the backend (`ui-state.json`). Another window picks up
   a change when it gets the focus. Permission is per browser; Preferences says
   so when the switch is on but this browser may not notify.
-- A refused or failing account is retried ever more rarely (up to every 30th
-  check). Accounts are checked independently.
+- After a refused login the wait doubles up to 30 check intervals, after any
+  other failure up to 5. Accounts are checked independently.
 - Delivery: in a browser the Web Notification API; in the desktop app a Tauri
   command `notify` (WebKitGTK has no Web Notification support for a page).
 - Several open windows each receive the event. A notification carries the tag
