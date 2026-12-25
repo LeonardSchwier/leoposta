@@ -60,6 +60,7 @@ const domTests = [
   'src/__tests__/svelteCheckFixes.test.ts',
   'src/__tests__/toast.test.ts',
   'src/__tests__/unsubscribe.test.ts',
+  'src/__tests__/unsubscribeGuard.test.ts',
   'src/__tests__/undoSend.test.ts',
   'src/__tests__/windowDrag.test.ts'
 ]
