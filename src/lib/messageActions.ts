@@ -40,8 +40,10 @@ export function isSpecialFolder(folders: ReadonlyArray<Folder>, path: string, us
 
 const running = new Set<string>()
 
+const runKey = (account: string | null, folder: string, id: string) => `${account ?? ''}\u0000${folder}\u0000${id}`
+
 export function isBusy(id: string, folder = getState().activeFolder): boolean {
-  return running.has(`${folder}\u0000${id}`)
+  return running.has(runKey(getState().activeAccountId, folder, id))
 }
 
 type FlagChange = { add: string[]; remove: string[] }
@@ -68,10 +70,11 @@ function withFlags(flags: string[], { add, remove }: FlagChange): string[] {
 export async function runMessageAction(id: string, action: MessageAction, hooks: ActionHooks): Promise<boolean> {
   const s = getState()
   const folder = s.activeFolder
+  const account = s.activeAccountId
   const index = s.messages.findIndex((m) => m.id === id)
   const msg = s.messages[index]
   if (!msg) return false
-  const key = `${folder}\u0000${id}`
+  const key = runKey(account, folder, id)
   if (running.has(key)) return false
 
   const change = flagChange(msg, action)
@@ -80,7 +83,7 @@ export async function runMessageAction(id: string, action: MessageAction, hooks:
   running.add(key)
   const before = msg.flags || []
   const wasSelected = s.selectedMessageId === id
-  const stillHere = () => getState().activeFolder === folder
+  const stillHere = () => getState().activeFolder === folder && getState().activeAccountId === account
 
   try {
     if (change) {
@@ -124,7 +127,7 @@ export async function runMessageAction(id: string, action: MessageAction, hooks:
     return true
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) {
-      deleteMessage(id)
+      if (stillHere()) deleteMessage(id)
       hooks.notify('That message no longer exists on the server')
       hooks.changed()
       return false

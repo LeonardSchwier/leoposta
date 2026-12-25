@@ -537,15 +537,17 @@
   function handleSelectMessage(id: string, open = false, extend = false) {
     const folder = getState().activeFolder
     if (open && isDraftsFolder(folder)) { void openDraft(id, folder); return }
-    bodyRequested.add(`${folder}\u0000${id}`)
+    bodyRequested.add(bodyKey(folder, id))
     if (extend) extendSelectionTo(id)
     else selectMessage(id)
     fetchBody(id)
   }
 
   const bodyRequested = new Set<string>()
+  const bodyKey = (folder: string, id: string) => `${getState().activeAccountId ?? ''}\u0000${folder}\u0000${id}`
   function fetchBody(id: string) {
     const folder = getState().activeFolder
+    const key = bodyKey(folder, id)
     const opened = getState().messages.find((m) => m.id === id)
     const wasUnread = !!opened && !hasFlag(opened, '\\Seen')
     if (opened && wasUnread) {
@@ -559,7 +561,7 @@
       onGone: messageGone
     }).then(() => {
       if (wasUnread) loadFolders()
-    }).finally(() => { bodyRequested.delete(`${folder}\u0000${id}`) })
+    }).finally(() => { bodyRequested.delete(key) })
   }
   let shownInPane: string | null = null
   function followRemovedSelection() {
@@ -575,7 +577,7 @@
     const s = getState()
     const m = s.selectedMessageId ? s.messages.find((x) => x.id === s.selectedMessageId) : undefined
     if (!m || m.bodyLoaded || m.loadError || actingOn.has(m.id) || isDraftsFolder(s.activeFolder)) return
-    const key = `${s.activeFolder}\u0000${m.id}`
+    const key = bodyKey(s.activeFolder, m.id)
     if (bodyRequested.has(key)) return
     bodyRequested.add(key)
     fetchBody(m.id)
@@ -584,7 +586,9 @@
   function act(id: string, action: MessageAction) {
     actMany([id], action)
   }
+  let moveUndo: ToastAction | null = null
   function actMany(ids: string[], action: MessageAction) {
+    const account = getState().activeAccountId
     const notes: string[] = []
     const undos: UndoMove[] = []
     for (const id of ids) actingOn.add(id)
@@ -595,14 +599,15 @@
         changed: () => { loadFolders() },
       }).then(() => {
         actionEpoch++
-        if (!getState().messages.some((m) => m.id === id)) listTotal = Math.max(0, listTotal - 1)
+        if (getState().activeAccountId === account && !getState().messages.some((m) => m.id === id)) listTotal = Math.max(0, listTotal - 1)
       }).finally(() => { actingOn.delete(id) })
     })
     void Promise.all(runs).then(() => {
       const note = batchNote(notes)
       if (!note) return
-      if (undos.length > 0) showActionToast(note, { label: 'Undo', run: () => { void undoMoves(undos) } })
-      else showToast(note)
+      if (undos.length === 0 || getState().activeAccountId !== account) { showToast(note); return }
+      moveUndo = { label: 'Undo', run: () => { if (getState().activeAccountId === account) void undoMoves(undos) } }
+      showActionToast(note, moveUndo)
     })
   }
   async function undoMoves(moves: UndoMove[]) {
@@ -770,6 +775,8 @@
     if (!accountsLoaded) { prevAccountId = current; return }
     if (current === prevAccountId) return
     prevAccountId = current
+    if (moveUndo && toastAction?.run === moveUndo.run) dismissToast()
+    searchDebounce.cancel()
     if (current == null) {
       setFolders([])
       setMessages([])
