@@ -38,10 +38,11 @@ update it as each item lands.
 
 ## Next (P1 — in-flight or near-term)
 
-- [~] **Formatted paste in Compose and replies**. Keep pasted formatting, offer
+- [x] **Formatted paste in Compose and replies**. Keep pasted formatting, offer
   Markdown conversion and preserve both message parts across draft and queue
-  edits. Implementation and regression tests in place. Full Dovecot and GnuPG
-  verification pending. See [the design](docs/design/formatted-paste.md).
+  edits. Verified against Dovecot for draft, scheduled and Undo Send edits, and
+  against GnuPG for a signed and encrypted mail; editing a mail that waits in
+  the offline queue is covered by component tests only. See [the design](docs/design/formatted-paste.md).
 
 - [x] **Ask where to save attachments** (desktop): Download opens "Save
   Attachment" with the folder (Downloads first), "Choose Folder…" (native
