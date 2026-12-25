@@ -75,6 +75,16 @@ export async function secretKeyFor(keyIds) {
   return (await secretKeys()).find((k) => k.keyIds.some((id) => wanted.includes(id))) || null
 }
 
+export function uidAddress(field) {
+  const uid = field.replace(/\\x([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16))).trim()
+  const open = uid.lastIndexOf('<')
+  const address = open === -1 ? uid : uid.endsWith('>') ? uid.slice(open + 1, -1) : ''
+  const clean = address.trim().toLowerCase()
+  const at = clean.indexOf('@')
+  const plain = at > 0 && at === clean.lastIndexOf('@') && at < clean.length - 1 && ![...clean].some((c) => c === '<' || c === '>' || c === ',' || c.trim() === '')
+  return plain ? clean : ''
+}
+
 async function signerAddresses(fingerprints) {
   if (!fingerprints.length) return []
   const r = await run(['--list-keys', '--with-colons', '--fixed-list-mode', ...fingerprints])
@@ -82,8 +92,8 @@ async function signerAddresses(fingerprints) {
   const addresses = r.stdout.toString('utf8').split('\n')
     .map((line) => line.split(':'))
     .filter((f) => f[0] === 'uid' && !['r', 'i', 'n'].includes(f[1]))
-    .map((f) => { const uid = (f[9] || '').replace(/\\x3a/g, ':'); return uid.slice(uid.lastIndexOf('<') + 1).replace('>', '').trim().toLowerCase() })
-    .filter((a) => a.includes('@'))
+    .map((f) => uidAddress(f[9] || ''))
+    .filter(Boolean)
   return [...new Set(addresses)]
 }
 
