@@ -76,7 +76,7 @@ update it as each item lands.
     do not apply fixes yet and the check is not live while typing.
 - [x] **Mail attack surface audit (2026-12-10)**: `mailto:` is parsed in the app (recipients, subject, body only; no `attach=`), never handed to `xdg-open`; the invitation reply only goes to one plain address and has a one-line subject; "Open" on a saved file refuses program-like types and shows why; saved files never get the execute bit. Checked and unchanged: HTML sanitiser + CSP, attachment serving (`sandbox`, `nosniff`), `gpg` calls (fixed arguments, data on stdin), no server request built from mail data, PDF.js 6.5 has no eval path.
 - [x] **Preferences as sidebar + cards**: General (date & time, writing, sending, inbox sync, downloads), Accounts (accounts, servers, defaults, signature, PGP), Privacy & Safety, Rules; each block is a card, switches sit on the right.
-- [ ] **Full offline** (P0; spec `docs/design/offline-sync.md`): a local copy of
+- [x] **Full offline** (P0; spec `docs/design/offline-sync.md`): a local copy of
   all mail (every folder, all history, attachments), calendars and contacts,
   kept up to date, readable and searchable offline, with offline changes
   queued and replayed. Today only opened lists and mails are cached.
@@ -460,11 +460,10 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
   specify it (AGENTS.md workflow) before building it. plMail is AGPL-3.0 and
   Leoposta is MIT: take the idea, never its code, texts or images.
   - Security
-    - [ ] **Encrypt the stored passwords.** `accounts.json` holds the IMAP, SMTP
-      and DAV passwords in plain text (file mode 0600). Decide in the spec where
-      the key lives (system keyring on the desktop, a separate file or environment
-      variable in the container), how existing files are migrated and what happens
-      to `.corrupt-*` copies.
+    - [x] **Encrypt the stored passwords** (#147, design
+      `docs/design/encrypted-passwords.md`): AES-256-GCM with a key from the
+      environment, the system keyring or a key file; existing files are
+      encrypted at the next start.
     - [ ] **Find recipients' OpenPGP keys online**: Web Key Directory (a lookup at
       the recipient's own domain) and key servers. Today `POST /api/pgp/lookup`
       searches only the local keyring. The lookup tells that server whom you write
