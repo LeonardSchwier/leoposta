@@ -9,9 +9,11 @@ export interface EventEdit {
   end: string
   rrule?: string | null
   zone?: string
+  recurrenceId?: string
 }
 
-import { buildVTimezone, isKnownZone, utcToWall, wallToIcs, wallToUtc } from './tz'
+import { buildVTimezone, isKnownZone, utcToIcs, utcToWall, wallToIcs, wallToUtc } from './tz'
+import { recipientAddress } from './recipients'
 
 const DAY = 86_400_000
 
@@ -75,6 +77,34 @@ function serverValueMs(v: string): number | null {
   return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()).getTime()
 }
 
+function wallMs(abs: number, kind: TimeVal['kind'], tz: string | null): number {
+  if (kind === 'utc') return abs
+  if (kind === 'local' && isKnownZone(tz)) {
+    const w = utcToWall(abs, tz)
+    return Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi, w.s)
+  }
+  const d = new Date(abs)
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds())
+}
+
+export function parseAttendee(entry: string): { address: string, name: string } {
+  const address = recipientAddress(entry).replace(/^mailto:/i, '')
+  const open = entry.lastIndexOf('<')
+  const name = open > 0 ? entry.slice(0, open).trim().replace(/^"(.*)"$/, '$1').replace(/\\(.)/g, '$1') : ''
+  return { address, name }
+}
+
+function attendeeLine(entry: string): string {
+  const { address, name } = parseAttendee(entry)
+  const cn = (name || address.split('@')[0]).replace(/["\r\n]/g, '')
+  return `ATTENDEE;CN=${/[;:,]/.test(cn) ? `"${cn}"` : cn};RSVP=TRUE:mailto:${address}`
+}
+
+export function addAttendees(ics: string, attendees: string[]): string {
+  const lines = attendees.map((a) => fold(attendeeLine(a)))
+  return ics.replace(/^END:VEVENT/m, () => [...lines, 'END:VEVENT'].join('\r\n'))
+}
+
 function unfold(ics: string): string[] {
   return ics.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n[ \t]/g, '').split('\n')
 }
@@ -119,6 +149,74 @@ function topProps(body: string[]): { name: string, params: string, value: string
 function tzidOf(params: string): string | null {
   const m = /;TZID=("?)([^";:]+)\1/i.exec(params)
   return m ? m[2].replace(/^\//, '') : null
+}
+
+function findOverride(lines: string[], uid: string, recurrenceId: string): { begin: number, end: number } | null {
+  const wanted = serverValueMs(recurrenceId)
+  return eventBlocks(lines, uid).filter(b => b.override).find(b => {
+    const p = topProps(lines.slice(b.begin + 1, b.end)).find(x => x.name === 'RECURRENCE-ID')
+    const t = p && parseTime(p.value, p.params)
+    if (!p || !t) return false
+    const tz = tzidOf(p.params)
+    if (t.kind !== 'local' || !isKnownZone(tz)) return serverValueMs(p.value) === wanted
+    const d = new Date(t.ms)
+    return wallToUtc({ y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds() }, tz) === wanted
+  }) ?? null
+}
+
+export function hasOverride(ics: string, uid: string, recurrenceId: string): boolean {
+  return !!findOverride(unfold(ics), uid, recurrenceId)
+}
+
+interface Start { params: string, t: TimeVal }
+
+function moveExceptions(lines: string[], uid: string, from: Start, to: Start, oldLength: number | null, newLength: number): string[] {
+  const by = to.t.ms - from.t.ms
+  if (by === 0 && to.t.kind === from.t.kind && to.params === from.params) return lines
+  const tz = tzidOf(from.params)
+  const read = (value: string, params: string): number | null => {
+    const t = parseTime(value, params)
+    if (!t) return null
+    return t.kind === 'utc' && from.t.kind === 'local' ? wallMs(t.ms, 'local', tz) : t.ms
+  }
+  const write = (name: string, values: number[]) => `${name}${to.params}:${values.map(ms => formatTime({ kind: to.t.kind, ms })).join(',')}`
+  const moved = (line: string): string => {
+    const p = splitProp(line)
+    const values = p.value.split(',').map(v => read(v, p.params))
+    return values.every((v): v is number => v !== null) ? write(p.name, values.map(v => v + by)) : line
+  }
+  const out = [...lines]
+  for (const block of eventBlocks(lines, uid)) {
+    const index = new Map<string, number>()
+    let depth = 0
+    for (let i = block.begin + 1; i < block.end; i++) {
+      if (/^BEGIN:/i.test(out[i])) depth++
+      else if (/^END:/i.test(out[i])) depth--
+      else if (!depth) {
+        const name = splitProp(out[i]).name
+        if (!block.override) { if (name === 'EXDATE' || name === 'RDATE') out[i] = moved(out[i]) }
+        else if (name === 'RECURRENCE-ID' || name === 'DTSTART' || name === 'DTEND') index.set(name, i)
+      }
+    }
+    const at = (name: string) => {
+      const i = index.get(name)
+      if (i === undefined) return null
+      const p = splitProp(lines[i])
+      return read(p.value, p.params)
+    }
+    const id = at('RECURRENCE-ID')
+    const start = at('DTSTART')
+    const end = at('DTEND')
+    const own = index.get('RECURRENCE-ID')
+    if (own !== undefined) out[own] = moved(out[own])
+    if (id === null || start !== id) continue
+    out[index.get('DTSTART')!] = write('DTSTART', [start + by])
+    if (end !== null) {
+      const length = end - start === oldLength || to.t.kind !== from.t.kind ? newLength : end - start
+      out[index.get('DTEND')!] = write('DTEND', [start + by + length])
+    }
+  }
+  return out
 }
 
 export function masterStartInfo(ics: string, uid: string): { kind: 'date' | 'utc' | 'local', tzid: string | null } | null {
@@ -169,12 +267,14 @@ export function weeklyStartMismatch(ics: string, uid: string): string | null {
 
 export function patchEventICS(ics: string, uid: string, edit: EventEdit): string | null {
   const lines = unfold(ics)
-  const found = findMaster(lines, uid)
+  const override = edit.recurrenceId ? findOverride(lines, uid, edit.recurrenceId) : null
+  const found = override ?? findMaster(lines, uid)
   if (!found) return null
   const { begin, end } = found
+  const rule = override ? undefined : edit.rrule
 
   const body = lines.slice(begin + 1, end)
-  let dtstart: { params: string, t: TimeVal } | null = null
+  let dtstart: Start | null = null
   let dtend: TimeVal | null = null
   let duration = false
   let sequence = 0
@@ -194,15 +294,26 @@ export function patchEventICS(ics: string, uid: string, edit: EventEdit): string
     }
   }
 
-  const newStartMs = serverValueMs(edit.start)
-  const newEndMs = serverValueMs(edit.end)
+  let newStartMs = serverValueMs(edit.start)
+  let newEndMs = serverValueMs(edit.end)
+  let { start: startValue, end: endValue } = edit
   const occMs = serverValueMs(edit.occurrenceStart)
   if (newStartMs === null || newEndMs === null) return null
 
-  const removeRule = edit.rrule === null
-  const willHaveRule = edit.rrule === undefined ? hadRule : !!edit.rrule
+  const removeRule = rule === null
+  const willHaveRule = rule === undefined ? hadRule : !!rule
   const zone = isKnownZone(edit.zone) ? edit.zone : null
   const wasAllDay = dtstart?.t.kind === 'date'
+  if (hadRule && !removeRule && dtstart && occMs !== null && wasAllDay !== edit.allDay) {
+    const occurrence = wallMs(occMs, dtstart.t.kind, tzidOf(dtstart.params))
+    const back = Math.floor(occurrence / DAY) - Math.floor(dtstart.t.ms / DAY)
+    const earlier = (ms: number) => { const d = new Date(ms); d.setDate(d.getDate() - back); return d.getTime() }
+    newStartMs = earlier(newStartMs)
+    newEndMs = earlier(newEndMs)
+    const value = (ms: number) => edit.allDay ? formatTime({ kind: 'date', ms: wallMs(ms, 'date', null) }) : utcToIcs(ms)
+    startValue = value(newStartMs)
+    endValue = value(newEndMs)
+  }
   const toZone = !!zone && willHaveRule && !edit.allDay &&
     ((!hadRule && (!dtstart || dtstart.t.kind === 'utc' || wasAllDay)) || (hadRule && wasAllDay))
 
@@ -212,34 +323,30 @@ export function patchEventICS(ics: string, uid: string, edit: EventEdit): string
     timeLines = [`DTSTART;TZID=${zone}:${wallToIcs(utcToWall(newStartMs, zone))}`, `DTEND;TZID=${zone}:${wallToIcs(utcToWall(newEndMs, zone))}`]
   } else if (removeRule && hadRule && dtstart && wasAllDay === edit.allDay) {
     const ds = dtstart
-    const at = (abs: number, server: string): TimeVal => {
-      if (ds.t.kind === 'date') return parseTime(server, '') ?? { kind: 'date', ms: abs }
-      if (ds.t.kind === 'utc') return { kind: 'utc', ms: abs }
-      const tz = tzidOf(ds.params)
-      if (isKnownZone(tz)) { const w = utcToWall(abs, tz); return { kind: 'local', ms: Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi, w.s) } }
-      const d = new Date(abs)
-      return { kind: 'local', ms: Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()) }
-    }
-    timeLines = [`DTSTART${ds.params}:${formatTime(at(newStartMs, edit.start))}`]
-    if (dtend || duration || dur > 0 || edit.allDay) timeLines.push(`DTEND${ds.params}:${formatTime(at(newEndMs, edit.end))}`)
+    const at = (abs: number): TimeVal => ({ kind: ds.t.kind, ms: wallMs(abs, ds.t.kind, tzidOf(ds.params)) })
+    timeLines = [`DTSTART${ds.params}:${formatTime(at(newStartMs))}`]
+    if (dtend || duration || dur > 0 || edit.allDay) timeLines.push(`DTEND${ds.params}:${formatTime(at(newEndMs))}`)
   } else if (dtstart && occMs !== null && wasAllDay === edit.allDay) {
-    const delta = newStartMs - occMs
-    const shift = (t: TimeVal, by: number): TimeVal => ({ kind: t.kind, ms: t.kind === 'date' ? t.ms + Math.round(by / DAY) * DAY : t.ms + by })
-    const s = shift(dtstart.t, delta)
-    const unchangedEnd = delta === 0 && dtend && (dtend.ms - dtstart.t.ms) === (edit.allDay ? Math.round(dur / DAY) * DAY : dur)
-    const e = unchangedEnd && dtend ? dtend : shift(s, dur)
+    const tz = tzidOf(dtstart.params)
+    const kind = dtstart.t.kind
+    const wall = (ms: number) => wallMs(ms, kind, tz)
+    const delta = wall(newStartMs) - wall(occMs)
+    const length = wall(newEndMs) - wall(newStartMs)
+    const s: TimeVal = { kind, ms: dtstart.t.ms + delta }
+    const unchangedEnd = delta === 0 && dtend && dtend.ms - dtstart.t.ms === length
+    const e: TimeVal = unchangedEnd && dtend ? dtend : { kind, ms: s.ms + length }
     const params = dtstart.params
     timeLines = [`DTSTART${params}:${formatTime(s)}`]
     if (dtend || duration || dur > 0 || edit.allDay) timeLines.push(`DTEND${params}:${formatTime(e)}`)
   } else {
     timeLines = edit.allDay
-      ? [`DTSTART;VALUE=DATE:${edit.start}`, `DTEND;VALUE=DATE:${edit.end}`]
-      : [`DTSTART:${edit.start}`, `DTEND:${edit.end}`]
+      ? [`DTSTART;VALUE=DATE:${startValue}`, `DTEND;VALUE=DATE:${endValue}`]
+      : [`DTSTART:${startValue}`, `DTEND:${endValue}`]
   }
 
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')
   const replaced = new Set(['DTSTART', 'DTEND', 'DURATION', 'SUMMARY', 'LOCATION', 'DESCRIPTION', 'ATTENDEE', 'DTSTAMP', 'LAST-MODIFIED', 'SEQUENCE'])
-  if (edit.rrule !== undefined) replaced.add('RRULE')
+  if (rule !== undefined) replaced.add('RRULE')
   if (removeRule) { replaced.add('EXDATE'); replaced.add('RDATE') }
   const kept: string[] = []
   let depth = 0
@@ -259,20 +366,27 @@ export function patchEventICS(ics: string, uid: string, edit: EventEdit): string
     `LAST-MODIFIED:${stamp}`,
     `SEQUENCE:${sequence + 1}`,
     ...timeLines,
-    edit.rrule ? `RRULE:${edit.rrule}` : null,
+    rule ? `RRULE:${rule}` : null,
     edit.summary ? `SUMMARY:${escText(edit.summary)}` : null,
     edit.location ? `LOCATION:${escText(edit.location)}` : null,
     edit.description ? `DESCRIPTION:${escText(edit.description)}` : null,
-    ...(edit.attendees || []).map((a) => {
-      const addr = a.trim().replace(/^mailto:/i, '')
-      return origAttendees.get(addr.toLowerCase()) ?? `ATTENDEE;CN=${escText(addr.split('@')[0])};RSVP=TRUE:mailto:${addr}`
-    })
+    ...(edit.attendees || []).map((a) => origAttendees.get(parseAttendee(a).address.toLowerCase()) ?? attendeeLine(a))
   ].filter((x): x is string => !!x)
 
   const firstNested = kept.findIndex((l) => /^BEGIN:/i.test(l))
   const at = firstNested === -1 ? kept.length : firstNested
   const newBody = [...kept.slice(0, at), ...props, ...kept.slice(at)]
   let out = [...lines.slice(0, begin + 1), ...newBody, ...lines.slice(end)]
+  if (hadRule && !removeRule && dtstart) {
+    const read = (line: string): Start | null => {
+      const p = splitProp(line)
+      const t = parseTime(p.value, p.params)
+      return t && { params: p.params, t }
+    }
+    const next = read(timeLines[0])
+    const nextEnd = timeLines[1] ? read(timeLines[1]) : null
+    if (next) out = moveExceptions(out, uid, dtstart, next, dtend ? dtend.ms - dtstart.t.ms : null, nextEnd ? nextEnd.t.ms - next.t.ms : 0)
+  }
   if (removeRule) {
     const drop = eventBlocks(out, uid).filter(b => b.override)
     for (const b of drop.reverse()) out.splice(b.begin, b.end - b.begin + 1)

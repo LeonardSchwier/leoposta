@@ -54,3 +54,74 @@ describe('patchEventICS', () => {
     expect(patchEventICS(ics, 'other', { summary: '', location: '', description: '', allDay: false, occurrenceStart: '', start: '20260310T100000Z', end: '20260310T110000Z' })).toBeNull()
   })
 })
+
+const BERLIN = ';TZID=Europe/Berlin'
+const vcal = (...events: string[][]) => ['BEGIN:VCALENDAR', 'VERSION:2.0', ...events.flatMap((e) => ['BEGIN:VEVENT', 'UID:u', ...e, 'END:VEVENT']), 'END:VCALENDAR', ''].join('\r\n')
+const event = (ics: string, i: number) => ics.split('BEGIN:VEVENT')[i + 1].split('END:VEVENT')[0]
+const base = { summary: 'Standup', location: '', description: '', allDay: false }
+const daily = [`DTSTART${BERLIN}:20260105T090000`, `DTEND${BERLIN}:20260105T093000`, 'RRULE:FREQ=DAILY;COUNT=20', 'SUMMARY:Standup']
+
+describe('patchEventICS: moving a series moves its exceptions', () => {
+  const ics = vcal(
+    [...daily, `EXDATE${BERLIN}:20260107T090000,20260108T090000`, 'EXDATE:20260109T080000Z'],
+    [`RECURRENCE-ID${BERLIN}:20260110T090000`, `DTSTART${BERLIN}:20260110T140000`, `DTEND${BERLIN}:20260110T143000`, 'SUMMARY:Moved'],
+    [`RECURRENCE-ID${BERLIN}:20260111T090000`, `DTSTART${BERLIN}:20260111T090000`, `DTEND${BERLIN}:20260111T093000`, 'SUMMARY:Renamed']
+  )
+  const out = patchEventICS(ics, 'u', { ...base, occurrenceStart: '20260106T080000Z', start: '20260106T090000Z', end: '20260106T093000Z', recurrenceId: '20260106T080000Z' })!
+
+  it('shifts EXDATE so deleted dates stay deleted', () => {
+    expect(event(out, 0)).toContain(`DTSTART${BERLIN}:20260105T100000`)
+    expect(event(out, 0)).toContain(`EXDATE${BERLIN}:20260107T100000,20260108T100000`)
+    expect(event(out, 0)).toContain(`EXDATE${BERLIN}:20260109T100000`)
+  })
+  it('shifts RECURRENCE-ID so a moved date is not shown twice; its own time stays', () => {
+    expect(event(out, 1)).toContain(`RECURRENCE-ID${BERLIN}:20260110T100000`)
+    expect(event(out, 1)).toContain(`DTSTART${BERLIN}:20260110T140000`)
+  })
+  it('an override that never had its own time follows the series', () => {
+    expect(event(out, 2)).toContain(`RECURRENCE-ID${BERLIN}:20260111T100000`)
+    expect(event(out, 2)).toContain(`DTSTART${BERLIN}:20260111T100000`)
+    expect(event(out, 2)).toContain(`DTEND${BERLIN}:20260111T103000`)
+  })
+  it('making the series all-day from a later date keeps the earlier dates and turns exceptions into dates', () => {
+    const allDay = patchEventICS(ics, 'u', { ...base, allDay: true, occurrenceStart: '20260106T080000Z', start: '20260106', end: '20260107', recurrenceId: '20260106T080000Z' })!
+    expect(event(allDay, 0)).toContain('DTSTART;VALUE=DATE:20260105')
+    expect(event(allDay, 0)).toContain('DTEND;VALUE=DATE:20260106')
+    expect(event(allDay, 0)).toContain('EXDATE;VALUE=DATE:20260107,20260108')
+    expect(event(allDay, 1)).toContain('RECURRENCE-ID;VALUE=DATE:20260110')
+  })
+})
+
+describe('patchEventICS: daylight saving', () => {
+  it('keeps the chosen wall time when an event moves across the change', () => {
+    const ics = vcal([`DTSTART${BERLIN}:20260328T100000`, `DTEND${BERLIN}:20260328T110000`, 'SUMMARY:Brunch'])
+    const out = patchEventICS(ics, 'u', { ...base, occurrenceStart: '20260328T090000Z', start: '20260330T080000Z', end: '20260330T090000Z' })!
+    expect(out).toContain(`DTSTART${BERLIN}:20260330T100000`)
+    expect(out).toContain(`DTEND${BERLIN}:20260330T110000`)
+  })
+})
+
+describe('patchEventICS: an occurrence with its own override', () => {
+  const ics = vcal(daily, [`RECURRENCE-ID${BERLIN}:20260110T090000`, `DTSTART${BERLIN}:20260110T140000`, `DTEND${BERLIN}:20260110T160000`, 'SUMMARY:Workshop', 'LOCATION:Lab'])
+  const out = patchEventICS(ics, 'u', { summary: 'Workshop II', location: 'Hall', description: 'bring snacks', allDay: false, occurrenceStart: '20260110T130000Z', start: '20260110T140000Z', end: '20260110T160000Z', recurrenceId: '20260110T080000Z' })!
+
+  it('changes the clicked date', () => {
+    expect(event(out, 1)).toContain('SUMMARY:Workshop II')
+    expect(event(out, 1)).toContain('LOCATION:Hall')
+    expect(event(out, 1)).toContain(`DTSTART${BERLIN}:20260110T150000`)
+    expect(event(out, 1)).toContain(`DTEND${BERLIN}:20260110T170000`)
+    expect(event(out, 1)).toContain(`RECURRENCE-ID${BERLIN}:20260110T090000`)
+  })
+  it('leaves the series alone', () => {
+    expect(event(out, 0)).toBe(event(ics, 0))
+  })
+})
+
+describe('patchEventICS: attendees with a name', () => {
+  it('writes the address into mailto and the name into CN', () => {
+    const ics = vcal(['DTSTART:20260310T100000Z', 'DTEND:20260310T110000Z', 'SUMMARY:x'])
+    const out = patchEventICS(ics, 'u', { ...base, attendees: ['Bob <bob@example.test>', '"Muster, Erika" <erika@example.test>'], occurrenceStart: '20260310T100000Z', start: '20260310T100000Z', end: '20260310T110000Z' })!.replace(/\r\n /g, '')
+    expect(out).toContain('ATTENDEE;CN=Bob;RSVP=TRUE:mailto:bob@example.test')
+    expect(out).toContain('ATTENDEE;CN="Muster, Erika";RSVP=TRUE:mailto:erika@example.test')
+  })
+})
