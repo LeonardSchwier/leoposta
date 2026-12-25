@@ -346,5 +346,6 @@ test('attachment names lose bidirectional and control characters wherever they a
   const tree = { type: 'multipart/mixed', childNodes: [{ type: 'application/pdf', disposition: 'attachment', dispositionParameters: { filename: spoof } }] }
   assert.equal(bodyStructureAttachments(tree)[0].filename, clean)
   assert.equal(mergePgpAttachments([], [{ filename: spoof }])[0].filename, clean)
-  assert.equal(mergePgpAttachments([{ id: '0', filename: clean }], [{ filename: spoof }]).length, 1)
+  const both = mergePgpAttachments([{ id: '0', filename: clean }], [{ filename: spoof }])
+  assert.deepEqual(both.map((a) => [a.id, a.filename, !!a.outside]), [['pgp-0', clean, false], ['0', clean, true]])
 })
