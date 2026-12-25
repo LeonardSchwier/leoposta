@@ -3,6 +3,8 @@ import { mount, unmount, flushSync } from 'svelte'
 import App from '../App.svelte'
 import { store, setActiveFolder, setFolders, setError, type Folder, type MailMessage } from '../store'
 
+export const nextTurn = () => new Promise<void>((r) => { setImmediate(r) })
+
 export interface Call { method: string, path: string, query: URLSearchParams, account: string, body: Record<string, unknown> }
 
 export const mail = (id: string, extra: Partial<MailMessage> = {}): MailMessage => ({
@@ -86,7 +88,7 @@ export async function startApp() {
   const app = mount(App, { target })
   const all = <T extends HTMLElement = HTMLElement>(sel: string) => [...target.querySelectorAll<T>(sel)]
   const settle = async () => {
-    for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0))
+    for (let i = 0; i < 6; i++) await nextTurn()
     flushSync()
   }
   const until = (check: () => void) => vi.waitFor(() => { flushSync(); check() })

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { fakeBackend, startApp, failure, type Backend } from './appHarness'
+import { fakeBackend, startApp, failure, nextTurn, type Backend } from './appHarness'
 import { getState } from '../store'
 
 let app: Awaited<ReturnType<typeof startApp>>
@@ -39,7 +39,7 @@ describe('every message that becomes the open one gets its text', () => {
     const held = new Promise<void>((r) => { release = r })
     backend.answer = async (c) => {
       if (c.path === '/message/1' && c.method === 'GET' && first) { first = false; await held }
-      if (c.method === 'DELETE') { release(); await new Promise((r) => setTimeout(r, 20)); return failure(500, 'Over quota') }
+      if (c.method === 'DELETE') { release(); await nextTurn(); return failure(500, 'Over quota') }
       return undefined
     }
     app = await startApp()

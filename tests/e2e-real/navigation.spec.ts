@@ -234,3 +234,27 @@ test.describe('large mailbox', () => {
     await expect(app.locator('.message-view')).toContainText('Bulk 001')
   })
 })
+
+test('the command palette offers the mail of the folder that is open now', async ({ mailbox, app }) => {
+  await mailbox.createFolder('Projects')
+  await mailbox.seed('INBOX', [{ subject: 'Inbox only' }])
+  await mailbox.seed('Projects', [{ subject: 'Project only' }])
+  await app.reload()
+  await expectList(app, ['Inbox only'])
+  await folderButton(app, 'Projects').click()
+  await expectList(app, ['Project only'])
+  await app.keyboard.press('Control+k')
+  const palette = app.getByRole('dialog', { name: 'Command palette' })
+  await expect(palette.getByRole('option', { name: /Project only/ })).toHaveCount(1)
+  await expect(palette.getByRole('option', { name: /Inbox only/ })).toHaveCount(0)
+})
+
+test('after a click and j the focus follows, so Enter stays on the new message', async ({ mailbox, app }) => {
+  await mailbox.seed('INBOX', [{ subject: 'Older', date: at(1) }, { subject: 'Newer', date: at(2) }])
+  await app.reload()
+  await app.locator('.message-row', { hasText: 'Newer' }).click()
+  await app.keyboard.press('j')
+  await expect(app.locator('.message-row', { hasText: 'Older' })).toBeFocused()
+  await app.keyboard.press('Enter')
+  await expect(app.locator('.message-view .message-subject')).toHaveText('Older')
+})
