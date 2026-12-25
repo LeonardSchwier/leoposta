@@ -18,6 +18,12 @@ server/account.json
 server/accounts.json
 server/scheduled.json
 server/.dev-token
+server/api-token
+server/rules.json
+server/rule-cursors.json
+server/ui-state.json
+server/offline/
+server/pgp-keys/
 # A state file the server set aside as damaged keeps its contents, passwords included,
 # and a save in progress when the process died leaves a temp file with the same.
 server/*.corrupt-*
