@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { store, getState, selectMessage, extendSelectionTo, updateMessage, type MailMessage } from '../store'
+  import { store, getState, selectMessage, extendSelectionTo, toggleSelection, updateMessage, type MailMessage } from '../store'
   import { stripTags } from '../lib/stripTags'
   import { startReply } from '../lib/reply'
   import ContextMenu from './ContextMenu.svelte'
@@ -16,7 +16,7 @@
 
   let { onCompose, onSelectMessage, onAction, onBulkAction, onMoveRequest, onMoveSelectedTo, onSearch, onLoadMore, hasMore = false, loadingMore = false, searchQuery = '', isLoading = false, error = null, notice = null }: {
     onCompose?: () => void
-    onSelectMessage?: (id: string, extend?: boolean) => void
+    onSelectMessage?: (id: string, extend?: boolean, toggle?: boolean) => void
     onAction?: (id: string, action: MessageAction) => void
     onBulkAction?: (action: MessageAction, ids: string[]) => void
     onMoveRequest?: (id: string) => void
@@ -167,7 +167,12 @@
     return ''
   }
   
-  function handleSelect(message: MailMessage, extend = false) {
+  function handleSelect(message: MailMessage, extend = false, toggle = false) {
+    if (toggle && !extend) {
+      if (onSelectMessage) onSelectMessage(message.id, false, true)
+      else toggleSelection(message.id)
+      return
+    }
     if (extend) {
       if (onSelectMessage) onSelectMessage(message.id, true)
       else extendSelectionTo(message.id)
@@ -244,7 +249,7 @@
           ondragstart={(e) => handleDragStart(e, message)}
           ondragend={handleDragEnd}
           onmousedown={(e) => { if (e.shiftKey) e.preventDefault() }}
-          onclick={(e) => handleSelect(message, e.shiftKey)}
+          onclick={(e) => handleSelect(message, e.shiftKey, e.ctrlKey || e.metaKey)}
           onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelect(message) } }}
           oncontextmenu={(e) => showMenu(e, message)}
         >

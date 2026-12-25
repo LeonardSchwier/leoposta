@@ -49,3 +49,19 @@ describe('every message that becomes the open one gets its text', () => {
     await app.until(() => expect(shown()).toContain('Body of 1'))
   })
 })
+
+describe('Ctrl and Cmd click', () => {
+  for (const mod of ['ctrlKey', 'metaKey'] as const) {
+    it(`${mod} adds one row to the selection and takes it out again`, async () => {
+      backend = fakeBackend()
+      app = await startApp()
+      await app.click(app.row('1'))
+      await app.click(app.row('3'), { [mod]: true })
+      expect(getState().selectedIds).toEqual(['1', '3'])
+      expect(shown()).toContain('Body of 3')
+      await app.click(app.row('3'), { [mod]: true })
+      expect(getState().selectedIds).toEqual(['1'])
+      expect(shown()).toContain('Body of 1')
+    })
+  }
+})
