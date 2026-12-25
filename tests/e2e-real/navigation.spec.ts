@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { test, expect, mbox } from './fixtures'
 import { folderButton, expectList, listSubjects, specialItem, waitMessages } from './helpers-folders'
 import type { Page, Locator } from '@playwright/test'
@@ -171,15 +172,12 @@ test.describe('unread counts and live updates', () => {
     await expect(app.locator('.empty-state')).toContainText('No Messages')
   })
 
-  test('recovers after the IMAP server restarts, without a page reload', async ({ mailbox, app }) => {
+  test('recovers after the IMAP server was unreachable, without a page reload', async ({ mailbox, app }) => {
     test.setTimeout(120_000)
     await mailbox.seed('INBOX', [{ subject: 'Before restart', flags: ['\\Seen'] }])
     await app.reload()
     await expectList(app, ['Before restart'])
-    const { execFileSync } = await import('node:child_process')
-    const has = (cmd: string) => { try { execFileSync(cmd, ['--version'], { stdio: 'ignore' }); return true } catch { return false } }
-    const engine = process.env.CONTAINER_ENGINE || (has('docker') ? 'docker' : 'podman')
-    execFileSync(engine, ['restart', '-t', '1', `leoposta-e2e-dovecot-${process.env.E2E_STACK_ID || 0}`], { stdio: 'ignore' })
+    for (const cmd of ['stop-imap', 'start-imap']) execFileSync('bash', ['tests/stack/stack.sh', cmd], { stdio: 'pipe' })
     await expect.poll(() => mailbox.with(async () => true).catch(() => false), { timeout: 30_000 }).toBe(true)
     await mailbox.seed('INBOX', [{ subject: 'After restart' }])
     await expect.poll(() => listSubjects(app), { timeout: 45_000 }).toEqual(['After restart', 'Before restart'])

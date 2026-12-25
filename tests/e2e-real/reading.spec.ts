@@ -422,5 +422,5 @@ test('an attachment name with a right-to-left override is shown as it is saved',
   await app.reload()
   await app.locator('.message-row').filter({ hasText: 'Spoofed name' }).locator('.message-subject').click()
   await expect(app.locator('.attachment-item .att-name')).toHaveText('invoicefdp.exe', { useInnerText: true })
-  expect(await app.locator('.attachment-item .att-name').textContent()).toBe('invoicefdp.exe')
+  await expect.poll(() => app.locator('.attachment-item .att-name').textContent()).toBe('invoicefdp.exe')
 })

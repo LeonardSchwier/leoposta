@@ -12,6 +12,7 @@ function readCopy(project: string) {
   const acct = fs.readdirSync(root)[0]
   const db = new DatabaseSync(path.join(root, acct, 'store.sqlite'), { readOnly: true })
   try {
+    db.exec('PRAGMA busy_timeout = 5000')
     const flags = Object.fromEntries((db.prepare('SELECT subject, flags FROM messages WHERE folder = ?').all('INBOX') as { subject: string; flags: string }[])
       .map((r) => [r.subject, (JSON.parse(r.flags) as string[]).sort()]))
     const modseq = (db.prepare('SELECT highestmodseq FROM folders WHERE path = ?').get('INBOX') as { highestmodseq: string | null }).highestmodseq

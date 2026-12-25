@@ -49,19 +49,19 @@ test('attachments, compose and the command palette draw the symbolic icon set, n
   await expect(items.nth(1).locator('.att-icon .icon')).toHaveAttribute('data-icon', 'attachment')
   await expect(items.nth(0).getByRole('button', { name: 'Download report.pdf' }).locator('.icon')).toHaveAttribute('data-icon', 'download')
   const emoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/u
-  expect(await app.locator('.attachments').innerText()).not.toMatch(emoji)
+  await expect(app.locator('.attachments')).not.toContainText(emoji, { useInnerText: true })
 
   await app.keyboard.press('Control+k')
   const palette = app.locator('.palette-list')
   await expect(palette.locator('.palette-item').first().locator('.icon')).toHaveAttribute('data-icon', 'compose')
-  expect(await palette.innerText()).not.toMatch(emoji)
+  await expect(palette).not.toContainText(emoji, { useInnerText: true })
   await app.keyboard.press('Escape')
 
   await app.locator('.sidebar .compose-btn').click()
   const compose = app.locator('.modal.compose')
   await expect(compose.getByRole('button', { name: 'Attach file' }).locator('.icon')).toHaveAttribute('data-icon', 'attachment')
   await expect(compose.getByRole('button', { name: 'Schedule send' }).locator('.icon')).toHaveAttribute('data-icon', 'schedule')
-  expect(await compose.innerText()).not.toMatch(emoji)
+  await expect(compose).not.toContainText(emoji, { useInnerText: true })
 })
 
 test('a mail with embedded data shows its text only, not the source of script, style or title', async ({ app, mailbox }) => {
