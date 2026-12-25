@@ -16,6 +16,7 @@ purify.addHook('uponSanitizeElement', (node: Node) => {
 })
 
 const URL_IGNORED = /[\u0000-\u0020\u007f-\u009f\u00a0\u1680\u180e\u2000-\u2029\u205f\u3000\ufeff]/g
+const USES_VARIABLE = /var\s*\(/i
 const LOCAL_IMAGE = /^(?:cid:|data:)/i
 
 purify.addHook('afterSanitizeAttributes', (node: Element) => {
@@ -34,6 +35,10 @@ purify.addHook('afterSanitizeAttributes', (node: Element) => {
   const style = node.getAttribute?.('style')
   if (style && /url\s*\(|image-set|image\s*\(|expression\s*\(|@import|\\/i.test(style)) {
     node.removeAttribute('style')
+  } else if (style && USES_VARIABLE.test(style)) {
+    const kept = style.split(';').filter((d) => !USES_VARIABLE.test(d)).join(';')
+    if (kept.trim()) node.setAttribute('style', kept)
+    else node.removeAttribute('style')
   }
 })
 

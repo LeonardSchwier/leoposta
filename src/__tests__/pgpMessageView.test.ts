@@ -89,3 +89,17 @@ describe('who signed', () => {
     expect(text(byId('pgp-signer'))).toBe('Key ID 0123456789ABCDEF')
   })
 })
+
+describe('where the PGP status is shown', () => {
+  for (const [name, pgp] of [
+    ['signed', { signed: true, verified: true, signerAddresses: ['erika@example.test'] }],
+    ['decrypted', { encrypted: true, decrypted: true }],
+    ['locked', { encrypted: true, decrypted: false, error: 'pgp_locked', armored: 'x' }]
+  ] as const) {
+    it(`is in the message header, not next to the mail content (${name})`, () => {
+      show({ bodyHtml: '<p>Genuine</p>', pgp: pgp as unknown as MailMessage['pgp'] })
+      expect(target.querySelector('.view-header .pgp-banner')).not.toBeNull()
+      expect(target.querySelector('.message-content .pgp-banner')).toBeNull()
+    })
+  }
+})

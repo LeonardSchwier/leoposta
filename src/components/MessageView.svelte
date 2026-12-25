@@ -489,6 +489,36 @@
           </div>
         </div>
       </div>
+      {#if msg.pgp && msg.pgp.encrypted}
+        <div class="pgp-banner" class:pgp-banner-decrypted={!!msg.pgp.decrypted}>
+          <div class="pgp-banner-row">
+            <span class="pgp-ico">🔐</span>
+            {#if msg.pgp.decrypted}
+              <span class="pgp-title">Encrypted message — <b>decrypted</b> below{#if msg.pgp.via === 'gnupg'}{' '}<span class="pgp-via">by GnuPG</span>{/if}</span>
+            {:else}
+              <span class="pgp-title">Encrypted message — <b>cannot decrypt</b></span>
+            {/if}
+            {@render signatureChip()}
+          </div>
+          <PgpUnlock {msg} {onGone} />
+          {#if !msg.pgp.decrypted}
+            {#if msg.pgp.armored}
+              <details class="pgp-armor">
+                <summary>Raw armored message</summary>
+                <pre>{msg.pgp.armored}</pre>
+              </details>
+            {/if}
+          {/if}
+        </div>
+      {:else if signature}
+        <div class="pgp-banner" class:pgp-banner-decrypted={signature.trusted} data-testid="pgp-signed">
+          <div class="pgp-banner-row">
+            <span class="pgp-ico">🔏</span>
+            <span class="pgp-title">Signed message</span>
+            {@render signatureChip()}
+          </div>
+        </div>
+      {/if}
     </div>
 
       {#if auth.warnings.length}
@@ -504,37 +534,6 @@
       {/if}
 
       <div class="message-content" {@attach followLinks}>
-        {#if msg.pgp && msg.pgp.encrypted}
-          <div class="pgp-banner" class:pgp-banner-decrypted={!!msg.pgp.decrypted}>
-            <div class="pgp-banner-row">
-              <span class="pgp-ico">🔐</span>
-              {#if msg.pgp.decrypted}
-                <span class="pgp-title">Encrypted message — <b>decrypted</b> below{#if msg.pgp.via === 'gnupg'}{' '}<span class="pgp-via">by GnuPG</span>{/if}</span>
-              {:else}
-                <span class="pgp-title">Encrypted message — <b>cannot decrypt</b></span>
-              {/if}
-              {@render signatureChip()}
-            </div>
-            <PgpUnlock {msg} {onGone} />
-            {#if !msg.pgp.decrypted}
-              {#if msg.pgp.armored}
-                <details class="pgp-armor">
-                  <summary>Raw armored message</summary>
-                  <pre>{msg.pgp.armored}</pre>
-                </details>
-              {/if}
-            {/if}
-          </div>
-        {:else if signature}
-          <div class="pgp-banner" class:pgp-banner-decrypted={signature.trusted} data-testid="pgp-signed">
-            <div class="pgp-banner-row">
-              <span class="pgp-ico">🔏</span>
-              <span class="pgp-title">Signed message</span>
-              {@render signatureChip()}
-            </div>
-          </div>
-        {/if}
-
         {#if msg.invitation && !msg.loadError}
           {#key `${msg.folder}/${msg.id}`}<InvitationCard messageId={msg.id} folder={msg.folder} invitation={msg.invitation} />{/key}
         {/if}
@@ -718,7 +717,6 @@
   .empty-body { color: var(--color-text-secondary); font-style: italic; padding: 40px; text-align: center; }
 
   .pgp-banner {
-    margin-bottom: 16px;
     padding: 12px 14px;
     border: 1px solid var(--color-border);
     border-left: 4px solid var(--color-star);
