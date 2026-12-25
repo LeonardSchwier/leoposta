@@ -28,6 +28,7 @@ All notable changes. No tagged release has been published yet.
 - "Unsubscribe" opens the Open Link window first when link protection is on, as any link in a mail does.
 - Attachment names are shown without bidirectional override and control characters, so a hidden right-to-left mark can no longer make a program look like a PDF; list, preview and saved file agree.
 - An invitation shows the organizer's address next to the name, and warns when that address, which gets your answer, is not the sender of the mail.
+- Desktop app: "Open" after a download also refuses a file whose content is a program, whatever it is called.
 
 ### Fixed
 - An invitation or a cancellation for one date of a repeating event replaced or deleted the whole series in the calendar. The date is now merged into the series (accept, update) or excluded from it (decline, cancel).

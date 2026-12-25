@@ -1,5 +1,5 @@
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -114,6 +114,30 @@ pub fn opens_a_program(name: &str) -> bool {
     RUNS_AS_PROGRAM.contains(&last)
 }
 
+const PROGRAM_MAGIC: &[&[u8]] = &[
+    b"MZ", b"\x7fELF", b"#!",
+    b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf", b"\xbe\xba\xfe\xca",
+];
+const SNIFF_BYTES: u64 = 4096;
+
+pub fn content_starts_a_program(head: &[u8]) -> bool {
+    if PROGRAM_MAGIC.iter().any(|m| head.starts_with(m)) {
+        return true;
+    }
+    let text = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(head);
+    text.split(|&b| b == b'\n')
+        .map(<[u8]>::trim_ascii)
+        .find(|line| !line.is_empty() && !line.starts_with(b"#"))
+        .is_some_and(|line| line.starts_with(b"[Desktop Entry]"))
+}
+
+pub fn holds_a_program(path: &Path) -> io::Result<bool> {
+    let mut head = Vec::new();
+    fs::File::open(path)?.take(SNIFF_BYTES).read_to_end(&mut head)?;
+    Ok(content_starts_a_program(&head))
+}
+
 #[derive(Default)]
 pub struct Saved(Mutex<Vec<PathBuf>>);
 
@@ -162,6 +186,34 @@ mod tests {
         for name in ["report.pdf", "photo.jpg", "notes.txt", "archive.zip", "sheet.xlsx", "letter.docx", "noextension", "shell", ".bashrc", "my.shell.txt"] {
             assert!(!opens_a_program(name), "{name}");
         }
+    }
+
+    #[test]
+    fn a_program_is_recognised_by_its_content_whatever_its_name() {
+        let programs: &[&[u8]] = &[
+            b"MZ\x90\x00", b"\x7fELF\x02\x01", b"#!/bin/sh\necho hi\n", b"[Desktop Entry]\nExec=x\n",
+            b"\xef\xbb\xbf# comment\n\n[Desktop Entry]\n",
+            b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe",
+            b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf", b"\xbe\xba\xfe\xca",
+        ];
+        for head in programs {
+            assert!(content_starts_a_program(head), "{head:?}");
+        }
+        let harmless: &[&[u8]] = &[b"%PDF-1.7", b"\x89PNG\r\n", b"PK\x03\x04", b"hello [Desktop Entry]", b"# notes\ntext", b"M", b""];
+        for head in harmless {
+            assert!(!content_starts_a_program(head), "{head:?}");
+        }
+    }
+
+    #[test]
+    fn a_saved_program_is_found_by_reading_the_file() {
+        let dir = temp_dir("sniff");
+        let bad = save_into(&dir, "invoice.pdf_", b"MZ\x90\x00rest").unwrap();
+        let good = save_into(&dir, "invoice", b"%PDF-1.7\n").unwrap();
+        assert!(holds_a_program(&bad).unwrap());
+        assert!(!holds_a_program(&good).unwrap());
+        assert!(holds_a_program(&dir.join("missing")).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[cfg(unix)]
