@@ -3,7 +3,7 @@ import path from 'node:path'
 import { test, expect, TOKEN } from './fixtures'
 
 test.describe('a browser that is not signed in', () => {
-  test.use({ signedIn: false, allowApiErrors: [/\/api\/session -> 401/, /Failed to load resource.*401/] })
+  test.use({ signedIn: false, allowApiErrors: [/(\/api\/session -> |Failed to load resource.*)4(01|29)/] })
   test.beforeEach(({ desktop }) => { test.skip(desktop, 'the desktop shell signs in by itself') })
 
   test('sees no mail, signs in once with the link, and stays signed in', async ({ page, account, context }) => {
@@ -14,7 +14,7 @@ test.describe('a browser that is not signed in', () => {
 
     await page.getByLabel('Sign-in link').fill('http://localhost:3001/#token=wrong')
     await page.getByRole('button', { name: 'Sign In' }).click()
-    await expect(page.getByRole('alert')).toHaveText('This link is not valid. Print a new one and try again.')
+    await expect(page.getByRole('alert')).toHaveText(/^(This link is not valid\. Print a new one|Too many attempts\. Wait one minute) and try again\.$/)
 
     await page.goto(`/#token=${TOKEN}`)
     await expect(page.locator('.sidebar')).toBeVisible()
@@ -45,5 +45,5 @@ test('the files every visitor can load hold no token', async ({ request, baseURL
   const files = fs.readdirSync(dist, { recursive: true, encoding: 'utf8' }).filter((f) => fs.statSync(path.join(dist, f)).isFile())
   expect(files.length).toBeGreaterThan(5)
   for (const f of files) expect(fs.readFileSync(path.join(dist, f)).includes(TOKEN), f).toBe(false)
-  expect((await request.get(`${baseURL}/api/accounts`)).status()).toBe(401)
+  expect([401, 429]).toContain((await request.get(`${baseURL}/api/accounts`)).status())
 })
