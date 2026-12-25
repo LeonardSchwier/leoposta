@@ -5,6 +5,7 @@ All notable changes. No tagged release has been published yet.
 ## Unreleased
 
 ### Security
+- `mailparser` and `domutils` are updated; `npm audit` reports no known vulnerability in the packages the app ships. The affected `domutils` functions were not used by Leoposta.
 - Web and container mode: the API token is no longer part of the JavaScript the server hands out, where every local process that reached the port could read it. A browser signs in once with the link from `npm run -s link` (container: `podman exec leoposta node server/link.js`) and then holds a session cookie. After the update every browser has to sign in once; the desktop app is not affected. The token of an existing installation stays valid: to replace it, stop the server, delete `server/.dev-token` and start it again. `VITE_LEOPOSTA_TOKEN` and the build-time placeholder in the container image are gone, and with them the use of a frontend built with `VITE_API_URL` for another origin.
 - Invitations: a mail that names an event you already have can no longer replace or remove it with one click when the organizer is another one, the mail is not from the organizer, or your copy is newer. Leoposta shows the event and asks first, also for Accept, Maybe and Decline.
 - A checkout that keeps its data in `server/` (an installation from before the data directory moved): the token, offline mail, PGP keys, rules and interface state are now ignored by git and left out of a container image built there. Before, `git add -A` or `podman build` could include them.

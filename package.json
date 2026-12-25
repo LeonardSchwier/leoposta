@@ -65,10 +65,15 @@
     "express": "^5.1.0",
     "express-rate-limit": "^8.7.4",
     "imapflow": "^2.12.2",
-    "mailparser": "^3.9.39",
+    "mailparser": "^3.15.12",
     "markdown-it": "15.2.0",
     "nodemailer": "10.4.0",
     "openpgp": "^6.3.3",
     "sanitize-html": "2.18.2"
+  },
+  "overrides": {
+    "mailparser": {
+      "@zone-eu/mailsplit": "5.4.32"
+    }
   }
 }
