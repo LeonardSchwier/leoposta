@@ -646,7 +646,7 @@
 
   function isTyping(e: KeyboardEvent): boolean {
     const t = e.target as HTMLElement
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return true
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return true
     if (getState().isComposing || showSettings || showShortcuts || showAbout || showOutbox || showScheduled) return true
     if (modalOpen()) return true
     return false
@@ -682,15 +682,15 @@
     }
     const isN = key === 'n'
     const typing = isTyping(e)
-    const wantsNewMessage = ((e.ctrlKey || e.metaKey) && isN) || (!typing && isN && !e.ctrlKey && !e.metaKey)
+    const wantsNewMessage = !e.altKey && (((e.ctrlKey || e.metaKey) && isN) || (!typing && isN && !e.ctrlKey && !e.metaKey))
     if (wantsNewMessage && !getState().isComposing && !modalOpen()) {
       e.preventDefault()
       openCompose()
       return
     }
 
-    if (isTyping(e)) return
-    if (e.ctrlKey || e.metaKey) return
+    if (appMode !== 'mail' || isTyping(e)) return
+    if (e.ctrlKey || e.metaKey || e.altKey) return
     if (moveFor) return
 
     const s = getState()
@@ -801,7 +801,8 @@
     })
     refreshQueueCount()
     window.addEventListener('online', handleOnline)
-    window.addEventListener('offline', () => { online = false; refreshQueueCount() })
+    const handleOffline = () => { online = false; refreshQueueCount() }
+    window.addEventListener('offline', handleOffline)
     window.addEventListener(QUEUE_CHANGED, refreshQueueCount)
     window.addEventListener('keydown', handleKeydown)
     if (!tauriInvoke(window)) watchPwaUpdates()
@@ -817,7 +818,7 @@
     connectOfflineStatus()
     window.addEventListener('focus', connectOfflineStatus)
     document.addEventListener('visibilitychange', onVisible)
-    return () => { stopRefresh(); stopRememberingAccount(); stopBodies(); stopAccountWatch(); stopSpell(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopBodies(); stopAccountWatch(); stopSpell(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
   })
 
   let prevRefreshKey = ''

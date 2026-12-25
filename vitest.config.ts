@@ -10,6 +10,7 @@ const domTests = [
   'src/__tests__/Sidebar.test.ts',
   'src/__tests__/a11yKeyboard.test.ts',
   'src/__tests__/appDialogs.test.ts',
+  'src/__tests__/appShortcuts.test.ts',
   'src/__tests__/appStartRefresh.test.ts',
   'src/__tests__/boot.test.ts',
   'src/__tests__/compose.test.ts',
