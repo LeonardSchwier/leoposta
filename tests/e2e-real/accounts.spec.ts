@@ -121,6 +121,38 @@ test.describe('accounts', () => {
     await expect(app.getByTestId('first-run')).toBeVisible()
   })
 
+  test('editing keeps a separate SMTP user name; "+ New account" starts without the old signature', async ({ app, request, baseURL, user }) => {
+    expect((await request.put(`${baseURL}/api/accounts/${encodeURIComponent(user)}`, { headers: H, data: { smtpUser: 'relay-login', signature: { enabled: true, text: 'Regards', position: 'after_quote' } } })).status()).toBe(200)
+    await app.reload()
+    await openPreferences(app)
+    await app.getByRole('button', { name: `Edit ${user}` }).click()
+    await app.getByRole('button', { name: '+ New account' }).click()
+    await expect(app.locator('#sig-text')).toHaveValue('')
+    await expect(app.getByLabel('Append signature')).not.toBeChecked()
+    await app.getByRole('button', { name: `Edit ${user}` }).click()
+    await app.locator('#acct-name').fill('Renamed')
+    await app.getByRole('button', { name: 'Update', exact: true }).click()
+    await expect(app.locator('.settings-modal')).toHaveCount(0)
+    const [a] = await (await request.get(`${baseURL}/api/accounts`, { headers: H })).json()
+    expect(a).toMatchObject({ name: 'Renamed', smtpUser: 'relay-login' })
+  })
+
+  test('a rule without a value is not saved; an action type change forgets the old value', async ({ app, request, baseURL }) => {
+    expect((await request.put(`${baseURL}/api/rules`, { headers: H, data: { rules: [] } })).status()).toBe(200)
+    await openPreferences(app)
+    await app.getByRole('tab', { name: 'Rules', exact: true }).click()
+    await app.getByRole('button', { name: '+ Add rule' }).click()
+    await app.getByRole('button', { name: 'Save rules' }).click()
+    await expect(app.getByText('enter a value for every condition')).toBeVisible()
+    await app.getByLabel('Condition value').fill('acme.test')
+    await app.getByLabel('Rule action').selectOption('label')
+    await app.getByLabel('Label', { exact: true }).fill('Work')
+    await app.getByLabel('Rule action').selectOption('move')
+    await app.getByRole('button', { name: 'Save rules' }).click()
+    await expect(app.getByText('choose the folder to move to')).toBeVisible()
+    expect((await (await request.get(`${baseURL}/api/rules`, { headers: H })).json()).rules).toEqual([])
+  })
+
   test('two accounts: switch between them, each shows its own mail, Send uses the selected From', async ({ app, mailbox, request, baseURL }) => {
     const second = await newMailbox('second')
     await mailbox.seed('INBOX', [{ subject: 'Only in the first mailbox' }])

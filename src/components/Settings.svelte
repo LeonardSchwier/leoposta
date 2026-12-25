@@ -49,6 +49,7 @@
     smtpHost = 'smtp.example.com'; smtpPort = '465'; smtpTls = true
     davUrl = ''; davUser = ''; davPass = ''
     password = ''; editingId = null; error = ''
+    useSignature()
     syncPgpAccount()
   }
 
@@ -61,9 +62,14 @@
     smtpHost = a.smtpHost; smtpPort = String(a.smtpPort); smtpTls = a.smtpTls
     davUrl = a.davUrl || ''; davUser = a.davUser || ''; davPass = ''
     password = ''
-    const s = a.signature
-    if (s) { sigEnabled = s.enabled; sigText = s.text || ''; sigPosition = s.position === 'after_quote' ? 'after_quote' : 'standard' }
+    useSignature(a.signature)
     error = ''
+  }
+
+  function useSignature(s?: MailAccount['signature']) {
+    sigEnabled = s?.enabled ?? false
+    sigText = s?.text || ''
+    sigPosition = s?.position === 'after_quote' ? 'after_quote' : 'standard'
   }
 
   let privacyError = $state('')
@@ -150,12 +156,14 @@
 
   let undoSendError = $state('')
   async function onUndoSendChange(e: Event) {
-    const seconds = Number((e.currentTarget as HTMLSelectElement).value)
+    const select = e.currentTarget as HTMLSelectElement
+    const before = $preferences.undoSendSeconds
     undoSendError = ''
     try {
-      await savePreferences({ undoSendSeconds: seconds })
+      await savePreferences({ undoSendSeconds: Number(select.value) })
     } catch (err) {
       undoSendError = `Could not save: ${err instanceof Error ? err.message : String(err)}`
+      select.value = String(before)
     }
   }
 
@@ -196,9 +204,9 @@
     offlineBusy = email; offlineError = ''
     try { await OfflineAPI.pause(email, paused) } catch (e) { offlineError = e instanceof Error ? e.message : String(e) } finally { offlineBusy = '' }
   }
-  async function saveScope(email: string, scope: OfflineScopeKind, skip: string[]) {
+  async function saveScope(email: string, scope: OfflineScopeKind, skip: string[], revert: () => void) {
     offlineBusy = email; offlineError = ''
-    try { await OfflineAPI.setScope(email, scope, skip) } catch (e) { offlineError = e instanceof Error ? e.message : String(e) } finally { offlineBusy = '' }
+    try { await OfflineAPI.setScope(email, scope, skip) } catch (e) { offlineError = e instanceof Error ? e.message : String(e); revert() } finally { offlineBusy = '' }
   }
   async function dismissFailed(email: string) {
     offlineBusy = email; offlineError = ''
@@ -209,13 +217,19 @@
   let rulesMsg = $state('')
   let rulesErr = $state('')
   let rulesLoading = $state(false)
+  let rulesLoaded = $state(false)
 
   async function loadRules() {
+    rulesErr = ''
     try {
       const r = await apiFetch('/api/rules')
-      const d = await r.json()
-      rules = Array.isArray(d.rules) ? d.rules : []
-    } catch { }
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok || d.error || !Array.isArray(d.rules)) throw new Error(d.error || `the server answered ${r.status}`)
+      rules = d.rules
+      rulesLoaded = true
+    } catch (e) {
+      rulesErr = `The rules could not be loaded: ${e instanceof Error ? e.message : String(e)}`
+    }
   }
 
   function addRule() {
@@ -380,14 +394,16 @@
   async function refreshGnupg() {
     try { gnupg = await gnupgState() } catch { gnupg = null }
   }
-  async function toggleGnupg(enabled: boolean) {
+  async function toggleGnupg(box: HTMLInputElement) {
+    const enabled = box.checked
     pgpErr = ''; pgpMsg = ''
-    try { await setGnupg(enabled); pgpMsg = enabled ? 'GnuPG keys are used for mail Leoposta cannot open' : 'GnuPG keys are not used'; await refreshGnupg() } catch (e) { pgpErr = e instanceof Error ? e.message : String(e) }
+    try { await setGnupg(enabled); pgpMsg = enabled ? 'GnuPG keys are used for mail Leoposta cannot open' : 'GnuPG keys are not used'; await refreshGnupg() } catch (e) { pgpErr = e instanceof Error ? e.message : String(e); box.checked = !enabled }
   }
   onMount(() => {
     loadAccounts().catch(() => {})
     loadGoaAccounts().catch(() => {})
     void refreshGnupg()
+    if (page === 'rules') void loadRules()
     return store.subscribe(syncPgpAccount)
   })
 
@@ -431,6 +447,7 @@
     if (!acc || !confirm(`Remove ${acc.email}?`)) return
     AccountAPI.remove(acc.email)
       .then(async () => {
+        if (editingId === id) resetForm()
         const saved = await AccountAPI.list()
         setAccounts(Array.isArray(saved) ? saved : [])
         if (getState().activeAccountId === id) {
@@ -491,7 +508,7 @@
             <button class="btn-secondary btn-tiny" onclick={() => rule.conditions = [...rule.conditions, { field: 'subject', operator: 'contains', value: '' }]}>+ Add condition</button>
             <div class="rule-action">
               <span class="rule-arrow">→</span>
-              <select bind:value={rule.action.type} aria-label="Rule action">
+              <select value={rule.action.type} onchange={(e) => rule.action = { type: (e.currentTarget as HTMLSelectElement).value as Rule['action']['type'] }} aria-label="Rule action">
                 {#each RULE_ACTIONS as a (a.value)}<option value={a.value}>{a.label}</option>{/each}
               </select>
               {#if rule.action.type === 'move'}
@@ -512,8 +529,8 @@
         {/each}
 
         <div class="pgp-actions">
-          <button class="btn-primary" onclick={addRule}>+ Add rule</button>
-          <button class="btn-secondary" onclick={saveRules} disabled={rulesLoading}>
+          <button class="btn-primary" onclick={addRule} disabled={!rulesLoaded}>+ Add rule</button>
+          <button class="btn-secondary" onclick={saveRules} disabled={rulesLoading || !rulesLoaded}>
             {#if rulesLoading}Saving...{:else}Save rules{/if}
           </button>
         </div>
@@ -647,7 +664,7 @@
             {/if}
             <div class="form-group" data-testid="offline-scope">
               <label for="offline-scope-{ai}">Copy to this computer</label>
-              <select id="offline-scope-{ai}" value={scope.scope} disabled={offlineBusy === acct.email} onchange={(e) => saveScope(acct.email, (e.currentTarget as HTMLSelectElement).value as OfflineScopeKind, scope.skip)}>
+              <select id="offline-scope-{ai}" value={scope.scope} disabled={offlineBusy === acct.email} onchange={(e) => { const el = e.currentTarget as HTMLSelectElement; saveScope(acct.email, el.value as OfflineScopeKind, scope.skip, () => { el.value = scope.scope }) }}>
                 {#each Object.entries(SCOPE_LABELS) as [value, label] (value)}<option {value}>{label}</option>{/each}
               </select>
             </div>
@@ -658,7 +675,7 @@
                   <div class="form-group checkbox">
                     <label for="offline-folder-{ai}-{fi}">
                       <input id="offline-folder-{ai}-{fi}" type="checkbox" checked={isInbox(folder) || !scope.skip.includes(folder)} disabled={isInbox(folder) || offlineBusy === acct.email}
-                        onchange={(e) => saveScope(acct.email, scope.scope, withFolder(scope.skip, folder, (e.currentTarget as HTMLInputElement).checked))} />
+                        onchange={(e) => { const box = e.currentTarget as HTMLInputElement; const on = box.checked; saveScope(acct.email, scope.scope, withFolder(scope.skip, folder, on), () => { box.checked = !on }) }} />
                       {folder}
                     </label>
                   </div>
@@ -931,7 +948,7 @@
           {:else}
             <div class="form-group checkbox">
               <label>
-                <input type="checkbox" checked={gnupg.enabled === true} onchange={(e) => toggleGnupg((e.currentTarget as HTMLInputElement).checked)} />
+                <input type="checkbox" checked={gnupg.enabled === true} onchange={(e) => toggleGnupg(e.currentTarget as HTMLInputElement)} />
                 <span>Use the PGP keys of GnuPG on this computer</span>
               </label>
               <p class="hint">For mail Leoposta's own keys cannot open. The keys stay in GnuPG; it asks for their passphrase itself.</p>
