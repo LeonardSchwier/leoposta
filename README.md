@@ -109,21 +109,24 @@ What is stored where. All files live in the data directory, which is created wit
 
 | File | Contents |
 |------|----------|
-| `accounts.json` | All accounts, including the IMAP and SMTP passwords in plain text (unless supplied by environment, see below) |
+| `accounts.json` | All accounts, including the IMAP, SMTP and DAV passwords, encrypted (see below) |
 | `scheduled.json` | Queued scheduled mails: recipients, bodies, attachments |
 | `rules.json`, `rule-cursors.json` | Filter rules and how far each rule has processed |
+| `secret.key` | The key for the stored passwords, only when no keyring and no `LEOPOSTA_SECRET_KEY` is used |
 | `api-token` | The API token; whoever reads it can use your mail through the local server |
 | `ui-state.json` | The active account and the settings of the Preferences dialog |
 | `pgp-keys/<account id>.asc` | The PGP private key of each account (stays passphrase protected if it was imported that way); removed with its account |
 | `pgp_publics.asc` | Public keys of other people (one keyring for all accounts) |
 
-A state file the server cannot read (cut short by a crash, not valid JSON) is not deleted and does not stop the server from starting: it is renamed to `<name>.corrupt-<time>` and the server starts without it. That copy still holds the old settings and passwords in plain text: recover what you need from it, then delete it. Saves go through a temp file and a rename, so a crash leaves the previous file whole; a file that was cut short before this change is handled the same way.
+A state file the server cannot read (cut short by a crash, not valid JSON) is not deleted and does not stop the server from starting: it is renamed to `<name>.corrupt-<time>` and the server starts without it. That copy still holds the old settings and, from before passwords were encrypted, passwords in plain text: recover what you need from it, then delete it. Saves go through a temp file and a rename, so a crash leaves the previous file whole; a file that was cut short before this change is handled the same way.
 
 Older versions kept one `pgp_private.asc` for all accounts. On first use it is copied to every account that has no key of its own (it used to decrypt the mail of all of them, so nothing becomes unreadable) and then deleted. Remove it in Settings → PGP from accounts it does not belong to.
 
 The PGP passphrase is never stored; unlock the key at runtime with `POST /api/pgp/unlock` (per account via `x-account`; kept in memory for 15 minutes; accounts holding the same key unlock together). Five wrong passphrases lock the route for the rest of a minute (`429 too_many_attempts` with `Retry-After`). An old `pgp_passphrase.txt` is ignored; delete it.
 
-To keep passwords out of `account.json`, set `LEOPOSTA_IMAP_PASS` and/or `LEOPOSTA_SMTP_PASS` in the server environment. They override the file value and are never written back.
+Passwords in `accounts.json` are encrypted (AES-256-GCM). The key is `LEOPOSTA_SECRET_KEY` (at least 32 characters) if set, else it is kept in the system keyring through `secret-tool` (`LEOPOSTA_KEYRING=off` skips that), else in `secret.key`. A key file next to the data protects a copy of `accounts.json` on its own, not against someone who can read the whole directory. If the key is not available, the app says so and you type the passwords again; the stored values stay until then. An older Leoposta cannot read them. See [the design](docs/design/encrypted-passwords.md).
+
+To keep passwords out of `accounts.json` altogether, set `LEOPOSTA_IMAP_PASS` and/or `LEOPOSTA_SMTP_PASS` in the server environment. They override the file value and are never written back.
 
 ## API authentication
 

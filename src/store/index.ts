@@ -82,6 +82,7 @@ export interface MailAccount {
   davUser?: string
   davPass?: string
   davPlainOk?: string
+  passwordLocked?: boolean
 }
 
 export interface Folder {

@@ -7,7 +7,7 @@ test('service worker registers in the PWA build and not in the desktop build', a
     await settled(app)
     const regs = await app.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)
     expect(regs, 'desktop build registered a service worker').toBe(0)
-    expect(await app.locator('script[src*="registerSW"], link[rel=manifest]').count()).toBe(0)
+    await expect(app.locator('script[src*="registerSW"], link[rel=manifest]')).toHaveCount(0)
     return
   }
   const scope = await app.evaluate(async () => (await navigator.serviceWorker.ready).scope)

@@ -14,7 +14,7 @@ reach is verified end to end against the real stack** before it is pushed.
 
 | Command | What it proves | Time |
 |---|---|---|
-| `npm run lint` | ESLint with the `agentic-pdlc` bans (timers, `$effect`, `any`) outside `eslint-suppressions.json`, which may only shrink | ~10 s |
+| `npm run lint` | ESLint with the `agentic-pdlc` bans (timers, `$effect`, `any`) outside `eslint-suppressions.json`, which may only shrink; plus the factory comment ban on tracked files | ~10 s |
 | `npm run typecheck` | `tsc` **and** `svelte-check` (0 errors). `tsc` alone does not read `.svelte` files. | ~30 s |
 | `npm test` | Vitest: frontend logic and mounted components | ~10 s |
 | `npm run test:server` | `node --test`: routes and libs against fakes | ~20 s |
