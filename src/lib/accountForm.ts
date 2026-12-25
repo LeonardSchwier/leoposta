@@ -30,10 +30,9 @@ export function accountSavePayload(v: AccountFormValues): Record<string, unknown
     smtpTls: v.smtpTls,
     davUrl: v.davUrl.trim(),
     davUser: v.davUser.trim(),
-    imapUser: v.email.trim(),
-    smtpUser: v.email.trim(),
     signature: v.signature
   }
+  if (!v.editing) { payload.imapUser = v.email.trim(); payload.smtpUser = v.email.trim() }
   if (v.davPass) payload.davPass = v.davPass
   if (v.password) { payload.imapPass = v.password; payload.smtpPass = v.password }
   return payload
