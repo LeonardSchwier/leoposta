@@ -83,7 +83,8 @@ test('healthy state files load as before and nothing is moved', () => {
   const run = boot(dir)
   assert.equal(run.status, 0, run.stderr.slice(0, 300))
   assert.deepEqual(run.state, { accounts, scheduled, rules, ruleCursors: {} })
-  assert.deepEqual(fs.readdirSync(dir).sort(), ['accounts.json', 'rules.json', 'scheduled.json'])
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['accounts.json', 'rules.json', 'scheduled.json', 'secret.key'])
+  assert.ok(!fs.readFileSync(path.join(dir, 'accounts.json'), 'utf8').includes(SECRET))
   assert.doesNotMatch(run.stderr, /damaged|corrupt/)
 })
 

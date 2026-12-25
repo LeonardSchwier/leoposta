@@ -17,6 +17,7 @@ function server(port: number, dist: string, data: string) {
       LEOPOSTA_DIST_DIR: dist,
       ALLOWED_ORIGINS: `http://127.0.0.1:${port}`,
       LEOPOSTA_GOA: 'off',
+      LEOPOSTA_KEYRING: 'off',
       GNUPGHOME: `${process.cwd()}/${data}/gnupg`
     },
     url: `http://127.0.0.1:${port}/api/health`,

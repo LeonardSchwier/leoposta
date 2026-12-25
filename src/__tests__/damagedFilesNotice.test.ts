@@ -64,3 +64,17 @@ describe('DamagedFilesNotice', () => {
     unmount(c)
   })
 })
+
+describe('stored passwords that cannot be read', () => {
+  it('names the account and says where to type the password again', async () => {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ lockedPasswords: ['erika@example.test'] }), { status: 200 })) as typeof fetch
+    const c = await show()
+    const note = target.querySelector('[role="alert"]')!
+    expect(note.textContent).toContain('erika@example.test')
+    expect(note.textContent).toContain('Preferences')
+    ;(note.querySelector('button') as HTMLButtonElement).click()
+    flushSync()
+    expect(target.querySelectorAll('[role="alert"]')).toHaveLength(0)
+    unmount(c)
+  })
+})
