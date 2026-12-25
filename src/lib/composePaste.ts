@@ -140,7 +140,7 @@ export function textAlternative(cleanHtml: string): string {
     if (paragraph.nextElementSibling) paragraph.append('\n')
   }
   for (const quote of Array.from(box.querySelectorAll('blockquote')).reverse()) {
-    const lines = quote.textContent.replace(/\n+$/, '').split('\n')
+    const lines = quote.textContent.trimEnd().split('\n')
     quote.textContent = lines.map((line) => {
       const text = line.replace(/^ +| +$/g, '')
       return text.startsWith('>') ? '>' + text : text ? '> ' + text : '>'
