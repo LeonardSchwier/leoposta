@@ -7,6 +7,7 @@ import {
 import { parseVcf, parseCard } from '../lib/vcf.js'
 import { TTL_LONG } from '../lib/davcache.js'
 import { trimEndChar } from '../lib/trim.js'
+import { importBody } from '../lib/importBody.js'
 import { listAddressBooks } from '../lib/davCollections.js'
 import { davFromCopy } from '../lib/offline/davFallback.js'
 import { copyBooks, copyContacts } from '../lib/offline/read.js'
@@ -189,7 +190,7 @@ router.delete('/contact', async (req, res) => {
   }
 })
 
-router.post('/contacts/import', async (req, res) => {
+router.post('/contacts/import', importBody, async (req, res) => {
   const acct = davAccount(req)
   if (!acct) return fail(res, new DavNotConfiguredError(), null, 'import')
   try {

@@ -160,3 +160,35 @@ test('PUT /api/contact accepts a valid card and PUTs it to the DAV server', asyn
   assert.match(body.uid, /good-01/)
   assert.ok(davLastBody && davLastBody.includes('good-01'))
 })
+
+const IMPORT_LIMIT = 35 * 1024 * 1024
+
+const IMPORTS = [
+  { route: '/api/contacts/import', field: 'vcf', target: { book: '/dav/path' }, file: 'BEGIN:VCARD\r\nVERSION:4.0\r\nUID:big-01\r\nFN:Erika Muster\r\nEND:VCARD\r\n' },
+  { route: '/api/calendar/import', field: 'ics', target: { calendar: '/dav/path' }, file: 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:big-02\r\nDTSTART:20261215T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n' }
+]
+
+function postOfSize({ route, field, target, file }, bytes) {
+  const envelope = (pad) => JSON.stringify({ ...target, [field]: file + pad })
+  const body = envelope('x'.repeat(bytes - Buffer.byteLength(envelope(''))))
+  assert.equal(Buffer.byteLength(body), bytes)
+  return fetch(`${base}${route}`, { method: 'POST', headers: { ...authed, 'content-type': 'application/json' }, body })
+}
+
+for (const imp of IMPORTS) {
+  test(`POST ${imp.route} takes a file up to the limit`, async () => {
+    davLastBody = null
+    const res = await postOfSize(imp, IMPORT_LIMIT)
+    assert.equal(res.status, 200)
+    assert.equal((await res.json()).imported, 1)
+    assert.ok(davLastBody.includes('big-0'))
+  })
+
+  test(`POST ${imp.route} answers a file over the limit with a readable error and writes nothing`, async () => {
+    davLastBody = null
+    const res = await postOfSize(imp, IMPORT_LIMIT + 1)
+    assert.equal(res.status, 413)
+    assert.deepEqual(await res.json(), { error: 'The file is too large to import (the limit is 35 MB).', code: 'too_large' })
+    assert.equal(davLastBody, null)
+  })
+}
