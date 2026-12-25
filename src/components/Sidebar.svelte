@@ -152,8 +152,7 @@
   }
 
   function displayName(node: FolderNode<Folder>): string {
-    const n: string = node.folder.name || node.id
-    return node.depth === 0 ? n.replace(/^[0-9#]+\s+/, '') : n
+    return node.folder.name || node.id
   }
 
   function isAncestorOfActive(node: FolderNode<Folder>): boolean {
@@ -262,7 +261,7 @@
       <button
         class="folder-item"
         class:active={isAppActive(app.id)}
-        onclick={() => onFolderSelect(app.id)}
+        onclick={() => onFolderSelect(app.id, 'view')}
       >
         <span class="folder-icon"><Icon name={app.icon} /></span>
         <span class="folder-name">{app.name}</span>
@@ -278,7 +277,7 @@
         ondragover={(e) => { if (!folder.view) handleFolderDragOver(e, folder.id) }}
         ondragleave={(e) => { if (!folder.view) handleFolderDragLeave(e, folder.id) }}
         ondrop={(e) => { if (!folder.view) handleFolderDrop(e, folder.id) }}
-        onclick={() => onFolderSelect(folder.id)}
+        onclick={() => onFolderSelect(folder.id, folder.view ? 'view' : 'folder')}
       >
         <span class="folder-icon"><Icon name={folder.icon} /></span>
         <span class="folder-name">{folder.name}</span>

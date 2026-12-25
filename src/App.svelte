@@ -50,7 +50,7 @@
   import { isSameOrBelow, movedPath } from './lib/folderTree'
   import { appendPage, createListLoads, keepOlderPages, mergeRefreshed } from './lib/listSync'
 
-  let activeView = $state('inbox')
+  let activeView = $state('')
   let appMode = $state<'mail' | 'calendar' | 'contacts'>('mail')
   let showSettings = $state(false)
   let settingsPage = $state<'accounts' | 'offline'>('accounts')
@@ -108,8 +108,8 @@
     if (searchQuery) return 'Search'
     const id = $store.activeFolder
     const folder = $store.folders.find((f) => f.id === id)
-    if (id === 'INBOX' && activeView !== 'flagged') return 'Inbox'
-    return activeView === 'flagged' ? 'Flagged' : (folder?.name || id)
+    if (id === 'INBOX') return 'Inbox'
+    return folder?.name || id
   })
   const offlineLine = $derived(headerLine($offlineStatus))
   const mainSubtitle = $derived.by(() => {
@@ -124,7 +124,7 @@
   function viewLabel(view: string): string {
     const map: Record<string, string> = {
       inbox: 'Inbox', sent: 'Sent', drafts: 'Drafts',
-      trash: 'Trash', archive: 'Archive', flagged: 'Flagged',
+      trash: 'Trash', archive: 'Archive',
       calendar: 'Calendar', contacts: 'Contacts',
     }
     return map[view] || view
@@ -138,12 +138,12 @@
       { id: 'settings', label: 'Open Preferences', icon: 'general', run: () => { showSettings = true } },
       { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: 'keyboard', run: () => { showShortcuts = true } },
       { id: 'about', label: 'About Leoposta', icon: 'about', run: () => { showAbout = true } },
-      { id: 'calendar', label: 'Go to Calendar', icon: 'calendar', run: () => handleFolderSelect('calendar') },
-      { id: 'contacts', label: 'Go to Contacts', icon: 'contacts', run: () => handleFolderSelect('contacts') },
+      { id: 'calendar', label: 'Go to Calendar', icon: 'calendar', run: () => handleFolderSelect('calendar', 'view') },
+      { id: 'contacts', label: 'Go to Contacts', icon: 'contacts', run: () => handleFolderSelect('contacts', 'view') },
     ]
-    const views = ['inbox', 'sent', 'drafts', 'trash', 'archive', 'flagged']
+    const views = ['inbox', 'sent', 'drafts', 'trash', 'archive']
     for (const v of views) {
-      cmds.push({ id: 'folder:' + v, label: 'Go to ' + viewLabel(v), icon: v === 'flagged' ? 'starred' : PALETTE_ICONS[v], run: () => handleFolderSelect(v) })
+      cmds.push({ id: 'view:' + v, label: 'Go to ' + viewLabel(v), icon: PALETTE_ICONS[v], run: () => handleFolderSelect(v, 'view') })
     }
     for (const f of s.folders) {
       cmds.push({ id: 'folder:' + f.id, label: 'Go to ' + (f.name || f.id), icon: 'folder', run: () => handleFolderSelect(f.id) })
@@ -422,18 +422,19 @@
     if (!confirm(`Delete folder "${folder.name || folder.id}" with ${what}? This cannot be undone.`)) return
     MailAPI.deleteFolder(folder.id).then((r) => {
       noteQueued(r)
-      if (isSameOrBelow(getState().activeFolder, folder.id, folder.delimiter)) handleFolderSelect('inbox')
+      if (isSameOrBelow(getState().activeFolder, folder.id, folder.delimiter)) handleFolderSelect('inbox', 'view')
       return loadFolders()
     }).catch(e => setError(e.message))
   }
 
-  function handleFolderSelect(folder: string) {
-    if (folder === 'scheduled') { showScheduled = true; return }
-    activeView = folder
+  function handleFolderSelect(folder: string, kind: 'view' | 'folder' = 'folder') {
+    const view = kind === 'view' ? folder : ''
+    if (view === 'scheduled') { showScheduled = true; return }
+    activeView = view
     searchDebounce.cancel()
     searchQuery = ''
-    if (folder === 'calendar') { setAppMode('calendar'); return }
-    if (folder === 'contacts') { setAppMode('contacts'); return }
+    if (view === 'calendar') { setAppMode('calendar'); return }
+    if (view === 'contacts') { setAppMode('contacts'); return }
     setAppMode('mail')
     const folders = getState().folders
     const mapping: Record<string, string> = {
@@ -441,10 +442,9 @@
       'sent': specialFolderPath(folders, '\\Sent', 'Sent'),
       'drafts': specialFolderPath(folders, '\\Drafts', 'Drafts'),
       'trash': specialFolderPath(folders, '\\Trash', 'Trash'),
-      'archive': specialFolderPath(folders, '\\Archive', 'Archive'),
-      'flagged': 'INBOX'
+      'archive': specialFolderPath(folders, '\\Archive', 'Archive')
     }
-    const imapFolder = mapping[folder] || folder
+    const imapFolder = mapping[view] || folder
     setActiveFolder(imapFolder)
     loadMessages(imapFolder)
   }
@@ -784,7 +784,7 @@
       selectMessage(null)
       return
     }
-    activeView = 'inbox'
+    activeView = ''
     searchQuery = ''
     setActiveFolder('INBOX')
     loadFolders()
