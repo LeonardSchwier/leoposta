@@ -123,16 +123,12 @@ The headers of a mail (subject, date, recipients) are not signed.
 
 `npm audit` is run before each release.
 
-Reported, not reachable in this code, waiting for upstream: `npm audit --omit=dev`
-reports high-severity advisories in `domutils`, which arrives through
-`mailparser` → `html-to-text` → `htmlparser2` 10 and under `sanitize-html`.
-In the installed versions, `html-to-text`, `sanitize-html` and `mailparser` do not
-import `domutils`; `htmlparser2` re-exports it and uses it in its feed helper,
-which this code does not call. A review found no compatible fixed 3.x release.
-This has to be checked again when any of these packages is updated.
+`npm audit --omit=dev` reports nothing (checked on 2026-12-25). The earlier
+advisories in `domutils` are gone: `mailparser` 3.15.12 no longer uses
+`html-to-text`, and `sanitize-html` now gets the fixed `domutils` 4.1.2. The
+affected functions were not called by Leoposta before the update either.
 
-The other findings are in build-time tooling only (`deepmerge`, `glob` and
-`minimatch`, pulled in by `vite-plugin-pwa`/`workbox-build` and
-`@sveltejs/vite-plugin-svelte`). They process trusted build inputs and are not
+The full `npm audit` still reports findings in development and build-time
+packages only (among them `cross-spawn`, `glob`, `minimatch` and `parse5`). They process trusted build inputs and are not
 shipped in the app. They are tracked until upstream releases a fix, and
 Dependabot proposes updates monthly.
