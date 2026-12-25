@@ -5,11 +5,10 @@ import { contactsFirst } from '../lib/addressBooks'
 import type { MailMessage, MailAccount, Folder } from '../store'
 import type { OutboundAttachment } from '../lib/attachments'
 
-const API_BASE = import.meta.env.VITE_API_URL || ''
+export const API_BASE = import.meta.env.VITE_API_URL || ''
 const API_TOKEN: string =
-  (globalThis as { __LEOPOSTA_DESKTOP_TOKEN__?: string }).__LEOPOSTA_DESKTOP_TOKEN__ ||
-  import.meta.env.VITE_LEOPOSTA_TOKEN ||
-  ''
+  (globalThis as { __LEOPOSTA_DESKTOP_TOKEN__?: string }).__LEOPOSTA_DESKTOP_TOKEN__ || ''
+export const hasShellToken = API_TOKEN !== ''
 const withToken = (url: string) => (API_TOKEN ? `${url}?token=${encodeURIComponent(API_TOKEN)}` : url)
 
 let activeAccountEmail: string | null = null
@@ -21,7 +20,7 @@ export function getActiveAccountEmail(): string | null {
 }
 
 function authHeaders(extra: HeadersInit = {}): Record<string, string> {
-  const h = new Headers({ 'Content-Type': 'application/json', 'x-leoposta-token': API_TOKEN })
+  const h = new Headers({ 'Content-Type': 'application/json', ...(API_TOKEN ? { 'x-leoposta-token': API_TOKEN } : { 'x-leoposta-client': '1' }) })
   for (const [key, value] of Object.entries(accountHeaders(activeAccountEmail))) h.set(key, value)
   new Headers(extra).forEach((value, key) => h.set(key, value))
   return Object.fromEntries(h)
@@ -45,6 +44,7 @@ async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   })
   if (!res.ok) {
     const err: { error?: string } = await res.json().catch(() => ({ error: res.statusText }))
+    if (res.status === 401 && err.error === 'unauthorized') throw new ApiError('This browser is no longer signed in. Reload the page to sign in again.', 401)
     throw new ApiError(err.error || `API error ${res.status}`, res.status)
   }
   return res.json()

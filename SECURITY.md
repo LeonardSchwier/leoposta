@@ -50,9 +50,11 @@ script out. This is the first place to look when reviewing a change to rendering
 | Protection | Where | Proven by |
 |------------|-------|-----------|
 | The backend listens on `127.0.0.1` by default | `HOST` in [`index.js`](server/index.js) | `server.test.js` |
-| Every `/api` route except `/api/health` needs the `x-leoposta-token` header; the comparison takes constant time | [`auth.js`](server/lib/auth.js) | [`security-api.spec.ts`](tests/e2e-real/security-api.spec.ts) (foreign `Host`, foreign origin, strict CSP), `security.test.js`, `cors.test.js` |
+| Every `/api` route except `/api/health` needs the `x-leoposta-token` header or the session cookie; the comparison takes constant time | [`auth.js`](server/lib/auth.js) | [`security-api.spec.ts`](tests/e2e-real/security-api.spec.ts) (foreign `Host`, foreign origin, strict CSP), `security.test.js`, `cors.test.js` |
+| The files the server hands out hold no token. A browser signs in once with a link; the token stands in the URL fragment, is exchanged for an `HttpOnly`, `SameSite=Strict` cookie and removed from the address | [`session.ts`](src/lib/session.ts), [`token.js`](server/lib/token.js), `auth.js` | [`sign-in.spec.ts`](tests/e2e-real/sign-in.spec.ts), `session.test.js`, `scripts/container-smoke.sh` |
+| The cookie is refused for requests from another site or another port of the same host | `fromOwnPage` in `auth.js` | `session.test.js` |
 | Requests must carry an allowed `Host` header (protects against DNS rebinding) and an allowed `Origin` (CORS) | [`hostcheck.js`](server/lib/hostcheck.js), `cors` in `index.js` | `cors.test.js`, `security.test.js` |
-| The desktop app receives its token from the shell at start; it is not in the built files | `src-tauri/`, `VITE_LEOPOSTA_TOKEN` | `tests/desktop/run-desktop-smoke.sh` (WebKitGTK); no browser journey asserts that the built files lack the token |
+| The desktop app receives its token from the shell at start; it is not in the built files | `src-tauri/` | `tests/desktop/run-desktop-smoke.sh` (WebKitGTK), `sign-in.spec.ts` |
 | The desktop shell exposes only a short list of commands to the page (`window_action`, `save_download`, `open_download`, `pick_folder`, `relaunch`, `set_spellcheck`) | `window_capability()` in `lib.rs`, `src-tauri/build.rs` | a Rust test pins the list |
 | The whole API limits the request rate per client address (socket address, never `x-forwarded-for`): 20 requests a minute with a missing or wrong token, 3000 a minute with the right token; `GET /api/idle` and `GET /api/offline/status` are not counted. Over the limit: `429`, `Retry-After`, JSON error | [`apiRateLimit.js`](server/lib/apiRateLimit.js) | `apiRateLimit.test.js`, `tests/e2e-real/rate-limit.spec.ts` |
 | Account and PGP-unlock routes limit attempts (5 wrong PGP passphrases lock the route for a minute) | [`throttle.js`](server/lib/throttle.js), `routes/pgp.js`, `routes/account.js` | `accounts.ratelimit.test.js`, `server.test.js` (`too_many_attempts`) |
@@ -102,6 +104,10 @@ The headers of a mail (subject, date, recipients) are not signed.
 
 ## Known limits
 
+- A program that runs as your own user can read the token file and the mail passwords.
+- Browsers do not separate cookies by port. A web server of another user on the same
+  computer that you open under the same host name receives the session cookie with
+  requests to its `/api` path. Do not open such pages in the browser you use for Leoposta.
 - A flaw in WebKitGTK, the browser, PDF.js or a parser library can bypass the
   checks above. The answer is to update; the nightly update installs new versions
   after the test suite passes.

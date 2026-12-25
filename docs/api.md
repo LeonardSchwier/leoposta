@@ -7,8 +7,11 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 ## Conventions
 
 - **Token.** Every route except `GET /api/health` needs the header
-  `x-leoposta-token`. `GET /api/idle` also takes `?token=` because `EventSource`
-  cannot set headers. See [SECURITY.md](../SECURITY.md).
+  `x-leoposta-token` or the session cookie. `POST /api/session` with the header
+  sets the cookie (`HttpOnly`, `SameSite=Strict`, one year). The cookie counts only
+  for requests of the app's own page: `Sec-Fetch-Site: same-origin`, or, where the
+  browser does not send that, the header `x-leoposta-client: 1`. `GET /api/idle`
+  also takes `?token=` because `EventSource` cannot set headers. See [SECURITY.md](../SECURITY.md).
 - **Rate limit.** Per client address (the socket address; `x-forwarded-for` is
   ignored), per minute: 20 requests with a missing or wrong token, 3000 with the
   right token. `GET /api/idle` and `GET /api/offline/status` are not counted, and
@@ -28,6 +31,8 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 | Route | What it does |
 |-------|--------------|
 | `GET /api/health` | `{ ok: true }`, no token needed |
+| `GET /api/session` | `{ ok: true }` when the browser is signed in, else `401` |
+| `POST /api/session` | Signs the browser in: sets the session cookie |
 | `GET /api/status` | Accounts configured, scheduled count, state files set aside |
 | `GET /api/version` | Running version and the version installed on disk (update banner) |
 | `GET /api/idle` | Server-sent events: new-mail notices for the account |

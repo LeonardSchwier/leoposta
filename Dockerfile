@@ -9,9 +9,7 @@ WORKDIR /src
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci --no-audit --no-fund
 COPY . .
-# The frontend needs the API token at build time. A fixed placeholder is baked in
-# and replaced at container start (container/entrypoint.sh), so no secret is in the image.
-RUN VITE_LEOPOSTA_TOKEN=__LEOPOSTA_TOKEN__ npm run build
+RUN npm run build
 
 # ---- deps: production dependencies only --------------------------------------
 FROM ${NODE_IMAGE} AS deps
@@ -31,15 +29,13 @@ ENV NODE_ENV=production \
     LEOPOSTA_DATA_DIR=/data
 WORKDIR /app
 COPY --from=deps  --chown=node:node /src/node_modules ./node_modules
-COPY --from=build --chown=node:node /src/dist ./dist
+COPY --from=build /src/dist ./dist
 COPY --chown=node:node package.json ./
 COPY --chown=node:node server ./server
-COPY container/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod 0755 /usr/local/bin/entrypoint.sh && mkdir /data && chown node:node /data
+RUN mkdir /data && chown node:node /data
 VOLUME /data
 USER node
 EXPOSE 3001
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3001)+'/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 CMD ["node", "server/index.js"]

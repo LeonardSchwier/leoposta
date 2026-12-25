@@ -21,8 +21,9 @@ describe('apiFetch headers', () => {
     expect(h.get('content-type')).toBe('text/plain')
   })
 
-  it('always carries the API token', () => {
+  it('in a browser marks the request as its own and holds no token', () => {
     const h = sentHeaders({})
-    expect(h.has('x-leoposta-token')).toBe(true)
+    expect(h.get('x-leoposta-client')).toBe('1')
+    expect(h.has('x-leoposta-token')).toBe(false)
   })
 })

@@ -1,21 +1,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import os from 'node:os'
-import { fileURLToPath } from 'node:url'
+import { resolveDataDir } from './dataDir.js'
+import { loadToken, allowedOrigins } from './token.js'
 import { readJsonFile, removeStaleTempFiles, writeFileAtomic } from './jsonFile.js'
 
-const __filename = fileURLToPath(import.meta.url)
-const SERVER_DIR = path.dirname(path.dirname(__filename))
-
-const LEGACY_STATE_FILES = ['accounts.json', 'account.json', 'scheduled.json', 'rules.json', 'pgp_private.asc', 'pgp_publics.asc']
-
-export function resolveDataDir({ env = process.env, serverDir = SERVER_DIR, home = os.homedir(), exists = fs.existsSync } = {}) {
-  if (env.LEOPOSTA_DATA_DIR) return path.resolve(env.LEOPOSTA_DATA_DIR)
-  if (LEGACY_STATE_FILES.some(f => exists(path.join(serverDir, f)))) return serverDir
-  const base = env.XDG_DATA_HOME && path.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path.join(home, '.local', 'share')
-  return path.join(base, 'leoposta')
-}
+export { resolveDataDir }
 
 export const DATA_DIR = resolveDataDir()
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 })
@@ -25,36 +15,10 @@ export const SCHEDULED_FILE = path.join(DATA_DIR, 'scheduled.json')
 export const RULES_FILE = path.join(DATA_DIR, 'rules.json')
 export const RULE_CURSORS_FILE = path.join(DATA_DIR, 'rule-cursors.json')
 export const UI_STATE_FILE = path.join(DATA_DIR, 'ui-state.json')
-export const DEV_TOKEN_FILE = path.join(SERVER_DIR, '.dev-token')
 
-function readDevTokenFile() {
-  try {
-    const v = fs.readFileSync(DEV_TOKEN_FILE, 'utf-8').trim()
-    return v.length ? v : ''
-  } catch { return '' }
-}
-function writeDevTokenFile(token) {
-  try {
-    fs.writeFileSync(DEV_TOKEN_FILE, token, { mode: 0o600, flag: 'wx' })
-    return token
-  } catch (e) {
-    if (e && e.code === 'EEXIST') {
-      const existing = readDevTokenFile()
-      if (existing.length) return existing
-    }
-    return token
-  }
-}
-
-const fileToken = readDevTokenFile()
-export const API_TOKEN = process.env.LEOPOSTA_TOKEN
-  || fileToken
-  || writeDevTokenFile(crypto.randomBytes(32).toString('hex'))
+export const API_TOKEN = loadToken({ dataDir: DATA_DIR })
 export const TOKEN_FROM_ENV = !!process.env.LEOPOSTA_TOKEN
-const OWN_PORT = process.env.PORT || '3001'
-export const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS
-  || `http://localhost:${OWN_PORT},http://127.0.0.1:${OWN_PORT}`)
-  .split(',').map(s => s.trim()).filter(Boolean)
+export const ALLOWED_ORIGINS = allowedOrigins()
 
 import { createCache } from './davcache.js'
 

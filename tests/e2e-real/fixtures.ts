@@ -154,6 +154,7 @@ export function accountBody(email: string, extra: Record<string, unknown> = {}) 
 type Fixtures = {
   desktop: boolean
   allowApiErrors: (RegExp | string)[]
+  signedIn: boolean
   prefs: Record<string, boolean | number>
   user: string
   mailbox: Mailbox
@@ -186,9 +187,14 @@ export const test = base.extend<Fixtures>({
     await use(user)
   },
 
-  page: async ({ page, desktop, allowApiErrors }, use) => {
-    if (desktop) {
+  signedIn: [true, { option: true }],
+
+  page: async ({ page, desktop, allowApiErrors, signedIn, baseURL }, use) => {
+    if (signedIn && desktop) {
       await page.addInitScript((t) => { (window as unknown as Record<string, string>).__LEOPOSTA_DESKTOP_TOKEN__ = t }, TOKEN)
+    } else if (signedIn) {
+      const res = await page.context().request.post(`${baseURL}/api/session`, { headers: { 'x-leoposta-token': TOKEN } })
+      expect(res.status()).toBe(200)
     }
     trackRequests(page)
     const problems: string[] = []

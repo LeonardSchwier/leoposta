@@ -43,7 +43,7 @@ export default defineConfig({
     },
     {
       command: `npx vite build && npx vite preview --port ${WEB_PORT} --host 127.0.0.1`,
-      env: { VITE_LEOPOSTA_TOKEN: TOKEN, LEOPOSTA_API_URL: `http://127.0.0.1:${API_PORT}` },
+      env: { LEOPOSTA_API_URL: `http://127.0.0.1:${API_PORT}` },
       url: `http://127.0.0.1:${WEB_PORT}`,
       timeout: 120000,
       reuseExistingServer: false

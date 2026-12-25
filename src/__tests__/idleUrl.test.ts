@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
 describe('MailAPI.idle() URL', () => {
-  afterEach(() => { vi.unstubAllEnvs(); vi.resetModules() })
+  afterEach(() => { vi.unstubAllGlobals(); vi.resetModules() })
 
   async function idleUrl(token: string, account: string | null) {
-    vi.stubEnv('VITE_LEOPOSTA_TOKEN', token)
+    vi.stubGlobal('__LEOPOSTA_DESKTOP_TOKEN__', token)
     vi.resetModules()
     const api = await import('../api/index')
     api.setActiveAccountEmail(account)

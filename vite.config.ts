@@ -2,15 +2,9 @@ import { defineConfig } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
-import { resolveDevToken } from './scripts/dev-token.js'
 import { applyBuildInfo } from './scripts/build-info.js'
 
 applyBuildInfo()
-
-if (!process.env.VITE_LEOPOSTA_TOKEN) {
-  const t = resolveDevToken({ persist: true })
-  if (t) process.env.VITE_LEOPOSTA_TOKEN = t
-}
 
 const API_TARGET = process.env.LEOPOSTA_API_URL || 'http://localhost:3001'
 

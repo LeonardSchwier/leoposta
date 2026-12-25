@@ -21,3 +21,4 @@ Rules:
 | [4](0004-offline-first-storage.md) | Offline cache and outbox in IndexedDB | superseded by ADR 6 |
 | [5](0005-container-image.md) | Container image built per push, published per version | accepted |
 | [6](0006-backend-owned-offline-copy.md) | The backend owns the offline copy | accepted |
+| [7](0007-browser-session.md) | A browser signs in once and holds a session cookie | accepted |

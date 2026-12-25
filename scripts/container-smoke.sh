@@ -32,11 +32,15 @@ code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/messa
 [ "$code" = 401 ] || fail "/api/messages without token returned $code, expected 401"
 echo "ok: API rejects requests without a token (401)"
 
-js="$(curl -fsS "http://127.0.0.1:$PORT/" | grep -o '/assets/index-[^"]*\.js' | head -1)"
-bundle="$(curl -fsS "http://127.0.0.1:$PORT$js")"
-grep -q '__LEOPOSTA_TOKEN__' <<<"$bundle" && fail "token placeholder still present in the frontend"
-grep -q "$TOKEN" <<<"$bundle" || fail "runtime token not injected into the frontend"
-echo "ok: runtime token injected into the frontend, placeholder gone"
+"$ENGINE" exec "$NAME" grep -rqF -e "$TOKEN" -e __LEOPOSTA_TOKEN__ /app/dist && fail "token found in the served files"
+echo "ok: no token in the served files"
+
+link="$("$ENGINE" exec "$NAME" node server/link.js)"
+[ "$link" = "http://localhost:3001/#token=$TOKEN" ] || fail "unexpected sign-in link"
+cookie="$(curl -fsS -o /dev/null -D - -X POST -H "x-leoposta-token: ${link##*=}" "http://127.0.0.1:$PORT/api/session" | sed -n 's/^set-cookie: \([^;]*\).*/\1/ip')"
+code="$(curl -s -o /dev/null -w '%{http_code}' -H "cookie: $cookie" -H 'x-leoposta-client: 1' "http://127.0.0.1:$PORT/api/accounts")"
+[ "$code" = 200 ] || fail "signed-in request returned $code, expected 200"
+echo "ok: the sign-in link opens a session"
 
 uid="$("$ENGINE" exec "$NAME" id -u)"
 [ "$uid" != 0 ] || fail "container runs as root"

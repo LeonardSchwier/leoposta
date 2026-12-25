@@ -5,7 +5,8 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { every } from './lib/timers.js'
 
-import { requireToken } from './lib/auth.js'
+import { requireToken, openSession } from './lib/auth.js'
+import { signInLink } from './lib/token.js'
 import { apiRateLimit } from './lib/apiRateLimit.js'
 import { requireAllowedHost } from './lib/hostcheck.js'
 import { appCsp } from './lib/csp.js'
@@ -50,6 +51,8 @@ app.use(cors({
 app.get('/api/health', (req, res) => res.json({ ok: true }))
 app.use('/api', apiRateLimit(API_TOKEN))
 app.use('/api', requireToken(API_TOKEN))
+app.get('/api/session', (req, res) => res.json({ ok: true }))
+app.post('/api/session', openSession(API_TOKEN))
 
 app.get('/api/status', (req, res) => {
   const accounts = state.accounts || []
@@ -109,7 +112,7 @@ if (isMain) {
   const PORT = parseInt(process.env.PORT || '3001', 10)
   const HOST = process.env.HOST || '127.0.0.1'
   app.listen(PORT, HOST, () => {
-    if (!TOKEN_FROM_ENV) console.log(`API token (send as x-leoposta-token): ${API_TOKEN}`)
+    if (!TOKEN_FROM_ENV) console.log(`Sign in once per browser: ${signInLink(API_TOKEN, ALLOWED_ORIGINS[0])}`)
     console.log(`Mail server running on http://${HOST}:${PORT}`)
     console.log(`Accounts: ${state.accounts.length ? state.accounts.map(a => a.email).join(', ') : 'not configured'}`)
     console.log(`Scheduled messages: ${state.scheduledMessages.length}`)
