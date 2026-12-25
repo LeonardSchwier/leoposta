@@ -176,6 +176,14 @@
     selectMessage(message.id)
     if (onSelectMessage) onSelectMessage(message.id)
   }
+  function clearSearch(e: KeyboardEvent) {
+    if (e.key !== 'Escape') return
+    e.preventDefault()
+    const field = e.currentTarget as HTMLInputElement
+    if (!field.value) { field.blur(); return }
+    field.value = ''
+    onSearch?.('')
+  }
   const folderTitle = $derived.by(() => {
     const id = $store.activeFolder
     if (id.toUpperCase() === 'INBOX') return 'Inbox'
@@ -199,6 +207,7 @@
         placeholder="Search…"
         value={searchQuery}
         oninput={(e) => onSearch?.((e.target as HTMLInputElement).value)}
+        onkeydown={clearSearch}
         class="search-input"
         data-search-input
       />
@@ -227,6 +236,7 @@
   {:else if $store.messages.length === 0}
     <StatusPage class="empty-state" compact icon={searchQuery ? 'search' : 'inbox'} title={searchQuery ? 'No Results' : 'No Messages'} />
   {:else}
+    {#key searchQuery}
     <div class="message-list" role="listbox" aria-label="Messages" tabindex="-1" bind:this={scrollEl} {@attach trackScroll}>
       <div class="virtual-spacer" style={`height:${virtual.paddingTop}px`}></div>
       {#each slice as message (message.id)}
@@ -285,6 +295,7 @@
         </button>
       {/if}
     </div>
+    {/key}
   {/if}
 
   {#if menuFor}

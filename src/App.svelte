@@ -289,6 +289,7 @@
   let actionEpoch = 0
 
   async function loadMessages(folder: string, { background = false } = {}) {
+    if (searchQuery) return runSearch(searchQuery)
     const load = listLoads.begin({ foreground: !background })
     const current = load.current
     const epoch = actionEpoch
@@ -302,6 +303,8 @@
         const prev = getState().messages
         setMessages(background ? mergeRefreshed(prev, keepOlderPages(prev, data.messages, total)) : keepLoadedBodies(prev, data.messages), background ? 'list refresh' : 'list load')
         listTotal = total
+        const open = getState().selectedMessageId
+        if (!background && open && !getState().messages.some((m) => m.id === open)) selectMessage(null)
       }
       if (offlineServing && data.offline !== true) MailAPI.offlineSync().catch(() => {})
       offlineServing = data.offline === true
