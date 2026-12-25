@@ -297,10 +297,19 @@ export function isCalendarResource(entry) {
   return rt.length === 0 || rt.includes('calendar')
 }
 
+const NAMED_ENTITIES = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }
+const ENTITY = /&(?:#[xX]([0-9a-fA-F]+)|#(\d+)|(lt|gt|quot|apos|amp));/g
+const CDATA = /<!\[CDATA\[([\s\S]*?)\]\]>/
+
+function fromCode(code) {
+  const valid = code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
+  return valid ? String.fromCodePoint(code) : '\ufffd'
+}
+
+function decodeEntities(s) {
+  return s.replace(ENTITY, (_, hex, dec, name) => (name ? NAMED_ENTITIES[name] : fromCode(hex ? parseInt(hex, 16) : Number(dec))))
+}
+
 export function decodeXmlText(s) {
-  return String(s || '')
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
+  return String(s || '').split(CDATA).map((part, i) => (i % 2 ? part : decodeEntities(part))).join('')
 }
