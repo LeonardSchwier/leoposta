@@ -386,46 +386,6 @@
 :root[data-platform="gnome"] .settings-overlay {
   background: rgb(0 0 6 / 0.25);
 }
-:root[data-platform="gnome"] .settings-modal h3 {
-  font-size: inherit;
-  font-weight: 700;
-  text-transform: none;
-  letter-spacing: normal;
-  color: var(--color-text);
-}
-:root[data-platform="gnome"] .settings-modal .form-section {
-  margin: 0 0 16px;
-  padding: 16px 18px 18px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--card-radius, 12px);
-  background: var(--card-bg-color, var(--view-bg-color, var(--color-bg)));
-}
-:root[data-platform="gnome"] .settings-modal .form-section > h3:first-child {
-  margin-bottom: 12px;
-}
-:root[data-platform="gnome"] .settings-modal .form-group label {
-  font-size: inherit;
-  font-weight: 400;
-}
-:root[data-platform="gnome"] .settings-modal :is(input[type="text"], input[type="email"], input[type="number"], input[type="password"], input[type="url"], input:not([type]), select, textarea) {
-  min-height: 34px;
-  padding: 0 9px;
-  border: none;
-  border-radius: var(--button-radius);
-  background: color-mix(in srgb, currentColor 10%, transparent);
-  color: inherit;
-  font: inherit;
-  box-shadow: none;
-}
-:root[data-platform="gnome"] .settings-modal textarea:not([hidden]) {
-  padding: 7px 9px;
-  line-height: 1.4;
-}
-:root[data-platform="gnome"] .settings-modal :is(input, select, textarea):focus {
-  border: none;
-  outline: 2px solid color-mix(in srgb, var(--accent-color) var(--focus-ring-opacity), transparent);
-  outline-offset: -2px;
-}
 :root[data-platform="gnome"] .settings-modal :is(input[type="checkbox"], input[type="radio"]) {
   accent-color: var(--accent-bg-color);
 }

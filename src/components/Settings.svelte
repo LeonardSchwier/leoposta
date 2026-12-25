@@ -480,8 +480,8 @@
     
     <div class="modal-body" id="prefs-page" role="tabpanel" aria-labelledby={`prefs-tab-${page}`}>
       {#if page === 'rules'}
-        <p class="hint">Rules run on the server for new mail arriving in the Inbox. The first matching rule wins.</p>
-        {#if rulesMsg}<div class="error-banner" style="background:rgba(52,199,89,0.1);border-color:var(--color-success);color:var(--color-success)">{rulesMsg}</div>{/if}
+        <p class="hint rules-intro">Rules run on the server for new mail arriving in the Inbox. The first matching rule wins.</p>
+        {#if rulesMsg}<div class="error-banner ok-banner" role="status">{rulesMsg}</div>{/if}
         {#if rulesErr}<div class="error-banner">{rulesErr}</div>{/if}
 
         {#each rules as rule, i (i)}
@@ -502,7 +502,7 @@
                   {#each RULE_OPERATORS as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
                 </select>
                 <input type="text" bind:value={cond.value} placeholder="value" aria-label="Condition value" />
-                <button class="btn-tiny" onclick={() => rule.conditions = rule.conditions.filter((_, j) => j !== ci)} title="Remove condition" aria-label="Remove condition">✕</button>
+                <button class="btn-tiny" onclick={() => rule.conditions = rule.conditions.filter((_, j) => j !== ci)} title="Remove condition" aria-label="Remove condition"><Icon name="close" /></button>
               </div>
             {/each}
             <button class="btn-secondary btn-tiny" onclick={() => rule.conditions = [...rule.conditions, { field: 'subject', operator: 'contains', value: '' }]}>+ Add condition</button>
@@ -528,6 +528,9 @@
           </div>
         {/each}
 
+        {#if rulesLoaded && !rules.length}
+          <div class="rules-empty"><strong>No rules yet</strong>A rule files, flags or labels new mail for you, for example everything from one sender into a folder.</div>
+        {/if}
         <div class="pgp-actions">
           <button class="btn-primary" onclick={addRule} disabled={!rulesLoaded}>+ Add rule</button>
           <button class="btn-secondary" onclick={saveRules} disabled={rulesLoading || !rulesLoaded}>
@@ -750,7 +753,7 @@
              {#each accounts as a (a.id)}
                <div class="acct-row" class:active={a.id === $store.activeAccountId}>
                  <div class="acct-info">
-                   <div class="acct-name">{a.name || a.email}{a.id === $store.activeAccountId ? ' · active' : ''}</div>
+                   <div class="acct-name">{a.name || a.email}{#if a.id === $store.activeAccountId}<span class="acct-badge">Active</span>{/if}</div>
                    <div class="acct-email">{a.email}</div>
                  </div>
                  <div class="acct-actions">
@@ -894,7 +897,7 @@
       </div>
 
       <div class="form-section pgp-section">
-      <h3>PGP — your key for this account, and other people's public keys</h3>
+      <h3>PGP keys</h3>
       {#if accounts.length > 1}
         <div class="form-group">
           <label for="pgp-account">PGP key of account</label>
@@ -1007,7 +1010,7 @@
   .pgp-public-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .pgp-public-fp { font-size: 11px; color: var(--color-text-secondary); }
   .pgp-unlock-row { display: flex; gap: 8px; margin-top: 6px; }
-  .pgp-unlock-row input { flex: 1; padding: 6px 10px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-bg); color: var(--color-text); }
+  .pgp-unlock-row input { flex: 1; }
   .settings-overlay {
     position: fixed;
     top: 0;
@@ -1037,8 +1040,9 @@
     display: flex;
     align-items: center;
     flex: none;
-    height: 46px;
-    padding: 6px 7px;
+    height: 52px;
+    padding: 0 9px 0 24px;
+    border-bottom: 1px solid var(--color-border);
     box-sizing: border-box;
   }
 
@@ -1069,12 +1073,14 @@
   .modal-body {
     flex: 1;
     overflow-y: auto;
-    padding: 4px 24px 24px;
+    padding: 18px 24px 24px;
+    scrollbar-gutter: stable;
   }
   
+  .ok-banner { border-color: var(--color-success) !important; background: color-mix(in srgb, var(--color-success) 10%, transparent) !important; color: var(--color-success) !important; }
   .error-banner {
     padding: 12px 16px;
-    background: rgba(255, 59, 48, 0.1);
+    background: color-mix(in srgb, var(--color-danger) 10%, transparent);
     border: 1px solid var(--color-danger);
     border-radius: var(--radius-sm);
     color: var(--color-danger);
@@ -1082,90 +1088,15 @@
     margin-bottom: 16px;
   }
   
-  .form-group {
-    margin-bottom: 16px;
-  }
-  
-  .form-group label {
-    display: block;
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--color-text-secondary);
-    margin-bottom: 6px;
-  }
-  
-  .form-group input[type="text"],
-  .form-group input[type="email"],
-  .form-group input[type="number"],
-  .form-group input[type="password"],
-  .form-group input[type="url"],
-  .form-group select {
-    width: 100%;
-    padding: 10px 12px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    font-size: 14px;
-    color: var(--color-text);
-    background: var(--color-bg);
-  }
-  
-  .form-group input:focus {
-    outline: none;
-    border-color: var(--color-accent);
-  }
-  
-  .download-dir-label { display: block; font-size: 13px; font-weight: 500; color: var(--color-text-secondary); margin-bottom: 6px; }
   .download-dir { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .download-dir-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 
-  .form-section {
-    margin: 0 0 16px;
-    padding: 16px 18px 18px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--card-radius, 12px);
-    background: var(--card-bg-color, var(--color-bg));
-  }
-  
-  .form-section > :last-child { margin-bottom: 0; }
-  .form-section > .form-group.checkbox:last-child > label { margin-bottom: 0; }
-
-  .form-section h3 {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--color-text);
-    margin-bottom: 12px;
-  }
-  
-  .form-row {
-    display: flex;
-    gap: 12px;
-  }
-  
-  .form-row .form-group {
-    flex: 1;
-  }
-  
-  .form-group.checkbox label {
-    color: var(--color-text);
-    display: flex;
-    align-items: center;
-    flex-direction: row-reverse;
-    justify-content: space-between;
-    gap: 12px;
-    cursor: pointer;
-  }
-  
-  .form-group.checkbox input[type="checkbox"] {
-    width: 16px;
-    height: 16px;
-    accent-color: var(--color-accent);
-  }
-  
   .modal-footer {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 16px 24px;
+    justify-content: flex-end;
+    gap: 12px;
+    padding: 12px 24px;
     border-top: 1px solid var(--color-border);
     background: var(--color-bg-secondary);
   }
@@ -1209,35 +1140,6 @@
   .btn-primary:disabled {
     opacity: 0.5;
     cursor: not-allowed;
-  }
-
-  .form-group .hint { margin: 6px 0 0; }
-
-  .hint {
-    font-size: 12px;
-    color: var(--color-text-secondary);
-    margin-bottom: 12px;
-    line-height: 1.5;
-  }
-
-  .hint code {
-    background: var(--color-bg-secondary);
-    padding: 1px 4px;
-    border-radius: 3px;
-    font-size: 11px;
-  }
-
-  textarea {
-    width: 100%;
-    padding: 8px 10px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg);
-    color: var(--color-text);
-    font-size: 12px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    line-height: 1.4;
-    resize: vertical;
   }
 
   .pgp-status {
@@ -1304,15 +1206,24 @@
   .settings-title {
     flex: 1;
     margin: 0;
-    padding-left: 17px;
-    font-size: 1.15em;
-    font-weight: 800;
+    font-size: 16px;
+    font-weight: 700;
   }
 
+  .rules-empty {
+    padding: 36px 24px;
+    border: 1px dashed var(--color-border);
+    border-radius: var(--card-radius, 12px);
+    text-align: center;
+    color: var(--color-text-secondary);
+  }
+  .rules-empty strong { display: block; margin-bottom: 4px; color: var(--color-text); font-size: 15px; }
+  .rules-intro { margin-bottom: 14px !important; }
   .rule-card {
     border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    padding: 12px;
+    border-radius: var(--card-radius, 12px);
+    background: var(--card-bg-color, var(--color-bg));
+    padding: 14px 16px;
     margin-bottom: 12px;
     display: flex;
     flex-direction: column;
@@ -1325,22 +1236,6 @@
     align-items: center;
   }
 
-  .rule-toggle {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    font-size: inherit;
-    font-weight: 400;
-    color: var(--color-text);
-    cursor: pointer;
-  }
-
-  .rule-toggle input {
-    width: 16px;
-    height: 16px;
-    accent-color: var(--color-accent);
-  }
-
   .rule-cond {
     display: flex;
     gap: 6px;
@@ -1351,18 +1246,12 @@
   .rule-cond input {
     flex: 1;
     min-width: 0;
-    padding: 6px 8px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg);
-    color: var(--color-text);
-    font-size: 12px;
   }
 
-  .rule-cond select {
+  .rule-cond select, .rule-action select {
     flex: 0 0 auto;
     width: auto;
-    max-width: 140px;
+    max-width: 200px;
   }
 
   .rule-action {
@@ -1371,23 +1260,8 @@
     align-items: center;
   }
 
-  .rule-action select {
-    padding: 6px 8px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg);
-    color: var(--color-text);
-    font-size: 12px;
-  }
-
   .rule-action input {
     flex: 1;
-    padding: 6px 8px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg);
-    color: var(--color-text);
-    font-size: 12px;
   }
 
   .rule-arrow {
@@ -1396,8 +1270,12 @@
   }
 
   .btn-tiny {
-    padding: 4px 10px;
-    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    min-height: 26px;
+    padding: 0 11px;
+    font-size: 13px;
+    transition: background-color var(--motion-hover, 120ms) ease-out;
     background: transparent;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-sm);
@@ -1405,6 +1283,7 @@
     cursor: pointer;
   }
 
+  .btn-tiny:hover:not(:disabled) { background: var(--color-hover); }
   .btn-tiny-danger {
     color: var(--color-danger, #e5534b);
     border-color: color-mix(in srgb, var(--color-danger, #e5534b) 40%, var(--color-border));
@@ -1414,24 +1293,29 @@
   }
 
   .acct-list-sec { display: flex; flex-direction: column; }
-  .acct-list-sec > :not(h3) + * { margin-top: 10px; }
   .acct-list {
     display: flex;
     flex-direction: column;
     gap: 6px;
   }
+  .acct-list { gap: 0; }
   .acct-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 10px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    gap: 8px;
+    gap: 12px;
+    padding: 10px 0;
   }
-  .acct-row.active {
-    border-color: var(--color-accent, #3478f6);
-    background: color-mix(in srgb, var(--color-accent, #3478f6) 8%, transparent);
+  .acct-row + .acct-row { border-top: 1px solid var(--color-border); }
+  .acct-badge {
+    margin-left: 6px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+    color: var(--color-accent);
+    font-size: 11px;
+    font-weight: 600;
+    vertical-align: 1px;
   }
   .acct-info {
     display: flex;
