@@ -1,0 +1,72 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { unmount } from 'svelte'
+import InvitationCard from '../components/InvitationCard.svelte'
+import { setFetch, mountWith, jsonResponse } from './helpers'
+import type { Invitation, StoredCopy } from '../lib/invitation'
+
+const tick = () => vi.advanceTimersByTimeAsync(50)
+const invitation: Invitation = {
+  method: 'REQUEST', uid: 'u1', sequence: 0, dtstamp: '20261208T090000Z', summary: 'Planning', location: '', start: '20261215T090000Z', end: '20261215T100000Z',
+  allDay: false, recurring: false, recurrenceId: '', organizer: { address: 'max@example.test', name: 'Max' }, attendees: [], own: { address: 'erika@example.test', partstat: 'NEEDS-ACTION' }
+}
+const copy: StoredCopy = { href: '/cal/u1.ics', etag: '', sequence: 0, dtstamp: '20261208T090000Z', partstat: 'NEEDS-ACTION' }
+
+let target: HTMLDivElement
+let component: Record<string, never>
+let replies: string[]
+
+function stub(opts: { listFails?: boolean, stored?: StoredCopy | null }): void {
+  setFetch(async (input: string) => {
+    const url = String(input)
+    if (url.includes('/calendar/calendars')) {
+      return opts.listFails ? jsonResponse(502, { error: 'CalDAV unreachable' }) : jsonResponse(200, { calendars: [{ href: '/cal/', displayname: 'Work' }] })
+    }
+    if (url.includes('/defaults')) return jsonResponse(200, { calendar: '', addressBook: '' })
+    if (url.includes('/invitation/reply')) {
+      replies.push(url)
+      return jsonResponse(200, { success: true, sent: true, stored: null })
+    }
+    return jsonResponse(200, { invitation, stored: opts.stored ?? null, calendar: url.includes('calendar=') })
+  })
+}
+
+async function start(): Promise<void> {
+  component = mountWith(InvitationCard, target, { messageId: '1', folder: 'INBOX', invitation })
+  await tick()
+}
+const click = async (text: string) => {
+  ;[...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!.click()
+  await tick()
+}
+const status = () => target.querySelector('[data-testid="invitation-status"]')?.textContent?.trim()
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  replies = []
+  target = document.createElement('div')
+  document.body.appendChild(target)
+})
+afterEach(() => {
+  unmount(component)
+  target.remove()
+  vi.useRealTimers()
+})
+
+describe('InvitationCard', () => {
+  it('a failed calendar check is not shown as "no calendar", and an answer does not claim a calendar entry', async () => {
+    stub({ listFails: true })
+    await start()
+    expect(target.textContent).toContain('The calendar could not be checked: CalDAV unreachable')
+    expect(target.textContent).not.toContain('Set up a calendar')
+    await click('Accept')
+    expect(replies).toHaveLength(1)
+    expect(target.textContent).toContain('Accepted — the organizer was told. Your calendar was not updated.')
+    expect(status()).toBe('You accepted')
+  })
+  it('after Decline the status says it was declined', async () => {
+    stub({ stored: copy })
+    await start()
+    await click('Decline')
+    expect(status()).toBe('You declined')
+  })
+})

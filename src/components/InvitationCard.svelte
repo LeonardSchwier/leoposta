@@ -14,6 +14,7 @@
   let calendar = $state('')
   let calendarName = $state('')
   let hasCalendar = $state(false)
+  let checkFailed = $state(false)
   let stored = $state<StoredCopy | null>(null)
   let loading = $state(true)
   let busy = $state(false)
@@ -25,7 +26,8 @@
   const inv = $derived(invitation)
   const view = $derived(invitationView(inv, stored, hasCalendar))
   const chosen = $derived(sent ?? view.chosen)
-  const status = $derived(sent && !view.add ? ANSWER_TEXT[sent] : view.status)
+  const declinedAndGone = $derived(sent === 'DECLINED' && !stored)
+  const status = $derived(sent && (!view.add || declinedAndGone) ? ANSWER_TEXT[sent] : view.status)
   const when = $derived(formatWhen(inv, localeFor($preferences.dateLocale)))
   const organizer = $derived(inv.organizer ? (inv.organizer.name || inv.organizer.address) : '')
 
@@ -34,7 +36,7 @@
   onMount(async () => {
     try {
       const [cals, defaults] = await Promise.all([
-        CalendarAPI.calendars().catch(() => ({ configured: false, calendars: [] as { uri: string, name: string }[] })),
+        CalendarAPI.calendars(),
         DefaultsAPI.get().catch(() => ({ calendar: '', addressBook: '' }))
       ])
       if (gone) return
@@ -45,7 +47,9 @@
       stored = state.stored
       hasCalendar = state.calendar
     } catch (e) {
-      if (!gone) error = `The calendar could not be checked: ${message(e)}`
+      if (gone) return
+      checkFailed = true
+      error = `The calendar could not be checked: ${message(e)}`
     } finally {
       if (!gone) loading = false
     }
@@ -71,10 +75,12 @@
 
   const add = () => run(() => InvitationAPI.add(messageId, folder, calendar), () => { info = calendarName ? `Saved in ${calendarName}.` : 'Saved in your calendar.' })
   const remove = () => run(() => InvitationAPI.remove(messageId, folder, calendar), () => { info = 'Removed from your calendar.' })
-  const reply = (p: Partstat) => run(() => InvitationAPI.reply(messageId, folder, hasCalendar ? calendar : '', p), (r) => {
+  const reply = (p: Partstat) => run(() => InvitationAPI.reply(messageId, folder, hasCalendar || checkFailed ? calendar : '', p), (r) => {
     sent = p
+    const unsaved = checkFailed && !calendar
+    if (r.stored) { hasCalendar = true; checkFailed = false }
     if (r.calendarError) error = `The reply was sent, but the calendar could not be updated: ${r.calendarError}`
-    else info = DONE_TEXT[p]
+    else info = unsaved ? `${DONE_TEXT[p]} Your calendar was not updated.` : DONE_TEXT[p]
   })
 </script>
 
@@ -87,7 +93,7 @@
     {#if loading}
       <p class="inv-meta" role="status">Checking your calendar…</p>
     {:else if status}
-      <p class="inv-status" data-testid="invitation-status">{status}{#if calendarName && hasCalendar && inv.method !== 'CANCEL'}{' '}· {calendarName}{/if}</p>
+      <p class="inv-status" data-testid="invitation-status">{status}{#if calendarName && hasCalendar && inv.method !== 'CANCEL' && !declinedAndGone}{' '}· {calendarName}{/if}</p>
     {/if}
     {#if !loading && (view.answer || view.add || view.remove)}
       <div class="inv-actions">
@@ -102,7 +108,7 @@
         {#if view.remove}<button type="button" class="pill" disabled={busy} onclick={remove}>Remove from Calendar</button>{/if}
       </div>
     {/if}
-    {#if !loading && view.needsSetup && inv.method !== 'CANCEL'}
+    {#if !loading && !checkFailed && view.needsSetup && inv.method !== 'CANCEL'}
       <p class="inv-meta">Set up a calendar (CalDAV) in Preferences to add events with one click.</p>
     {/if}
     {#if error}<p class="inv-error" role="alert">{error}</p>{/if}
