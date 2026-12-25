@@ -70,5 +70,10 @@
     "nodemailer": "10.4.0",
     "openpgp": "^6.3.3",
     "sanitize-html": "2.18.2"
+  },
+  "overrides": {
+    "mailparser": {
+      "@zone-eu/mailsplit": "5.4.32"
+    }
   }
 }

@@ -124,11 +124,18 @@ The headers of a mail (subject, date, recipients) are not signed.
 `npm audit` is run before each release.
 
 `npm audit --omit=dev` reports nothing (checked on 2026-12-25). The earlier
-advisories in `domutils` are gone: `mailparser` 3.15.12 no longer uses
-`html-to-text`, and `sanitize-html` now gets the fixed `domutils` 4.1.2. The
-affected functions were not called by Leoposta before the update either.
+advisories in `domutils` are fixed by version 4.1.2: `sanitize-html` gets it as a
+dependency, `mailparser` 3.15.12 bundles it with its HTML converter (the audit
+does not see bundled code, so check `mailparser/dist/vendor` when it is updated).
+The affected functions were not called by Leoposta before the update either.
+
+`package.json` holds `@zone-eu/mailsplit` at 5.4.32 for `mailparser` (`overrides`).
+Version 5.4.33 gives an empty attachment two bytes
+(`server/lib/emptyAttachment.test.js`). Its new handling of attachments without an
+empty line after their headers is therefore not included. Remove the override when
+a later version passes that test.
 
 The full `npm audit` still reports findings in development and build-time
-packages only (among them `cross-spawn`, `glob`, `minimatch` and `parse5`). They process trusted build inputs and are not
-shipped in the app. They are tracked until upstream releases a fix, and
+packages only (among them `cross-spawn`, `glob`, `minimatch` and `parse5`). They process
+trusted build inputs and are not shipped in the app. They are tracked until upstream releases a fix, and
 Dependabot proposes updates monthly.
