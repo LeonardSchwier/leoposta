@@ -39,3 +39,18 @@ describe('Undo and the account switch', () => {
     expect(getState().messages.map((m) => m.id)).toEqual(['7'])
   })
 })
+
+describe('Calendar and Contacts after an account switch', () => {
+  for (const [view, path] of [['Contacts', '/contacts/calendars'], ['Calendar', '/calendar/calendars']] as const) {
+    it(`${view} loads again for the new account`, async () => {
+      backend = fakeBackend()
+      app = await startApp()
+      await app.click(app.sidebar(view))
+      const loads = () => backend.calls.filter((c) => c.path === path).map((c) => c.account)
+      await app.until(() => expect(loads()).toContain('erika@example.test'))
+      setActiveAccount('a2')
+      await app.until(() => expect(loads()).toContain('max@example.test'))
+      expect(app.sidebar(view).classList.contains('active')).toBe(true)
+    })
+  }
+})

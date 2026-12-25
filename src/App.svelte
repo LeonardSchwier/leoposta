@@ -787,7 +787,7 @@
       selectMessage(null)
       return
     }
-    activeView = ''
+    activeView = appMode === 'mail' ? '' : appMode
     searchQuery = ''
     setActiveFolder('INBOX')
     loadFolders()
@@ -897,9 +897,9 @@
         </StatusPage>
       </div>
     {:else if appMode === 'calendar'}
-      <Calendar showToast={showToast} />
+      {#key $store.activeAccountId}<Calendar showToast={showToast} />{/key}
     {:else if appMode === 'contacts'}
-      <Contacts showToast={showToast} />
+      {#key $store.activeAccountId}<Contacts showToast={showToast} />{/key}
     {:else}
       <div class="content" class:has-selection={!!$store.selectedMessageId} style:--list-w={listWidth}>
         <MessageList
