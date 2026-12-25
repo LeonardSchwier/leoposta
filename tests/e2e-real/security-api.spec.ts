@@ -37,6 +37,8 @@ test('a page on localhost:3000 is not trusted with the token or the API', async 
 test('the app is served with a strict CSP and still works under it', async ({ app, mailbox, baseURL }) => {
   const doc = await raw(baseURL!, '/', {})
   const csp = String(doc.headers['content-security-policy'] || '')
+  expect(doc.headers['x-content-type-options']).toBe('nosniff')
+  expect(doc.headers['cross-origin-resource-policy']).toBe('same-origin')
   expect(csp).toContain("script-src 'self'")
   expect(csp).toContain("object-src 'none'")
   expect(csp).toContain("frame-ancestors 'none'")

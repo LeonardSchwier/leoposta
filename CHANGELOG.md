@@ -23,6 +23,7 @@ All notable changes. No tagged release has been published yet.
 ### Security
 - Send and Save Draft accept only text as the mail body and attachment content. Before, a caller with the API token could name a file or a URL there and the server put its content into the mail.
 - One contact or event with an impossible character reference (such as `&#99999999;`) no longer makes the whole address book or calendar fail to load.
+- The server marks every response `nosniff` and `Cross-Origin-Resource-Policy: same-origin`.
 
 ### Fixed
 - An invitation or a cancellation for one date of a repeating event replaced or deleted the whole series in the calendar. The date is now merged into the series (accept, update) or excluded from it (decline, cancel).
