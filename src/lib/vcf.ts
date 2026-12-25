@@ -132,7 +132,12 @@ function structuredName(name: string, stored?: string): string {
   const hasPrefix = !!prefix && rest.startsWith(prefix + ' ')
   if (hasPrefix) rest = rest.slice(prefix.length).trim()
   const hasSuffix = !!suffix && rest.endsWith(suffix)
-  if (hasSuffix) rest = rest.slice(0, -suffix.length).replace(/[\s,]+$/, '')
+  if (hasSuffix) {
+    rest = rest.slice(0, -suffix.length)
+    let end = rest.length
+    while (end > 0 && (rest[end - 1] === ',' || rest[end - 1].trim() === '')) end--
+    rest = rest.slice(0, end)
+  }
   const words = rest.split(/\s+/).filter(Boolean)
   const family = words.length > 1 ? words[words.length - 1] : ''
   const given = words.length > 1 ? words.slice(0, -1).join(' ') : rest
