@@ -13,8 +13,7 @@ const mail = (body) => Buffer.from([
 
 const content = async (body) => (await simpleParser(mail(body))).attachments[0].content.toString('latin1')
 
-// The line break in front of a MIME delimiter belongs to the delimiter (RFC 2046, 5.1.1).
-test('an empty attachment has no bytes', async () => {
+test('an empty attachment has no bytes: the line break before a delimiter belongs to the delimiter', async () => {
   assert.equal(await content(['']), '')
 })
 
