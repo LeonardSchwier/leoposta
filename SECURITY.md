@@ -84,13 +84,27 @@ script out. This is the first place to look when reviewing a change to rendering
 - A flaw in WebKitGTK, the browser, PDF.js or a parser library can bypass the
   checks above. The answer is to update; the nightly update installs new versions
   after the test suite passes.
-- The API token protects against other web pages and other users. It does not
-  protect against a program that runs as the same user and reads the token.
+- In web and container mode the API token is part of the JavaScript the server
+  delivers, and the server delivers it without a login. The token protects against
+  other web pages. It does **not** protect against another user of the computer,
+  or anyone else who can reach the port: they can load the app and read the token.
+- The desktop app is not affected by this: it makes a random token at each start
+  and does not put it in the served files. Its token does not protect against a
+  program that runs as the same user and reads the token.
 
 ## Dependency audit status
 
-`npm audit` is run before each release. Runtime dependencies are clean. The
-remaining findings are in build-time tooling only (`deepmerge`, `glob` and
+`npm audit` is run before each release.
+
+Reported, not reachable in this code, waiting for upstream: `npm audit --omit=dev`
+reports high-severity advisories in `domutils`, which arrives through
+`mailparser` → `html-to-text` → `htmlparser2` 10 and under `sanitize-html`.
+In the installed versions, `html-to-text`, `sanitize-html` and `mailparser` do not
+import `domutils`; `htmlparser2` re-exports it and uses it in its feed helper,
+which this code does not call. A review found no compatible fixed 3.x release.
+This has to be checked again when any of these packages is updated.
+
+The other findings are in build-time tooling only (`deepmerge`, `glob` and
 `minimatch`, pulled in by `vite-plugin-pwa`/`workbox-build` and
 `@sveltejs/vite-plugin-svelte`). They process trusted build inputs and are not
 shipped in the app. They are tracked until upstream releases a fix, and
