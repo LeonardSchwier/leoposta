@@ -14,7 +14,7 @@ test('the address book called Contacts is on top and selected first; a default a
   const expectContactsOnTop = async () => {
     await expect(app.locator('.c-item .c-name').first()).toHaveText('Contacts')
     await expect(app.locator('.c-item .c-name')).toHaveCount(3)
-    expect((await app.locator('.c-item .c-name').allTextContents()).slice(1).sort()).toEqual(['Alpha', 'Zeta'])
+    await expect.poll(async () => (await app.locator('.c-item .c-name').allTextContents()).slice(1).sort()).toEqual(['Alpha', 'Zeta'])
   }
   const open = async () => {
     await app.locator('.sidebar').getByRole('button', { name: /Contacts/ }).first().click()

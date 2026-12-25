@@ -12,7 +12,7 @@ test('simplified view: the mail\'s colours and hidden text are gone, "Show Origi
   await expect(html).toContainText('Please confirm your details.')
   await expect(html.getByRole('link', { name: 'Confirm' })).toBeVisible()
   await expect(html).not.toContainText('Hidden preheader text')
-  expect(await html.locator('[style], [bgcolor], [width], font, table').count()).toBe(0)
+  await expect(html.locator('[style], [bgcolor], [width], font, table')).toHaveCount(0)
   const heading = html.getByRole('heading', { name: 'Account notice' })
   const own = await heading.evaluate((el) => getComputedStyle(el).color)
   expect(own).not.toBe('rgb(255, 215, 0)')
@@ -22,7 +22,7 @@ test('simplified view: the mail\'s colours and hidden text are gone, "Show Origi
   await app.getByRole('button', { name: 'Show Original Formatting' }).click()
   await expect(app.getByText('Original formatting', { exact: true })).toBeVisible()
   await expect.poll(() => heading.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(255, 215, 0)')
-  expect(await html.locator('span').filter({ hasText: 'Hidden preheader text' }).isVisible()).toBe(false)
+  await expect(html.locator('span').filter({ hasText: 'Hidden preheader text' })).toBeHidden()
 
   await openMessage(app, 'Other mail', { reload: false })
   await expect(app.getByText('Simplified view', { exact: true })).toBeVisible()
