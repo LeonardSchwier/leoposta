@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import DamagedFilesNotice from '../components/DamagedFilesNotice.svelte'
+import { setAccounts } from '../store'
 
 const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 beforeEach(() => { vi.useFakeTimers() })
@@ -61,6 +62,33 @@ describe('DamagedFilesNotice', () => {
     stubStatus(null)
     c = await show()
     expect(target.textContent?.trim()).toBe('')
+    unmount(c)
+  })
+})
+
+describe('stored passwords that cannot be read', () => {
+  it('names the account and says where to type the password again', async () => {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ lockedPasswords: ['erika@example.test'] }), { status: 200 })) as typeof fetch
+    const c = await show()
+    const note = target.querySelector('[role="alert"]')!
+    expect(note.textContent).toContain('erika@example.test')
+    expect(note.textContent).toContain('Preferences')
+    ;(note.querySelector('button') as HTMLButtonElement).click()
+    flushSync()
+    expect(target.querySelectorAll('[role="alert"]')).toHaveLength(0)
+    unmount(c)
+  })
+
+  it('drops the notice once the accounts change and the password can be read', async () => {
+    let lockedPasswords = ['erika@example.test']
+    globalThis.fetch = (async () => new Response(JSON.stringify({ lockedPasswords }), { status: 200 })) as typeof fetch
+    const c = await show()
+    expect(target.querySelectorAll('[role="alert"]')).toHaveLength(1)
+    lockedPasswords = []
+    setAccounts([])
+    await sleep(20)
+    flushSync()
+    expect(target.querySelectorAll('[role="alert"]')).toHaveLength(0)
     unmount(c)
   })
 })

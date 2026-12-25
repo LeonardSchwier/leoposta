@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import { resolveDataDir } from './dataDir.js'
 import { loadToken, allowedOrigins } from './token.js'
 import { readJsonFile, removeStaleTempFiles, writeFileAtomic } from './jsonFile.js'
+import { createSecrets, isSealed } from './secrets.js'
 
 export { resolveDataDir }
 
@@ -36,24 +37,74 @@ export function invalidateAccountDavCache(acctId) {
   state.davCache.invalidatePrefix(`events|${acctId}|`)
 }
 
+const SECRET_FIELDS = ['imapPass', 'smtpPass', 'davPass']
+const secrets = createSecrets({ dataDir: DATA_DIR })
+const lockedValues = new Map()
+const secretContext = (acct, field) => `${acct.id || acct.email}:${field}`
+const lockedKey = (acct, field) => `${String(acct.email).toLowerCase()}:${secretContext(acct, field)}`
+
+export const isMailLocked = (acct) => acct.imapPass === undefined && lockedValues.has(lockedKey(acct, 'imapPass'))
+
+export const lockedPasswords = () =>
+  state.accounts.filter((a) => SECRET_FIELDS.some((f) => a[f] === undefined && lockedValues.has(lockedKey(a, f)))).map((a) => a.email)
+
+function unsealAccounts(accounts) {
+  let hadPlain = false
+  const opened = accounts.map((stored) => {
+    const acct = { ...stored }
+    for (const field of SECRET_FIELDS) {
+      if (isSealed(acct[field])) {
+        const plain = secrets.open(acct[field], secretContext(acct, field))
+        if (plain === undefined) {
+          lockedValues.set(lockedKey(acct, field), acct[field])
+          delete acct[field]
+        } else {
+          acct[field] = plain
+        }
+      } else if (acct[field]) {
+        hadPlain = true
+      }
+    }
+    return acct
+  })
+  return { opened, hadPlain }
+}
+
+function sealAccount(acct) {
+  const sealed = { ...acct }
+  for (const field of SECRET_FIELDS) {
+    const locked = lockedKey(acct, field)
+    if (sealed[field] === undefined) {
+      if (lockedValues.has(locked)) sealed[field] = lockedValues.get(locked)
+      continue
+    }
+    lockedValues.delete(locked)
+    if (sealed[field]) sealed[field] = secrets.seal(sealed[field], secretContext(acct, field))
+  }
+  return sealed
+}
+
 export const damagedFiles = []
 const noteAside = ({ label, aside }) => { damagedFiles.push({ name: label, movedTo: aside, at: new Date().toISOString() }) }
 
 const isListOfObjects = (v) => Array.isArray(v) && v.every(x => x && typeof x === 'object' && !Array.isArray(x))
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 
-removeStaleTempFiles(DATA_DIR, ['accounts.json', 'scheduled.json', 'rules.json', 'rule-cursors.json', 'ui-state.json'])
+removeStaleTempFiles(DATA_DIR, ['secret.key', 'accounts.json', 'scheduled.json', 'rules.json', 'rule-cursors.json', 'ui-state.json'])
 
 const hadAccountsFile = fs.existsSync(ACCOUNTS_FILE)
 const savedAccounts = readJsonFile(ACCOUNTS_FILE, { isValid: isListOfObjects, label: 'accounts.json', onAside: noteAside })
 if (savedAccounts !== undefined) {
-  state.accounts = savedAccounts
+  const { opened, hadPlain } = unsealAccounts(savedAccounts)
+  state.accounts = opened
+  if (hadPlain) sealStoredPasswords()
+  state.accounts = withEnvOverrides(state.accounts)
 } else if (!hadAccountsFile) {
   const legacy = readJsonFile(LEGACY_ACCOUNT_FILE, { isValid: isObject, label: 'account.json', onAside: noteAside })
   if (legacy !== undefined) {
-    state.accounts = [{ ...legacy, id: legacy.id || 'acct-legacy' }]
-    saveAccounts()
-    try { fs.unlinkSync(LEGACY_ACCOUNT_FILE) } catch {}
+    state.accounts = unsealAccounts([{ ...legacy, id: legacy.id || 'acct-legacy' }]).opened
+    if (sealStoredPasswords()) { try { fs.unlinkSync(LEGACY_ACCOUNT_FILE) } catch {} }
+    state.accounts = withEnvOverrides(state.accounts)
   }
 }
 state.scheduledMessages = readJsonFile(SCHEDULED_FILE, { fallback: [], isValid: isListOfObjects, label: 'scheduled.json', onAside: noteAside })
@@ -131,7 +182,7 @@ function stripEnvPasswordsBeforePersist(accounts) {
   })
 }
 
-function restoreEnvPasswordsForRuntime(accounts) {
+function withEnvOverrides(accounts) {
   return accounts.map((a, i) => {
     if (i !== 0) return a
     const out = { ...a }
@@ -141,11 +192,22 @@ function restoreEnvPasswordsForRuntime(accounts) {
   })
 }
 
+function writeAccounts(accounts) {
+  writeFileAtomic(ACCOUNTS_FILE, JSON.stringify(accounts.map(sealAccount), null, 2), { mode: 0o600 })
+}
+
+function sealStoredPasswords() {
+  try {
+    writeAccounts(state.accounts)
+    return true
+  } catch (err) {
+    console.error(`Stored passwords could not be encrypted, they stay as they are: ${err.message}`)
+    return false
+  }
+}
+
 export function saveAccounts() {
-  writeFileAtomic(ACCOUNTS_FILE,
-    JSON.stringify(stripEnvPasswordsBeforePersist(state.accounts), null, 2),
-    { mode: 0o600 }
-  )
+  writeAccounts(stripEnvPasswordsBeforePersist(state.accounts))
 }
 
 export function saveRules() {
@@ -184,12 +246,12 @@ export function accountPayloadFrom(body) {
 
 export function addAccount(body) {
   const acct = {
-    id: body.id || `acct-${crypto.randomUUID().slice(0, 8)}`,
+    id: body.id && !state.accounts.some((a) => a.id === body.id) ? body.id : `acct-${crypto.randomUUID().slice(0, 8)}`,
     ...accountPayloadFrom(body)
   }
   state.accounts.push(acct)
   saveAccounts()
-  state.accounts[state.accounts.length - 1] = restoreEnvPasswordsForRuntime(state.accounts).pop()
+  state.accounts[state.accounts.length - 1] = withEnvOverrides(state.accounts).pop()
   return state.accounts[state.accounts.length - 1]
 }
 
@@ -217,7 +279,7 @@ export function updateAccount(email, body) {
   const cur = state.accounts[idx]
   state.accounts[idx] = mergeAccount(cur, body)
   saveAccounts()
-  state.accounts[idx] = restoreEnvPasswordsForRuntime(state.accounts)[idx]
+  state.accounts[idx] = withEnvOverrides(state.accounts)[idx]
   invalidateAccountDavCache(cur.id)
   return state.accounts[idx]
 }
@@ -227,6 +289,9 @@ export function removeAccount(email) {
   const gone = state.accounts.filter((a) => (a.email || '').toLowerCase() === String(email).toLowerCase())
   state.accounts = state.accounts.filter((a) => (a.email || '').toLowerCase() !== String(email).toLowerCase())
   if (state.accounts.length !== before) saveAccounts()
-  for (const a of gone) invalidateAccountDavCache(a.id)
+  for (const a of gone) {
+    invalidateAccountDavCache(a.id)
+    for (const field of SECRET_FIELDS) lockedValues.delete(lockedKey(a, field))
+  }
   return state.accounts.length !== before
 }

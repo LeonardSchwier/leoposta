@@ -10,6 +10,7 @@ server/accounts.json
 server/scheduled.json
 server/.dev-token
 server/api-token
+server/secret.key
 server/rules.json
 server/rule-cursors.json
 server/ui-state.json
