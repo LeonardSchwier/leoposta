@@ -197,7 +197,12 @@
     }
   }
   function onVisible() {
-    if (document.visibilityState === 'visible') void checkForUpdate()
+    if (document.visibilityState !== 'visible') return
+    void checkForUpdate()
+    recheckLocked()
+  }
+  function recheckLocked() {
+    if (activeMailLocked()) void loadAccounts()
   }
   const setToast = toastController((m) => { toast = m; if (!m) { toastAction = null; toastSecondary = null; toastProgressMs = 0 } })
   function showToast(message: string, ms?: number) {
@@ -275,9 +280,10 @@
 
   async function loadFolders() {
     if (activeMailLocked()) return
+    const account = getState().activeAccountId
     try {
       const data = await MailAPI.folders()
-      if (data.folders) {
+      if (data.folders && getState().activeAccountId === account) {
         setFolders(data.folders)
         followRealSpecialFolder(data.folders)
       }
@@ -366,6 +372,7 @@
   }
 
   async function runSearch(query: string) {
+    if (activeMailLocked()) return
     const load = listLoads.begin()
     const current = load.current
     try {
@@ -803,6 +810,10 @@
     searchQuery = ''
     setActiveFolder('INBOX')
     if (activeMailLocked()) {
+      listLoads.begin().finish()
+      listTotal = 0
+      offlineServing = false
+      offlineNote = null
       setFolders([])
       setMessages([])
       selectMessage(null)
@@ -841,6 +852,7 @@
     const stopAccountWatch = store.subscribe((s) => { onActiveAccountChange(s.activeAccountId); syncRefresh() })
     const stopSpell = syncShellSpellcheck(preferences)
     window.addEventListener('focus', checkForUpdate)
+    window.addEventListener('focus', recheckLocked)
     const seenFailures = new Set<string>()
     const stopFailureNotice = offlineStatus.subscribe((status) => {
       const notice = newFailureNotice(seenFailures, status)
@@ -849,16 +861,17 @@
     connectOfflineStatus()
     window.addEventListener('focus', connectOfflineStatus)
     document.addEventListener('visibilitychange', onVisible)
-    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopBodies(); stopAccountWatch(); stopSpell(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopBodies(); stopAccountWatch(); stopSpell(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', recheckLocked); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
   })
 
   let prevRefreshKey = ''
   function syncRefresh() {
     const { refreshInterval: mode, activeAccountId: account } = getState()
-    const key = `${mode}|${account ?? ''}|${appMode}`
+    const locked = activeMailLocked()
+    const key = `${mode}|${account ?? ''}|${appMode}|${locked}`
     if (key === prevRefreshKey) return
     prevRefreshKey = key
-    if (mode === 'off' || account == null || appMode !== 'mail') {
+    if (mode === 'off' || account == null || appMode !== 'mail' || locked) {
       stopRefresh()
       return
     }
