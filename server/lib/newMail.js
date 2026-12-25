@@ -54,6 +54,7 @@ export function createNewMailWatcher({
     const key = JSON.stringify([acct.email, folder])
     const lock = await client.getMailboxLock(folder, { readOnly: true })
     try {
+      await client.noop()
       const uidValidity = String(client.mailbox?.uidValidity ?? '')
       const exists = client.mailbox?.exists || 0
       const cursor = cursors.get(key)

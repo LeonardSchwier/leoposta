@@ -22,6 +22,7 @@
   import { tauriInvoke, pickFolder } from '../lib/shell'
   import { folderLabel } from '../lib/saveRequest'
   import CollectionDefaults from './CollectionDefaults.svelte'
+  import NotificationSettings from './NotificationSettings.svelte'
   import { spellAttrs } from '../lib/spell'
   import { offlineStatus, connectOfflineStatus, accountLines, storageLines, bytesLabel, CHANGE_LABEL, scopeOf, scopeHint, withFolder, isInbox, SCOPE_LABELS, type OfflineScopeKind } from '../lib/offlineStatus'
 
@@ -628,6 +629,8 @@
            </p>
          </div>
        </div>
+
+       <NotificationSettings />
 
        {#if desktopShell}
          <div class="form-section">

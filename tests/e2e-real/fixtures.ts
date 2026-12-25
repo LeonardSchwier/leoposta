@@ -184,6 +184,8 @@ export const test = base.extend<Fixtures>({
     expect(res.status(), await res.text()).toBe(200)
     const saved = await request.put(`${baseURL}/api/preferences`, { headers: h, data: { undoSendSeconds: 0, trackingProtection: true, linkProtection: true, authWarnings: true, safeView: true, dateLocale: 'auto', spellcheck: true, spellLang: 'auto', grammarCheck: false, grammarPort: 8081, ...prefs } })
     expect(saved.status(), await saved.text()).toBe(200)
+    const quiet = await request.put(`${baseURL}/api/new-mail/settings`, { headers: h, data: { enabled: false, folders: {} } })
+    expect(quiet.status(), await quiet.text()).toBe(200)
     await use(user)
   },
 

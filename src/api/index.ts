@@ -196,6 +196,16 @@ export const MailAPI = {
   },
 }
 
+export interface NewMailSettings { enabled: boolean, folders: Record<string, string[]> }
+
+export const NewMailAPI = {
+  settings: () => api<NewMailSettings>('/new-mail/settings'),
+  save: (next: NewMailSettings) => api<NewMailSettings>('/new-mail/settings', { method: 'PUT', body: JSON.stringify(next) }),
+  check: () => api<{ ok: boolean }>('/new-mail/check', { method: 'POST' }),
+  foldersOf: (email: string) => api<{ folders?: Folder[] }>('/folders', { headers: accountHeaders(email) }),
+  stream: () => withToken(`${API_BASE}/api/new-mail/stream`),
+}
+
 export const OfflineAPI = {
   events: (signal: AbortSignal) => apiFetch(`${API_BASE}/api/offline/events`, { signal }),
   sync: (email: string): Promise<{ started: boolean }> => api('/offline/sync', { method: 'POST', body: JSON.stringify({ email }) }),

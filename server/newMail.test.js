@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { createNewMailWatcher } from './lib/newMail.js'
 
@@ -26,9 +26,14 @@ function server() {
         assert.equal(options?.readOnly, true)
         if (broken.has(`${acct.email}/${folder}`)) throw new Error('no such folder')
         const b = box(acct.email, folder)
-        this.current = b
-        this.mailbox = { uidValidity: b.uidValidity, exists: b.messages.length }
+        if (this.current !== b || this.mailbox.uidValidity !== b.uidValidity) {
+          this.current = b
+          this.mailbox = { uidValidity: b.uidValidity, exists: b.messages.length }
+        }
         return { release() {} }
+      },
+      async noop() {
+        if (this.current) this.mailbox.exists = this.current.messages.length
       },
       async *fetch(range) {
         const all = this.current.messages
@@ -51,6 +56,9 @@ function server() {
   return { box, broken, clients, connect, deliver }
 }
 
+const open = []
+afterEach(() => open.splice(0).forEach((stop) => stop()))
+
 function setup({ accounts = [ACCT], settings = { enabled: true, folders: {} }, locked = () => false } = {}) {
   const mail = server()
   const config = { accounts, settings }
@@ -63,7 +71,11 @@ function setup({ accounts = [ACCT], settings = { enabled: true, folders: {} }, l
     intervalMs: 3_600_000,
     log: () => {}
   })
-  const listen = () => watcher.subscribe((e) => events.push(e))
+  const listen = () => {
+    const stop = watcher.subscribe((e) => events.push(e))
+    open.push(stop)
+    return stop
+  }
   return { mail, config, watcher, events, listen }
 }
 
