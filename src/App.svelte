@@ -33,7 +33,7 @@
   import Banner from './components/Banner.svelte'
   import { pwaUpdate, watchPwaUpdates, checkPwaUpdate } from './lib/pwaUpdate'
   import HeaderBar from './components/HeaderBar.svelte'
-  import { type Folder, type MailMessage, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, setUnreadCount, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, toggleSelection, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
+  import { type Folder, type MailMessage, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, toggleSelection, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
   import { startReply } from './lib/reply'
   import { startRefresh, stopRefresh } from './refresh'
   import { loadAccounts, rememberActiveAccount } from './lib/accountsBootstrap'
@@ -112,10 +112,10 @@
     return activeView === 'flagged' ? 'Flagged' : (folder?.name || id)
   })
   const offlineLine = $derived(headerLine($offlineStatus))
-  const mainSubtitle = $derived(
-    appMode === 'mail' && !searchQuery && $store.unreadCount > 0
-      ? `${$store.unreadCount} unread` : ''
-  )
+  const mainSubtitle = $derived.by(() => {
+    const unseen = $store.folders.find((f) => f.id === $store.activeFolder)?.unseen ?? 0
+    return appMode === 'mail' && !searchQuery && unseen > 0 ? `${unseen} unread` : ''
+  })
 
   function togglePalette() {
     showPalette = !showPalette
@@ -302,9 +302,6 @@
         const prev = getState().messages
         setMessages(background ? mergeRefreshed(prev, keepOlderPages(prev, data.messages, total)) : keepLoadedBodies(prev, data.messages), background ? 'list refresh' : 'list load')
         listTotal = total
-        setUnreadCount(data.messages.filter((m) =>
-          !m.flags?.includes('\\Seen') && !m.flags?.includes('Seen')
-        ).length)
       }
       if (offlineServing && data.offline !== true) MailAPI.offlineSync().catch(() => {})
       offlineServing = data.offline === true

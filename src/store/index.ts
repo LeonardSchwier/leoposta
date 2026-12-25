@@ -329,9 +329,6 @@ export function restoreMessage(message: MailMessage, index: number) {
     return { ...s, messages }
   })
 }
-export function setUnreadCount(count: number) {
-  store.update(s => ({ ...s, unreadCount: count }))
-}
 export function setIsLoading(loading: boolean) {
   store.update(s => ({ ...s, isLoading: loading }))
 }
