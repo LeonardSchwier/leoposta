@@ -132,7 +132,7 @@
 
   const PALETTE_ICONS: Record<string, IconName> = { inbox: 'inbox', sent: 'send', drafts: 'edit', trash: 'trash', archive: 'archive' }
   let paletteCommands = $derived.by((): PaletteCommand[] => {
-    const s = getState()
+    const s = $store
     const cmds: PaletteCommand[] = [
       { id: 'new', label: 'New Message', hint: 'n', icon: 'compose', run: () => openCompose() },
       { id: 'settings', label: 'Open Preferences', icon: 'general', run: () => { showSettings = true } },
@@ -155,7 +155,7 @@
         label: m.subject || m.from || '(no subject)',
         hint: m.from || m.id,
         icon: selected === m.id ? 'read' : 'unread',
-        run: () => handleSelectMessage(m.id),
+        run: () => { if (appMode !== 'mail') { activeView = ''; setAppMode('mail') } handleSelectMessage(m.id) },
       })
     }
     return cmds
