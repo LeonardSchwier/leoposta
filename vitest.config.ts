@@ -28,6 +28,7 @@ const domTests = [
   'src/__tests__/feedbackWidgets.test.ts',
   'src/__tests__/encryptedAttachmentView.test.ts',
   'src/__tests__/messageListRow.test.ts',
+  'src/__tests__/movePicker.test.ts',
   'src/__tests__/focusGuard.test.ts',
   'src/__tests__/offlineCacheWiring.test.ts',
   'src/__tests__/outbox.test.ts',

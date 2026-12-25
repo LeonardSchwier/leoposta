@@ -12,6 +12,7 @@
 
   let filter = $state('')
   let input: HTMLInputElement | undefined = $state()
+  let panel: HTMLDivElement | undefined = $state()
   const targets = $derived(moveTargets(folders, current, filter))
 
   function pick(path: string) {
@@ -19,22 +20,48 @@
     onClose()
   }
 
+  const stops = () => [...(panel?.querySelectorAll<HTMLElement>('input, button') ?? [])]
+
+  function move(step: 1 | -1) {
+    const list = [input, ...(panel?.querySelectorAll<HTMLElement>('.target') ?? [])]
+    const at = list.indexOf(document.activeElement as HTMLElement)
+    list[Math.min(Math.max(at + step, 0), list.length - 1)]?.focus()
+  }
+
+  function trapTab(e: KeyboardEvent) {
+    const all = stops()
+    const first = all[0]
+    const last = all[all.length - 1]
+    const active = document.activeElement
+    if (e.shiftKey && (active === first || active === panel)) { e.preventDefault(); last.focus() }
+    else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus() }
+  }
+
   function onKey(e: KeyboardEvent) {
+    e.stopPropagation()
     if (e.key === 'Escape') {
       e.preventDefault()
-      e.stopPropagation()
       onClose()
-    } else if (e.key === 'Enter' && targets.length > 0) {
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      pick(targets[0].path)
+      move(e.key === 'ArrowDown' ? 1 : -1)
+    } else if (e.key === 'Tab') {
+      trapTab(e)
+    } else if (e.key === 'Enter' && e.target === input) {
+      e.preventDefault()
+      if (targets.length > 0) pick(targets[0].path)
     }
   }
 
-  onMount(() => { input?.focus() })
+  onMount(() => {
+    const opener = document.activeElement as HTMLElement | null
+    input?.focus()
+    return () => { if (opener && opener.isConnected && opener !== document.body) opener.focus() }
+  })
 </script>
 
 <div class="picker-back lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose() }}>
-  <div class="picker lp-dialog" role="dialog" aria-modal="true" aria-label="Move to folder" tabindex="-1" onkeydown={onKey}>
+  <div class="picker lp-dialog" role="dialog" aria-modal="true" aria-label="Move to folder" tabindex="-1" onkeydown={onKey} bind:this={panel}>
     <h3>Move to folder</h3>
     <input bind:this={input} bind:value={filter} placeholder="Filter folders…" aria-label="Filter folders" />
     <ul class="targets">
