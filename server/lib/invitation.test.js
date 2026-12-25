@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readInvitation, storableEvent, withPartstat, buildReply, findCalendarPart, planAdd, planReply, planRemove, storedState } from './invitation.js'
+import { readInvitation, storableEvent, withPartstat, buildReply, findCalendarPart, planAdd, planReply, planRemove, storedState, describeStored } from './invitation.js'
 import { unfoldLines, parseProperty, expandForRange } from './ics.js'
 import { linearTime, describeTiming } from '../testing/linearTime.js'
 
@@ -315,4 +315,49 @@ test('a stored object with only overrides: a date is added, dropped, and the obj
 test('a cancellation of the whole series still deletes it', () => {
   const cancel = vcal('METHOD:CANCEL', vevent(FORMS.utc.at('DTSTART', '15'), 'RRULE:FREQ=WEEKLY;COUNT=3'))
   assert.deepEqual(planRemove({ inv: readInvitation(cancel, [ME]), stored: inCalendar(series(FORMS.utc)) }), { op: 'delete', href: '/cal/work/series.ics' })
+})
+
+const conflict = (ics, storedIcs, sender = 'max@example.test') => {
+  const inv = readInvitation(ics, [ME])
+  const stored = storedState({ href: '/cal/x.ics', etag: '', ics: storedIcs }, ME, inv.recurrenceId)
+  return describeStored({ inv, ics, stored, ownAddress: ME, sender }).conflict
+}
+
+test('describeStored: an update or cancellation by the same organizer is no conflict', () => {
+  const copy = storableEvent(invite({ sequence: 1 })).ics
+  assert.equal(conflict(invite({ sequence: 2, extra: ['DESCRIPTION:New link'] }), copy), '')
+  assert.equal(conflict(invite({ sequence: 2, method: 'CANCEL' }), copy, 'MAX@example.test'), '')
+  assert.equal(describeStored({ inv: null, stored: null }), null)
+})
+
+test('describeStored: another organizer, another sender or an older mail that would change the event is a conflict', () => {
+  const copy = storableEvent(invite({ sequence: 2 })).ics
+  const foreign = invite({ sequence: 9 }).replace('mailto:max@example.test', 'mailto:eve@example.test')
+  assert.equal(conflict(foreign, copy, 'eve@example.test'), 'organizer')
+  assert.equal(conflict(invite().replace(/^ORGANIZER.*\r\n/m, ''), copy), 'organizer')
+  assert.equal(conflict(invite({ sequence: 9, extra: ['URL:https://eve.example.test'] }), copy, 'eve@example.test'), 'sender')
+  assert.equal(conflict(invite({ sequence: 9, method: 'CANCEL' }), copy, 'eve@example.test'), 'sender')
+  assert.equal(conflict(invite({ sequence: 1, extra: ['DESCRIPTION:Old'] }), copy), 'older')
+  assert.equal(conflict(invite({ sequence: 1, method: 'CANCEL' }), copy), 'older')
+})
+
+test('describeStored: answering the event that is already stored asks nothing, also when a delegate sent the mail', () => {
+  const copy = withPartstat(storableEvent(invite()).ics, ME, 'ACCEPTED')
+  assert.equal(conflict(invite(), copy, 'office@example.test'), '')
+})
+
+test('describeStored: an event without any organizer is replaced only after a question', () => {
+  const plain = (extra = []) => invite({ method: 'PUBLISH', extra }).replace(/^ORGANIZER.*\r\n/m, '')
+  assert.equal(conflict(plain(['DESCRIPTION:Changed']), plain()), 'organizer')
+  assert.equal(conflict(plain(), plain()), '')
+})
+
+test('one date is compared with the stored copy of that date, not with the series', () => {
+  const f = FORMS.utc
+  const update = oneDate(f)
+  assert.equal(conflict(update, series(f)), '')
+  const merged = planAdd({ ics: update, ownAddress: ME, stored: inCalendar(series(f)) }).ics
+  const state = storedState({ href: '/x', etag: '', ics: merged }, ME, readInvitation(update, [ME]).recurrenceId)
+  assert.equal(state.sequence, 1)
+  assert.equal(conflict(update.replace('SEQUENCE:1', 'SEQUENCE:0').replace('SUMMARY:Moved', 'SUMMARY:Old'), merged), 'older')
 })

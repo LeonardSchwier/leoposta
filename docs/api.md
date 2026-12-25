@@ -80,6 +80,10 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 | `POST /api/message/:id/invitation/add` | Add the event to your calendar |
 | `POST /api/message/:id/invitation/remove` | Remove it again |
 
+The three `POST` routes answer `409` with code `calendar_conflict`, and send and change nothing, when they would
+replace or remove an event of another organizer, an event the sender of the mail does not organize, or a newer
+copy. Repeat the request with `&confirm=1` after the user agreed.
+
 ## Calendar and contacts (CalDAV and CardDAV)
 
 | Route | What it does |

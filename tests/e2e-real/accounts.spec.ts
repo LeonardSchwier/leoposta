@@ -279,3 +279,28 @@ test.describe('persistence', () => {
     }
   })
 })
+
+test('a calendar server without encryption is saved only after a question, and the question comes once', async ({ app, user, request, baseURL }) => {
+  const url = `http://0.0.0.0:${DAV_PORT}/${encodeURIComponent(user)}/`
+  const saved = async () => (await (await request.get(`${baseURL}/api/accounts`, { headers: H })).json())[0].davUrl
+  const before = await saved()
+  const dialog = app.getByRole('dialog', { name: 'Connect without encryption?' })
+  const edit = async () => {
+    await openPreferences(app)
+    await app.getByRole('button', { name: `Edit ${user}` }).click()
+  }
+  await edit()
+  await app.locator('#dav-url').fill(url)
+  await expect(app.locator('#dav-plain')).toBeVisible()
+  await app.locator('.modal-footer .btn-primary').click()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  expect(await saved()).toBe(before)
+  await app.locator('.modal-footer .btn-primary').click()
+  await dialog.getByRole('button', { name: 'Save Anyway' }).click()
+  await expect(app.locator('.settings-modal')).toHaveCount(0)
+  expect(await saved()).toBe(url)
+  await edit()
+  await app.locator('.modal-footer .btn-primary').click()
+  await expect(app.locator('.settings-modal')).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
+})

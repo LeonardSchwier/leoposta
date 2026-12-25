@@ -2,7 +2,7 @@ import express, { Router } from 'express'
 import { attachmentSource } from './mail.js'
 import { buildMessageData } from './send.js'
 import { coveredMessage } from '../lib/pgp.js'
-import { findCalendarPart, readInvitation, storedState, planAdd, planReply, planRemove, PARTSTATS } from '../lib/invitation.js'
+import { findCalendarPart, readInvitation, storedState, describeStored, planAdd, planReply, planRemove, PARTSTATS } from '../lib/invitation.js'
 import { davRequest, resolveDavBase, joinDavPath, extractDataBlocks, isDavConfigured, davErrorResponse, decodeXmlText } from '../lib/dav.js'
 import { createSmtpTransporter, saveToSentFolder } from '../lib/imap.js'
 import { invalidateAccountDavCache } from '../lib/state.js'
@@ -26,10 +26,10 @@ async function loadInvitation(req) {
   const ics = findCalendarPart(await coveredMessage(src.parsed, src.source))
   const inv = ics ? readInvitation(ics, [src.acct.email]) : null
   if (!inv) return { status: 404, error: 'no_invitation' }
-  return { acct: src.acct, parsed: src.parsed, ics, inv }
+  return { acct: src.acct, parsed: src.parsed, ics, inv, sender: src.parsed.from?.value?.[0]?.address || '' }
 }
 
-async function findStored(acct, calendar, uid) {
+async function findStored(acct, calendar, { uid, recurrenceId }) {
   const basePath = (await resolveDavBase(acct, 'calendar')).basePath
   const report = `<?xml version="1.0" encoding="utf-8"?>
 <c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
@@ -42,9 +42,19 @@ async function findStored(acct, calendar, uid) {
   for (const b of extractDataBlocks(r.body, 'calendar-data')) {
     const ics = decodeXmlText(b.body)
     const found = readInvitation(ics, [acct.email])
-    if (found && found.uid === uid) return storedState({ href: b.href, etag: b.etag, ics }, acct.email)
+    if (found && found.uid === uid) return storedState({ href: b.href, etag: b.etag, ics }, acct.email, recurrenceId)
   }
   return null
+}
+
+function describe({ inv, ics, acct, sender }, stored) {
+  return describeStored({ inv, ics, stored, ownAddress: acct.email, sender })
+}
+
+function needsConfirmation(req, res, ctx, stored) {
+  if (req.query.confirm === '1' || !describe(ctx, stored)?.conflict) return false
+  res.status(409).json({ error: 'This would replace or remove a different event in your calendar. Open the mail again and confirm it.', code: 'calendar_conflict' })
+  return true
 }
 
 async function apply(acct, calendar, uid, plan) {
@@ -80,8 +90,8 @@ router.get('/message/:id/invitation', async (req, res) => {
   try {
     ctx = await begin(req, res, { needCalendar: false })
     if (!ctx) return
-    const stored = ctx.dav ? await findStored(ctx.acct, ctx.calendar, ctx.inv.uid) : null
-    res.json({ invitation: ctx.inv, stored, calendar: ctx.dav })
+    const stored = ctx.dav ? await findStored(ctx.acct, ctx.calendar, ctx.inv) : null
+    res.json({ invitation: ctx.inv, stored: describe(ctx, stored), calendar: ctx.dav })
   } catch (err) {
     davFail(res, err, ctx && ctx.acct)
   }
@@ -92,11 +102,12 @@ router.post('/message/:id/invitation/add', async (req, res) => {
   try {
     ctx = await begin(req, res, { needCalendar: true })
     if (!ctx) return
-    const stored = await findStored(ctx.acct, ctx.calendar, ctx.inv.uid)
+    const stored = await findStored(ctx.acct, ctx.calendar, ctx.inv)
+    if (needsConfirmation(req, res, ctx, stored)) return
     const plan = planAdd({ ics: ctx.ics, ownAddress: ctx.acct.email, stored })
     if (!plan) return res.status(400).json({ error: 'the invitation has no event to store' })
     await apply(ctx.acct, ctx.calendar, ctx.inv.uid, plan)
-    res.json({ success: true, stored: await findStored(ctx.acct, ctx.calendar, ctx.inv.uid) })
+    res.json({ success: true, stored: describe(ctx, await findStored(ctx.acct, ctx.calendar, ctx.inv)) })
   } catch (err) {
     davFail(res, err, ctx && ctx.acct)
   }
@@ -107,13 +118,15 @@ router.post('/message/:id/invitation/remove', async (req, res) => {
   try {
     ctx = await begin(req, res, { needCalendar: true })
     if (!ctx) return
+    const stored = await findStored(ctx.acct, ctx.calendar, ctx.inv)
     let plan
     try {
-      plan = planRemove({ inv: ctx.inv, stored: await findStored(ctx.acct, ctx.calendar, ctx.inv.uid) })
+      plan = planRemove({ inv: ctx.inv, stored })
     } catch (e) {
       if (e instanceof Error && /cancellation/.test(e.message)) return res.status(400).json({ error: e.message })
       throw e
     }
+    if (needsConfirmation(req, res, ctx, stored)) return
     await apply(ctx.acct, ctx.calendar, ctx.inv.uid, plan)
     res.json({ success: true, stored: null })
   } catch (err) {
@@ -135,7 +148,7 @@ router.post('/message/:id/invitation/reply', express.json({ limit: '4kb' }), asy
   let stored = null
   let calendarError = ''
   if (dav) {
-    try { stored = await findStored(acct, calendar, inv.uid) } catch (err) { calendarError = davErrorResponse(err, acct, 'CalDAV').error }
+    try { stored = await findStored(acct, calendar, inv) } catch (err) { calendarError = davErrorResponse(err, acct, 'CalDAV').error }
   }
   let plan
   try {
@@ -143,6 +156,7 @@ router.post('/message/:id/invitation/reply', express.json({ limit: '4kb' }), asy
   } catch (err) {
     return res.status(400).json({ error: err.message })
   }
+  if (needsConfirmation(req, res, ctx, stored)) return
   try {
     const messageData = {
       ...buildMessageData(acct, { to: plan.mail.to, subject: plan.mail.subject, body: plan.mail.text, inReplyTo: parsed.messageId, references: parsed.messageId ? [parsed.messageId] : undefined }),
@@ -160,12 +174,12 @@ router.post('/message/:id/invitation/reply', express.json({ limit: '4kb' }), asy
   if (dav && !calendarError && plan.calendar) {
     try {
       await apply(acct, calendar, inv.uid, plan.calendar)
-      stored = plan.calendar.op === 'delete' ? null : await findStored(acct, calendar, inv.uid)
+      stored = plan.calendar.op === 'delete' ? null : await findStored(acct, calendar, inv)
     } catch (err) {
       calendarError = davErrorResponse(err, acct, 'CalDAV').error
     }
   }
-  res.json({ success: true, sent: true, stored, ...(calendarError ? { calendarError } : {}) })
+  res.json({ success: true, sent: true, stored: describe(ctx, stored), ...(calendarError ? { calendarError } : {}) })
 })
 
 export default router

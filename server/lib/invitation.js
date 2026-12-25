@@ -329,9 +329,55 @@ export function findCalendarPart(parsed) {
   return null
 }
 
-export function storedState(found, ownAddress) {
+function copyFor(ics, ownAddress, recurrenceId) {
+  const calendar = split(ics)
+  const override = recurrenceId && calendar.parts.find((c) => isEvent(c) && dateOf(c) === recurrenceId)
+  const own = override ? readInvitation(join({ head: calendar.head, parts: [...calendar.parts.filter((c) => !isEvent(c)), override] }), [ownAddress]) : null
+  return { copy: own || readInvitation(ics, [ownAddress]), exact: !recurrenceId || !!own }
+}
+
+const VOLATILE = new Set(['ATTENDEE', 'ORGANIZER', 'DTSTAMP', 'SEQUENCE', 'CREATED', 'LAST-MODIFIED'])
+const DATES = new Set(['DTSTART', 'DTEND', 'RECURRENCE-ID'])
+
+function contentKeys(ics) {
+  return split(ics).parts.filter(isEvent).map((c) => ownProps(c)
+    .filter(({ p }) => !VOLATILE.has(p.name))
+    .map(({ p }) => `${p.name}:${DATES.has(p.name) ? dateKey(p.value, p.params) : p.value.trim()}`)
+    .sort().join('\n'))
+}
+
+function changesNothing(inv, ics, storedIcs) {
+  const event = storableEvent(ics)
+  if (inv.method === 'CANCEL' || !event) return false
+  const incoming = contentKeys(event.ics)
+  const present = contentKeys(storedIcs)
+  return incoming.every((k) => present.includes(k)) && (!!inv.recurrenceId || incoming.length === present.length)
+}
+
+function isOlder(inv, copy) {
+  if (inv.sequence !== copy.sequence) return inv.sequence < copy.sequence
+  return !!inv.dtstamp && !!copy.dtstamp && inv.dtstamp < copy.dtstamp
+}
+
+function conflictOf({ inv, ics, stored, copy, exact, sender }) {
+  const named = inv.organizer?.address || ''
+  if (named !== (copy.organizer?.address || '')) return 'organizer'
+  if (changesNothing(inv, ics, stored.ics)) return ''
+  if (!named) return 'organizer'
+  if (address(sender) !== named) return 'sender'
+  return exact && isOlder(inv, copy) ? 'older' : ''
+}
+
+export function describeStored({ inv, ics, stored, ownAddress, sender }) {
+  if (!stored) return null
+  const { copy, exact } = copyFor(stored.ics, ownAddress, inv.recurrenceId)
+  const { summary, start, end, allDay, organizer } = copy
+  return { ...stored, event: { summary, start, end, allDay, organizer }, conflict: conflictOf({ inv, ics, stored, copy, exact, sender }) }
+}
+
+export function storedState(found, ownAddress, recurrenceId = '') {
   if (!found) return null
-  const inv = readInvitation(found.ics, [ownAddress])
+  const inv = copyFor(found.ics, ownAddress, recurrenceId).copy
   const state = {
     href: found.href,
     etag: found.etag || '',

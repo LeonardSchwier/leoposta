@@ -13,6 +13,7 @@ export interface AccountFormValues {
   davUrl: string
   davUser: string
   davPass: string
+  davPlainOk?: string
   password: string
   signature: Signature
 }
@@ -33,6 +34,7 @@ export function accountSavePayload(v: AccountFormValues): Record<string, unknown
     signature: v.signature
   }
   if (!v.editing) { payload.imapUser = v.email.trim(); payload.smtpUser = v.email.trim() }
+  if (v.davPlainOk) payload.davPlainOk = v.davPlainOk
   if (v.davPass) payload.davPass = v.davPass
   if (v.password) { payload.imapPass = v.password; payload.smtpPass = v.password }
   return payload

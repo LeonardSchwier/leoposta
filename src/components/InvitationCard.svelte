@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte'
   import Icon from './Icon.svelte'
+  import ConfirmDialog from './ConfirmDialog.svelte'
   import { CalendarAPI, DefaultsAPI, InvitationAPI, type InvitationResult } from '../api'
   import { preferences } from '../lib/preferences'
   import { localeFor } from '../lib/dateFormat'
-  import { invitationView, pickCollection, formatWhen, type Invitation, type StoredCopy, type Partstat } from '../lib/invitation'
+  import { invitationView, conflictText, pickCollection, formatWhen, type Invitation, type StoredCopy, type Partstat } from '../lib/invitation'
 
   let { messageId, folder, invitation, sender }: { messageId: string, folder: string, invitation: Invitation, sender: string } = $props()
 
@@ -21,6 +22,7 @@
   let sent = $state<Partstat | null>(null)
   let error = $state('')
   let info = $state('')
+  let question = $state<{ removes: boolean, answers: boolean, go: () => void } | null>(null)
   let gone = false
 
   const inv = $derived(invitation)
@@ -74,15 +76,20 @@
     }
   }
 
-  const add = () => run(() => InvitationAPI.add(messageId, folder, calendar), () => { info = calendarName ? `Saved in ${calendarName}.` : 'Saved in your calendar.' })
-  const remove = () => run(() => InvitationAPI.remove(messageId, folder, calendar), () => { info = 'Removed from your calendar.' })
-  const reply = (p: Partstat) => run(() => InvitationAPI.reply(messageId, folder, hasCalendar || checkFailed ? calendar : '', p), (r) => {
+  function ask(removes: boolean, answers: boolean, go: (confirmed: boolean) => void) {
+    if (stored?.conflict) question = { removes, answers, go: () => go(true) }
+    else go(false)
+  }
+
+  const add = () => ask(false, false, (ok) => run(() => InvitationAPI.add(messageId, folder, calendar, ok), () => { info = calendarName ? `Saved in ${calendarName}.` : 'Saved in your calendar.' }))
+  const remove = () => ask(true, false, (ok) => run(() => InvitationAPI.remove(messageId, folder, calendar, ok), () => { info = 'Removed from your calendar.' }))
+  const reply = (p: Partstat) => ask(p === 'DECLINED', true, (ok) => run(() => InvitationAPI.reply(messageId, folder, hasCalendar || checkFailed ? calendar : '', p, ok), (r) => {
     sent = p
     const unsaved = checkFailed && !calendar
     if (r.stored) { hasCalendar = true; checkFailed = false }
     if (r.calendarError) error = `The reply was sent, but the calendar could not be updated: ${r.calendarError}`
     else info = unsaved ? `${DONE_TEXT[p]} Your calendar was not updated.` : DONE_TEXT[p]
-  })
+  }))
 </script>
 
 <section class="invitation" aria-label="Invitation">
@@ -121,6 +128,20 @@
     {#if info}<p class="inv-meta" role="status">{info}</p>{/if}
   </div>
 </section>
+
+{#if question && stored}
+  <ConfirmDialog
+    label={question.removes ? 'Remove this event from your calendar?' : 'Replace this event in your calendar?'}
+    confirmLabel={question.answers ? (question.removes ? 'Decline and Remove' : 'Answer and Replace') : (question.removes ? 'Remove Event' : 'Replace Event')}
+    onConfirm={question.go}
+    onClose={() => { question = null }}
+  >
+    {#if stored.event}
+      <p><strong>{stored.event.summary || '(untitled)'}</strong><br />{formatWhen(stored.event, localeFor($preferences.dateLocale))}</p>
+    {/if}
+    <p>{conflictText(inv, stored, sender)}</p>
+  </ConfirmDialog>
+{/if}
 
 <style>
   .invitation { display: flex; gap: 12px; margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: var(--card-bg-color, rgba(128,128,128,.08)); border: 1px solid var(--color-border, rgba(128,128,128,.2)); }

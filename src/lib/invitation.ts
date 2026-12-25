@@ -23,6 +23,17 @@ export interface StoredCopy {
   sequence: number
   dtstamp: string
   partstat: string
+  conflict?: '' | 'organizer' | 'sender' | 'older'
+  event?: Pick<Invitation, 'summary' | 'start' | 'end' | 'allDay' | 'organizer'>
+}
+
+export function conflictText(inv: Invitation, stored: StoredCopy, sender: string): string {
+  const own = stored.event?.organizer?.address
+  const named = inv.organizer?.address
+  if (stored.conflict === 'older') return 'This mail is older than the event in your calendar.'
+  if (stored.conflict === 'sender') return `This mail came from ${sender || 'an unknown address'}, not from ${named}, who organizes the event.`
+  if (!own && !named) return 'Neither this mail nor the event in your calendar names an organizer, so Leoposta cannot tell if they belong together.'
+  return `${own ? `The event in your calendar is organized by ${own}` : 'The event in your calendar has no organizer'}. This mail names ${named ? named : 'none'}.`
 }
 
 export interface InvitationView {

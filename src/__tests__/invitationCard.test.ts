@@ -14,6 +14,7 @@ const copy: StoredCopy = { href: '/cal/u1.ics', etag: '', sequence: 0, dtstamp: 
 let target: HTMLDivElement
 let component: Record<string, never>
 let replies: string[]
+let changes: string[]
 
 function stub(opts: { listFails?: boolean, stored?: StoredCopy | null }): void {
   setFetch(async (input: string) => {
@@ -26,6 +27,10 @@ function stub(opts: { listFails?: boolean, stored?: StoredCopy | null }): void {
       replies.push(url)
       return jsonResponse(200, { success: true, sent: true, stored: null })
     }
+    if (/invitation\/(add|remove)/.test(url)) {
+      changes.push(url)
+      return jsonResponse(200, { success: true, stored: null })
+    }
     return jsonResponse(200, { invitation, stored: opts.stored ?? null, calendar: url.includes('calendar=') })
   })
 }
@@ -35,7 +40,7 @@ async function start(sender = 'max@example.test', inv: Invitation = invitation):
   await tick()
 }
 const click = async (text: string) => {
-  ;[...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!.click()
+  ;[...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!.click()
   await tick()
 }
 const status = () => target.querySelector('[data-testid="invitation-status"]')?.textContent?.trim()
@@ -43,6 +48,7 @@ const status = () => target.querySelector('[data-testid="invitation-status"]')?.
 beforeEach(() => {
   vi.useFakeTimers()
   replies = []
+  changes = []
   target = document.createElement('div')
   document.body.appendChild(target)
 })
@@ -86,5 +92,44 @@ describe('InvitationCard', () => {
     stub({ stored: copy })
     await start('eve@example.test')
     expect(target.querySelector('[data-testid="invitation-sender-warning"]')!.textContent).toBe('This mail came from eve@example.test, but an answer goes to max@example.test.')
+  })
+
+  const event = { summary: 'Board meeting', start: '20261216T090000Z', end: '20261216T100000Z', allDay: false, organizer: { address: 'olga@example.test', name: '' } }
+  const dialog = () => document.querySelector('[role="dialog"]')
+
+  it('asks before an answer replaces an event of another organizer, and sends nothing on Cancel', async () => {
+    stub({ stored: { ...copy, conflict: 'organizer', event } })
+    await start()
+    await click('Accept')
+    expect(replies).toHaveLength(0)
+    expect(dialog()!.getAttribute('aria-label')).toBe('Replace this event in your calendar?')
+    expect(dialog()!.textContent).toContain('Board meeting')
+    expect(dialog()!.textContent).toContain('organized by olga@example.test. This mail names max@example.test.')
+    await click('Cancel')
+    expect(dialog()).toBeNull()
+    expect(replies).toHaveLength(0)
+    await click('Accept')
+    await click('Answer and Replace')
+    expect(dialog()).toBeNull()
+    expect(replies).toHaveLength(1)
+    expect(replies[0]).toContain('confirm=1')
+  })
+  it('asks before a cancellation from someone else removes the event', async () => {
+    stub({ stored: { ...copy, conflict: 'sender', event } })
+    await start('eve@example.test', { ...invitation, method: 'CANCEL' })
+    await click('Remove from Calendar')
+    expect(changes).toHaveLength(0)
+    expect(dialog()!.textContent).toContain('This mail came from eve@example.test, not from max@example.test')
+    await click('Remove Event')
+    expect(changes).toHaveLength(1)
+    expect(changes[0]).toMatch(/\/remove\?.*confirm=1/)
+  })
+  it('without a conflict nothing is asked and the request is not marked as confirmed', async () => {
+    stub({ stored: { ...copy, conflict: '', event } })
+    await start()
+    await click('Accept')
+    expect(dialog()).toBeNull()
+    expect(replies).toHaveLength(1)
+    expect(replies[0]).not.toContain('confirm')
   })
 })

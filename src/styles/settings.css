@@ -209,3 +209,5 @@
     max-width: none;
   }
 }
+
+.settings-modal #dav-plain { color: var(--color-warn); }

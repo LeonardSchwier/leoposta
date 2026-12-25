@@ -227,15 +227,15 @@ export const CalendarAPI = {
 export interface InvitationState { invitation: Invitation, stored: StoredCopy | null, calendar: boolean }
 export interface InvitationResult { success: boolean, stored: StoredCopy | null, sent?: boolean, calendarError?: string }
 
-const invitationPath = (id: string, folder: string, calendar: string, action = '') =>
-  `/message/${encodeURIComponent(id)}/invitation${action}?folder=${encodeURIComponent(folder)}${calendar ? `&calendar=${encodeURIComponent(calendar)}` : ''}`
+const invitationPath = (id: string, folder: string, calendar: string, action = '', confirmed = false) =>
+  `/message/${encodeURIComponent(id)}/invitation${action}?folder=${encodeURIComponent(folder)}${calendar ? `&calendar=${encodeURIComponent(calendar)}` : ''}${confirmed ? '&confirm=1' : ''}`
 
 export const InvitationAPI = {
   get: (id: string, folder: string, calendar: string): Promise<InvitationState> => api(invitationPath(id, folder, calendar)),
-  add: (id: string, folder: string, calendar: string): Promise<InvitationResult> => api(invitationPath(id, folder, calendar, '/add'), { method: 'POST' }),
-  remove: (id: string, folder: string, calendar: string): Promise<InvitationResult> => api(invitationPath(id, folder, calendar, '/remove'), { method: 'POST' }),
-  reply: (id: string, folder: string, calendar: string, partstat: Partstat): Promise<InvitationResult> =>
-    api(invitationPath(id, folder, calendar, '/reply'), { method: 'POST', body: JSON.stringify({ partstat }) }),
+  add: (id: string, folder: string, calendar: string, confirmed = false): Promise<InvitationResult> => api(invitationPath(id, folder, calendar, '/add', confirmed), { method: 'POST' }),
+  remove: (id: string, folder: string, calendar: string, confirmed = false): Promise<InvitationResult> => api(invitationPath(id, folder, calendar, '/remove', confirmed), { method: 'POST' }),
+  reply: (id: string, folder: string, calendar: string, partstat: Partstat, confirmed = false): Promise<InvitationResult> =>
+    api(invitationPath(id, folder, calendar, '/reply', confirmed), { method: 'POST', body: JSON.stringify({ partstat }) }),
 }
 
 export interface CollectionDefaults { calendar: string, addressBook: string }

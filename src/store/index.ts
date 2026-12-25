@@ -81,6 +81,7 @@ export interface MailAccount {
   davUrl?: string
   davUser?: string
   davPass?: string
+  davPlainOk?: string
 }
 
 export interface Folder {
