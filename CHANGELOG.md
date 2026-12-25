@@ -20,6 +20,9 @@ All notable changes. No tagged release has been published yet.
 - The header of the mail list shows the name of the mailbox ("Inbox", "Sent") instead of its path on the server ("INBOX", "INBOX.Sent").
 - Send without a recipient puts the cursor in the To field.
 
+### Security
+- Send and Save Draft accept only text as the mail body and attachment content. Before, a caller with the API token could name a file or a URL there and the server put its content into the mail.
+
 ### Fixed
 - An invitation or a cancellation for one date of a repeating event replaced or deleted the whole series in the calendar. The date is now merged into the series (accept, update) or excluded from it (decline, cancel).
 - Calendar: moving a repeating event brought deleted dates back and left changed dates behind; a move across a daylight-saving change was off by one hour; editing a date that had its own changes edited the other dates too; changing Start did not move End; the editor could be closed while it was saving and did not take the keyboard focus; an event saved into a calendar that was switched off disappeared; an attendee written as "Name <address>" was stored with a broken address.
