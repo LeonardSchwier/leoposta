@@ -19,6 +19,7 @@
   import RecipientAutocomplete from './RecipientAutocomplete.svelte'
   import { splitRecipients, recipientAddress } from '../lib/recipients'
   import { quoteOriginal, quoteOriginalHtml, threadHeaders, type ReplyMode } from '../lib/reply'
+  import { decryptedQuote, hasQuoteNodes, removeQuoteNodes, QUOTE_ATTRIBUTE, type DecryptedQuote } from '../lib/decryptedQuote'
   import Icon from './Icon.svelte'
   import type { MailMessage } from '../store'
   import { pgpStatus, pgpLookup, pgpUnlock, pgpSendProblem, type PgpStatus } from '../lib/pgp'
@@ -195,7 +196,8 @@
       setComposeBody(bodyInput)
       return
     }
-    const block = formatted || (quote ? `<div>${plainHtml(quote)}</div>` : '')
+    const content = formatted || (quote ? `<div>${plainHtml(quote)}</div>` : '')
+    const block = content && protectedQuote ? `<div ${QUOTE_ATTRIBUTE}>${content}</div>` : content
     const sign = plainHtml(signature)
     if (!block && !sign) return
     if (!block) seedRich('<br><br>' + sign)
@@ -206,6 +208,7 @@
   async function seedBody() {
     const [sig, orig] = await Promise.all([loadSignature(), loadOriginal()])
     if (disposed) return
+    if (orig && mode && orig.pgp?.decrypted) protectQuote(decryptedQuote(orig, mode))
     const untouched = snapshot() === pristine
     if (initialBody === '') seedText(orig, sig)
     if (orig && mode === 'forward') await attachForwarded(orig)
@@ -233,7 +236,7 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const blob = await res.blob()
         const file = new File([blob], att.filename || 'attachment', { type: att.contentType || blob.type })
-        attachments.push(await fileToAttachment(file))
+        attachments.push({ ...await fileToAttachment(file), ...(orig.pgp?.decrypted && att.id.startsWith('pgp-') ? { decrypted: true } : {}) })
       } catch (err) {
         attachmentError = `Could not attach ${att.filename}: ${err instanceof Error ? err.message : String(err)}`
       }
@@ -247,7 +250,7 @@
   let scheduleTime = $state('')
   let scheduleError = $state<string | null>(null)
   let attachFile: HTMLInputElement | null = null
-  let attachments = $state<OutboundAttachment[]>(draft ? [...draft.attachments] : [])
+  let attachments = $state<(OutboundAttachment & { decrypted?: boolean })[]>(draft ? [...draft.attachments] : [])
   let attachmentError = $state<string | null>(null)
 
   function formatSize(bytes: number): string {
@@ -261,7 +264,7 @@
   }
 
   function handleKeyDown(e: KeyboardEvent) {
-    if (pending) return
+    if (pending || unprotected) return
     if (e.key === 'Escape' && !e.defaultPrevented) {
       e.preventDefault()
       if (confirmClose) confirmClose = false
@@ -305,7 +308,46 @@
   let sendError = $state<string | null>(null)
 
   let pgpSign = $state(false)
-  let pgpEncrypt = $state(false)
+  let pgpEncrypt = $state(!!original?.pgp?.decrypted)
+  let encryptTouched = false
+  let protectedQuote: DecryptedQuote | null = null
+  let unprotected = $state<'send' | 'draft' | null>(null)
+
+  function protectQuote(quote: DecryptedQuote) {
+    protectedQuote = quote
+    if (!encryptTouched) pgpEncrypt = true
+    recheckPgp()
+  }
+
+  function holdsDecrypted(text: string): boolean {
+    if (!protectedQuote) return false
+    return attachments.some((a) => a.decrypted) || (rich && hasQuoteNodes(editor)) || protectedQuote.isIn(text)
+  }
+
+  function removeDecrypted() {
+    unprotected = null
+    attachments = attachments.filter((a) => !a.decrypted)
+    if (!protectedQuote) return
+    if (rich) {
+      removeQuoteNodes(editor, protectedQuote)
+      updateRich()
+    } else {
+      bodyInput = protectedQuote.withoutQuote(bodyInput)
+      setComposeBody(bodyInput)
+    }
+  }
+
+  function continueUnprotected() {
+    const action = unprotected
+    flushSync(() => { unprotected = null })
+    if (action === 'draft') void saveDraft(true)
+    else if (action === 'send') void send(true)
+  }
+
+  function outgoingAttachments(): OutboundAttachment[] {
+    return attachments.map(({ filename, content, contentType }) => ({ filename, content, contentType }))
+  }
+
   let ownPgp = $state<PgpStatus | null>(null)
   let pgpAskPass = $state(false)
   let pgpPassphrase = $state('')
@@ -349,7 +391,9 @@
     await handleSend()
   }
 
-  async function handleSend() {
+  const handleSend = () => send(false)
+
+  async function send(plainAllowed: boolean) {
     if (sending || savingDraft) return
     const to   = parseRecipients(toValue)
     const cc   = parseRecipients(ccValue)
@@ -399,15 +443,22 @@
       }
     }
 
+    const content = messageBody()
+    if (!pgp.encrypt && !plainAllowed && holdsDecrypted(content.body)) {
+      unprotected = 'send'
+      sending = false
+      return
+    }
+    const files = outgoingAttachments()
     const message: Record<string, unknown> = {
       to,
       cc,
       bcc,
       subject: subjectInput,
-      ...messageBody(),
+      ...content,
       scheduled: getState().composeScheduled
     }
-    if (attachments.length) message.attachments = attachments
+    if (files.length) message.attachments = files
     if (usePgp) message.pgp = pgp
     const undoDelay = undoDelayFor(get(preferences), { pgp: usePgp, scheduled: !!getState().composeScheduled })
     if (undoDelay !== null && navigator.onLine) message.undoDelay = undoDelay
@@ -430,12 +481,12 @@
         const queued: Parameters<typeof addQueuedMessage>[0] = {
           to, cc, bcc,
           subject: subjectInput,
-          ...messageBody(),
+          ...content,
           scheduled: getState().composeScheduled,
           ...(draft?.account ? { account: draft.account } : {}),
           createdAt: new Date().toISOString()
         }
-        if (attachments.length) queued.attachments = $state.snapshot(attachments)
+        if (files.length) queued.attachments = files
         try {
           await addQueuedMessage(queued)
         } catch (qerr) {
@@ -492,17 +543,24 @@
 
   let savingDraft = $state(false)
 
-  async function handleSaveDraft() {
+  const handleSaveDraft = () => saveDraft(false)
+
+  async function saveDraft(plainAllowed: boolean) {
     if (savingDraft || sending) return
+    const content = messageBody()
+    if (!plainAllowed && holdsDecrypted(content.body)) {
+      unprotected = 'draft'
+      return
+    }
     savingDraft = true
     const payload: Record<string, unknown> = {
       to: parseRecipients(toValue),
       cc: parseRecipients(ccValue),
       bcc: parseRecipients(bccValue),
       subject: subjectInput,
-      ...messageBody()
+      ...content
     }
-    if (attachments.length) payload.attachments = attachments
+    if (attachments.length) payload.attachments = outgoingAttachments()
     if (draft?.uid) payload.replaceUid = draft.uid
     try {
       const data = await MailAPI.saveDraft(payload, draft?.account)
@@ -788,7 +846,7 @@
         <input type="checkbox" bind:checked={pgpSign} /> Sign
       </label>
       <label class="pgp-toggle" title="Encrypt to the recipients' PGP keys (and to your own, for Sent)">
-        <input type="checkbox" bind:checked={() => pgpEncrypt, (v) => { pgpEncrypt = v; recheckPgp() }} /> Encrypt
+        <input type="checkbox" bind:checked={() => pgpEncrypt, (v) => { pgpEncrypt = v; encryptTouched = true; recheckPgp() }} /> Encrypt
       </label>
       <button type="button" class="icon-btn" title="Attach file" aria-label="Attach file" onclick={() => attachFile?.click()}>
         <Icon name="attachment" />
@@ -841,6 +899,16 @@
     </div>
   </div>
 </div>
+{#if unprotected}
+  <Dialog label={unprotected === 'draft' ? 'Save decrypted text without encryption?' : 'Send decrypted text without encryption?'} onClose={() => { unprotected = null }}>
+    <p>This message contains text or files of the encrypted mail you answer, in decrypted form. {unprotected === 'draft' ? 'Drafts are stored on the mail server without encryption.' : 'Encrypt is off, so everyone who carries the mail can read them.'}</p>
+    <div class="confirm-actions">
+      <button type="button" class="btn-secondary" onclick={() => { unprotected = null }}>Keep editing</button>
+      <button type="button" class="btn-secondary danger" onclick={continueUnprotected}>{unprotected === 'draft' ? 'Save unencrypted' : 'Send unencrypted'}</button>
+      <button type="button" class="btn-primary" onclick={removeDecrypted}>Remove quote</button>
+    </div>
+  </Dialog>
+{/if}
 {#if pending}
   <Dialog label="Format pasted Markdown?" onClose={() => { pending = null }}>
     <p>Apply the formatting or keep the original Markdown characters.</p>
