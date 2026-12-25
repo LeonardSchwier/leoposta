@@ -31,7 +31,6 @@ export interface MailMessage {
     verified?: boolean
     signer?: string
     error?: string
-    isKey?: boolean
     armored?: string
     keyIds?: string[]
     gnupgKey?: string

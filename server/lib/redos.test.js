@@ -1,5 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { armorLine, PRIVATE_KEY_BLOCK } from './armor.js'
 import { trimEndChar, trimStartChar } from './trim.js'
 import { parseAddr } from './address.js'
 import { sameHref } from './dav.js'
@@ -71,4 +75,28 @@ test('parseVcf: UID found as before, linear on a card full of blank lines', () =
   const card = (n) => 'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:X' + '\r\n'.repeat(n) + '\u0000\r\nEND:VCARD\r\n'
   assert.ok(card(30_000).length < 64 * 1024, 'the card must be under MAX_CARD_BYTES so the regex runs')
   linear('parseVcf', (n) => { const evil = card(n); return () => parseVcf(evil) }, { n: 7_500 })
+})
+
+process.env.LEOPOSTA_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-redos-'))
+const { findPgpPayload, processPgp, savePgp } = await import('./pgp.js')
+
+test('PGP armor: many BEGIN lines without an END are scanned in linear time', () => {
+  const begin = (label, n) => { const line = `${armorLine('BEGIN', label)}\n`; return line.repeat(n / line.length) }
+  const wide = { n: 150_000 }
+  for (const label of ['MESSAGE', 'SIGNED MESSAGE', 'ENCRYPTED MESSAGE']) {
+    linear(`findPgpPayload text, ${label}`, (n) => { const text = begin(label, n); return () => findPgpPayload({ text, attachments: [] }) }, wide)
+    linear(`processPgp, ${label}`, (n) => { const text = begin(label, n); return () => { processPgp(text, null).catch(() => {}) } }, wide)
+  }
+  linear('findPgpPayload attachment', (n) => {
+    const content = Buffer.from(begin('MESSAGE', n))
+    const attachments = [
+      { contentType: 'application/pgp-encrypted', content: Buffer.from('Version: 1') },
+      { contentType: 'application/octet-stream', filename: 'encrypted.asc', content }
+    ]
+    return () => findPgpPayload({ text: '', attachments })
+  }, wide)
+  linear('savePgp private key', (n) => {
+    const privateAsc = begin(PRIVATE_KEY_BLOCK, n)
+    return () => { savePgp({ id: 'acct-1', email: 'erika@example.test' }, { privateAsc }).catch(() => {}) }
+  }, wide)
 })

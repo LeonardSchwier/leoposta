@@ -6,7 +6,7 @@ import { simpleParser } from 'mailparser'
 import { DATA_DIR, state, getSetting } from './state.js'
 import { secretKeyFor, gnupgDecrypt } from './gnupg.js'
 import { isEncryptedFile } from './attachments.js'
-import { armorLine, PRIVATE_KEY_BLOCK } from './armor.js'
+import { armorLine, armoredBlock, armoredBlocks, PRIVATE_KEY_BLOCK } from './armor.js'
 import { writeFileAtomic, removeStaleTempFiles } from './jsonFile.js'
 
 export const PGP_KEY_DIR = path.join(DATA_DIR, 'pgp-keys')
@@ -20,8 +20,6 @@ const unlocked = new Map()
 if (fs.existsSync(path.join(DATA_DIR, 'pgp_passphrase.txt'))) {
   console.warn('pgp_passphrase.txt is no longer used; delete it')
 }
-
-const PGP_ARMOR_RE = /-----BEGIN PGP (?:MESSAGE|SIGNED MESSAGE|ENCRYPTED MESSAGE)[\s\S]*?-----END PGP (?:MESSAGE|SIGNED MESSAGE|ENCRYPTED MESSAGE)[\s\S]*?-----/
 
 export function keyFileFor(acct) {
   const id = String((acct && (acct.id || acct.email)) || '')
@@ -66,11 +64,9 @@ export function migrateLegacyKey(accounts = state.accounts) {
   }
 }
 
-const PRIVATE_BLOCK_RE = new RegExp(`${armorLine('BEGIN', PRIVATE_KEY_BLOCK)}[\\s\\S]*?${armorLine('END', PRIVATE_KEY_BLOCK)}`, 'g')
-
 async function readPrivateKeysIn(text) {
-  const blocks = String(text).match(PRIVATE_BLOCK_RE)
-  if (!blocks) throw new Error(`no ${armorLine('BEGIN', PRIVATE_KEY_BLOCK)} found`)
+  const blocks = armoredBlocks(String(text), PRIVATE_KEY_BLOCK)
+  if (!blocks.length) throw new Error(`no ${armorLine('BEGIN', PRIVATE_KEY_BLOCK)} found`)
   const byFp = new Map()
   for (const b of blocks) {
     for (const k of await openpgp.readPrivateKeys({ armoredKeys: b })) {
@@ -330,8 +326,7 @@ export async function unlockFromPassphrase(acct, passphrase) {
   if (!opened) throw new BadPassphraseError()
 }
 
-const ARMORED_MESSAGE_RE = /-----BEGIN PGP MESSAGE-----[\s\S]*?-----END PGP MESSAGE-----/
-const CLEARSIGNED_RE = /-----BEGIN PGP SIGNED MESSAGE-----[\s\S]*?-----END PGP SIGNATURE-----/
+const encryptedBlock = (text) => armoredBlock(text, 'MESSAGE')?.block ?? null
 
 export function findPgpPayload(parsed, source) {
   const ct = parsed && parsed.headers && parsed.headers.get && parsed.headers.get('content-type')
@@ -340,9 +335,9 @@ export function findPgpPayload(parsed, source) {
   const ctlIdx = atts.findIndex(a => /application\/pgp-encrypted/i.test(a.contentType || '') &&
     !!a.content && /^\s*Version:\s*1\s*$/i.test(a.content.subarray(0, 256).toString('utf-8')))
   if (isPgpMime || ctlIdx !== -1) {
-    const dataIdx = atts.findIndex((a, i) => i !== ctlIdx && a.content && ARMORED_MESSAGE_RE.test(a.content.toString('utf-8')))
+    let armored = null
+    const dataIdx = atts.findIndex((a, i) => i !== ctlIdx && a.content && (armored = encryptedBlock(a.content.toString('utf-8'))) !== null)
     if (dataIdx !== -1) {
-      const armored = atts[dataIdx].content.toString('utf-8').match(ARMORED_MESSAGE_RE)[0]
       return { armored, mime: true, hide: [ctlIdx, dataIdx].filter(i => i >= 0) }
     }
   }
@@ -355,8 +350,8 @@ export function findPgpPayload(parsed, source) {
     }
   }
   const text = (parsed && parsed.text) || ''
-  const m = text.match(ARMORED_MESSAGE_RE)
-  if (m) return { armored: m[0], mime: false, hide: [], text }
+  const armored = encryptedBlock(text)
+  if (armored) return { armored, mime: false, hide: [], text }
   return encryptedAscWrapper(atts, text)
 }
 
@@ -366,8 +361,8 @@ function encryptedAscWrapper(atts, text) {
   const found = []
   atts.forEach((a, i) => {
     if (/^encrypted\.asc$/i.test(a.filename || '') && a.content) {
-      const armored = a.content.toString('utf-8').match(ARMORED_MESSAGE_RE)
-      if (armored) found.push({ i, armored: armored[0] })
+      const armored = encryptedBlock(a.content.toString('utf-8'))
+      if (armored) found.push({ i, armored })
     }
   })
   if (found.length !== 1) return null
@@ -418,20 +413,8 @@ async function verifyDetached({ data, signature }) {
   }
 }
 
-const PUBLIC_BEGIN = '-----BEGIN PGP PUBLIC KEY BLOCK-----'
-const PUBLIC_END = '-----END PGP PUBLIC KEY BLOCK-----'
-
 export function publicBlocks(text) {
-  const blocks = []
-  let from = 0
-  for (;;) {
-    const start = text.indexOf(PUBLIC_BEGIN, from)
-    if (start < 0) break
-    const end = text.indexOf(PUBLIC_END, start + PUBLIC_BEGIN.length)
-    if (end < 0) break
-    blocks.push(text.slice(start, end + PUBLIC_END.length))
-    from = end + PUBLIC_END.length
-  }
+  const blocks = armoredBlocks(text, 'PUBLIC KEY BLOCK')
   return blocks.length ? blocks : null
 }
 
@@ -479,20 +462,17 @@ async function signatureStatus(signatures) {
 export async function processPgp(input, acct) {
   let payload = input
   if (typeof input === 'string') {
-    if (!input || !PGP_ARMOR_RE.test(input)) return null
-    const armoredAny = input.match(PGP_ARMOR_RE)[0]
-    if (/BEGIN PGP (?:PUBLIC|PRIVATE) KEY/.test(armoredAny)) return { encrypted: false, isKey: true, armored: armoredAny }
-    const m = input.match(ARMORED_MESSAGE_RE)
-    if (!m) {
-      const cs = input.match(CLEARSIGNED_RE)
-      if (!cs) return null
+    const block = encryptedBlock(input)
+    if (!block) {
+      const signed = armoredBlock(input, 'SIGNED MESSAGE', 'SIGNATURE')
+      if (!signed) return null
       try {
-        const msg = await openpgp.readCleartextMessage({ cleartextMessage: cs[0] })
+        const msg = await openpgp.readCleartextMessage({ cleartextMessage: signed.block })
         const res = await openpgp.verify({ message: msg, verificationKeys: await verificationKeys() })
         return { encrypted: false, signed: true, ...await signatureStatus(res.signatures) }
       } catch { return { encrypted: false, signed: true, verified: false, signer: null } }
     }
-    payload = { armored: m[0], mime: undefined, hide: [], text: input }
+    payload = { armored: block, mime: undefined, hide: [], text: input }
   }
   if (payload && payload.signed) return verifyDetached(payload.signed)
   if (!payload || !payload.armored) return null
@@ -520,7 +500,7 @@ export async function processPgp(input, acct) {
       let data
       if (depth === 0 && viaGnupg) {
         plain = viaGnupg.data.toString('utf-8')
-        const inner = plain.match(ARMORED_MESSAGE_RE)?.[0]
+        const inner = encryptedBlock(plain)
         if (inner && innerKeys.length) { current = inner; continue }
         break
       }
@@ -534,7 +514,7 @@ export async function processPgp(input, acct) {
         break
       }
       plain = typeof data === 'string' ? data : new TextDecoder().decode(data)
-      const inner = plain.match(ARMORED_MESSAGE_RE)?.[0]
+      const inner = encryptedBlock(plain)
       if (inner && depth < MAX_PGP_NESTING) {
         current = inner
         continue

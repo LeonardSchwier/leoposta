@@ -22,12 +22,15 @@ const N = 20_000
 const units = []
 for (let c = 32; c < 127; c++) units.push(String.fromCharCode(c))
 units.push('\n', '\r\n', '\t', '�', 'a.', 'a-', 'a@', 'a ', '<a', '</', '-----', '\\n', 'ab', '=?', '%2', '&#')
+const ARMOR_N = 200_000
+const armorUnits = ['MESSAGE', 'SIGNED MESSAGE', 'PUBLIC KEY BLOCK', 'PRIVATE KEY BLOCK'].map((l) => `-----BEGIN PGP ${l}-----\n`)
+units.push(...armorUnits)
 const tails = ['', 'x', '!', '\u0000', '\n']
 const slow = []
 for (const { f, line, re } of regs) {
   let worst = 0, how = ''
   for (const u of units) for (const t of tails) {
-    const s = u.repeat(Math.ceil(N / u.length)) + t
+    const s = u.repeat(Math.ceil((armorUnits.includes(u) ? ARMOR_N : N) / u.length)) + t
     re.lastIndex = 0
     const t0 = performance.now(); re.test(s); const ms = performance.now() - t0
     if (ms > worst) { worst = ms; how = JSON.stringify(u) + '*N+' + JSON.stringify(t) }
@@ -39,7 +42,7 @@ console.log(`${regs.length} regexes in ${files.length} files`)
 slow.sort((a, b) => b.ms - a.ms)
 for (const s of slow) console.log(`${String(s.ms).padStart(6)} ms  ${s.f}:${s.line}  ${s.re}  [${s.how}]`)
 if (slow.length) {
-  console.error(`check-redos: ${slow.length} regex(es) took > 50 ms on 20 000 characters (likely quadratic)`)
+  console.error(`check-redos: ${slow.length} regex(es) took > 50 ms on 20 000 characters (200 000 for PGP armor lines) (likely quadratic)`)
   process.exit(1)
 }
 console.log('check-redos: ok')
