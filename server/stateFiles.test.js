@@ -25,7 +25,7 @@ function boot(dir) {
     process.stdout.write(JSON.stringify({ accounts: m.state.accounts, scheduled: m.state.scheduledMessages, rules: m.state.rules, ruleCursors: m.state.ruleCursors }))
   `
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
-    env: { ...process.env, LEOPOSTA_DATA_DIR: dir, LEOPOSTA_TOKEN: 'test-token' },
+    env: { ...process.env, LEOPOSTA_DATA_DIR: dir, LEOPOSTA_TOKEN: 'test-token', LEOPOSTA_KEYRING: 'off' },
     encoding: 'utf8',
     timeout: 30000
   })
@@ -206,7 +206,7 @@ test('the files set aside at start are listed for the app (name and where they w
     process.stdout.write(JSON.stringify(m.damagedFiles))
   `
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
-    env: { ...process.env, LEOPOSTA_DATA_DIR: dir, LEOPOSTA_TOKEN: 'test-token' }, encoding: 'utf8', timeout: 30000
+    env: { ...process.env, LEOPOSTA_DATA_DIR: dir, LEOPOSTA_TOKEN: 'test-token', LEOPOSTA_KEYRING: 'off' }, encoding: 'utf8', timeout: 30000
   })
   assert.equal(run.status, 0, run.stderr)
   const listed = JSON.parse(run.stdout)
@@ -218,7 +218,7 @@ test('the files set aside at start are listed for the app (name and where they w
   }
   assert.ok(!run.stdout.includes(SECRET))
   const clean = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
-    env: { ...process.env, LEOPOSTA_DATA_DIR: dataDir(), LEOPOSTA_TOKEN: 'test-token' }, encoding: 'utf8', timeout: 30000
+    env: { ...process.env, LEOPOSTA_DATA_DIR: dataDir(), LEOPOSTA_TOKEN: 'test-token', LEOPOSTA_KEYRING: 'off' }, encoding: 'utf8', timeout: 30000
   })
   assert.deepEqual(JSON.parse(clean.stdout), [])
 })
