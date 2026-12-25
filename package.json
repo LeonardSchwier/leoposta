@@ -51,7 +51,7 @@
     "smtp-server": "^3.21.4",
     "svelte": "^5.25.0",
     "svelte-check": "^4.7.8",
-    "tailwindcss": "^4.1.0",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5.8.0",
     "typescript-eslint": "8.74.0",
     "vite": "^7.2.4",
