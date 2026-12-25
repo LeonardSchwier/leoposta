@@ -40,8 +40,9 @@ update it as each item lands.
 
 - [x] **Formatted paste in Compose and replies**. Keep pasted formatting, offer
   Markdown conversion and preserve both message parts across draft and queue
-  edits. Verified against Dovecot, also in a signed and encrypted mail
-  (`tests/e2e-real/pgp-send.spec.ts`). See [the design](docs/design/formatted-paste.md).
+  edits. Verified against Dovecot for draft, scheduled and Undo Send edits, and
+  against GnuPG for a signed and encrypted mail; editing a mail that waits in
+  the offline queue is covered by component tests only. See [the design](docs/design/formatted-paste.md).
 
 - [x] **Ask where to save attachments** (desktop): Download opens "Save
   Attachment" with the folder (Downloads first), "Choose Folder…" (native

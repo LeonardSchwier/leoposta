@@ -92,6 +92,32 @@ test('pasting a formatted list keeps its emphasis even when the text looks like 
   expect(message.html).toContain('<b>Bold</b>')
 })
 
+test('editing a scheduled mail keeps the formatted body and its plain alternative', async ({ app }) => {
+  const to = await newRecipient()
+  const subject = unique('PasteScheduled')
+  await openCompose(app)
+  await typeRecipients(app, 'to', to.email)
+  await fillMessage(app, subject, '')
+  await paste(app, 'Planned', '<strong>Planned</strong>')
+  await app.getByRole('button', { name: 'Schedule send' }).click()
+  const at = new Date(Date.now() + 7 * 86_400_000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  await app.getByLabel('Schedule date').fill(`${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`)
+  await app.getByLabel('Schedule time').fill('10:00')
+  await app.locator('.schedule-panel').getByRole('button', { name: 'Schedule', exact: true }).click()
+  await sendAndClose(app)
+
+  await app.locator('.sidebar .folder-item', { hasText: 'Scheduled' }).click()
+  await app.getByRole('dialog', { name: 'Scheduled mail' }).getByRole('button', { name: `Edit "${subject}"` }).click()
+  await waitSeeded(app)
+  await expect(app.locator('#compose-body strong')).toHaveText('Planned')
+  await app.locator('.modal.compose').getByRole('button', { name: 'Clear scheduled time' }).click()
+  await sendAndClose(app)
+  const [message] = await waitParsed(to, 'INBOX')
+  expect(message.text?.trim()).toBe('Planned')
+  expect(message.html).toContain('<strong>Planned</strong>')
+})
+
 test.describe('Undo Send', () => {
   test.use({ prefs: { undoSendSeconds: 30 } })
   test('Undo keeps the formatted body and asks before discarding the only copy', async ({ app, mailbox }) => {

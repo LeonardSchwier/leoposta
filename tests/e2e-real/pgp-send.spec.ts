@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import * as openpgp from 'openpgp'
 import { simpleParser } from 'mailparser'
@@ -43,6 +45,22 @@ async function decryptWith(raw: string, privateArmored: string, verifyArmored: s
   })
   await signatures[0].verified
   return simpleParser(Buffer.from(String(data)))
+}
+
+async function decryptWithGnupg(raw: string, privateArmored: string, signerArmored: string): Promise<string> {
+  const parsed = await simpleParser(raw)
+  const blob = parsed.attachments.find((a) => /-----BEGIN PGP MESSAGE-----/.test(a.content.toString()))
+  expect(blob, 'the encrypted part').toBeTruthy()
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lp-gpg-'))
+  try {
+    const gpg = (args: string[], input: string | Buffer) => execFileSync('gpg', ['--batch', '--homedir', home, ...args], { input, stdio: ['pipe', 'pipe', 'pipe'] })
+    gpg(['--import'], privateArmored)
+    gpg(['--import'], signerArmored)
+    return gpg(['--decrypt'], blob!.content).toString('utf8')
+  } finally {
+    execFileSync('gpgconf', ['--homedir', home, '--kill', 'all'])
+    fs.rmSync(home, { recursive: true, force: true })
+  }
 }
 
 async function switchTo(app: Page, request: APIRequestContext, baseURL: string, email: string) {
@@ -137,7 +155,7 @@ test.describe('pgp send', () => {
     })
   })
 
-  test('formatted paste in a signed and encrypted mail: both parts arrive, neither is readable on the wire', async ({ app, request, baseURL, user }) => {
+  test('formatted paste in a signed and encrypted mail: both parts arrive, neither is readable on the wire', async ({ app, request, baseURL, user, mailbox }) => {
     test.setTimeout(90_000)
     await resetKeyring(request, baseURL!)
     const to = await newRecipient()
@@ -164,9 +182,14 @@ test.describe('pgp send', () => {
     await expect(compose).toHaveCount(0, { timeout: 30_000 })
     await expect.poll(() => smtpLog().slice(before).length, { timeout: 20_000 }).toBe(1)
     expect(smtpLog()[before].raw).not.toContain('secret formatting')
-    const mail = await decryptWith(await waitSource(to, 'INBOX', subject), them.privateKey, me.publicKey)
-    expect(mail.text?.trim()).toBe('secret formatting')
+    const source = await waitSource(to, 'INBOX', subject)
+    const mail = await decryptWith(source, them.privateKey, me.publicKey)
     expect(mail.html).toContain('<strong>secret formatting</strong>')
+    const inside = await decryptWithGnupg(source, them.privateKey, me.publicKey)
+    expect(inside).toMatch(/Content-Type: text\/plain/i)
+    expect(inside).toContain('<strong>secret formatting</strong>')
+    await sentPath(mailbox)
+    expect(await waitSource(mailbox, 'Sent', subject)).not.toContain('secret formatting')
     await resetKeyring(request, baseURL!)
   })
 
