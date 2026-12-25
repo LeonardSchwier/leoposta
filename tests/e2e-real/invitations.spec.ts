@@ -155,3 +155,70 @@ test('default calendar and address book are chosen in Preferences and used by ne
   await expect(app.getByLabel('Default calendar')).toHaveValue(/\/work\/?$/)
   await expect(app.getByLabel('Default address book')).toHaveValue(/\/colleagues\/?$/)
 })
+
+test.describe('one date of a series that is already in the calendar', () => {
+  const vcalendar = (method: string | null, events: string[][]) => [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Example Corp//Planner//EN', ...(method ? [`METHOD:${method}`] : []),
+    ...events.flatMap((e) => ['BEGIN:VEVENT', 'DTSTAMP:20261208T090000Z', `ORGANIZER;CN=Olga Organizer:mailto:${ORGANIZER}`, ...e, 'END:VEVENT']),
+    'END:VCALENDAR', ''
+  ].join('\r\n')
+
+  const series = (user: string, uid: string, summary: string) => vcalendar(null, [[
+    `UID:${uid}`, 'DTSTART:20261215T090000Z', 'DTEND:20261215T100000Z', 'RRULE:FREQ=WEEKLY;COUNT=3', `SUMMARY:${summary}`,
+    `ATTENDEE;CN=Erika Muster;PARTSTAT=ACCEPTED:mailto:${user}`
+  ]])
+
+  const oneDate = (user: string, uid: string, summary: string, method: 'REQUEST' | 'CANCEL', day: string, sequence: number) => vcalendar(method, [[
+    `UID:${uid}`, `SEQUENCE:${sequence}`, `RECURRENCE-ID:202612${day}T090000Z`, `DTSTART:202612${day}T130000Z`, `DTEND:202612${day}T140000Z`, `SUMMARY:${summary}`,
+    `ATTENDEE;CN=Erika Muster;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${user}`
+  ]])
+
+  test('Update in Calendar and Remove from Calendar change that date and keep the series', async ({ app, user, mailbox }) => {
+    const dav = new Dav(user)
+    const cal = await dav.mkcalendar('personal', 'Personal')
+    const uid = `series-${Date.now()}@example.test`
+    const title = unique('Weekly')
+    await dav.put(`${cal}series.ics`, series(user, uid, title), 'text/calendar')
+    await appendRaw(mailbox, 'INBOX', [
+      invitationMail(user, `Moved: ${title}`, oneDate(user, uid, `${title} (moved)`, 'REQUEST', '22', 1)),
+      invitationMail(user, `Cancelled: ${title}`, oneDate(user, uid, title, 'CANCEL', '29', 2), 'CANCEL')
+    ])
+
+    await openMessage(app, `Moved: ${title}`)
+    await card(app).getByRole('button', { name: 'Update in Calendar' }).click()
+    await expect(card(app).getByRole('status').filter({ hasText: 'Saved in Personal.' })).toBeVisible()
+    let copies = await stored(dav, cal)
+    expect(copies).toHaveLength(1)
+    expect(copies[0]).toContain('RRULE:FREQ=WEEKLY;COUNT=3')
+    expect(copies[0]).toContain('RECURRENCE-ID:20261222T090000Z')
+    expect(copies[0]).toContain(`SUMMARY:${title} (moved)`)
+    expect(copies[0].match(/^BEGIN:VEVENT/gm)).toHaveLength(2)
+
+    await openMessage(app, `Cancelled: ${title}`)
+    await card(app).getByRole('button', { name: 'Remove from Calendar' }).click()
+    await expect(card(app).getByRole('status').filter({ hasText: 'Removed from your calendar.' })).toBeVisible()
+    copies = await stored(dav, cal)
+    expect(copies).toHaveLength(1)
+    expect(copies[0]).toContain('EXDATE:20261229T090000Z')
+    expect(copies[0]).toContain('RRULE:FREQ=WEEKLY;COUNT=3')
+    expect(copies[0].match(/^BEGIN:VEVENT/gm)).toHaveLength(2)
+  })
+
+  test('Decline of one date takes out that date and keeps the series', async ({ app, user, mailbox }) => {
+    const dav = new Dav(user)
+    const cal = await dav.mkcalendar('personal', 'Personal')
+    const uid = `decline-${Date.now()}@example.test`
+    const title = unique('Standup')
+    await dav.put(`${cal}series.ics`, series(user, uid, title), 'text/calendar')
+    await appendRaw(mailbox, 'INBOX', [invitationMail(user, `One date: ${title}`, oneDate(user, uid, title, 'REQUEST', '22', 0))])
+
+    await openMessage(app, `One date: ${title}`)
+    await card(app).getByRole('button', { name: 'Decline' }).click()
+    await expect(card(app).getByRole('status').filter({ hasText: 'Declined — the organizer was told.' })).toBeVisible()
+    await expect.poll(async () => (await envelopesFor(`Declined: ${title}`)).length).toBe(1)
+    const copies = await stored(dav, cal)
+    expect(copies).toHaveLength(1)
+    expect(copies[0]).toContain('EXDATE:20261222T090000Z')
+    expect(copies[0]).toContain('RRULE:FREQ=WEEKLY;COUNT=3')
+  })
+})
