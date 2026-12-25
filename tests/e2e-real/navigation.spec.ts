@@ -174,12 +174,12 @@ test.describe('unread counts and live updates', () => {
 
   test('recovers after the IMAP server was unreachable, without a page reload', async ({ mailbox, app }) => {
     test.setTimeout(120_000)
-    await mailbox.seed('INBOX', [{ subject: 'Before restart', flags: ['\\Seen'] }])
+    await mailbox.seed('INBOX', [{ subject: 'Before restart', flags: ['\\Seen'], date: at(1) }])
     await app.reload()
     await expectList(app, ['Before restart'])
     for (const cmd of ['stop-imap', 'start-imap']) execFileSync('bash', ['tests/stack/stack.sh', cmd], { stdio: 'pipe' })
     await expect.poll(() => mailbox.with(async () => true).catch(() => false), { timeout: 30_000 }).toBe(true)
-    await mailbox.seed('INBOX', [{ subject: 'After restart' }])
+    await mailbox.seed('INBOX', [{ subject: 'After restart', date: at(2) }])
     await expect.poll(() => listSubjects(app), { timeout: 45_000 }).toEqual(['After restart', 'Before restart'])
     await specialItem(app, 'Sent').click()
     await expect(app.locator('.empty-state')).toContainText('No Messages')
