@@ -18,7 +18,7 @@
   import { preferences } from '../lib/preferences'
   import { formatDateTime, localeFor } from '../lib/dateFormat'
   import { authVerdict, displayNameSpoof } from '../lib/authCheck'
-  import { analyzeLink, cleanUrl, type LinkAnalysis } from '../lib/cleanUrl'
+  import { analyzeLink, cleanUrl, isWebUrl, type LinkAnalysis } from '../lib/cleanUrl'
   import LinkDialog from './LinkDialog.svelte'
   import { MailAPI } from '../api'
   import { downloadAttachment, fileSaver, type Saved } from '../lib/attachmentDownload'
@@ -64,6 +64,7 @@
   const remoteBlocked = $derived(!!currentHtml && !allowRemote && safeHtml.includes('data-remote-src'))
   let linkToOpen = $state<LinkAnalysis | null>(null)
   function openWeb(url: string) {
+    if (!isWebUrl(url)) return
     window.open(url, '_blank', 'noopener,noreferrer')
   }
   const plainSegments = $derived(current && !currentHtml && current.body ? linkify(current.body) : [])
@@ -131,7 +132,7 @@
   })
   function unsubscribe(u: Unsubscribe) {
     if (u.url) {
-      window.open(u.url, '_blank', 'noopener,noreferrer')
+      followWebLink(u.url, '')
       return
     }
     if (u.mailto) openInCompose({ to: [u.mailto.to], subject: u.mailto.subject || 'unsubscribe', body: u.mailto.body }, {})
@@ -397,8 +398,12 @@
       return
     }
     if (!/^https?:/i.test(href)) return
+    followWebLink(href, link.textContent || '')
+  }
+
+  function followWebLink(href: string, text: string) {
     if ($preferences.linkProtection) {
-      linkToOpen = analyzeLink(href, link.textContent || '')
+      linkToOpen = analyzeLink(href, text)
       return
     }
     openWeb($preferences.trackingProtection ? cleanUrl(href) : href)
@@ -535,7 +540,7 @@
 
       <div class="message-content" {@attach followLinks}>
         {#if msg.invitation && !msg.loadError}
-          {#key `${msg.folder}/${msg.id}`}<InvitationCard messageId={msg.id} folder={msg.folder} invitation={msg.invitation} />{/key}
+          {#key `${msg.folder}/${msg.id}`}<InvitationCard messageId={msg.id} folder={msg.folder} invitation={msg.invitation} sender={msg.fromAddress || ''} />{/key}
         {/if}
         {#if msg.loadError}
           <p class="load-error" role="alert">{msg.loadError}</p>

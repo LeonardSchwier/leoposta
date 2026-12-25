@@ -104,3 +104,17 @@ test('the app document and assets carry a strict CSP; API responses are untouche
   const api = await request('GET', '/api/health', { host: `127.0.0.1:${port}` })
   assert.equal(api.headers['content-security-policy'], undefined)
 })
+
+test('every response, static, API or refused, carries nosniff and a same-origin resource policy', async () => {
+  const own = { host: `127.0.0.1:${port}` }
+  const cases = [
+    ['GET', '/', own], ['GET', '/assets/index.js', own], ['GET', '/some/app/route', own],
+    ['GET', '/api/health', own], ['GET', '/api/accounts', own], ['GET', '/api/accounts', { ...own, ...authed }],
+    ['GET', '/', { host: `rebind.attacker.example:${port}` }], ['GET', '/api/health', { ...own, origin: 'http://localhost:3000' }]
+  ]
+  for (const [method, url, headers] of cases) {
+    const r = await request(method, url, headers)
+    assert.equal(r.headers['x-content-type-options'], 'nosniff', `${url} ${r.status}`)
+    assert.equal(r.headers['cross-origin-resource-policy'], 'same-origin', `${url} ${r.status}`)
+  }
+})

@@ -26,22 +26,58 @@ export function registrableDomain(host: string): string {
   return TWO_LEVEL.has(lastTwo) ? labels.slice(-3).join('.') : lastTwo
 }
 
-function shownDomain(text: string): string | null {
-  const t = text.trim()
-  if (t.length > 300 || /\s/.test(t)) return null
-  const candidate = /^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`
+const MAX_TEXT = 5000
+const MAX_WORD = 300
+const WRAPPERS = '()[]{}<>«»„“”‘’"\''
+const PUNCTUATION = '.,;:!?'
+const SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i
+const FILE_NAME = /\.(?:pdf|docx?|xlsx?|pptx?|odt|ods|txt|csv|zip|gz|jpe?g|png|gif|svg|webp|mp[34]|mov|html?|php|aspx?|js|ts|exe|json|xml|md)$/i
+
+function trimWord(word: string): string {
+  let start = 0
+  let end = word.length
+  while (start < end && WRAPPERS.includes(word[start])) start++
+  while (end > start && (WRAPPERS.includes(word[end - 1]) || PUNCTUATION.includes(word[end - 1]))) end--
+  return word.slice(start, end)
+}
+
+function looksLikeAddress(word: string): boolean {
+  if (SCHEME.test(word)) return true
+  if (word.includes('@')) return false
+  const host = word.split(/[/?#]/, 1)[0]
+  return host.length < word.length || /^www\./i.test(host) || !FILE_NAME.test(host)
+}
+
+function domainOf(word: string): string | null {
   let url: URL
-  try { url = new URL(candidate) } catch { return null }
+  try { url = new URL(SCHEME.test(word) ? word : `https://${word}`) } catch { return null }
   return /\.[a-z]{2,}$/i.test(url.hostname) ? registrableDomain(url.hostname) : null
+}
+
+function shownDomain(text: string): string | null {
+  const words = text.slice(0, MAX_TEXT).split(/\s+/).filter(Boolean)
+  for (const raw of words) {
+    const word = trimWord(raw)
+    if (!word || word.length > MAX_WORD || (words.length > 1 && !looksLikeAddress(word))) continue
+    const domain = domainOf(word)
+    if (domain) return domain
+  }
+  return null
+}
+
+const GOOGLE_HOST = /^(?:www\.)?google\.(?:com|de|at|ch|fr|it|es|nl|be|pl|pt|se|no|dk|fi|ie|cz|sk|hu|ro|gr|bg|hr|lu|ca|co\.(?:uk|jp|in|nz|za|kr|id|il|th)|com\.(?:au|br|mx|ar|tr|hk|sg|tw|co|ua|pe|ph|my|vn|eg|pk|sa))$/
+
+export function isWebUrl(href: string): boolean {
+  try { return ['http:', 'https:'].includes(new URL(href).protocol) } catch { return false }
 }
 
 function redirectTarget(url: URL): string | null {
   const host = url.hostname.toLowerCase()
   let raw: string | null = null
-  if (/(?:^|\.)google\.[a-z.]+$/.test(host) && url.pathname === '/url') raw = url.searchParams.get('q') || url.searchParams.get('url')
+  if (GOOGLE_HOST.test(host) && url.pathname === '/url') raw = url.searchParams.get('q') || url.searchParams.get('url')
   else if (host.endsWith('.safelinks.protection.outlook.com')) raw = url.searchParams.get('url')
-  if (!raw) return null
-  try { return cleanUrl(new URL(raw).toString()) } catch { return null }
+  if (!raw || !isWebUrl(raw)) return null
+  return cleanUrl(new URL(raw).toString())
 }
 
 export type LinkWarning = 'mismatch' | 'idn' | 'ip' | 'userinfo' | 'http'
@@ -61,7 +97,9 @@ export function analyzeLink(href: string, text: string): LinkAnalysis {
   try { url = new URL(cleaned) } catch {
     return { url: cleaned, host: '', unicodeHost: '', domain: '', finalUrl: null, warnings: [] }
   }
-  const host = url.hostname
+  const finalUrl = redirectTarget(url)
+  const destination = finalUrl ? new URL(finalUrl) : url
+  const host = destination.hostname
   const unicodeHost = hostToUnicode(host)
   const domain = registrableDomain(host)
   const warnings: LinkWarning[] = []
@@ -69,7 +107,7 @@ export function analyzeLink(href: string, text: string): LinkAnalysis {
   if (shown && shown !== domain) warnings.push('mismatch')
   if (unicodeHost !== host || /[^\x00-\x7f]/.test(host)) warnings.push('idn')
   if (IPV4.test(host) || host.startsWith('[')) warnings.push('ip')
-  if (url.username || url.password) warnings.push('userinfo')
-  if (url.protocol === 'http:') warnings.push('http')
-  return { url: cleaned, host, unicodeHost, domain, finalUrl: redirectTarget(url), warnings }
+  if (destination.username || destination.password) warnings.push('userinfo')
+  if (destination.protocol === 'http:') warnings.push('http')
+  return { url: cleaned, host, unicodeHost, domain, finalUrl, warnings }
 }

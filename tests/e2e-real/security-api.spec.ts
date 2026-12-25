@@ -1,5 +1,5 @@
 import http from 'node:http'
-import { test, expect, TOKEN } from './fixtures'
+import { test, expect, smtpLog, TOKEN } from './fixtures'
 
 function raw(baseURL: string, path: string, headers: Record<string, string>, method = 'GET', body?: string) {
   const u = new URL(baseURL)
@@ -37,6 +37,8 @@ test('a page on localhost:3000 is not trusted with the token or the API', async 
 test('the app is served with a strict CSP and still works under it', async ({ app, mailbox, baseURL }) => {
   const doc = await raw(baseURL!, '/', {})
   const csp = String(doc.headers['content-security-policy'] || '')
+  expect(doc.headers['x-content-type-options']).toBe('nosniff')
+  expect(doc.headers['cross-origin-resource-policy']).toBe('same-origin')
   expect(csp).toContain("script-src 'self'")
   expect(csp).toContain("object-src 'none'")
   expect(csp).toContain("frame-ancestors 'none'")
@@ -44,4 +46,32 @@ test('the app is served with a strict CSP and still works under it', async ({ ap
   await app.reload()
   await app.getByText('CSP check').first().click({ position: { x: 2, y: 2 } })
   await expect(app.locator('.message-content').getByText('under')).toBeVisible()
+})
+
+test('a file path or URL in place of mail text is refused by send and drafts', async ({ user, mailbox, baseURL }) => {
+  const headers = { 'x-leoposta-token': TOKEN, 'x-account': user, 'content-type': 'application/json' }
+  const subject = `file-read ${Date.now()}`
+  const hostile = [
+    { body: { path: '/etc/passwd' } },
+    { bodyHtml: { path: '/etc/passwd' } },
+    { attachments: [{ filename: 'a.txt', content: { path: '/etc/passwd' } }] },
+    { attachments: [{ filename: 'a.txt', content: { href: `${baseURL}/api/health` } }] }
+  ]
+  for (const fields of hostile) {
+    for (const path of ['/api/send', '/api/drafts']) {
+      const res = await raw(baseURL!, path, headers, 'POST', JSON.stringify({ to: [user], subject, ...fields }))
+      expect(res.status).toBe(400)
+      expect(JSON.parse(res.text).error).toContain('must be text')
+    }
+  }
+  expect(smtpLog().filter((m) => m.raw.includes(subject))).toHaveLength(0)
+  const appeared = await mailbox.with(async (c) => {
+    let found = 0
+    for (const box of await c.list()) {
+      const lock = await c.getMailboxLock(box.path)
+      try { found += ((await c.search({ header: { subject } })) || []).length } finally { lock.release() }
+    }
+    return found
+  })
+  expect(appeared).toBe(0)
 })

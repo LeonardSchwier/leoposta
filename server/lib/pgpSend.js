@@ -1,7 +1,6 @@
 import crypto from 'node:crypto'
 import * as openpgp from 'openpgp'
-import MailComposer from 'nodemailer/lib/mail-composer/index.js'
-import MimeNode from 'nodemailer/lib/mime-node/index.js'
+import { composeMail, mimeNode } from './mailBuild.js'
 import addressparser from 'nodemailer/lib/addressparser/index.js'
 import { usableOwnKey, encryptionCandidates } from './pgp.js'
 
@@ -65,7 +64,7 @@ export async function buildEntity({ text, html, attachments }) {
   const mail = { text: text || '', textEncoding: 'quoted-printable' }
   if (html) mail.html = html
   if (attachments && attachments.length) mail.attachments = attachments
-  const built = (await new MailComposer(mail).compile().build()).toString('utf-8')
+  const built = (await composeMail(mail).build()).toString('utf-8')
   const sep = built.indexOf('\r\n\r\n')
   const headers = built.slice(0, sep).split(/\r\n(?![ \t])/).filter(h => /^content-/i.test(h)).join('\r\n')
   return (headers + '\r\n\r\n' + built.slice(sep + 4)).replace(/\r?\n/g, '\r\n')
@@ -74,7 +73,7 @@ export async function buildEntity({ text, html, attachments }) {
 const OUTER_HEADERS = ['from', 'sender', 'to', 'cc', 'bcc', 'reply-to', 'in-reply-to', 'references', 'subject', 'message-id', 'date']
 
 async function assemble(mail, contentType, children, { keepBcc = false } = {}) {
-  const root = new MimeNode(contentType, { keepBcc })
+  const root = mimeNode(contentType, { keepBcc })
   for (const header of OUTER_HEADERS) {
     const key = header.replace(/-(\w)/g, (_, c) => c.toUpperCase())
     if (mail[key]) root.setHeader(header, mail[key])

@@ -18,7 +18,7 @@ const raw = (user: string, subject: string, extra: string[], html: string) => Bu
 const banner = (app: import('@playwright/test').Page) => app.locator('.message-view .banner')
 
 test.describe('newsletters: Unsubscribe at the top of the mail', () => {
-  test('List-Unsubscribe https: the banner names the sender and opens the link outside the app', async ({ app, mailbox, user }) => {
+  test('List-Unsubscribe https: the banner names the sender and opens the link outside the app after link protection', async ({ app, mailbox, user }) => {
     await mailbox.with(async (c) => {
       await c.append('INBOX', raw(user, 'Weekly digest', [
         'List-Unsubscribe: <mailto:leave@news.example.test?subject=stop>, <https://news.example.test/u/42>',
@@ -37,6 +37,9 @@ test.describe('newsletters: Unsubscribe at the top of the mail', () => {
     await app.context().route('https://news.example.test/**', (route) => route.fulfill({ contentType: 'text/html', body: '<p>You are unsubscribed.</p>' }))
     const popup = app.waitForEvent('popup')
     await button.click()
+    const dialog = app.getByRole('dialog', { name: 'Open Link' })
+    await expect(dialog).toContainText('news.example.test')
+    await dialog.getByRole('button', { name: 'Open', exact: true }).click()
     const opened = await popup
     await opened.waitForLoadState()
     expect(opened.url()).toBe('https://news.example.test/u/42')
