@@ -92,6 +92,16 @@ test('enabled: inline, PGP/MIME (with attachment) and an encrypted file are decr
   assert.equal(file.filename, 'report.pdf')
 })
 
+test('gpg names the addresses of the key that signed', async () => {
+  const text = path.join(DATA_DIR, 'signed.txt')
+  fs.writeFileSync(text, 'signiert')
+  const armored = gpg('--trust-model', 'always', '--armor', '--sign', '--encrypt', '-r', EMAIL, '--output', '-', text)
+  const raw = Buffer.from(['From: max@example.test', `To: ${EMAIL}`, 'Content-Type: text/plain', '', armored].join('\n'))
+  const r = await decrypt(raw)
+  assert.deepEqual([r.via, r.signed, r.verified], ['gnupg', true, true])
+  assert.deepEqual(r.signerAddresses, [EMAIL])
+})
+
 test('Leoposta\'s own key still decrypts its own mail without gpg', async () => {
   const r = await decrypt(await inlineEncrypted({ from: 'max@example.test', to: EMAIL, subject: 's', text: 'eigener Schlüssel', publicKey: leopostaKey.publicKey }))
   assert.equal(r.text.trim(), 'eigener Schlüssel')

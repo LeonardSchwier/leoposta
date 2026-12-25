@@ -115,6 +115,11 @@ When the mail server cannot be reached (connection refused, timeout, DNS failure
 
 ## OpenPGP
 
+A message has a `pgp` object: `signed`, `verified` (`null`: unknown key), `signer` (key ID),
+`signerAddresses` (certified addresses of the keys that verified; compare them with
+`fromAddress`) and `outside` (`{ text, html }`: unprotected text, and whether an unprotected
+HTML part was left out). Unprotected attachments have `outside: true`.
+
 | Route | What it does |
 |-------|--------------|
 | `GET /api/pgp/status` | Own keys of the account, lock state |

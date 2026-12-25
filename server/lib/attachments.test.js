@@ -188,17 +188,17 @@ test('safeContentType passes a plain type/subtype and refuses everything else', 
   }
 })
 
-test('mergePgpAttachments appends decrypted attachments with a pgp-<index> id and skips duplicates by name', () => {
+test('mergePgpAttachments lists the protected attachments first and marks the others as outside, also with the same name', () => {
   const own = [{ id: '0', filename: 'a.pdf', size: 1 }]
   const pgp = [
     { id: 'a.pdf', filename: 'a.pdf', size: 1 },
     { id: 'b.txt', filename: 'b.txt', size: 2, contentType: 'text/plain' }
   ]
   const merged = mergePgpAttachments(own, pgp)
-  assert.deepEqual(merged.map((a) => a.filename), ['a.pdf', 'b.txt'])
-  assert.equal(merged[0].id, '0')
-  assert.equal(merged[1].id, 'pgp-1', 'index in the decrypted message, so the download route finds it')
-  assert.deepEqual(mergePgpAttachments(own, undefined), own)
+  assert.deepEqual(merged.map((a) => a.filename), ['a.pdf', 'b.txt', 'a.pdf'])
+  assert.deepEqual(merged.map((a) => a.id), ['pgp-0', 'pgp-1', '0'], 'index in the decrypted message, so the download route finds it')
+  assert.deepEqual(merged.map((a) => a.outside), [undefined, undefined, true])
+  assert.deepEqual(mergePgpAttachments(own, undefined), [{ ...own[0], outside: true }])
 })
 
 test('contentDispositionHeader survives a lone surrogate and drops bidi controls', () => {
@@ -337,4 +337,15 @@ test('the calendar part of an invitation is not a download; an .ics file with a 
   assert.equal(part.inline, true)
   assert.equal(file.inline, undefined)
   assert.equal(file.id, '1')
+})
+
+test('attachment names lose bidirectional and control characters wherever they are listed', () => {
+  const spoof = 'invoice\u202Efdp\u2066\u200F\u0007\u0085.exe'
+  const clean = 'invoicefdp.exe'
+  assert.equal(listAttachments([{ filename: spoof }])[0].filename, clean)
+  const tree = { type: 'multipart/mixed', childNodes: [{ type: 'application/pdf', disposition: 'attachment', dispositionParameters: { filename: spoof } }] }
+  assert.equal(bodyStructureAttachments(tree)[0].filename, clean)
+  assert.equal(mergePgpAttachments([], [{ filename: spoof }])[0].filename, clean)
+  const both = mergePgpAttachments([{ id: '0', filename: clean }], [{ filename: spoof }])
+  assert.deepEqual(both.map((a) => [a.id, a.filename, !!a.outside]), [['pgp-0', clean, false], ['0', clean, true]])
 })

@@ -492,7 +492,7 @@ fn open_download(window: WebviewWindow, saved: tauri::State<'_, downloads::Saved
     }
     let path = saved.path(id).ok_or("unknown download")?;
     let shown = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    if downloads::opens_a_program(&shown) {
+    if downloads::opens_a_program(&shown) || downloads::holds_a_program(&path).map_err(|e| e.to_string())? {
         return Err(format!("\"{shown}\" can start a program, so Leoposta does not open it. It is saved in your folder; open it from there only if you trust the sender."));
     }
     let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };

@@ -83,3 +83,17 @@ test('link protection: the dialog shows the real site, warns about a different l
   await expect(app.getByRole('dialog', { name: 'Open Link' })).toHaveCount(0)
   await shop.close()
 })
+
+test('link protection: a fake redirector or a script target is not followed, a real one shows the target site', async ({ app, mailbox }) => {
+  const q = (t: string) => encodeURIComponent(t)
+  await mailbox.seed('INBOX', [{ subject: 'Redirects', html: `<p><a href="https://google.evil.example.test/url?q=${q('https://shop.example.test/')}">Fake</a></p><p><a href="https://www.google.com/url?q=${q('javascript:alert(1)')}">Script</a></p><p><a href="https://www.google.com/url?q=${q('http://192.0.2.7/x')}">Real</a></p>` }])
+  await app.reload()
+  await open(app, 'Redirects')
+  const dialog = app.getByRole('dialog', { name: 'Open Link' })
+  for (const [text, host] of [['Fake', 'google.evil.example.test'], ['Script', 'www.google.com'], ['Real', '192.0.2.7']]) {
+    await app.locator('.html-body').getByText(text).click()
+    await expect(dialog.locator('.link-host')).toHaveText(host)
+    await expect(dialog.getByText('This is a redirect')).toHaveCount(text === 'Real' ? 1 : 0)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+  }
+})

@@ -32,7 +32,7 @@ const fakeDav = http.createServer((req, res) => {
     }
   } else if (m === 'REPORT' && p.startsWith('/carddav/')) { davCalls.multiget++; res.writeHead(207, { 'content-type': 'application/xml' }); res.end(
     `<D:multistatus xmlns:D="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav">` +
-    `<D:response><D:href>/carddav/personal/a.vcf</D:href><D:propstat><D:prop><c:address-data content-type="text/vcard">BEGIN:VCARD\r\nVERSION:3.0\r\nUID:a\r\nFN:Alpha\r\nEND:VCARD</c:address-data><D:getetag>"x"</D:getetag></D:prop></D:propstat></D:response>` +
+    `<D:response><D:href>/carddav/personal/a.vcf</D:href><D:propstat><D:prop><c:address-data content-type="text/vcard">BEGIN:VCARD\r\nVERSION:3.0\r\nUID:a\r\nFN:Alpha\r\nNOTE:&#99999999;\r\nEND:VCARD</c:address-data><D:getetag>"x"</D:getetag></D:prop></D:propstat></D:response>` +
     `</D:multistatus>`
   ) } else { davCalls.report++; res.writeHead(207, { 'content-type': 'application/xml' }); res.end(
     `<D:multistatus xmlns:D="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">` +
@@ -89,6 +89,15 @@ test('second GET /api/contacts is served from cache (DAV is not re-hit)', async 
   assert.deepEqual(j2.contacts, j1.contacts)
   assert.equal(davCalls.propfind, propfindAfter1, 'no new PROPFIND on cache hit')
   assert.equal(davCalls.multiget, multigetAfter1, 'no new REPORT on cache hit')
+})
+
+test('one card with an impossible character reference does not break the listing', async () => {
+  await seedAccount('j9@x.test')
+  const res = await fetch(`${base}/api/contacts?book=personal`, { headers: authed })
+  assert.equal(res.status, 200)
+  const { contacts } = await res.json()
+  assert.equal(contacts.length, 1)
+  assert.match(JSON.stringify(contacts[0]), /\ufffd/)
 })
 
 test('write (PUT /api/contact) invalidates the /api/contacts cache', async () => {

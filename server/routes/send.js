@@ -9,6 +9,7 @@ import { queueDraftSave } from '../lib/offline/draftOps.js'
 import { buildDraftSource, ensureDraftsPath, appendDraft, discardDraft } from '../lib/drafts.js'
 import { MailActionError, parseUid } from '../lib/removal.js'
 import { scrubOutboundHtml } from '../lib/sanitize.js'
+import { assertMailText, MailInputError } from '../lib/mailBuild.js'
 import { pgpOptions, buildPgpMail, PgpSendError } from '../lib/pgpSend.js'
 import { queueSend, shouldQueueSend } from '../lib/offline/sendOps.js'
 import { afterFailedAttempt, newMessageId } from '../lib/sendRetry.js'
@@ -27,6 +28,7 @@ export function outboundAttachments(list) {
 const list = (v) => (Array.isArray(v) ? v.join(', ') : v) || undefined
 
 export function buildMessageData(acct, { to, cc, bcc, subject, body, bodyHtml, attachments, inReplyTo, references } = {}) {
+  assertMailText({ body, bodyHtml, attachments })
   const messageData = {
     from: { name: acct.name || acct.email, address: acct.email },
     to: list(to),
@@ -136,6 +138,7 @@ router.post('/send', express.json({ limit: '35mb' }), async (req, res) => {
     if (err instanceof PgpSendError) {
       return res.status(err.status).json({ error: err.message, code: err.code, ...(err.missing ? { missing: err.missing } : {}) })
     }
+    if (err instanceof MailInputError) return res.status(err.status).json({ error: err.message, code: err.code })
     console.error('Error sending message:', err)
     res.status(500).json({ error: err.message })
   }
@@ -210,6 +213,7 @@ router.post('/drafts', express.json({ limit: '35mb' }), async (req, res) => {
     }
     res.json(out)
   } catch (err) {
+    if (err instanceof MailInputError) return res.status(err.status).json({ error: err.message, code: err.code })
     if (queue && isUnreachable(err)) {
       const queued = await offline.withCopy(queue.acct, (store) => ({ folder: queueDraftSave(store, queue) })).catch(() => null)
       if (queued) return res.json({ success: true, queued: true, folder: queued.folder })

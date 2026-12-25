@@ -321,3 +321,22 @@ test('GET …/decrypted/info: name, type, size, signature and the inner parts of
   assert.deepEqual([(await info(1, '0')).status, (await info(1, '0')).body.error], [423, 'pgp_locked'])
   await pgp.deletePublicKeys()
 })
+
+test('decrypted attachment names are shown without bidirectional override characters', async () => {
+  await useKey()
+  const spoof = 'invoice\u202Efdp.exe'
+  const raw = await encryptedAscWrapper({
+    from: 'max@example.test', to: EMAIL, subject: 'w', text: 'Innen', publicKey: me.publicKey,
+    outerText: 'Hallo Erika, die verschlüsselte Nachricht hängt an.',
+    attachments: [{ filename: spoof, content: 'x', contentType: 'application/octet-stream' }]
+  })
+  const lone = await encryptFile(Buffer.from('Notiz'), me.publicKey, { armor: true })
+  const { default: MailComposer } = await import('nodemailer/lib/mail-composer/index.js')
+  const bare = await new MailComposer({ from: 'max@example.test', to: EMAIL, subject: 'b', text: 'Hallo', attachments: [{ filename: `${spoof}.asc`, content: lone, contentType: 'application/pgp-encrypted' }] }).compile().build()
+  useMessages([stored(8, raw), stored(9, bare)])
+  const wrapped = (await getMessage(8)).attachments.find((a) => a.filename === 'encrypted.asc')
+  assert.deepEqual((await info(8, wrapped.id)).body.parts.map((p) => p.filename), ['invoicefdp.exe'])
+  const file = (await getMessage(9)).attachments.find((a) => a.encrypted)
+  assert.equal(file.filename, 'invoicefdp.exe.asc')
+  assert.equal((await info(9, file.id)).body.filename, 'invoicefdp.exe')
+})

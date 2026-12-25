@@ -28,14 +28,15 @@ export interface MailMessage {
     encrypted?: boolean
     decrypted?: boolean
     signed?: boolean
-    verified?: boolean
-    signer?: string
+    verified?: boolean | null
+    signer?: string | null
+    signerAddresses?: string[]
     error?: string
-    isKey?: boolean
     armored?: string
     keyIds?: string[]
     gnupgKey?: string
     via?: string
+    outside?: { text: string; html: boolean }
   }
   date: string
   flags: string[]
@@ -59,6 +60,7 @@ export interface Attachment {
   contentId?: string
   inline?: boolean
   encrypted?: boolean
+  outside?: boolean
 }
 
 export interface MailAccount {

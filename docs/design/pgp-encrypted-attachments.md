@@ -92,7 +92,8 @@ canvases by PDF.js (`pdfjs-dist`, `src/lib/pdfRender.ts`, `src/components/PdfPre
   parts }` with the same error codes as the bytes route. The preview asks for it first,
   then fetches the bytes.
 - The header of the preview shows the signature of the file: "✓ signature verified",
-  "✕ signature invalid", or "Signed, unknown key". It checks against the same keys as
+  "✕ signature invalid", "signed (not verified, unknown key)", or, when the key is not one
+  of the sender, "Signed by <address>, not by the sender" (`signerAddresses`). It checks against the same keys as
   for mail: the keyring and the accounts' own keys.
 - When the file is a MIME message (an `encrypted.asc` next to a real text), its
   attachments are listed under the text. `GET …/decrypted?part=<n>` downloads one of

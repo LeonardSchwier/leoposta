@@ -1,5 +1,5 @@
 import { scrubOutboundHtml } from './sanitize.js'
-import MailComposer from 'nodemailer/lib/mail-composer'
+import { assertMailText, composeMail } from './mailBuild.js'
 import { MailActionError } from './removal.js'
 
 export const DEFAULT_DRAFTS_NAME = 'Drafts'
@@ -16,6 +16,7 @@ export async function findDraftsPath(client) {
 }
 
 export async function buildDraftSource(acct, { to, cc, bcc, subject, body, bodyHtml, inReplyTo, references, attachments } = {}) {
+  assertMailText({ body, bodyHtml, attachments })
   const list = (v) => (Array.isArray(v) ? v.join(', ') : v) || undefined
   const mail = {
     from: { name: acct.name || acct.email, address: acct.email },
@@ -36,7 +37,7 @@ export async function buildDraftSource(acct, { to, cc, bcc, subject, body, bodyH
       contentType: a.contentType || 'application/octet-stream'
     }))
   }
-  const node = new MailComposer(mail).compile()
+  const node = composeMail(mail)
   node.keepBcc = true
   return node.build()
 }

@@ -34,6 +34,12 @@ describe('sanitizeHtml', () => {
     expect(el('<p style="background:\\75rl(http://t/p.gif)">x</p>').querySelector('p')!.hasAttribute('style')).toBe(false)
     expect(el('<p style="background:image-set(\'http://t/p.gif\' 1x)">x</p>').querySelector('p')!.hasAttribute('style')).toBe(false)
   })
+  it('drops declarations that use a variable of the app theme and keeps the others', () => {
+    const style = (css: string) => el(`<p style="${css}">x</p>`).querySelector('p')!.getAttribute('style')
+    expect(style('color:var(--color-success);font-weight:bold')).toBe('font-weight:bold')
+    expect(style('border-left:4px solid VAR( --color-success )')).toBeNull()
+    expect(style('color:red;background:color-mix(in srgb, var(--color-success) 7%, transparent)')).toBe('color:red')
+  })
   it('keeps harmless style', () => {
     expect(el('<p style="color:red">x</p>').querySelector('p')!.getAttribute('style')).toContain('color')
   })

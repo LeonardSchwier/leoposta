@@ -23,6 +23,7 @@ const domTests = [
   'src/__tests__/calendarEditor.test.ts',
   'src/__tests__/compose.test.ts',
   'src/__tests__/composePaste.test.ts',
+  'src/__tests__/composeDecryptedReply.test.ts',
   'src/__tests__/composePgp.test.ts',
   'src/__tests__/contactsEditor.test.ts',
   'src/__tests__/contextMenuKeyboard.test.ts',
@@ -45,6 +46,7 @@ const domTests = [
   'src/__tests__/outboxWiring.test.ts',
   'src/__tests__/pdfRender.test.ts',
   'src/__tests__/pgpKeysUi.test.ts',
+  'src/__tests__/pgpMessageView.test.ts',
   'src/__tests__/recipientAutocomplete.test.ts',
   'src/__tests__/refreshController.test.ts',
   'src/__tests__/refreshStore.test.ts',
@@ -60,6 +62,7 @@ const domTests = [
   'src/__tests__/svelteCheckFixes.test.ts',
   'src/__tests__/toast.test.ts',
   'src/__tests__/unsubscribe.test.ts',
+  'src/__tests__/unsubscribeGuard.test.ts',
   'src/__tests__/undoSend.test.ts',
   'src/__tests__/windowDrag.test.ts'
 ]

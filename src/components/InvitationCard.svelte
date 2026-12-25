@@ -6,7 +6,7 @@
   import { localeFor } from '../lib/dateFormat'
   import { invitationView, pickCollection, formatWhen, type Invitation, type StoredCopy, type Partstat } from '../lib/invitation'
 
-  let { messageId, folder, invitation }: { messageId: string, folder: string, invitation: Invitation } = $props()
+  let { messageId, folder, invitation, sender }: { messageId: string, folder: string, invitation: Invitation, sender: string } = $props()
 
   const ANSWER_TEXT: Record<Partstat, string> = { ACCEPTED: 'You accepted', TENTATIVE: 'You tentatively accepted', DECLINED: 'You declined' }
   const DONE_TEXT: Record<Partstat, string> = { ACCEPTED: 'Accepted — the organizer was told.', TENTATIVE: 'Tentatively accepted — the organizer was told.', DECLINED: 'Declined — the organizer was told.' }
@@ -29,7 +29,8 @@
   const declinedAndGone = $derived(sent === 'DECLINED' && !stored)
   const status = $derived(sent && (!view.add || declinedAndGone) ? ANSWER_TEXT[sent] : view.status)
   const when = $derived(formatWhen(inv, localeFor($preferences.dateLocale)))
-  const organizer = $derived(inv.organizer ? (inv.organizer.name || inv.organizer.address) : '')
+  const organizer = $derived(inv.organizer)
+  const otherSender = $derived(!!organizer && inv.method !== 'CANCEL' && organizer.address.toLowerCase() !== sender.toLowerCase())
 
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -89,7 +90,12 @@
   <div class="inv-main">
     <h3 class="inv-title">{inv.summary || '(untitled)'}</h3>
     <p class="inv-when">{when}{#if inv.recurring}{' '}· repeats{/if}{#if inv.location}{' '}· {inv.location}{/if}</p>
-    {#if organizer}<p class="inv-meta">Organizer: {organizer}</p>{/if}
+    {#if organizer}
+      <p class="inv-meta" data-testid="invitation-organizer">Organizer: {#if organizer.name}<bdi>{organizer.name}</bdi> &lt;<bdi>{organizer.address}</bdi>&gt;{:else}<bdi>{organizer.address}</bdi>{/if}</p>
+    {/if}
+    {#if otherSender && organizer}
+      <p class="inv-warning" data-testid="invitation-sender-warning">This mail came from <bdi>{sender || 'an unknown address'}</bdi>, but an answer goes to <bdi>{organizer.address}</bdi>.</p>
+    {/if}
     {#if loading}
       <p class="inv-meta" role="status">Checking your calendar…</p>
     {:else if status}
@@ -125,6 +131,7 @@
   .inv-meta, .inv-status { margin: 0; font-size: 12px; color: var(--color-text-secondary); }
   .inv-status { font-weight: 600; }
   .inv-error { margin: 0; font-size: 12px; color: var(--error-color, #c01c28); }
+  .inv-warning { margin: 0; font-size: 12px; font-weight: 600; color: var(--color-warn); }
   .inv-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
   .linked { display: inline-flex; }
   .linked button, .pill { min-height: 30px; padding: 0 14px; border: 1px solid var(--color-border, rgba(128,128,128,.3)); background: var(--button-bg-color, rgba(128,128,128,.1)); color: var(--color-text); font: inherit; font-size: 13px; cursor: pointer; }

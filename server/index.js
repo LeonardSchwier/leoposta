@@ -33,6 +33,11 @@ import { processPgp } from './lib/pgp.js'
 
 const app = express()
 
+app.use((req, res, next) => {
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' })
+  next()
+})
+
 app.use(requireAllowedHost({ allowedOrigins: ALLOWED_ORIGINS, allowedHostsEnv: process.env.ALLOWED_HOSTS }))
 
 app.use(cors({

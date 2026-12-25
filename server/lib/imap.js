@@ -1,7 +1,6 @@
 import { ImapFlow } from 'imapflow'
 import { pause } from './timers.js'
-import nodemailer from 'nodemailer'
-import MailComposer from 'nodemailer/lib/mail-composer/index.js'
+import { composeMail, smtpTransport } from './mailBuild.js'
 
 const pools = new Map()
 
@@ -134,7 +133,7 @@ export function dropPool(email) {
 }
 
 export function createSmtpTransporter(acct) {
-  return nodemailer.createTransport({
+  return smtpTransport({
     host: acct.smtpHost,
     port: acct.smtpPort,
     secure: acct.smtpTls,
@@ -154,7 +153,7 @@ export async function buildSentSource(messageData, { messageId, date } = {}) {
   void _ignored
   if (messageId) mail.messageId = messageId
   if (date) mail.date = date
-  const node = new MailComposer(mail).compile()
+  const node = composeMail(mail)
   node.keepBcc = true
   return node.build()
 }
@@ -211,7 +210,7 @@ export async function verifyAccount(acct, deps = {}) {
     logger: false,
     connectionTimeout: VERIFY_TIMEOUT_MS, greetingTimeout: VERIFY_TIMEOUT_MS, socketTimeout: VERIFY_TIMEOUT_MS
   }))
-  const makeSmtp = deps.makeSmtp || ((a) => nodemailer.createTransport({
+  const makeSmtp = deps.makeSmtp || ((a) => smtpTransport({
     host: a.smtpHost, port: a.smtpPort, secure: a.smtpTls,
     requireTLS: mustStartTls(a.smtpTls, a.smtpHost),
     auth: { user: a.smtpUser || a.email, pass: a.smtpPass || '' },

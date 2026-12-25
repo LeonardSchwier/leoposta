@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { resolveAccount, state, invalidateAccountDavCache } from '../lib/state.js'
 import {
   davRequest, resolveDavBase, extractResponseSet, extractAddressData, joinDavPath, multigetWithRetry,
-  isDavConfigured, davErrorResponse, sameHref, DavNotConfiguredError
+  isDavConfigured, davErrorResponse, sameHref, DavNotConfiguredError, decodeXmlText
 } from '../lib/dav.js'
 import { parseVcf, parseCard, MAX_CARDS_PER_IMPORT } from '../lib/vcf.js'
 import { TTL_LONG } from '../lib/davcache.js'
@@ -143,14 +143,6 @@ router.get('/contacts', async (req, res) => {
     fail(res, err, acct, 'contacts')
   }
 })
-
-function decodeXmlText(s) {
-  return String(s || '')
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
-}
 
 router.put('/contact', async (req, res) => {
   const acct = davAccount(req)

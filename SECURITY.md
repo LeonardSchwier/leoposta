@@ -58,6 +58,18 @@ script out. This is the first place to look when reviewing a change to rendering
 | Account and PGP-unlock routes limit attempts (5 wrong PGP passphrases lock the route for a minute) | [`throttle.js`](server/lib/throttle.js), `routes/pgp.js`, `routes/account.js` | `accounts.ratelimit.test.js`, `server.test.js` (`too_many_attempts`) |
 | The set of routes is pinned, so a new route cannot appear unnoticed | [`routes.snapshot.json`](server/routes.snapshot.json) | `routes.snapshot.test.js` |
 
+### OpenPGP
+
+| Protection | Where | Proven by |
+|------------|-------|-----------|
+| Text, HTML, attachments and invitation shown with a signature come only from the signed or encrypted bytes; the rest is shown apart and labelled | [`pgp.js`](server/lib/pgp.js), [`messageView.js`](server/lib/messageView.js) | `pgpbinding.test.js`, `pgpMessageView.test.ts`, `tests/e2e-real/pgp.spec.ts` |
+| "Signature verified" needs a key with a self-certified user ID of the From address. Leoposta trusts every key you import; it does not check who owns it | `signatureStatus` in `pgp.js`, `signatureVerdict` in [`pgp.ts`](src/lib/pgp.ts) | `pgpbinding.test.js`, `gnupg.test.js`, `pgpMessageView.test.ts` |
+| Decrypted text leaves unencrypted only after a question | [`decryptedQuote.ts`](src/lib/decryptedQuote.ts), `Compose.svelte` | `composeDecryptedReply.test.ts`, `tests/e2e-real/pgp.spec.ts` |
+| Armored blocks are found in linear time | [`armor.js`](server/lib/armor.js) | `redos.test.js`, `npm run check:redos` |
+| The PGP status is outside the area where mail HTML is drawn, and mail styles cannot use theme variables | `MessageView.svelte`, [`sanitizeHtml.ts`](src/lib/sanitizeHtml.ts) | `pgpMessageView.test.ts`, `sanitizeHtml.test.ts` |
+
+The headers of a mail (subject, date, recipients) are not signed.
+
 ### Secrets at rest
 
 - The data directory is created with mode 0700, files inside with 0600
@@ -67,6 +79,8 @@ script out. This is the first place to look when reviewing a change to rendering
   (`mustStartTls` in [`imap.js`](server/lib/imap.js)).
 - PGP private keys stay passphrase-protected; the passphrase is never stored and is
   kept in memory for 15 minutes after unlock.
+- Drafts are stored on the mail server without encryption. Leoposta asks before it
+  saves the text of a decrypted mail in one.
 - Mail and calendar data kept for offline use is **not encrypted by Leoposta**. Use
   full-disk encryption. The files are mode 0600 in the 0700 data directory, and the status stream `GET /api/offline/events` needs the API token in the header like every other route. Details: `docs/design/offline-sync.md`.
 
@@ -84,13 +98,27 @@ script out. This is the first place to look when reviewing a change to rendering
 - A flaw in WebKitGTK, the browser, PDF.js or a parser library can bypass the
   checks above. The answer is to update; the nightly update installs new versions
   after the test suite passes.
-- The API token protects against other web pages and other users. It does not
-  protect against a program that runs as the same user and reads the token.
+- In web and container mode the API token is part of the JavaScript the server
+  delivers, and the server delivers it without a login. The token protects against
+  other web pages. It does **not** protect against another user of the computer,
+  or anyone else who can reach the port: they can load the app and read the token.
+- The desktop app is not affected by this: it makes a random token at each start
+  and does not put it in the served files. Its token does not protect against a
+  program that runs as the same user and reads the token.
 
 ## Dependency audit status
 
-`npm audit` is run before each release. Runtime dependencies are clean. The
-remaining findings are in build-time tooling only (`deepmerge`, `glob` and
+`npm audit` is run before each release.
+
+Reported, not reachable in this code, waiting for upstream: `npm audit --omit=dev`
+reports high-severity advisories in `domutils`, which arrives through
+`mailparser` → `html-to-text` → `htmlparser2` 10 and under `sanitize-html`.
+In the installed versions, `html-to-text`, `sanitize-html` and `mailparser` do not
+import `domutils`; `htmlparser2` re-exports it and uses it in its feed helper,
+which this code does not call. A review found no compatible fixed 3.x release.
+This has to be checked again when any of these packages is updated.
+
+The other findings are in build-time tooling only (`deepmerge`, `glob` and
 `minimatch`, pulled in by `vite-plugin-pwa`/`workbox-build` and
 `@sveltejs/vite-plugin-svelte`). They process trusted build inputs and are not
 shipped in the app. They are tracked until upstream releases a fix, and

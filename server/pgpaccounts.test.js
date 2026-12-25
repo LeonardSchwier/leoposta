@@ -151,8 +151,8 @@ test('migration with no account yet keeps the old file until there is one', () =
 
 test('signedPart: the exact bytes of the first part, CRLF and LF sources', () => {
   const src = 'Content-Type: multipart/signed; boundary="b1"\r\n\r\npre\r\n--b1\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b1\r\nsig\r\n--b1--\r\n'
-  assert.equal(pgp.signedPart(Buffer.from(src), 'b1'), 'Content-Type: text/plain\r\n\r\nhi')
-  assert.equal(pgp.signedPart(src.replace(/\r\n/g, '\n'), 'b1'), 'Content-Type: text/plain\n\nhi')
+  assert.equal(pgp.signedPart(Buffer.from(src), 'b1').toString(), 'Content-Type: text/plain\r\n\r\nhi')
+  assert.equal(pgp.signedPart(src.replace(/\r\n/g, '\n'), 'b1').toString(), 'Content-Type: text/plain\n\nhi')
   assert.equal(pgp.signedPart(src, 'nope'), null)
   assert.equal(pgp.signedPart(src, ''), null)
 })

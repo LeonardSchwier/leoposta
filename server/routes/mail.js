@@ -28,7 +28,8 @@ import {
   isEncryptedFile,
   contentDispositionHeader,
   parseMessageSource,
-  safeContentType
+  safeContentType,
+  safeFilename
 } from '../lib/attachments.js'
 
 const router = Router()
@@ -488,15 +489,15 @@ export async function attachmentSource(req) {
     fetched = { source }
   }
   if (fetched.error) return fetched
-  return { acct, parsed: await parseMessageSource(fetched.source) }
+  return { acct, source: fetched.source, parsed: await parseMessageSource(fetched.source) }
 }
 
-async function findAttachment(parsed, attachmentId, acct) {
+export async function findAttachment(parsed, attachmentId, acct, source) {
   const pgpMatch = /^pgp-(\d{1,4})$/.exec(String(attachmentId))
   let att
   if (pgpMatch) {
-    const payload = findPgpPayload(parsed)
-    const r = payload && payload.armored ? await processPgp(payload, acct) : null
+    const payload = findPgpPayload(parsed, source)
+    const r = payload ? await processPgp(payload, acct) : null
     if (r && r.encrypted && !r.decrypted) return { status: 423, error: r.error === 'pgp_locked' ? 'pgp_locked' : 'pgp_decrypt_failed' }
     const i = Number(pgpMatch[1])
     att = r && r.parts && r.parts[i] ? { ...r.attachments[i], content: r.parts[i] } : null
@@ -527,7 +528,7 @@ router.get('/message/:id/attachment/:attachmentId', async (req, res) => {
   try {
     const src = await attachmentSource(req)
     if (src.error) return res.status(src.status).json({ error: src.error })
-    const found = await findAttachment(src.parsed, req.params.attachmentId, src.acct)
+    const found = await findAttachment(src.parsed, req.params.attachmentId, src.acct, src.source)
     if (found.error) return res.status(found.status).json({ error: found.error })
     sendAttachment(res, found.att)
   } catch (err) {
@@ -540,7 +541,7 @@ const DECRYPT_FILE_STATUS = { pgp_locked: 423, pgp_no_key: 409, pgp_gnupg_availa
 async function decryptedAttachment(req) {
   const src = await attachmentSource(req)
   if (src.error) return src
-  const found = await findAttachment(src.parsed, req.params.attachmentId, src.acct)
+  const found = await findAttachment(src.parsed, req.params.attachmentId, src.acct, src.source)
   if (found.error) return found
   if (!isEncryptedFile(found.att)) return { status: 400, error: 'not_encrypted' }
   const r = await decryptFile(found.att.content, src.acct)
@@ -571,13 +572,14 @@ router.get('/message/:id/attachment/:attachmentId/decrypted/info', async (req, r
     if (d.error) return res.status(d.status).json(decryptError(d))
     res.set('Cache-Control', 'private, no-store')
     res.json({
-      filename: d.file.filename,
+      filename: safeFilename(d.file.filename),
       contentType: d.file.contentType,
       size: d.file.data.length,
       signed: d.r.signed,
       verified: d.r.verified,
       signer: d.r.signer,
-      parts: d.file.parts.map((p, i) => ({ id: String(i), filename: p.filename, contentType: p.contentType, size: p.content.length }))
+      signerAddresses: d.r.signerAddresses || [],
+      parts: d.file.parts.map((p, i) => ({ id: String(i), filename: safeFilename(p.filename), contentType: p.contentType, size: p.content.length }))
     })
   } catch (err) {
     attachmentError(res, 'Error decrypting attachment:', err)

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { cleanUrl, analyzeLink, registrableDomain } from '../lib/cleanUrl'
+import { cleanUrl, analyzeLink, registrableDomain, isWebUrl } from '../lib/cleanUrl'
 
 describe('cleanUrl', () => {
   it('drops tracking parameters and keeps the rest in order', () => {
@@ -49,5 +49,57 @@ describe('analyzeLink', () => {
     expect(g.finalUrl).toBe('https://shop.example.test/p')
     const s = analyzeLink('https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fevil.example.test%2F&data=1', 'x')
     expect(s.finalUrl).toBe('https://evil.example.test/')
+  })
+})
+
+describe('redirectors are followed only when they are real and lead to the web', () => {
+  const wrap = (host: string, target: string) => `https://${host}/url?q=${encodeURIComponent(target)}`
+  it('a target that is not http or https is not followed', () => {
+    for (const target of ['javascript:alert(1)', 'file:///etc/passwd', 'ms-msdt:/id', 'data:text/html,x', 'mailto:a@example.test']) {
+      expect(analyzeLink(wrap('www.google.com', target), 'x').finalUrl, target).toBeNull()
+      expect(analyzeLink(`https://eur01.safelinks.protection.outlook.com/?url=${encodeURIComponent(target)}`, 'x').finalUrl, target).toBeNull()
+    }
+  })
+  it('a host that only looks like Google is not a redirector', () => {
+    for (const host of ['google.evil.test', 'www.google.evil.test', 'google.com.evil.test', 'evilgoogle.com', 'google.io', 'sites.google.evil.example']) {
+      expect(analyzeLink(wrap(host, 'https://shop.example.test/'), 'x').finalUrl, host).toBeNull()
+    }
+    for (const host of ['google.com', 'www.google.de', 'www.google.co.uk', 'google.com.au']) {
+      expect(analyzeLink(wrap(host, 'https://shop.example.test/'), 'x').finalUrl, host).toBe('https://shop.example.test/')
+    }
+  })
+  it('host line and warnings describe the target of a redirect', () => {
+    const a = analyzeLink(wrap('www.google.com', 'http://bank.example@192.0.2.7/login'), 'www.google.com')
+    expect(a.host).toBe('192.0.2.7')
+    expect(a.domain).toBe('192.0.2.7')
+    expect(a.warnings).toEqual(['mismatch', 'ip', 'userinfo', 'http'])
+    expect(a.url).toContain('www.google.com/url')
+    expect(analyzeLink(wrap('www.google.com', 'https://xn--pypal-4ve.example/'), 'x').warnings).toEqual(['idn'])
+  })
+})
+
+describe('link text with several words', () => {
+  const warns = (text: string) => analyzeLink('https://evil.example.test/', text).warnings.includes('mismatch')
+  it('the first address in the text is compared with the link', () => {
+    expect(warns('https://paypal.com/login now')).toBe(true)
+    expect(warns('Go to www.bank.example today')).toBe(true)
+    expect(warns('Sign in (paypal.com) to continue')).toBe(true)
+    expect(warns('paypal.com/login\n now')).toBe(true)
+    expect(warns(`${'Please read this. '.repeat(30)} https://bank.example`)).toBe(true)
+  })
+  it('ordinary text, file names and mail addresses do not warn', () => {
+    expect(warns('Click here now')).toBe(false)
+    expect(warns('Download report.pdf here')).toBe(false)
+    expect(warns('Learn Node.js, e.g. today')).toBe(false)
+    expect(warns('Write to max@bank.example today')).toBe(false)
+    expect(warns('See evil.example.test/help now')).toBe(false)
+  })
+})
+
+describe('isWebUrl', () => {
+  it('only http and https', () => {
+    expect(isWebUrl('https://a.example.test/')).toBe(true)
+    expect(isWebUrl('HTTP://a.example.test/')).toBe(true)
+    for (const u of ['javascript:alert(1)', 'file:///x', 'ms-msdt:/id', 'data:text/html,x', '', 'not a url']) expect(isWebUrl(u), u).toBe(false)
   })
 })

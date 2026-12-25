@@ -18,14 +18,14 @@
   import { preferences } from '../lib/preferences'
   import { formatDateTime, localeFor } from '../lib/dateFormat'
   import { authVerdict, displayNameSpoof } from '../lib/authCheck'
-  import { analyzeLink, cleanUrl, type LinkAnalysis } from '../lib/cleanUrl'
+  import { analyzeLink, cleanUrl, isWebUrl, type LinkAnalysis } from '../lib/cleanUrl'
   import LinkDialog from './LinkDialog.svelte'
   import { MailAPI } from '../api'
   import { downloadAttachment, fileSaver, type Saved } from '../lib/attachmentDownload'
   import { desktopSaveDeps } from '../lib/saveRequest'
   import { attachmentPreviewKind } from '../lib/attachments'
   import { fetchDecryptedAttachment, fetchDecryptedInfo, type DecryptedInfo, type DecryptedPart } from '../lib/encryptedAttachment'
-  import { pgpUnlock } from '../lib/pgp'
+  import { pgpUnlock, signatureVerdict } from '../lib/pgp'
   import GnupgConsent from './GnupgConsent.svelte'
   import PgpUnlock from './PgpUnlock.svelte'
   import PdfPreview from './PdfPreview.svelte'
@@ -64,11 +64,14 @@
   const remoteBlocked = $derived(!!currentHtml && !allowRemote && safeHtml.includes('data-remote-src'))
   let linkToOpen = $state<LinkAnalysis | null>(null)
   function openWeb(url: string) {
+    if (!isWebUrl(url)) return
     window.open(url, '_blank', 'noopener,noreferrer')
   }
   const plainSegments = $derived(current && !currentHtml && current.body ? linkify(current.body) : [])
   const smime = $derived((current?.attachments || []).some(a => /^application\/(x-)?pkcs7-mime$/i.test(a.contentType) || /\.p7m$/i.test(a.filename)))
-  const files = $derived((current?.attachments || []).filter(a => !a.inline))
+  const files = $derived((current?.attachments || []).filter(a => !a.inline && !a.outside))
+  const signature = $derived(current?.pgp?.signed ? signatureVerdict(current.pgp, current.fromAddress) : null)
+  const outsideFiles = $derived((current?.attachments || []).filter(a => a.outside))
 
   function formatFullDate(dateStr: string) {
     return formatDateTime(new Date(dateStr), localeFor($preferences.dateLocale))
@@ -129,7 +132,7 @@
   })
   function unsubscribe(u: Unsubscribe) {
     if (u.url) {
-      window.open(u.url, '_blank', 'noopener,noreferrer')
+      followWebLink(u.url, '')
       return
     }
     if (u.mailto) openInCompose({ to: [u.mailto.to], subject: u.mailto.subject || 'unsubscribe', body: u.mailto.body }, {})
@@ -205,6 +208,7 @@
     info: DecryptedInfo | null
   }
   let preview = $state<PreviewState | null>(null)
+  const previewSignature = $derived(preview?.info?.signed ? signatureVerdict(preview.info, $store.messages.find(m => m.id === preview?.messageId)?.fromAddress) : null)
   let previewObjectUrl = $state<string | null>(null)
   let unlockPassphrase = $state('')
   let unlockBusy = $state(false)
@@ -314,12 +318,6 @@
     }
   }
 
-  function signatureText(info: DecryptedInfo): string {
-    if (info.verified === true) return '✓ signature verified'
-    if (info.verified === false) return '✕ signature invalid'
-    return 'Signed, unknown key'
-  }
-
   async function unlockAndDecrypt(e: Event) {
     e.preventDefault()
     if (unlockBusy || !preview) return
@@ -400,8 +398,12 @@
       return
     }
     if (!/^https?:/i.test(href)) return
+    followWebLink(href, link.textContent || '')
+  }
+
+  function followWebLink(href: string, text: string) {
     if ($preferences.linkProtection) {
-      linkToOpen = analyzeLink(href, link.textContent || '')
+      linkToOpen = analyzeLink(href, text)
       return
     }
     openWeb($preferences.trackingProtection ? cleanUrl(href) : href)
@@ -411,6 +413,42 @@
     return flags.includes('\\' + flag) || flags.includes(flag)
   }
 </script>
+
+{#snippet signatureChip()}
+  {#if signature}
+    <span class="pgp-chip" class:verified={signature.trusted}>{signature.label}</span>
+    {#if signature.who}<span class="pgp-signer" data-testid="pgp-signer">{signature.who}</span>{/if}
+  {/if}
+{/snippet}
+
+{#snippet attachmentRow(att: Attachment)}
+  <div class="attachment-item">
+    <button
+      class="att-main"
+      disabled={!att.id || downloadingId !== null}
+      title={att.id
+        ? (att.encrypted ? `Decrypt and preview ${att.filename}` : attachmentPreviewKind(att) ? `Preview ${att.filename}` : `Download ${att.filename}`)
+        : 'Download is not available for this attachment yet'}
+      onclick={() => void openAttachment(att)}
+    >
+      <span class="att-icon"><Icon name={attachmentIcon(att)} size={20} /></span>
+      <div class="att-info">
+        <span class="att-name">{att.filename}</span>
+        <span class="att-size">{formatSize(att.size)}</span>
+      </div>
+      {#if att.id && (att.encrypted || attachmentPreviewKind(att))}
+        <span class="att-preview-hint"><Icon name="preview" /></span>
+      {/if}
+    </button>
+    <button
+      class="att-download"
+      disabled={!att.id || downloadingId !== null}
+      title={`Download ${att.filename}`}
+      aria-label={`Download ${att.filename}`}
+      onclick={() => void handleDownloadAttachment(att)}
+    ><Icon name="download" /></button>
+  </div>
+{/snippet}
 
 {#if $store.selectedMessageId}
   {@const msg = $store.messages.find(m => m.id === $store.selectedMessageId)}
@@ -456,6 +494,36 @@
           </div>
         </div>
       </div>
+      {#if msg.pgp && msg.pgp.encrypted}
+        <div class="pgp-banner" class:pgp-banner-decrypted={!!msg.pgp.decrypted}>
+          <div class="pgp-banner-row">
+            <span class="pgp-ico">🔐</span>
+            {#if msg.pgp.decrypted}
+              <span class="pgp-title">Encrypted message — <b>decrypted</b> below{#if msg.pgp.via === 'gnupg'}{' '}<span class="pgp-via">by GnuPG</span>{/if}</span>
+            {:else}
+              <span class="pgp-title">Encrypted message — <b>cannot decrypt</b></span>
+            {/if}
+            {@render signatureChip()}
+          </div>
+          <PgpUnlock {msg} {onGone} />
+          {#if !msg.pgp.decrypted}
+            {#if msg.pgp.armored}
+              <details class="pgp-armor">
+                <summary>Raw armored message</summary>
+                <pre>{msg.pgp.armored}</pre>
+              </details>
+            {/if}
+          {/if}
+        </div>
+      {:else if signature}
+        <div class="pgp-banner" class:pgp-banner-decrypted={signature.trusted} data-testid="pgp-signed">
+          <div class="pgp-banner-row">
+            <span class="pgp-ico">🔏</span>
+            <span class="pgp-title">Signed message</span>
+            {@render signatureChip()}
+          </div>
+        </div>
+      {/if}
     </div>
 
       {#if auth.warnings.length}
@@ -471,49 +539,8 @@
       {/if}
 
       <div class="message-content" {@attach followLinks}>
-        {#if msg.pgp && msg.pgp.encrypted}
-          <div class="pgp-banner" class:pgp-banner-decrypted={!!msg.pgp.decrypted}>
-            <div class="pgp-banner-row">
-              <span class="pgp-ico">🔐</span>
-              {#if msg.pgp.decrypted}
-                <span class="pgp-title">Encrypted message — <b>decrypted</b> below{#if msg.pgp.via === 'gnupg'}{' '}<span class="pgp-via">by GnuPG</span>{/if}</span>
-              {:else}
-                <span class="pgp-title">Encrypted message — <b>cannot decrypt</b></span>
-              {/if}
-              {#if msg.pgp.signed}
-                <span class="pgp-chip" class:verified={!!msg.pgp.verified}>
-                  {#if msg.pgp.verified === true}✓ signature verified
-                  {:else if msg.pgp.verified === false}✕ signature invalid
-                  {:else}signed (not verified){/if}
-                </span>
-              {/if}
-            </div>
-            <PgpUnlock {msg} {onGone} />
-            {#if !msg.pgp.decrypted}
-              {#if msg.pgp.armored}
-                <details class="pgp-armor">
-                  <summary>Raw armored message</summary>
-                  <pre>{msg.pgp.armored}</pre>
-                </details>
-              {/if}
-            {/if}
-          </div>
-        {:else if msg.pgp && msg.pgp.signed}
-          <div class="pgp-banner" class:pgp-banner-decrypted={msg.pgp.verified === true} data-testid="pgp-signed">
-            <div class="pgp-banner-row">
-              <span class="pgp-ico">🔏</span>
-              <span class="pgp-title">Signed message</span>
-              <span class="pgp-chip" class:verified={!!msg.pgp.verified}>
-                {#if msg.pgp.verified === true}✓ signature verified
-                {:else if msg.pgp.verified === false}✕ signature invalid
-                {:else}signed (not verified: the signer's public key is unknown){/if}
-              </span>
-            </div>
-          </div>
-        {/if}
-
         {#if msg.invitation && !msg.loadError}
-          {#key `${msg.folder}/${msg.id}`}<InvitationCard messageId={msg.id} folder={msg.folder} invitation={msg.invitation} />{/key}
+          {#key `${msg.folder}/${msg.id}`}<InvitationCard messageId={msg.id} folder={msg.folder} invitation={msg.invitation} sender={msg.fromAddress || ''} />{/key}
         {/if}
         {#if msg.loadError}
           <p class="load-error" role="alert">{msg.loadError}</p>
@@ -559,38 +586,30 @@
           <h3><Icon name="attachment" size={14} /> {files.length} Attachment{files.length !== 1 ? 's' : ''}</h3>
           <div class="attachment-list">
             {#each files as att, i (i)}
-              <div class="attachment-item">
-                <button
-                  class="att-main"
-                  disabled={!att.id || downloadingId !== null}
-                  title={att.id
-                    ? (att.encrypted ? `Decrypt and preview ${att.filename}` : attachmentPreviewKind(att) ? `Preview ${att.filename}` : `Download ${att.filename}`)
-                    : 'Download is not available for this attachment yet'}
-                  onclick={() => void openAttachment(att)}
-                >
-                  <span class="att-icon"><Icon name={attachmentIcon(att)} size={20} /></span>
-                  <div class="att-info">
-                    <span class="att-name">{att.filename}</span>
-                    <span class="att-size">{formatSize(att.size)}</span>
-                  </div>
-                  {#if att.id && (att.encrypted || attachmentPreviewKind(att))}
-                    <span class="att-preview-hint"><Icon name="preview" /></span>
-                  {/if}
-                </button>
-                <button
-                  class="att-download"
-                  disabled={!att.id || downloadingId !== null}
-                  title={`Download ${att.filename}`}
-                  aria-label={`Download ${att.filename}`}
-                  onclick={() => void handleDownloadAttachment(att)}
-                ><Icon name="download" /></button>
-              </div>
+              {@render attachmentRow(att)}
             {/each}
           </div>
-          {#if attachmentError && attachmentError.messageId === msg.id}
-            <p class="att-error" role="alert">{attachmentError.text}</p>
-          {/if}
         </div>
+      {/if}
+
+      {#if msg.pgp && (msg.pgp.outside || outsideFiles.length > 0)}
+        <section class="pgp-outside" data-testid="pgp-outside" aria-labelledby="pgp-outside-title">
+          <h3 id="pgp-outside-title"><Icon name="warning" size={14} /> {msg.pgp.encrypted ? 'Outside the encrypted part' : 'Not signed'}</h3>
+          <p>{msg.pgp.encrypted ? 'This was not encrypted' + (msg.pgp.signed ? ' and the signature does not cover it' : '') : 'The signature does not cover this'}. Anyone could have added it to the mail.</p>
+          {#if msg.pgp.outside?.html}<p>It has a formatted (HTML) part, which is not shown.</p>{/if}
+          {#if msg.pgp.outside?.text}<div class="plain-body pgp-outside-text">{msg.pgp.outside.text}</div>{/if}
+          {#if outsideFiles.length > 0}
+            <div class="attachment-list">
+              {#each outsideFiles as att, i (i)}
+                {@render attachmentRow(att)}
+              {/each}
+            </div>
+          {/if}
+        </section>
+      {/if}
+
+      {#if attachmentError && attachmentError.messageId === msg.id}
+        <p class="att-error" role="alert">{attachmentError.text}</p>
       {/if}
     </div>
   {:else}
@@ -618,8 +637,8 @@
       <div class="preview-header">
         <span class="att-icon"><Icon name={attachmentIcon(preview.att)} size={20} /></span>
         <span class="preview-title">{preview.title}</span>
-        {#if preview.info?.signed}
-          <span class="pgp-chip" class:verified={preview.info.verified === true} data-testid="preview-signature" title={preview.info.signer ? `Key ID ${preview.info.signer}` : ''}>{signatureText(preview.info)}</span>
+        {#if previewSignature}
+          <span class="pgp-chip" class:verified={previewSignature.trusted} data-testid="preview-signature" title={previewSignature.who}>{previewSignature.label}</span>
         {/if}
         <span class="preview-size">{formatSize(preview.blob ? preview.blob.size : preview.att.size || 0)}</span>
         {#if !preview.att.encrypted || preview.blob}
@@ -703,7 +722,6 @@
   .empty-body { color: var(--color-text-secondary); font-style: italic; padding: 40px; text-align: center; }
 
   .pgp-banner {
-    margin-bottom: 16px;
     padding: 12px 14px;
     border: 1px solid var(--color-border);
     border-left: 4px solid var(--color-star);
@@ -729,6 +747,7 @@
   }
   .pgp-chip.verified { background: var(--accent-soft); color: var(--color-success); }
   .pgp-chip:not(.verified) { background: var(--accent-soft); color: var(--color-star); }
+  .pgp-signer { font-size: 12px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
   .pgp-armor { margin: 8px 0 0 26px; }
   .pgp-armor summary { cursor: pointer; font-size: 12px; color: var(--color-text-secondary); }
   .pgp-armor pre {
@@ -737,6 +756,10 @@
     font-size: 11px; line-height: 1.4; white-space: pre-wrap; word-break: break-word;
   }
   .attachments { padding: 16px 24px; border-top: 1px solid var(--color-border); background: var(--color-bg); }
+  .pgp-outside { flex-shrink: 0; max-height: 40%; overflow-y: auto; padding: 16px 24px; border-top: 1px solid var(--color-border); background: var(--color-bg-secondary); font-size: 13px; color: var(--color-text-secondary); }
+  .pgp-outside h3 { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--color-star); }
+  .pgp-outside p { margin: 0 0 8px; }
+  .pgp-outside-text { margin-bottom: 8px; overflow-wrap: anywhere; }
   .attachments h3 { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--color-text-secondary); margin-bottom: 12px; }
   .attachment-list { display: flex; flex-direction: column; gap: 8px; }
   .attachment-item { display: flex; align-items: stretch; gap: 4px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sm); transition: all var(--transition); }
@@ -744,7 +767,7 @@
   .att-main { flex: 1; display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: transparent; border: none; cursor: pointer; text-align: left; min-width: 0; color: var(--color-text); }
   .att-main:disabled { opacity: 0.6; cursor: not-allowed; }
   .att-preview-hint { display: flex; color: var(--color-text-secondary); flex-shrink: 0; }
-  .att-error { margin-top: 10px; font-size: 13px; color: var(--color-danger); }
+  .att-error { margin: 10px 24px; font-size: 13px; color: var(--color-danger); }
   .att-icon { display: flex; color: var(--color-text-secondary); flex-shrink: 0; }
   .att-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
   .att-name { font-size: 13px; font-weight: 500; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

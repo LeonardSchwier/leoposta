@@ -75,6 +75,18 @@ export async function secretKeyFor(keyIds) {
   return (await secretKeys()).find((k) => k.keyIds.some((id) => wanted.includes(id))) || null
 }
 
+async function signerAddresses(fingerprints) {
+  if (!fingerprints.length) return []
+  const r = await run(['--list-keys', '--with-colons', '--fixed-list-mode', ...fingerprints])
+  if (r.code !== 0) return []
+  const addresses = r.stdout.toString('utf8').split('\n')
+    .map((line) => line.split(':'))
+    .filter((f) => f[0] === 'uid' && !['r', 'i', 'n'].includes(f[1]))
+    .map((f) => { const uid = (f[9] || '').replace(/\\x3a/g, ':'); return uid.slice(uid.lastIndexOf('<') + 1).replace('>', '').trim().toLowerCase() })
+    .filter((a) => a.includes('@'))
+  return [...new Set(addresses)]
+}
+
 export async function gnupgDecrypt(data, { maxBytes }) {
   const r = await run(['--status-fd', '2', '--decrypt'], { input: data, maxBytes, timeoutMs: TIMEOUT_MS })
   if (r.code === -1) return { ok: false, error: 'gpg_missing' }
@@ -86,13 +98,15 @@ export async function gnupgDecrypt(data, { maxBytes }) {
   let verified = null
   let signer = null
   let signed = false
+  const validKeys = []
   for (const l of status) {
-    const [kw, id] = l.split(' ')
+    const [kw, id, ...rest] = l.split(' ')
+    if (kw === 'VALIDSIG') validKeys.push(rest.at(-1) || id)
     if (kw === 'GOODSIG') { signed = true; verified = true; signer = id }
     else if (kw === 'BADSIG') { signed = true; verified = false; signer = id }
     else if (kw === 'ERRSIG' && !signed) { signed = true; signer = id }
   }
-  return { ok: true, data: r.stdout, filename, signed, verified, signer: signer ? signer.slice(-16).toLowerCase() : null }
+  return { ok: true, data: r.stdout, filename, signed, verified, signer: signer ? signer.slice(-16).toLowerCase() : null, signerAddresses: verified === true ? await signerAddresses(validKeys) : [] }
 }
 
 export function forgetKeyList() { listCache = null }

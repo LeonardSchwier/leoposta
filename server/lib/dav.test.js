@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { davRequest, resolveDavTarget, resolveDavBase, extractResponseSet, clearDavBaseCache, extractAddressData, extractDataBlocks, toDavTime, calDavTimeRange, timeoutForMethod, multigetWithRetry, DAV_READ_TIMEOUT_MS, DAV_WRITE_TIMEOUT_MS, isCalendarResource } from './dav.js'
+import { davRequest, resolveDavTarget, resolveDavBase, extractResponseSet, clearDavBaseCache, decodeXmlText, extractAddressData, extractDataBlocks, toDavTime, calDavTimeRange, timeoutForMethod, multigetWithRetry, DAV_READ_TIMEOUT_MS, DAV_WRITE_TIMEOUT_MS, isCalendarResource } from './dav.js'
 import { accountPayloadFrom } from './state.js'
 
 test('resolveDavTarget: davUrl with explicit port and path', () => {
@@ -531,4 +531,13 @@ test('calDavTimeRange: only validated DAV times reach the REPORT XML', () => {
 test('extractResponseSet: a collection name is XML-decoded', () => {
   const xml = '<d:multistatus xmlns:d="DAV:"><d:response><d:href>/a/</d:href><d:propstat><d:prop><d:displayname>Friends &amp; Family &lt;2&gt; &#228;&#x26;</d:displayname></d:prop></d:propstat></d:response></d:multistatus>'
   assert.equal(extractResponseSet(xml)[0].displayname, 'Friends & Family <2> ä&')
+})
+
+test('decodeXmlText: an impossible character reference becomes U+FFFD instead of throwing', () => {
+  assert.equal(decodeXmlText('a&#99999999;b&#x110000;c&#xD800;d&#57343;e'), 'a\ufffdb\ufffdc\ufffdd\ufffde')
+  assert.equal(decodeXmlText('&#x1F600; &#65; &lt;&amp;#65;&gt;'), '\u{1F600} A <&#65;>')
+})
+
+test('decodeXmlText: nothing inside CDATA is decoded', () => {
+  assert.equal(decodeXmlText('&lt;<![CDATA[&amp; &#99999999; &lt;]]>&gt;'), '<&amp; &#99999999; &lt;>')
 })

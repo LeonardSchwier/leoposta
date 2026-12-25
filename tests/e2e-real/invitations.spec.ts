@@ -23,9 +23,9 @@ function invitationIcs(user: string, uid: string, { method = 'REQUEST', sequence
   ].join('\r\n')
 }
 
-function invitationMail(user: string, subject: string, calendar: string, method = 'REQUEST') {
+function invitationMail(user: string, subject: string, calendar: string, method = 'REQUEST', from = `Olga Organizer <${ORGANIZER}>`) {
   return rawMessage({
-    self: user, subject, from: `Olga Organizer <${ORGANIZER}>`,
+    self: user, subject, from,
     headers: ['Content-Type: multipart/alternative; boundary="inv"'],
     body: ['--inv', 'Content-Type: text/plain; charset=utf-8', '', 'You are invited.', '--inv', `Content-Type: text/calendar; charset=utf-8; method=${method}`, '', calendar, '--inv--', ''].join('\r\n')
   })
@@ -50,7 +50,8 @@ test('an invitation from a mail: Add to Calendar, Accept tells the organizer and
   await expect(card(app).getByRole('heading', { name: title })).toBeVisible()
   await expect(card(app)).toContainText('10:00 – 11:30')
   await expect(card(app)).toContainText('Room 4')
-  await expect(card(app)).toContainText('Organizer: Olga Organizer')
+  await expect(card(app)).toContainText(`Organizer: Olga Organizer <${ORGANIZER}>`)
+  await expect(card(app).getByTestId('invitation-sender-warning')).toHaveCount(0)
   await expect(app.locator('.attachments')).toHaveCount(0)
   await expect(app.locator('.message-row').filter({ hasText: `Invitation: ${title}` }).getByRole('img', { name: 'Has attachments' })).toHaveCount(0)
   await expect(card(app).getByTestId('invitation-status')).toHaveText('Not in your calendar · Work')
@@ -222,4 +223,12 @@ test.describe('one date of a series that is already in the calendar', () => {
     expect(copies[0]).toContain('EXDATE:20261222T090000Z')
     expect(copies[0]).toContain('RRULE:FREQ=WEEKLY;COUNT=3')
   })
+})
+
+test('an invitation whose organizer is not the sender says where the answer goes', async ({ app, user, mailbox }) => {
+  const title = unique('Borrowed')
+  const calendar = invitationIcs(user, `borrowed-${Date.now()}@example.test`, { summary: title })
+  await appendRaw(mailbox, 'INBOX', [invitationMail(user, title, calendar, 'REQUEST', 'Eve <eve@example.test>')])
+  await openMessage(app, title)
+  await expect(card(app).getByTestId('invitation-sender-warning')).toHaveText(`This mail came from eve@example.test, but an answer goes to ${ORGANIZER}.`)
 })

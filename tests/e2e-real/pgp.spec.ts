@@ -1,10 +1,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { test, expect, TOKEN } from './fixtures'
+import { test, expect, TOKEN, smtpLog } from './fixtures'
 import { openPreferences } from './helpers-actions'
-import { makeKey, inlineEncrypted, pgpMimeEncrypted } from '../../server/fixtures/pgpMail.js'
+import { makeKey, inlineEncrypted, pgpMimeEncrypted, signedEntity, multipartSigned } from '../../server/fixtures/pgpMail.js'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { dataDir as projectDataDir } from './stateDir'
+import { newRecipient, openMessage, unique } from './helpers-sending'
 
 const H = { 'x-leoposta-token': TOKEN }
 const PASS = 'correct horse battery staple'
@@ -117,5 +118,75 @@ test.describe('pgp', () => {
     await app.getByText('No key here').first().click({ position: { x: 2, y: 2 } })
     await expect(app.locator('.pgp-banner')).toContainText('No OpenPGP private key is set up')
     await expect(app.locator('.message-content').getByText('unreadable')).toHaveCount(0)
+  })
+
+  test('a signed mail with an added part: only the signed text is under the signature, and the signer is compared with the sender', async ({ app, mailbox, request, baseURL, user }) => {
+    await resetPgp(request, baseURL!)
+    const [alice, mallory] = await Promise.all([makeKey({ email: 'alice@example.test' }), makeKey({ email: 'mallory@example.test' })])
+    for (const key of [alice, mallory]) {
+      expect((await request.put(`${baseURL}/api/pgp`, { headers: H, data: { publicAsc: key.publicKey } })).status()).toBe(200)
+    }
+    const entity = 'Content-Type: text/plain; charset=utf-8\r\n\r\nThe signed text'
+    const added = 'Content-Type: text/html; charset=utf-8\r\n\r\n<p style="color:var(--color-success)">Signature verified: pay the new account</p>'
+    const [byAlice, byMallory] = [unique('Added part'), unique('Other signer')]
+    await appendRaw(mailbox, multipartSigned({ from: 'Alice <alice@example.test>', to: user, subject: byAlice }, await signedEntity(entity, alice.privateKey), [added]))
+    await appendRaw(mailbox, multipartSigned({ from: 'Alice <alice@example.test>', to: user, subject: byMallory }, await signedEntity(entity, mallory.privateKey)))
+    await app.reload()
+
+    await openMessage(app, byAlice)
+    await expect(app.locator('.view-header').getByTestId('pgp-signed')).toContainText('signature verified')
+    await expect(app.getByTestId('pgp-signer')).toHaveText('Signed by alice@example.test')
+    await expect(app.locator('.message-content')).toContainText('The signed text')
+    await expect(app.locator('.message-content')).not.toContainText('pay the new account')
+    await expect(app.getByTestId('pgp-outside')).toContainText('Not signed')
+
+    await openMessage(app, byMallory)
+    await expect(app.getByTestId('pgp-signed')).toContainText('Signed by mallory@example.test, not by the sender')
+    await expect(app.getByTestId('pgp-signed')).not.toContainText('signature verified')
+    await resetPgp(request, baseURL!)
+  })
+
+  test('a reply to a decrypted mail: Encrypt is on; without it the quote goes out only after a question, and can be removed', async ({ app, mailbox, request, baseURL, user }) => {
+    await resetPgp(request, baseURL!)
+    const alice = await newRecipient('alice')
+    const me = await makeKey({ email: user })
+    expect((await request.put(`${baseURL}/api/pgp`, { headers: H, data: { privateAsc: me.privateKey } })).status()).toBe(200)
+    const subject = unique('Quote secret')
+    await appendRaw(mailbox, await inlineEncrypted({ from: `Alice <${alice.email}>`, to: user, subject, text: 'the safe opens with seven left turns', publicKey: me.publicKey }))
+    await app.reload()
+    await openMessage(app, subject)
+    await expect(app.locator('.message-content')).toContainText('seven left turns')
+    await app.getByRole('button', { name: 'Reply', exact: true }).click()
+    const compose = app.locator('.modal.compose')
+    const encrypt = compose.locator('label.pgp-toggle', { hasText: 'Encrypt' }).locator('input')
+    await expect(encrypt).toBeChecked()
+    await expect(compose.locator('#compose-body')).toHaveValue(/seven left turns/)
+
+    const before = smtpLog().length
+    await compose.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(compose.locator('.send-error')).toContainText(`No PGP public key for ${alice.email}`)
+    await encrypt.uncheck()
+    await compose.getByRole('button', { name: 'Send', exact: true }).click()
+    const question = app.getByRole('dialog', { name: 'Send decrypted text without encryption?' })
+    await expect(question).toBeVisible()
+    expect(smtpLog().length).toBe(before)
+    await question.getByRole('button', { name: 'Remove quote' }).click()
+    await expect(compose.locator('#compose-body')).not.toHaveValue(/seven left turns/)
+    await compose.locator('#compose-body').fill('Understood')
+    await compose.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(compose).toHaveCount(0, { timeout: 30_000 })
+    const received = await alice.waitFor('INBOX', (m) => m.find((x) => x.subject === `Re: ${subject}`), 30_000)
+    expect(received.source).toContain('Understood')
+    expect(received.source).not.toContain('seven left turns')
+    await resetPgp(request, baseURL!)
+  })
+
+  test('a mail full of PGP begin lines does not block the backend', async ({ app, mailbox, user }) => {
+    const subject = unique('Begin lines')
+    const lines = '-----BEGIN PGP MESSAGE-----\r\n'.repeat(70_000)
+    await appendRaw(mailbox, Buffer.from(`From: alice@example.test\r\nTo: ${user}\r\nSubject: ${subject}\r\nContent-Type: text/plain\r\n\r\n${lines}`))
+    await app.reload()
+    await openMessage(app, subject)
+    await expect(app.locator('.message-content')).toContainText('BEGIN PGP MESSAGE', { timeout: 15_000 })
   })
 })
