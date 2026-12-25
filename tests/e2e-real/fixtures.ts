@@ -190,7 +190,7 @@ export const test = base.extend<Fixtures>({
   signedIn: [true, { option: true }],
 
   page: async ({ page, desktop, allowApiErrors, signedIn, baseURL }, use) => {
-    if (desktop) {
+    if (signedIn && desktop) {
       await page.addInitScript((t) => { (window as unknown as Record<string, string>).__LEOPOSTA_DESKTOP_TOKEN__ = t }, TOKEN)
     } else if (signedIn) {
       const res = await page.context().request.post(`${baseURL}/api/session`, { headers: { 'x-leoposta-token': TOKEN } })

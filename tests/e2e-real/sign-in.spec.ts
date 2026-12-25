@@ -4,7 +4,6 @@ import { test, expect, TOKEN } from './fixtures'
 
 test.describe('a browser that is not signed in', () => {
   test.use({ signedIn: false, allowApiErrors: [/(\/api\/session -> |Failed to load resource.*)4(01|29)/] })
-  test.beforeEach(({ desktop }) => { test.skip(desktop, 'the desktop shell signs in by itself') })
 
   test('sees no mail, signs in once with the link, and stays signed in', async ({ page, account, context }) => {
     void account
