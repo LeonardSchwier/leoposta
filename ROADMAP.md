@@ -454,18 +454,74 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
   - [ ] **Snooze**: hide a message until a chosen time.
   - [ ] **Export of the settings** (and import, so the export can be used).
 
-- [ ] **Further candidates from the same comparison** (not agreed; pick and
+- **Taken over from plMail** (user-requested, 2026-12-25; chosen from a numbered
+  comparison of plMail v0.6.0 with `docs/features.md` and the code). Each is open;
+  specify it (AGENTS.md workflow) before building it. plMail is AGPL-3.0 and
+  Leoposta is MIT: take the idea, never its code, texts or images.
+  - Security
+    - [ ] **Encrypt the stored passwords.** `accounts.json` holds the IMAP, SMTP
+      and DAV passwords in plain text (file mode 0600). Decide in the spec where
+      the key lives (system keyring on the desktop, a separate file or environment
+      variable in the container), how existing files are migrated and what happens
+      to `.corrupt-*` copies.
+    - [ ] **Find recipients' OpenPGP keys online**: Web Key Directory (a lookup at
+      the recipient's own domain) and key servers. Today `POST /api/pgp/lookup`
+      searches only the local keyring. The lookup tells that server whom you write
+      to, so it needs a switch.
+    - [ ] **Create an OpenPGP key in the app.** Today a key can only be imported.
+    - [ ] **Publish your OpenPGP key and recover it**: upload to keys.openpgp.org,
+      Web Key Directory for your own domain, and a recovery phrase for the private
+      key. After "Create an OpenPGP key in the app".
+  - Accounts
+    - [ ] **Several sender addresses per account** (aliases), each with its own
+      sender name, and catch-all domains: a reply goes out from the address the
+      mail was sent to.
+    - [ ] **Server settings filled in by provider** when an account is added.
+    - [ ] **Account health page**: what is broken (sign-in refused, mail or calendar
+      sync stopped, changes not sent), what it means and a button that repairs it.
+      Builds on Preferences > Offline.
+    - [ ] **Colour per account**, shown in the message list. With "Unified inbox".
+  - Calendar and tasks
+    - [ ] **Event reminders**: set in the event editor, stored in the event (VALARM),
+      shown as a notification. Shares its delivery with "Notification for new mail".
+    - [ ] **Change or delete one occurrence** of a repeating event. Today every
+      change and delete applies to the whole series.
+    - [ ] **Day view, agenda view and an hourly grid** for day and week.
+    - [ ] **Drag and resize events** with the mouse. After the hourly grid.
+    - [ ] **Join button for online meetings** (Teams, Zoom, Google Meet, Webex,
+      Jitsi, Nextcloud Talk) in the event and on the invitation card.
+    - [ ] **Subscribe to a public calendar** by its address (`.ics`, `webcal:`),
+      read-only. The server fetches a user-supplied address: refuse private and
+      loopback targets.
+    - [ ] **Export of calendars (`.ics`) and contacts (`.vcf`).** Import exists.
+    - [ ] **Tasks** with two-way CalDAV sync (VTODO): lists, due date, steps,
+      repeats, reminders.
+    - [ ] **Events found in mail**: bookings with machine-readable markup, and dates
+      in the text. Offer them for adding, never add them unasked; ignore Junk and
+      senders that fail authentication.
+  - Contacts
+    - [ ] **More contact fields**: several e-mail addresses and phone numbers,
+      birthday, photo. Today the editor shows one address and one number.
+    - [ ] **Add a sender or recipient to the contacts** from an open message.
+    - [ ] **Find and merge duplicate contacts**, with a preview before the merge.
+    - [ ] **All mail with a contact**, listed on the contact, across folders.
+  - App
+    - [ ] **Choose which mail notifies**, per account and folder. With
+      "Notification for new mail".
+    - [ ] **Home-screen widget with the message list.** Part of "Android app (APK)".
+  - Chosen as well and already listed above: unified inbox, S/MIME, notification for
+    new mail, export of the settings, Android app.
+
+- [ ] **Further candidates from the FairEmail comparison** (not agreed; pick and
   specify one before building it).
-  - Several sender addresses (identities, aliases) per account.
   - Reply templates.
   - POP3 accounts.
   - Sign-in with OAuth for providers that require it.
-  - Colours for accounts and folders, avatars, coloured stars.
-  - Notification actions (archive, delete, reply) and settings per account or folder.
+  - Colours for folders, avatars, coloured stars.
+  - Notification actions (archive, delete, reply).
   - Sync schedule (times at which mail is not fetched).
   - Automatic classification of mail into folders learned from what you move.
   - App lock with PIN or biometrics (belongs to the Android app above).
-  - Home-screen widget with the message list (Android app).
   - Read receipt request and message priority.
 
 - [ ] **Consume the Leoforma shell contract instead of `src/lib/shell.ts`**
