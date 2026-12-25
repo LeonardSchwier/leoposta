@@ -32,6 +32,12 @@ The sealed value stays in the file unchanged, whatever else is saved. The accoun
 has no password until the key is back or the user types the password again.
 `GET /api/status` lists the affected addresses and the app says so.
 
+A keyring that does not answer within 5 seconds is left alone until the next
+start, so unlock it and restart Leoposta.
+
+With `LEOPOSTA_IMAP_PASS` or `LEOPOSTA_SMTP_PASS` set, saving an account still
+removes the first account's stored value of that password, as before.
+
 ## Migration
 
 Plain values are sealed at start-up and the file is replaced atomically. No plain
