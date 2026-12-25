@@ -14,13 +14,12 @@
   import { MESSAGE_DND_MIME, messageDragIds, encodeDragIds } from '../lib/dragDrop'
   import { attachMessageDragImage, dragImageMode } from '../lib/dragImage'
 
-  let { onCompose, onSelectMessage, onAction, onBulkAction, onMoveRequest, onMoveSelectedTo, onSearch, onLoadMore, hasMore = false, loadingMore = false, searchQuery = '', isLoading = false, error = null, notice = null }: {
+  let { onCompose, onSelectMessage, onAction, onBulkAction, onMoveRequest, onSearch, onLoadMore, hasMore = false, loadingMore = false, searchQuery = '', isLoading = false, error = null, notice = null }: {
     onCompose?: () => void
     onSelectMessage?: (id: string, extend?: boolean, toggle?: boolean) => void
     onAction?: (id: string, action: MessageAction) => void
     onBulkAction?: (action: MessageAction, ids: string[]) => void
     onMoveRequest?: (id: string) => void
-    onMoveSelectedTo?: (folderId: string, ids: string[]) => void
     onSearch?: (q: string) => void
     onLoadMore?: () => void
     hasMore?: boolean
@@ -77,7 +76,8 @@
     return [message.id]
   }
 
-  function menuItems(message: MailMessage): MenuItem[] {
+  function menuItems(opened: MailMessage): MenuItem[] {
+    const message = $store.messages.find((m) => m.id === opened.id) ?? opened
     const id = message.id
     const targets = targetsFor(message)
     const n = targets.length > 1 ? ` (${targets.length})` : ''
@@ -87,26 +87,21 @@
     const inJunk = isSpecialFolder(folders, folder, '\\Junk', 'Junk')
     const inArchive = isSpecialFolder(folders, folder, '\\Archive', 'Archive')
     const inTrash = isSpecialFolder(folders, folder, '\\Trash', 'Trash')
+    const chosen = $store.messages.filter((m) => targets.includes(m.id))
     const items: MenuItem[] = [
       { label: 'Reply', icon: 'reply', action: () => void startReply(message, 'reply') },
       { label: 'Reply All', icon: 'reply-all', action: () => void startReply(message, 'replyAll') },
       { label: 'Forward', icon: 'forward', action: () => void startReply(message, 'forward') },
       { divider: true, label: '', action: undefined },
-      isRead(message)
-        ? { label: 'Mark as Unread', icon: 'unread', action: () => onAction?.(id, 'unread') }
-        : { label: 'Mark as Read', icon: 'read', action: () => onAction?.(id, 'read') },
-      isFlagged(message)
-        ? { label: 'Unstar', icon: 'unstarred', action: () => onAction?.(id, 'unstar') }
-        : { label: 'Star', icon: 'starred', action: () => onAction?.(id, 'star') },
+      chosen.every(isRead)
+        ? { label: `Mark as Unread${n}`, icon: 'unread', action: bulk('unread') }
+        : { label: `Mark as Read${n}`, icon: 'read', action: bulk('read') },
+      chosen.every(isFlagged)
+        ? { label: `Unstar${n}`, icon: 'unstarred', action: bulk('unstar') }
+        : { label: `Star${n}`, icon: 'starred', action: bulk('star') },
       { divider: true, label: '', action: undefined },
-      { label: 'Move to…', icon: 'folder', action: () => onMoveRequest?.(id) },
+      { label: `Move to…${n}`, icon: 'folder', action: () => onMoveRequest?.(id) },
     ]
-    if (targets.length > 1) {
-      for (const f of folders) {
-        if (f.id === folder) continue
-        items.push({ label: `Move${n} to ${f.name || f.id}`, icon: 'folder', action: () => onMoveSelectedTo?.(f.id, targets) })
-      }
-    }
     if (!inArchive) items.push({ label: `Archive${n}`, icon: 'archive', action: bulk('archive') })
     items.push(inJunk
       ? { label: `Not Junk${n}`, icon: 'inbox', action: bulk('notJunk') }

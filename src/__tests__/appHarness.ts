@@ -62,7 +62,10 @@ function defaults(b: Backend, c: Call): unknown {
     return { messages: list, total: list.length }
   }
   const one = /^\/message\/([^/]+)$/.exec(c.path)
-  if (one && c.method === 'GET') return { body: `Body of ${one[1]}`, flags: ['\\Seen'] }
+  if (one && c.method === 'GET') {
+    const flags = (b.lists[c.query.get('folder') || ''] || []).find((m) => m.id === one[1])?.flags || []
+    return { body: `Body of ${one[1]}`, flags: [...new Set([...flags, '\\Seen'])] }
+  }
   return { success: true, folder: 'Archive', uid: 90 }
 }
 

@@ -617,10 +617,6 @@
     if (moves.some((m) => m.to === open || m.from === open)) await loadMessages(open, { background: true })
     showToast(undoNote(moves.length, errors), errors.length ? 6000 : undefined)
   }
-  function actOnSelected(action: MessageAction) {
-    const id = getState().selectedMessageId
-    if (id) act(id, action)
-  }
   function selectedIdsForAction(): string[] {
     const s = getState()
     if (s.selectedIds.length > 0) return s.selectedIds
@@ -634,8 +630,17 @@
     actMany(ids, { moveTo: target })
   }
 
-  let moveFor = $state<string | null>(null)
-  function requestMove(id: string) { moveFor = id }
+  let moveFor = $state<string[] | null>(null)
+  function selectionWith(id: string): string[] {
+    const ids = getState().selectedIds
+    return ids.length > 1 && ids.includes(id) ? ids : [id]
+  }
+  function requestMove(id: string) { moveFor = selectionWith(id) }
+  function toggleFlagOnSelected(flag: string, set: MessageAction, unset: MessageAction) {
+    const ids = selectedIdsForAction()
+    const every = getState().messages.filter((m) => ids.includes(m.id)).every((m) => hasFlag(m, flag))
+    actMany(ids, every ? unset : set)
+  }
 
   function openCompose() {
     setComposing(true)
@@ -739,11 +744,11 @@
         break
       case 's':
         e.preventDefault()
-        actOnSelected('toggleStar')
+        toggleFlagOnSelected('\\Flagged', 'star', 'unstar')
         break
       case 'u':
         e.preventDefault()
-        actOnSelected('toggleRead')
+        toggleFlagOnSelected('\\Seen', 'read', 'unread')
         break
       case 'v':
         e.preventDefault()
@@ -905,7 +910,6 @@
           onAction={act}
           onBulkAction={(action, ids) => actMany(ids, action)}
           onMoveRequest={requestMove}
-          onMoveSelectedTo={(folder, ids) => moveMessagesTo(ids, folder)}
           onSearch={handleSearch}
           searchQuery={searchQuery}
           hasMore={!searchQuery && $store.messages.length < listTotal}
@@ -924,7 +928,7 @@
         ></div>
         {#if $store.selectedMessageId}
           <MessageView
-            onAction={act}
+            onAction={(id, action) => actMany(selectionWith(id), action)}
             onMoveRequest={requestMove}
             onEditDraft={isDraftsFolder($store.activeFolder) ? (id) => openDraft(id, $store.activeFolder) : undefined}
             onReply={handleReplyKeyboard}
@@ -951,7 +955,7 @@
     <MovePicker
       folders={$store.folders}
       current={$store.activeFolder}
-      onPick={(path) => { if (moveFor) act(moveFor, { moveTo: path }) }}
+      onPick={(path) => { if (moveFor) actMany(moveFor, { moveTo: path }) }}
       onClose={() => { moveFor = null }}
     />
   {/if}
