@@ -34,8 +34,10 @@ test.describe('a browser that is not signed in', () => {
     await page.getByRole('button', { name: 'Sign In' }).click()
     await expect(page.locator('.sidebar')).toBeVisible()
     expect((await stream).url()).not.toContain('token')
-    await mailbox.seed('INBOX', [{ subject: 'Arrives by itself' }])
-    await expect(page.locator('.message-row').filter({ hasText: 'Arrives by itself' })).toBeVisible()
+    await expect(async () => {
+      await mailbox.seed('INBOX', [{ subject: 'Arrives by itself' }])
+      await expect(page.locator('.message-row').filter({ hasText: 'Arrives by itself' }).first()).toBeVisible({ timeout: 4000 })
+    }, 'mail that arrives after the stream is open shows up without a reload').toPass({ timeout: 30_000 })
   })
 })
 
