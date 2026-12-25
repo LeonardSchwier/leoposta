@@ -3,7 +3,9 @@
   import { CalendarAPI, DefaultsAPI } from '../api'
   import { pickCollection } from '../lib/invitation'
   import { eventToICS } from '../lib/vcf'
-  import { patchEventICS, masterStartInfo, masterStartLocalDate, weeklyStartMismatch } from '../lib/icsPatch'
+  import { patchEventICS, masterStartInfo, masterStartLocalDate, weeklyStartMismatch, hasOverride, addAttendees, parseAttendee } from '../lib/icsPatch'
+  import { splitRecipients } from '../lib/recipients'
+  import { focusOnMount } from './attach'
   import {
     defaultRepeat, parseRRule, buildRRule, repeatProblem, weekdayOf, weekdayName, WEEKDAYS,
     type Repeat, type Freq, type RuleContext, type Weekday
@@ -58,6 +60,13 @@
   let fCustomRule = $state('')
   let initialRepeat: Repeat | 'CUSTOM' | null = null
   let lastStart = ''
+  let lastTime = ''
+  let onlyThis = $state(false)
+  let saving = $state(false)
+  let session = 0
+  let opener: HTMLElement | null = null
+  let pressedBackdrop = false
+  let panel = $state<HTMLElement>()
   let seriesAnchor = $state<{ series: string, opened: string } | null>(null)
   let anchorDate = $derived.by(() => {
     if (!seriesAnchor || !/^\d{4}-\d{2}-\d{2}$/.test(fStart)) return fStart
@@ -213,8 +222,27 @@
     fCustomRule = ''
     initialRepeat = null
     lastStart = fStart
+    lastTime = fTime
+    onlyThis = false
     seriesAnchor = null
+    startSession()
+  }
+
+  function startSession() {
+    session++
+    if (!showEditor) opener = document.activeElement as HTMLElement | null
     showEditor = true
+  }
+
+  function dismiss() {
+    showEditor = false
+    editing = null
+    const back = opener
+    if (back?.isConnected && back !== document.body) back.focus()
+  }
+
+  function closeEditor() {
+    if (!saving) dismiss()
   }
 
   function openEdit(ev: Ev) {
@@ -228,7 +256,8 @@
       const r = eventRange(ev)
       fEnd = r ? fmtISODate(new Date(r.end.getFullYear(), r.end.getMonth(), r.end.getDate() - 1)) : fStart
       if (fEnd < fStart) fEnd = fStart
-      fEndTime = ''
+      fTime = '09:00'
+      fEndTime = '10:00'
     } else {
       const e = icsToLocalParts(ev.end || ev.start)
       fEnd = e.date || fStart
@@ -238,7 +267,8 @@
     fDescription = ev.description || ''
     fAttendees = ev.attendees?.join(', ') || ''
     fTargetCal = ev.calendar
-    const series = ev.recurring && ev.ics ? masterStartLocalDate(ev.ics, ev.uid) : null
+    onlyThis = !!(ev.recurrenceId && ev.ics && hasOverride(ev.ics, ev.uid, ev.recurrenceId))
+    const series = ev.recurring && ev.ics && !onlyThis ? masterStartLocalDate(ev.ics, ev.uid) : null
     seriesAnchor = series ? { series, opened: fStart } : null
     const parsed = parseRRule(ev.recurring ? ev.rrule : '', series || fStart, ruleContext(ev))
     fCustomRule = parsed.kind === 'custom' ? parsed.rrule : ''
@@ -246,7 +276,8 @@
     fFreq = parsed.kind === 'custom' ? 'CUSTOM' : fRepeat.freq
     initialRepeat = parsed.kind === 'custom' ? 'CUSTOM' : { ...fRepeat, byDay: [...fRepeat.byDay] }
     lastStart = fStart
-    showEditor = true
+    lastTime = fTime
+    startSession()
   }
 
   function ruleContext(ev: Ev | null): RuleContext {
@@ -255,12 +286,38 @@
     return { allDay: fAllDay, zone: browserZone() }
   }
 
+  const HOUR = 3_600_000
+  const DATE = /^\d{4}-\d{2}-\d{2}$/
+
+  function wallClock(date: string, time: string): number {
+    const [y, m, d] = date.split('-').map(Number)
+    const [h, mi] = time.split(':').map(Number)
+    const t = new Date(0)
+    t.setUTCFullYear(y, m - 1, d)
+    t.setUTCHours(h, mi, 0, 0)
+    return t.getTime()
+  }
+
   function onStartChange() {
+    const time = fTime || lastTime
+    if (DATE.test(fStart) && DATE.test(lastStart)) {
+      const timed = !fAllDay && !!time && !!lastTime
+      const from = wallClock(lastStart, timed ? lastTime : '00:00')
+      const to = wallClock(fStart, timed ? time : '00:00')
+      const end = wallClock(fEnd || lastStart, timed ? fEndTime || lastTime : '00:00')
+      const length = end >= from ? end - from : timed ? HOUR : 0
+      const next = new Date(to + length).toISOString()
+      fEnd = next.slice(0, 10)
+      if (timed) fEndTime = next.slice(11, 16)
+      const ownUntil = typeof initialRepeat === 'object' && initialRepeat?.end === 'until'
+      if (!ownUntil && fRepeat.until === defaultRepeat(lastStart).until) fRepeat.until = defaultRepeat(fStart).until
+    }
     if (/^\d{4}-\d{2}-\d{2}$/.test(fStart) && /^\d{4}-\d{2}-\d{2}$/.test(lastStart) &&
         fRepeat.byDay.length === 1 && fRepeat.byDay[0] === weekdayOf(lastStart)) {
       fRepeat.byDay = [weekdayOf(fStart)]
     }
     if (fStart) lastStart = fStart
+    if (fTime) lastTime = fTime
   }
 
   function toggleDay(d: Weekday) {
@@ -287,40 +344,50 @@
     return { start, end }
   }
 
+  function tickCalendar(uri: string) {
+    if (selectedCals.includes(uri)) return
+    selectedCals = [...selectedCals, uri]
+    saveSelection(localStorage, STORAGE_KEY, calendars, selectedCals)
+  }
+
   async function saveEvent() {
+    if (busy) return
     const targetUri = fTargetCal || firstSel?.uri || calendars[0]?.uri
     if (!targetUri) { showToast('No calendar to save to'); return }
     if (!fSummary.trim() && !fDescription.trim()) { showToast('Add a title or description'); return }
     const times = editorTimes()
     if (typeof times === 'string') { showToast(times); return }
     const orig = editing
-    if (fFreq !== 'CUSTOM') {
+    if (fFreq !== 'CUSTOM' && !onlyThis) {
       const problem = repeatProblem({ ...fRepeat, freq: fFreq }, fStart)
       if (problem) { showToast(problem); return }
     }
     const ctx = ruleContext(orig)
-    const rrule = editorRule(ctx)
+    const rrule = onlyThis ? undefined : editorRule(ctx)
+    const attendees = splitRecipients(fAttendees)
+    const invalid = attendees.find(a => !/^[^\s@<>]+@[^\s@<>]+$/.test(parseAttendee(a).address))
+    if (invalid) { showToast(`"${invalid}" is not an email address`, 5000); return }
+    const own = session
     try {
       busy = true
+      saving = true
       const uid = orig?.uid || ('leoposta-' + crypto.randomUUID())
-      const attendees = fAttendees.split(/[,\s;]+/).map(s => s.trim()).filter(s => s && s.includes('@'))
       const patched = orig?.ics ? patchEventICS(orig.ics, orig.uid, {
         summary: fSummary, location: fLocation, description: fDescription, attendees, allDay: fAllDay,
         occurrenceStart: orig.start, start: times.start, end: times.end,
-        rrule, zone: browserZone()
+        rrule, zone: browserZone(), recurrenceId: orig.recurrenceId
       }) : null
       const newRule = rrule === undefined ? (orig?.recurring ? orig.rrule : undefined) : (rrule ?? undefined)
       const zoned = !patched && !fAllDay && !!newRule
       const wall = (date: string, time: string) => `${date.replace(/-/g, '')}T${(time || '00:00').replace(':', '')}00`
-      const ics = patched ?? eventToICS({
+      const ics = patched ?? addAttendees(eventToICS({
         summary: fSummary,
         start: zoned ? wall(fStart, fTime || '09:00') : times.start,
         end: zoned ? wall(fEnd || fStart, fEndTime || fTime || '10:00') : times.end,
         location: fLocation, description: fDescription, allDay: fAllDay,
-        attendees: attendees.length ? attendees : undefined,
         rrule: newRule,
         tzid: zoned ? browserZone() : undefined
-      }, uid)
+      }, uid), attendees)
       const off = rrule ? weeklyStartMismatch(ics, uid) : null
       if (off) {
         const day = weekdayName(off as Weekday)
@@ -330,24 +397,31 @@
       const moved = !!orig && orig.calendar !== targetUri
       const saved = await CalendarAPI.saveEvent(targetUri, ics, uid, orig && !moved ? orig.href : undefined)
       if (moved && orig) await CalendarAPI.deleteEvent(orig.calendar, orig.uid, orig.href)
-      showEditor = false
-      editing = null
+      tickCalendar(targetUri)
+      if (own === session) dismiss()
+      saving = false
       await loadEvents()
       showToast(saved?.queued === true ? QUEUED_NOTE : orig ? 'Event updated' : 'Event created')
-    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false }
+    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally {
+      busy = false
+      saving = false
+      if (showEditor && !panel?.contains(document.activeElement)) panel?.focus()
+    }
   }
 
   async function deleteEvent(ev: Ev) {
     if (!confirm(ev.recurring ? 'Delete this event and all its repetitions?' : 'Delete this event?')) return
+    const own = showEditor && editing === ev ? session : null
     try {
       busy = true
+      if (own !== null) saving = true
       const removed = await CalendarAPI.deleteEvent(ev.calendar, ev.uid, ev.href)
       selectedKey = null
-      showEditor = false
-      editing = null
+      if (own === session) dismiss()
+      if (own !== null) saving = false
       await loadEvents()
       showToast(removed?.queued === true ? QUEUED_NOTE : 'Event deleted')
-    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false }
+    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false; if (own !== null) saving = false }
   }
 
   function handleImportIcs(file: File) {
@@ -358,6 +432,7 @@
       try {
         busy = true
         const r = await CalendarAPI.importICS(target, String(reader.result || ''))
+        if (r.imported) tickCalendar(target)
         await loadEvents()
         const failed = r.failed?.length ? `, ${r.failed.length} rejected` : ''
         showToast(`Imported ${r.imported} of ${r.total} event(s)${failed}`, failed ? 6000 : 3000)
@@ -381,10 +456,40 @@
     return monthGrid(viewDate)
   }
 
+  function showDay(date: Date) {
+    viewDate = date
+    viewMode = 'week'
+    loadEvents()
+  }
+
+  const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
+
+  function onEditorKey(e: KeyboardEvent) {
+    e.stopPropagation()
+    if (e.key === 'Escape') {
+      if (!e.defaultPrevented) { e.preventDefault(); closeEditor() }
+      return
+    }
+    if (e.key !== 'Tab' || e.defaultPrevented) return
+    const panel = e.currentTarget as HTMLElement
+    const stops = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)]
+    const first = stops[0]
+    const last = stops[stops.length - 1]
+    const active = document.activeElement
+    if (e.shiftKey && (active === first || !stops.includes(active as HTMLElement))) { e.preventDefault(); last?.focus() }
+    else if (!e.shiftKey && active === last) { e.preventDefault(); first?.focus() }
+  }
+
+  function onTitleKey(e: KeyboardEvent) {
+    if (e.key !== 'Enter' || e.isComposing) return
+    e.preventDefault()
+    saveEvent()
+  }
+
   onMount(() => { reload() })
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && showEditor && !e.defaultPrevented) { e.preventDefault(); showEditor = false } }} />
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && showEditor && !e.defaultPrevented) { e.preventDefault(); closeEditor() } }} />
 
 <section class="calendar">
   {#if !listHidden}
@@ -413,9 +518,9 @@
       {#if calendars.length === 0 && configured && !err}<p class="empty">No calendars found on the server.</p>{/if}
     </div>
     <div class="cal-import">
-      <label class="import-btn">
+      <label class="import-btn" class:disabled={busy || !calendars.length}>
         Import .ics
-        <input type="file" accept=".ics,text/calendar" onchange={importIcsInput} disabled={busy || !calendars.length} />
+        <input class="vh" type="file" accept=".ics,text/calendar" onchange={importIcsInput} disabled={busy || !calendars.length} />
       </label>
     </div>
   </aside>
@@ -480,7 +585,7 @@
               >
                 <span class="year-wd">{'SMTWTFS'[cell.weekday]}</span>
                 {#if covered}
-                  {#if dayEvents.length > 0}<span class="year-more" title={dayEvents.map((e) => e.summary).join(', ')}>+{dayEvents.length}</span>{/if}
+                  {#if dayEvents.length > 0}<button type="button" class="year-more" title={dayEvents.map((e) => e.summary).join(', ')} aria-label={`Show all events on ${cell.dateStr}`} onclick={(e) => { e.stopPropagation(); showDay(cell.date) }}>+{dayEvents.length}</button>{/if}
                 {:else}
                   {#each dayEvents.slice(0, 1) as ev (evKey(ev))}
                     <button
@@ -489,7 +594,7 @@
                       onclick={(e) => { e.stopPropagation(); selectedKey = evKey(ev); if (!showEditor) openEdit(ev) }}
                     >{ev.summary || '(untitled)'}</button>
                   {/each}
-                  {#if dayEvents.length > 1}<span class="year-more" title={dayEvents.map((e) => e.summary).join(', ')}>+{dayEvents.length - 1}</span>{/if}
+                  {#if dayEvents.length > 1}<button type="button" class="year-more" title={dayEvents.map((e) => e.summary).join(', ')} aria-label={`Show all events on ${cell.dateStr}`} onclick={(e) => { e.stopPropagation(); showDay(cell.date) }}>+{dayEvents.length - 1}</button>{/if}
                 {/if}
               </div>
             {:else}
@@ -518,7 +623,7 @@
     <div class="grid" class:week={viewMode === 'week'}>
       {#each cells() as cell (cell.dateStr)}
         {@const dayEvents = eventsForDay(cell.dateStr)}
-        {@const max = viewMode === 'week' ? 12 : 3}
+        {@const max = viewMode === 'week' ? dayEvents.length : 3}
         <div
           class="cell"
           role="presentation"
@@ -544,7 +649,7 @@
                   {#if timeLabel(ev)}<span class="chip-time">{timeLabel(ev)}</span>{/if}{ev.summary || '(untitled)'}{#if ev.recurring}{' '}↻{/if}
                 </button>
               {/each}
-              {#if dayEvents.length > max}<span class="more">+{dayEvents.length - max} more</span>{/if}
+              {#if dayEvents.length > max}<button type="button" class="more" aria-label={`Show all events on ${cell.dateStr}`} onclick={(e) => { e.stopPropagation(); showDay(cell.date) }}>+{dayEvents.length - max} more</button>{/if}
             </div>
           {/if}
         </div>
@@ -554,10 +659,11 @@
     {/if}
   </div>
   {#if showEditor}
-    <div class="modal-back lp-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) showEditor = false }}>
-      <div class="modal lp-dialog" role="dialog" aria-modal="true" aria-label={editing ? 'Edit event' : 'New event'} tabindex="-1">
+    <div class="modal-back lp-backdrop" role="presentation" onmousedown={(e) => { pressedBackdrop = e.target === e.currentTarget }} onclick={(e) => { if (pressedBackdrop && e.target === e.currentTarget) closeEditor() }}>
+      <div class="modal lp-dialog" role="dialog" aria-modal="true" aria-label={editing ? 'Edit event' : 'New event'} tabindex="-1" onkeydown={onEditorKey} bind:this={panel}>
         <h4>{editing ? 'Edit event' : 'New event'}</h4>
-        {#if editing?.recurring}<p class="cal-target">This is a repeating event: changes apply to every repetition.</p>{/if}
+        {#if onlyThis}<p class="cal-target">This date of a repeating event was changed on its own: your edits apply to this date only.</p>
+        {:else if editing?.recurring}<p class="cal-target">This is a repeating event: changes apply to every repetition.</p>{/if}
         {#if calendars.length}
           <label>
             <span>Target calendar</span>
@@ -570,19 +676,20 @@
         {/if}
         <label>
           <span>Title</span>
-          <input type="text" bind:value={fSummary} placeholder="Event title" />
+          <input type="text" bind:value={fSummary} placeholder="Event title" {@attach focusOnMount} onkeydown={onTitleKey} />
         </label>
         <label class="chk">
           <input type="checkbox" bind:checked={fAllDay} /> <span>All-day</span>
         </label>
         <div class="row">
           <label><span>Start</span><input type="date" bind:value={fStart} onchange={onStartChange} /></label>
-          {#if !fAllDay}<label><span>Time</span><input type="time" bind:value={fTime} aria-label="Start time" /></label>{/if}
+          {#if !fAllDay}<label><span>Time</span><input type="time" bind:value={fTime} onchange={onStartChange} aria-label="Start time" /></label>{/if}
         </div>
         <div class="row">
           <label><span>End</span><input type="date" bind:value={fEnd} /></label>
           {#if !fAllDay}<label><span>Time</span><input type="time" bind:value={fEndTime} aria-label="End time" placeholder={fTime || '10:00'} /></label>{/if}
         </div>
+        {#if !onlyThis}
         <div class="repeat" data-testid="repeat">
           <div class="row">
             <label>
@@ -638,6 +745,7 @@
             <p class="custom-rule" data-testid="custom-repeat">Custom repeat <code>{fCustomRule}</code> is kept as it is. Pick another option to replace it.</p>
           {/if}
         </div>
+        {/if}
         <label><span>Location</span><input type="text" bind:value={fLocation} /></label>
         <label>
           <span>Attendees</span>
@@ -645,9 +753,9 @@
         </label>
         <label><span>Description</span><textarea bind:value={fDescription} rows="3"></textarea></label>
         <div class="actions">
-          {#if editing}<button class="danger" onclick={() => { if (editing) deleteEvent(editing) }}>Delete</button>{/if}
+          {#if editing}<button class="danger" disabled={busy} onclick={() => { if (editing) deleteEvent(editing) }}>Delete</button>{/if}
           <span class="spacer"></span>
-          <button class="ghost" onclick={() => showEditor = false}>Cancel</button>
+          <button class="ghost" disabled={saving} onclick={closeEditor}>Cancel</button>
           <button class="primary" onclick={saveEvent} disabled={busy}>{editing ? 'Save changes' : 'Create'}</button>
         </div>
       </div>
@@ -676,9 +784,11 @@
   .cal-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty { font-size: 12px; color: var(--color-text-secondary); padding: 8px; }
   .cal-import { padding: 10px; border-top: 1px solid var(--color-border); }
-  .import-btn { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px dashed var(--color-border); border-radius: 6px; font-size: 12px; color: var(--color-text-secondary); cursor: pointer; font-weight: 500; }
-  .import-btn:hover { border-color: var(--color-accent); color: var(--color-accent); }
-  .import-btn input { display: none; }
+  .import-btn { position: relative; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px dashed var(--color-border); border-radius: 6px; font-size: 12px; color: var(--color-text-secondary); cursor: pointer; font-weight: 500; }
+  .import-btn:hover:not(.disabled) { border-color: var(--color-accent); color: var(--color-accent); }
+  .import-btn:focus-within { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+  .import-btn.disabled { opacity: 0.4; cursor: default; }
+  .import-btn input.vh { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; overflow: hidden; }
 
   .cal-main { flex: 1; overflow: hidden; display: flex; flex-direction: column; background: var(--color-bg); }
   .offline-copy { margin: 0; padding: 6px 18px; font-size: 12px; text-align: center; color: var(--color-text-secondary, #666); background: var(--color-bg-secondary, #f3f3f3); border-bottom: 1px solid var(--color-border, #ddd); }
@@ -719,7 +829,8 @@
   .year-wd { flex: none; width: 9px; color: var(--color-text-secondary); font-size: 9px; }
   .year-ev { flex: 1; min-width: 0; text-align: left; border: none; border-radius: 3px; padding: 1px 4px; background: color-mix(in srgb, var(--color-accent) 30%, transparent); color: var(--color-text); font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
   .year-ev:hover { background: var(--color-accent); color: var(--color-on-accent); }
-  .year-more { flex: none; color: var(--color-text-secondary); font-size: 9px; }
+  .year-more { flex: none; padding: 0 2px; border: none; border-radius: 3px; background: transparent; color: var(--color-text-secondary); font: inherit; font-size: 9px; cursor: pointer; }
+  .year-more:hover { color: var(--color-accent); text-decoration: underline; }
   .year-cell.covered { justify-content: space-between; }
   .year-bar {
     z-index: 1;
@@ -748,7 +859,8 @@
   .chip { text-align: left; font-size: 11px; border: none; background: var(--color-selected); color: var(--color-text); padding: 3px 5px; border-radius: 4px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip:hover { background: var(--color-accent); color: var(--color-on-accent); }
   .chip.sel { outline: 2px solid var(--color-accent); }
-  .more { font-size: 10px; color: var(--color-text-secondary); }
+  .more { align-self: flex-start; padding: 0 2px; border: none; border-radius: 3px; background: transparent; font: inherit; font-size: 10px; color: var(--color-text-secondary); cursor: pointer; }
+  .more:hover { color: var(--color-accent); text-decoration: underline; }
   .chip-time { font-variant-numeric: tabular-nums; opacity: .75; margin-right: 3px; }
   .cal-mode { margin-left: auto; display: flex; gap: 0; }
   .cal-mode button { background: var(--color-bg-secondary); border: 1px solid var(--color-border); color: var(--color-text); padding: 4px 12px; font-size: 12px; cursor: pointer; }
@@ -756,6 +868,7 @@
   .cal-mode button:last-child { border-radius: 0 6px 6px 0; border-left: none; }
   .cal-mode button.active { background: var(--color-accent); color: var(--color-on-accent); border-color: var(--color-accent); }
   .grid.week { grid-auto-rows: minmax(260px, 1fr); }
+  .grid.week .cell { overflow-y: auto; }
   .not-configured { margin: 40px auto; max-width: 420px; text-align: center; color: var(--color-text-secondary); font-size: 14px; line-height: 1.5; }
   .not-configured h3 { color: var(--color-text); font-size: 16px; margin-bottom: 8px; }
 
@@ -788,6 +901,7 @@
   .actions .spacer { flex: 1; }
   .actions button { padding: 8px 14px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: 1px solid var(--color-border); background: var(--color-bg-secondary); color: var(--color-text); }
   .actions .primary { background: var(--color-accent); color: var(--color-on-accent); border-color: var(--color-accent); }
+  .actions button:disabled { opacity: 0.5; cursor: default; }
   .actions .primary:hover { background: var(--color-accent-hover); }
   .actions .danger { background: transparent; color: var(--color-danger); border-color: var(--color-danger); }
   .actions .ghost { background: transparent; }
