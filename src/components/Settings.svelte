@@ -478,6 +478,7 @@
       <button type="button" class="close-btn" aria-label="Close preferences" title="Close" onclick={onClose}><Icon name="close" /></button>
     </div>
     
+    {#key page}
     <div class="modal-body" id="prefs-page" role="tabpanel" aria-labelledby={`prefs-tab-${page}`}>
       {#if page === 'rules'}
         <p class="hint rules-intro">Rules run on the server for new mail arriving in the Inbox. The first matching rule wins.</p>
@@ -505,7 +506,7 @@
                 <button class="btn-tiny" onclick={() => rule.conditions = rule.conditions.filter((_, j) => j !== ci)} title="Remove condition" aria-label="Remove condition"><Icon name="close" /></button>
               </div>
             {/each}
-            <button class="btn-secondary btn-tiny" onclick={() => rule.conditions = [...rule.conditions, { field: 'subject', operator: 'contains', value: '' }]}>+ Add condition</button>
+            <button class="btn-secondary btn-tiny rule-add-cond" onclick={() => rule.conditions = [...rule.conditions, { field: 'subject', operator: 'contains', value: '' }]}>+ Add condition</button>
             <div class="rule-action">
               <span class="rule-arrow">→</span>
               <select value={rule.action.type} onchange={(e) => rule.action = { type: (e.currentTarget as HTMLSelectElement).value as Rule['action']['type'] }} aria-label="Rule action">
@@ -985,6 +986,7 @@
       </div>
       {/if}
     </div>
+    {/key}
 
     {#if page === 'accounts'}
       <div class="modal-footer">
@@ -1248,11 +1250,15 @@
     min-width: 0;
   }
 
-  .rule-cond select, .rule-action select {
-    flex: 0 0 auto;
-    width: auto;
-    max-width: 200px;
+  .rule-cond select {
+    flex: 0 0 150px;
+    width: 150px;
   }
+  .rule-action select {
+    flex: 0 0 auto;
+    max-width: 220px;
+  }
+  .rule-add-cond { align-self: flex-start; }
 
   .rule-action {
     display: flex;
@@ -1352,5 +1358,30 @@
   .acct-actions-row {
     display: flex;
     justify-content: flex-start;
+  }
+  .offline-line:first-of-type { padding-top: 8px; }
+  .offline-folders summary { cursor: pointer; }
+
+  @media (max-width: 640px) {
+    .settings-modal {
+      flex-direction: column !important;
+      width: 100vw;
+      height: 100dvh;
+      border-radius: 0;
+    }
+    .settings-nav {
+      flex-direction: row;
+      width: auto;
+      padding: 8px 10px;
+      overflow-x: auto;
+      border-right: none;
+      border-bottom: 1px solid var(--color-border);
+    }
+    .nav-item { flex: none; min-height: 34px; padding: 0 10px; }
+    .settings-main { min-height: 0; }
+    .modal-header { padding-left: 16px; }
+    .modal-body { padding: 14px 14px 20px; }
+    .modal-footer { padding: 10px 14px; }
+    .rule-cond { flex-wrap: wrap; }
   }
 </style>
