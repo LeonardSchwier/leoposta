@@ -9,16 +9,30 @@ const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-secrets-'))
 const off = { LEOPOSTA_KEYRING: 'off' }
 
 function fakeKeyring() {
-  const entries = new Map()
+  const entries = []
+  const calls = []
   let available = true
+  let hangs = false
+  const pairs = (list) => Array.from({ length: list.length / 2 }, (_, i) => `${list[2 * i]}=${list[2 * i + 1]}`)
   return {
     entries,
+    calls,
     lose: () => { available = false },
+    hang: () => { hangs = true },
     run(_cmd, args, opts) {
+      calls.push(args[0])
+      if (hangs) return { status: null, signal: 'SIGTERM', stdout: '', stderr: '' }
       if (!available) return { status: 1, stdout: '', stderr: 'Cannot autolaunch D-Bus' }
-      const id = args.at(-1)
-      if (args[0] === 'store') { entries.set(id, opts.input); return { status: 0, stdout: '', stderr: '' } }
-      return entries.has(id) ? { status: 0, stdout: entries.get(id), stderr: '' } : { status: 1, stdout: '', stderr: '' }
+      const wanted = pairs(args.slice(args[0] === 'store' ? 2 : 1))
+      if (args[0] === 'store') {
+        const same = entries.findIndex((e) => e.attributes.join() === wanted.join())
+        const entry = { attributes: wanted, value: opts.input }
+        if (same >= 0) entries[same] = entry
+        else entries.push(entry)
+        return { status: 0, stdout: '', stderr: '' }
+      }
+      const found = entries.find((e) => wanted.every((w) => e.attributes.includes(w)))
+      return found ? { status: 0, stdout: found.value, stderr: '' } : { status: 1, stdout: '', stderr: '' }
     }
   }
 }
@@ -78,7 +92,7 @@ test('with a keyring the key is stored there and not in the data directory', () 
   const dataDir = dir()
   const keyring = fakeKeyring()
   const sealed = createSecrets({ env: bus, dataDir, run: keyring.run, platform: 'linux' }).seal('a', 'c')
-  assert.equal(keyring.entries.size, 1)
+  assert.equal(keyring.entries.length, 1)
   assert.equal(fs.existsSync(path.join(dataDir, 'secret.key')), false)
   assert.equal(createSecrets({ env: bus, dataDir, run: keyring.run, platform: 'linux' }).open(sealed, 'c'), 'a')
 })
@@ -93,4 +107,37 @@ test('a keyring that stops answering locks its values; new ones go to the key fi
   const fresh = later.seal('b', 'c')
   assert.equal(later.open(fresh, 'c'), 'b')
   assert.equal(fs.existsSync(path.join(dataDir, 'secret.key')), true)
+})
+
+test('a keyring that wrongly reports no key never gets its key overwritten', () => {
+  const dataDir = dir()
+  const keyring = fakeKeyring()
+  const options = { env: bus, dataDir, run: keyring.run, platform: 'linux' }
+  const first = createSecrets(options).seal('a', 'c')
+  let blind = 2
+  const forgetful = (cmd, args, opts) => args[0] === 'lookup' && blind-- > 0 ? { status: 1, stdout: '', stderr: '' } : keyring.run(cmd, args, opts)
+  const second = createSecrets({ ...options, run: forgetful }).seal('b', 'c')
+  const later = createSecrets(options)
+  assert.equal(later.open(first, 'c'), 'a')
+  assert.equal(later.open(second, 'c'), 'b')
+})
+
+test('a keyring that does not answer is asked once, then left alone', () => {
+  const dataDir = dir()
+  const keyring = fakeKeyring()
+  const options = { env: bus, dataDir, run: keyring.run, platform: 'linux' }
+  const sealed = createSecrets(options).seal('a', 'c')
+  keyring.hang()
+  keyring.calls.length = 0
+  const later = createSecrets(options)
+  for (let i = 0; i < 3; i++) assert.equal(later.open(sealed, 'c'), undefined)
+  later.seal('b', 'c')
+  assert.equal(keyring.calls.length, 1)
+})
+
+test('the key file appears complete or not at all, and leaves no temp file', () => {
+  const dataDir = dir()
+  createSecrets({ env: off, dataDir }).seal('a', 'c')
+  assert.deepEqual(fs.readdirSync(dataDir), ['secret.key'])
+  assert.match(fs.readFileSync(path.join(dataDir, 'secret.key'), 'utf8'), /^[0-9a-f]{64}$/)
 })

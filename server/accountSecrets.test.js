@@ -88,3 +88,31 @@ test('a password from the environment is used after a restart and is not written
   assert.equal(accounts[0].smtpPass, 'from-env-smtp')
   assert.doesNotMatch(onDisk(dir), /from-env|enc:v1/)
 })
+
+test('a start with passwords in the environment keeps the stored ones for later starts', () => {
+  const dir = dataDir()
+  boot(dir, { env: { LEOPOSTA_IMAP_PASS: 'from-env-imap', LEOPOSTA_SMTP_PASS: 'from-env-smtp' } })
+  const { accounts } = boot(dir)
+  assert.equal(accounts[0].imapPass, 'imap-plain')
+  assert.equal(accounts[0].smtpPass, 'smtp-plain')
+})
+
+test('a second account with the same id does not take the locked passwords of the first', () => {
+  const dir = dataDir()
+  boot(dir)
+  const key = fs.readFileSync(path.join(dir, 'secret.key'))
+  loseKey(dir)
+  const added = boot(dir, { then: `m.addAccount({ id: 'acct-1', email: 'max@example.test', imapPass: 'other' }); m.removeAccount('max@example.test')` })
+  assert.deepEqual(added.locked, [EMAIL])
+  fs.writeFileSync(path.join(dir, 'secret.key'), key, { mode: 0o600 })
+  assert.equal(boot(dir).accounts[0].imapPass, 'imap-plain')
+})
+
+test('a legacy account is kept when its password cannot be sealed', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-secretstate-'))
+  made.push(dir)
+  fs.writeFileSync(path.join(dir, 'account.json'), JSON.stringify({ email: EMAIL, imapPass: 'legacy-plain' }), { mode: 0o600 })
+  fs.writeFileSync(path.join(dir, 'secret.key'), 'not a key', { mode: 0o600 })
+  assert.equal(boot(dir).accounts[0].imapPass, 'legacy-plain')
+  assert.ok(fs.existsSync(path.join(dir, 'account.json')))
+})

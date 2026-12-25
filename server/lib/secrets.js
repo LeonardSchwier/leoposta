@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process'
 const SEALED = /^enc:v1:([0-9a-f]{8}):([A-Za-z0-9+/]+={0,2})$/
 const NONCE_BYTES = 12
 const TAG_BYTES = 16
-const KEYRING_TIMEOUT_MS = 10_000
+const KEYRING_TIMEOUT_MS = 5_000
 
 export const isSealed = (value) => typeof value === 'string' && SEALED.test(value)
 
@@ -23,17 +23,30 @@ function environmentSource(env) {
 
 function keyringSource({ env, dataDir, run, platform }) {
   if (platform !== 'linux' || env.LEOPOSTA_KEYRING === 'off' || !env.DBUS_SESSION_BUS_ADDRESS) return null
-  const entry = ['application', 'leoposta', 'store', crypto.createHash('sha256').update(path.resolve(dataDir)).digest('hex').slice(0, 16)]
-  const call = (args, input) => run('secret-tool', args, { input, encoding: 'utf8', timeout: KEYRING_TIMEOUT_MS })
-  const read = () => {
-    const found = call(['lookup', ...entry])
-    return found.status === 0 ? fromHex(found.stdout) : null
+  const store = ['application', 'leoposta', 'store', crypto.createHash('sha256').update(path.resolve(dataDir)).digest('hex').slice(0, 16)]
+  const found = new Map()
+  let silent = false
+  const call = (args, input) => {
+    if (silent) return null
+    const result = run('secret-tool', args, { input, encoding: 'utf8', timeout: KEYRING_TIMEOUT_MS })
+    silent = result.status === null || (result.status !== 0 && !!String(result.stderr).trim())
+    return silent ? null : result
   }
+  const lookup = (attributes) => {
+    const wanted = attributes.join(' ')
+    if (!found.has(wanted)) {
+      const result = call(['lookup', ...attributes])
+      found.set(wanted, result?.status === 0 ? fromHex(result.stdout) : null)
+    }
+    return found.get(wanted)
+  }
+  const read = (id) => lookup([...store, 'key', id])
   const create = () => {
-    const missing = call(['lookup', ...entry])
-    if (missing.status !== 1 || String(missing.stderr).trim()) return read()
-    call(['store', '--label=Leoposta password key', ...entry], crypto.randomBytes(32).toString('hex'))
-    return read()
+    const existing = lookup(store)
+    if (existing || silent) return existing
+    const key = crypto.randomBytes(32)
+    const stored = call(['store', '--label=Leoposta password key', ...store, 'key', idOf(key)], key.toString('hex'))
+    return stored?.status === 0 ? read(idOf(key)) : null
   }
   return { name: 'keyring', read, create }
 }
@@ -49,17 +62,52 @@ function fileSource(dataDir) {
     }
   }
   const create = () => {
-    fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 })
-    try {
-      fs.writeFileSync(file, crypto.randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' })
-    } catch (err) {
-      if (err.code !== 'EEXIST') throw err
-    }
+    if (!fs.existsSync(file)) publishNewKey(dataDir, file)
     const key = read()
     if (!key) throw new Error(`${file} does not hold a key; move it away and type the passwords again`)
     return key
   }
   return { name: 'file', read, create }
+}
+
+function publishNewKey(dataDir, file) {
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 })
+  const temp = `${file}.${process.pid}.tmp`
+  fs.rmSync(temp, { force: true })
+  try {
+    const fd = fs.openSync(temp, 'wx', 0o600)
+    try {
+      fs.writeFileSync(fd, crypto.randomBytes(32).toString('hex'))
+      fs.fsyncSync(fd)
+    } finally {
+      fs.closeSync(fd)
+    }
+    linkWithoutReplacing(temp, file)
+    syncDirectory(dataDir)
+  } finally {
+    fs.rmSync(temp, { force: true })
+  }
+}
+
+function linkWithoutReplacing(temp, file) {
+  try {
+    fs.linkSync(temp, file)
+  } catch (err) {
+    if (err.code === 'EEXIST') return
+    fs.copyFileSync(temp, file, fs.constants.COPYFILE_EXCL)
+  }
+}
+
+function syncDirectory(dir) {
+  let fd
+  try {
+    fd = fs.openSync(dir, 'r')
+    fs.fsyncSync(fd)
+  } catch (err) {
+    if (!['EINVAL', 'ENOTSUP', 'ENOSYS', 'EPERM', 'EISDIR'].includes(err.code)) throw err
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
+  }
 }
 
 export function createSecrets({ env = process.env, dataDir, run = spawnSync, platform = process.platform }) {
@@ -80,7 +128,7 @@ export function createSecrets({ env = process.env, dataDir, run = spawnSync, pla
   function keyById(id) {
     for (const source of sources) {
       if (known.has(id)) break
-      remember(source.read())
+      remember(source.read(id))
     }
     return known.get(id)
   }
