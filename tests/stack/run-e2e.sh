@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+export LC_ALL=C.UTF-8
 
 npx vite build --outDir dist-e2e --emptyOutDir >/dev/null
 LEOPOSTA_DESKTOP=1 npx vite build --outDir dist-e2e-desktop --emptyOutDir >/dev/null
