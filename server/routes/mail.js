@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { state, resolveAccount, saveRuleCursors } from '../lib/state.js'
 import { getPoolFor } from '../lib/imap.js'
-import { normalizeFlags, parseFromAddr, messageDate } from '../lib/address.js'
+import { normalizeFlags } from '../lib/address.js'
 import { messageRange } from '../lib/mailRange.js'
 import { processPgp, findPgpPayload, decryptFile, decryptedFileInfo } from '../lib/pgp.js'
 import { runRulesOnNewMail } from '../lib/rules.js'
@@ -272,29 +272,16 @@ router.get('/search', async (req, res) => {
 
         const limitN = Math.min(Math.max(1, Number(limit) || 50), 200)
         const resultUids = [...searchUids].sort((a, b) => a - b).slice(-limitN)
-        const result = client.fetch(resultUids, {
-          uid: true, internalDate: true, from: true, to: true,
-          subject: true, flags: true, envelope: true
-        }, { op: 'FETCH', uid: true })
+        const result = client.fetch(resultUids, LIST_QUERY, { op: 'FETCH', uid: true })
 
         const messages = []
+        const previews = []
         for await (const msg of result) {
-          const from = parseFromAddr(msg.from?.[0] || msg.envelope?.from?.[0])
-          messages.push({
-            id: msg.uid?.toString(),
-            from: from.name || from.address || '',
-            fromAddress: from.address || '',
-            to: (msg.to || msg.envelope?.to || []).map(t => t.address),
-            cc: (msg.cc || msg.envelope?.cc || []).map(c => c.address),
-            bcc: [],
-            subject: msg.subject || msg.envelope?.subject || '(No Subject)',
-            body: '', bodyHtml: '', snippet: '',
-            date: messageDate(msg),
-            flags: normalizeFlags(msg.flags),
-            hasAttachment: false, attachmentCount: 0, attachments: [],
-            folder, headers: {}
-          })
+          const { entry } = listEntry(msg, folder)
+          messages.push(entry)
+          previews.push({ entry, uid: msg.uid, bodyStructure: msg.bodyStructure })
         }
+        await addSnippets(client, previews)
 
         messages.sort((a, b) => new Date(b.date) - new Date(a.date))
         res.json({ messages, total: searchUids.length })

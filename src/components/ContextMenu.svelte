@@ -20,6 +20,10 @@
 
   let menu: HTMLDivElement | undefined = $state()
 
+  const view = typeof window !== 'undefined' ? window : { innerWidth: 1420, innerHeight: 740 }
+  const left = $derived(Math.min(x, view.innerWidth - 220))
+  const top = $derived(Math.max(8, Math.min(y, view.innerHeight - (items.length * 34 + 20))))
+
   function handleGlobalClick(e: MouseEvent) {
     const target = e.target as HTMLElement
     if (target && (target.closest('.context-menu'))) {
@@ -73,7 +77,10 @@
   aria-orientation="vertical"
   tabindex="-1"
   bind:this={menu}
-  style="left: {Math.min(x, (typeof window !== 'undefined' ? window.innerWidth - 220 : 1200))}px; top: {Math.min(y, (typeof window !== 'undefined' ? window.innerHeight - (items.length * 34 + 20) : 720))}px"
+  style:left="{left}px"
+  style:top="{top}px"
+  style:max-height="{view.innerHeight - top - 8}px"
+  style:overflow-y="auto"
 >
   {#each items as item, i (i)}
     {#if item.divider}
@@ -127,6 +134,7 @@
     color: var(--color-text);
     font-size: 13px;
     cursor: pointer;
+    flex-shrink: 0;
     text-align: left;
     transition: background 0.1s;
     width: 100%;

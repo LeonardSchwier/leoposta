@@ -185,3 +185,14 @@ test.describe('folder management', () => {
     await expect(folderButton(app, 'Treehouse')).toBeVisible()
   })
 })
+
+test('a folder keeps its leading digits, and one named "calendar" opens as a folder', async ({ mailbox, app }) => {
+  await mailbox.createFolder('2024 Invoices')
+  await mailbox.createFolder('calendar')
+  await seedTagged(mailbox, ['2024 Invoices', 'calendar'])
+  await app.reload()
+  await expect(folderButton(app, '2024 Invoices')).toContainText('2024 Invoices')
+  await folderButton(app, 'calendar').click()
+  await expectList(app, ['In calendar'])
+  await expect(app.getByTestId('main-title')).toHaveText('calendar')
+})

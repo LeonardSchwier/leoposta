@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { store, getState, selectMessage, extendSelectionTo, updateMessage, type MailMessage } from '../store'
+  import { store, getState, selectMessage, extendSelectionTo, toggleSelection, updateMessage, type MailMessage } from '../store'
   import { stripTags } from '../lib/stripTags'
   import { startReply } from '../lib/reply'
   import ContextMenu from './ContextMenu.svelte'
@@ -14,13 +14,12 @@
   import { MESSAGE_DND_MIME, messageDragIds, encodeDragIds } from '../lib/dragDrop'
   import { attachMessageDragImage, dragImageMode } from '../lib/dragImage'
 
-  let { onCompose, onSelectMessage, onAction, onBulkAction, onMoveRequest, onMoveSelectedTo, onSearch, onLoadMore, hasMore = false, loadingMore = false, searchQuery = '', isLoading = false, error = null, notice = null }: {
+  let { onCompose, onSelectMessage, onAction, onBulkAction, onMoveRequest, onSearch, onLoadMore, hasMore = false, loadingMore = false, searchQuery = '', isLoading = false, error = null, notice = null }: {
     onCompose?: () => void
-    onSelectMessage?: (id: string, extend?: boolean) => void
+    onSelectMessage?: (id: string, extend?: boolean, toggle?: boolean) => void
     onAction?: (id: string, action: MessageAction) => void
     onBulkAction?: (action: MessageAction, ids: string[]) => void
     onMoveRequest?: (id: string) => void
-    onMoveSelectedTo?: (folderId: string, ids: string[]) => void
     onSearch?: (q: string) => void
     onLoadMore?: () => void
     hasMore?: boolean
@@ -53,9 +52,14 @@
       if (id === shown) return
       shown = id
       if (!id || !scrollEl) return
+      const onRow = !!document.activeElement?.classList.contains('message-row') && scrollEl.contains(document.activeElement)
       const to = scrollToReveal({ index: s.messages.findIndex((m) => m.id === id), itemHeight: ROW_HEIGHT, viewportHeight: scrollEl.clientHeight, scrollTop: scrollEl.scrollTop, totalItems: s.messages.length })
       if (to !== null) scrollEl.scrollTop = to
-      void tick().then(() => scrollEl?.querySelector<HTMLElement>('.message-row.active')?.scrollIntoView({ block: 'nearest' }))
+      void tick().then(() => {
+        const active = scrollEl?.querySelector<HTMLElement>('.message-row.active')
+        active?.scrollIntoView({ block: 'nearest' })
+        if (onRow) active?.focus({ preventScroll: true })
+      })
     })
   })
   const virtual = $derived(computeVirtualRange({ totalItems: messages.length, viewportHeight: scrollState.viewportHeight, scrollTop: scrollState.scrollTop, itemHeight: ROW_HEIGHT }))
@@ -66,7 +70,6 @@
   function showMenu(e: MouseEvent, message: MailMessage) {
     e.preventDefault()
     e.stopPropagation()
-    if (!getState().selectedIds.includes(message.id)) selectMessage(message.id)
     menuPos = { x: e.clientX, y: e.clientY }
     menuFor = message
   }
@@ -78,7 +81,8 @@
     return [message.id]
   }
 
-  function menuItems(message: MailMessage): MenuItem[] {
+  function menuItems(opened: MailMessage): MenuItem[] {
+    const message = $store.messages.find((m) => m.id === opened.id) ?? opened
     const id = message.id
     const targets = targetsFor(message)
     const n = targets.length > 1 ? ` (${targets.length})` : ''
@@ -88,26 +92,21 @@
     const inJunk = isSpecialFolder(folders, folder, '\\Junk', 'Junk')
     const inArchive = isSpecialFolder(folders, folder, '\\Archive', 'Archive')
     const inTrash = isSpecialFolder(folders, folder, '\\Trash', 'Trash')
+    const chosen = $store.messages.filter((m) => targets.includes(m.id))
     const items: MenuItem[] = [
       { label: 'Reply', icon: 'reply', action: () => void startReply(message, 'reply') },
       { label: 'Reply All', icon: 'reply-all', action: () => void startReply(message, 'replyAll') },
       { label: 'Forward', icon: 'forward', action: () => void startReply(message, 'forward') },
       { divider: true, label: '', action: undefined },
-      isRead(message)
-        ? { label: 'Mark as Unread', icon: 'unread', action: () => onAction?.(id, 'unread') }
-        : { label: 'Mark as Read', icon: 'read', action: () => onAction?.(id, 'read') },
-      isFlagged(message)
-        ? { label: 'Unstar', icon: 'unstarred', action: () => onAction?.(id, 'unstar') }
-        : { label: 'Star', icon: 'starred', action: () => onAction?.(id, 'star') },
+      chosen.every(isRead)
+        ? { label: `Mark as Unread${n}`, icon: 'unread', action: bulk('unread') }
+        : { label: `Mark as Read${n}`, icon: 'read', action: bulk('read') },
+      chosen.every(isFlagged)
+        ? { label: `Unstar${n}`, icon: 'unstarred', action: bulk('unstar') }
+        : { label: `Star${n}`, icon: 'starred', action: bulk('star') },
       { divider: true, label: '', action: undefined },
-      { label: 'Move to…', icon: 'folder', action: () => onMoveRequest?.(id) },
+      { label: `Move to…${n}`, icon: 'folder', action: () => onMoveRequest?.(id) },
     ]
-    if (targets.length > 1) {
-      for (const f of folders) {
-        if (f.id === folder) continue
-        items.push({ label: `Move${n} to ${f.name || f.id}`, icon: 'folder', action: () => onMoveSelectedTo?.(f.id, targets) })
-      }
-    }
     if (!inArchive) items.push({ label: `Archive${n}`, icon: 'archive', action: bulk('archive') })
     items.push(inJunk
       ? { label: `Not Junk${n}`, icon: 'inbox', action: bulk('notJunk') }
@@ -118,7 +117,6 @@
   }
 
   function handleDragStart(e: DragEvent, message: MailMessage) {
-    if (!getState().selectedIds.includes(message.id)) selectMessage(message.id)
     const ids = messageDragIds(getState().selectedIds, message.id)
     const payload = encodeDragIds(ids)
     if (e.dataTransfer) {
@@ -169,7 +167,12 @@
     return ''
   }
   
-  function handleSelect(message: MailMessage, extend = false) {
+  function handleSelect(message: MailMessage, extend = false, toggle = false) {
+    if (toggle && !extend) {
+      if (onSelectMessage) onSelectMessage(message.id, false, true)
+      else toggleSelection(message.id)
+      return
+    }
     if (extend) {
       if (onSelectMessage) onSelectMessage(message.id, true)
       else extendSelectionTo(message.id)
@@ -177,6 +180,14 @@
     }
     selectMessage(message.id)
     if (onSelectMessage) onSelectMessage(message.id)
+  }
+  function clearSearch(e: KeyboardEvent) {
+    if (e.key !== 'Escape') return
+    e.preventDefault()
+    const field = e.currentTarget as HTMLInputElement
+    if (!field.value) { field.blur(); return }
+    field.value = ''
+    onSearch?.('')
   }
   const folderTitle = $derived.by(() => {
     const id = $store.activeFolder
@@ -201,6 +212,7 @@
         placeholder="Search…"
         value={searchQuery}
         oninput={(e) => onSearch?.((e.target as HTMLInputElement).value)}
+        onkeydown={clearSearch}
         class="search-input"
         data-search-input
       />
@@ -229,6 +241,7 @@
   {:else if $store.messages.length === 0}
     <StatusPage class="empty-state" compact icon={searchQuery ? 'search' : 'inbox'} title={searchQuery ? 'No Results' : 'No Messages'} />
   {:else}
+    {#key searchQuery}
     <div class="message-list" role="listbox" aria-label="Messages" tabindex="-1" bind:this={scrollEl} {@attach trackScroll}>
       <div class="virtual-spacer" style={`height:${virtual.paddingTop}px`}></div>
       {#each slice as message (message.id)}
@@ -237,6 +250,7 @@
           class:unread={!isRead(message)}
           class:selected={$store.selectedIds.includes(message.id)}
           class:active={$store.selectedMessageId === message.id}
+          class:menu-target={menuFor?.id === message.id}
           role="option"
           aria-selected={$store.selectedIds.includes(message.id)}
           tabindex={rowTabIndex(message.id)}
@@ -245,8 +259,8 @@
           ondragstart={(e) => handleDragStart(e, message)}
           ondragend={handleDragEnd}
           onmousedown={(e) => { if (e.shiftKey) e.preventDefault() }}
-          onclick={(e) => handleSelect(message, e.shiftKey)}
-          onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelect(message) } }}
+          onclick={(e) => handleSelect(message, e.shiftKey, e.ctrlKey || e.metaKey)}
+          onkeydown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelect(message) } }}
           oncontextmenu={(e) => showMenu(e, message)}
         >
           <div class="row-lead">
@@ -286,6 +300,7 @@
         </button>
       {/if}
     </div>
+    {/key}
   {/if}
 
   {#if menuFor}
@@ -431,6 +446,10 @@
   .message-row.selected {
     background: var(--color-selected);
     transition-duration: 0s;
+  }
+  .message-row.menu-target {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
   }
   .message-row.dragging {
     opacity: 0.5;

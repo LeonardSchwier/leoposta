@@ -228,8 +228,8 @@ export function selectMessage(id: string | null) {
 }
 export function extendSelectionTo(id: string) {
   store.update(s => {
-    const anchor = s.selectionAnchorId ?? s.selectedMessageId
     const ids = s.messages.map(m => m.id)
+    const anchor = s.selectionAnchorId && ids.includes(s.selectionAnchorId) ? s.selectionAnchorId : s.selectedMessageId
     const a = anchor ? ids.indexOf(anchor) : -1
     const b = ids.indexOf(id)
     if (a === -1 || b === -1) {
@@ -237,6 +237,14 @@ export function extendSelectionTo(id: string) {
     }
     const [lo, hi] = a <= b ? [a, b] : [b, a]
     return { ...s, selectedMessageId: id, selectedIds: ids.slice(lo, hi + 1) }
+  })
+}
+export function toggleSelection(id: string) {
+  store.update(s => {
+    if (!s.selectedIds.includes(id)) return { ...s, selectedMessageId: id, selectedIds: [...s.selectedIds, id], selectionAnchorId: id }
+    const selectedIds = s.selectedIds.filter(x => x !== id)
+    const selectedMessageId = s.selectedMessageId === id ? (selectedIds.at(-1) ?? null) : s.selectedMessageId
+    return { ...s, selectedMessageId, selectedIds, selectionAnchorId: selectedMessageId }
   })
 }
 export function setMessages(messages: MailMessage[], source = 'unknown') {
@@ -264,7 +272,8 @@ export function deleteMessages(ids: string[], { selectNext = true }: { selectNex
       selectedMessageId = next ? next.id : null
       selectedIds = next ? [next.id] : []
     }
-    return { ...s, messages, selectedMessageId, selectedIds }
+    const selectionAnchorId = s.selectionAnchorId && remove.has(s.selectionAnchorId) ? selectedMessageId : s.selectionAnchorId
+    return { ...s, messages, selectedMessageId, selectedIds, selectionAnchorId }
   })
 }
 export function deleteMessage(id: string) {
@@ -319,9 +328,6 @@ export function restoreMessage(message: MailMessage, index: number) {
     messages.splice(Math.min(Math.max(0, index), messages.length), 0, message)
     return { ...s, messages }
   })
-}
-export function setUnreadCount(count: number) {
-  store.update(s => ({ ...s, unreadCount: count }))
 }
 export function setIsLoading(loading: boolean) {
   store.update(s => ({ ...s, isLoading: loading }))

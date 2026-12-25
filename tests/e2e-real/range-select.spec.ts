@@ -32,3 +32,21 @@ test('Shift-click selects every mail between the first click and the second; the
   const trash = await mailbox.waitFor('Trash', (m) => (m.length >= 4 ? m : null))
   expect(trash.map((m) => m.subject).sort()).toEqual(['Mail 04', 'Mail 05', 'Mail 06', 'Mail 07'])
 })
+
+test('Ctrl-click toggles single rows, and Shift-click still ranges after a delete', async ({ app, mailbox }) => {
+  await mailbox.seed('INBOX', Array.from({ length: 5 }, (_, i) => ({ subject: `Row ${i}`, text: `body ${i}`, date: new Date(Date.UTC(2026, 11, 1, 12, 40 - i)) })))
+  await app.reload()
+  const subject = (n: number) => app.locator('.message-row').filter({ hasText: `Row ${n}` }).locator('.message-subject')
+  const selected = app.locator('.message-row.selected .message-subject')
+
+  await subject(0).click()
+  await subject(2).click({ modifiers: ['Control'] })
+  await expect(selected).toHaveText(['Row 0', 'Row 2'])
+  await subject(2).click({ modifiers: ['Control'] })
+  await expect(selected).toHaveText(['Row 0'])
+
+  await app.keyboard.press('d')
+  await expect(selected).toHaveText(['Row 1'])
+  await subject(3).click({ modifiers: ['Shift'] })
+  await expect(selected).toHaveText(['Row 1', 'Row 2', 'Row 3'])
+})
