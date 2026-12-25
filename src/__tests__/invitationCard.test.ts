@@ -30,8 +30,8 @@ function stub(opts: { listFails?: boolean, stored?: StoredCopy | null }): void {
   })
 }
 
-async function start(): Promise<void> {
-  component = mountWith(InvitationCard, target, { messageId: '1', folder: 'INBOX', invitation })
+async function start(sender = 'max@example.test', inv: Invitation = invitation): Promise<void> {
+  component = mountWith(InvitationCard, target, { messageId: '1', folder: 'INBOX', invitation: inv, sender })
   await tick()
 }
 const click = async (text: string) => {
@@ -68,5 +68,23 @@ describe('InvitationCard', () => {
     await start()
     await click('Decline')
     expect(status()).toBe('You declined')
+  })
+
+  it('shows the address an answer goes to, also when the organizer has a name', async () => {
+    stub({ stored: copy })
+    await start()
+    expect(target.querySelector('[data-testid="invitation-organizer"]')!.textContent).toBe('Organizer: Max <max@example.test>')
+    expect(target.querySelector('[data-testid="invitation-sender-warning"]')).toBeNull()
+  })
+  it('the address alone when there is no name, and no warning for a difference in case', async () => {
+    stub({ stored: copy })
+    await start('MAX@example.test', { ...invitation, organizer: { address: 'max@example.test', name: '' } })
+    expect(target.querySelector('[data-testid="invitation-organizer"]')!.textContent).toBe('Organizer: max@example.test')
+    expect(target.querySelector('[data-testid="invitation-sender-warning"]')).toBeNull()
+  })
+  it('warns when the organizer is not the sender of the mail', async () => {
+    stub({ stored: copy })
+    await start('eve@example.test')
+    expect(target.querySelector('[data-testid="invitation-sender-warning"]')!.textContent).toBe('This mail came from eve@example.test, but an answer goes to max@example.test.')
   })
 })

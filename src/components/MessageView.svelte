@@ -518,7 +518,7 @@
         {/if}
 
         {#if msg.invitation && !msg.loadError}
-          {#key `${msg.folder}/${msg.id}`}<InvitationCard messageId={msg.id} folder={msg.folder} invitation={msg.invitation} />{/key}
+          {#key `${msg.folder}/${msg.id}`}<InvitationCard messageId={msg.id} folder={msg.folder} invitation={msg.invitation} sender={msg.fromAddress || ''} />{/key}
         {/if}
         {#if msg.loadError}
           <p class="load-error" role="alert">{msg.loadError}</p>
