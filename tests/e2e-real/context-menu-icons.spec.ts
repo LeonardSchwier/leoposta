@@ -28,5 +28,5 @@ test('right-click menus use the same symbolic icons as the toolbar, for mail and
   expect(await folderIcon('New Subfolder')).toBe('add')
   expect(await folderIcon('Rename')).toBe('edit')
   expect(await folderIcon('Delete Folder')).toBe('trash')
-  expect((await folderMenu.locator('.item-icon').allTextContents()).every((t) => t.trim() === '')).toBe(true)
+  await expect.poll(async () => (await folderMenu.locator('.item-icon').allTextContents()).every((t) => t.trim() === '')).toBe(true)
 })

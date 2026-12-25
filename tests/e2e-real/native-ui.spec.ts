@@ -69,7 +69,7 @@ test('GNOME sidebar and message rows: symbolic icons, neutral selection, unread 
   const sidebar = app.locator('.sidebar')
   const inbox = sidebar.locator('.folder-item').filter({ has: app.locator('[data-icon="inbox"]') })
   await expect(inbox).toBeVisible()
-  expect(await sidebar.textContent()).not.toMatch(/\p{Extended_Pictographic}/u)
+  await expect(sidebar).not.toContainText(/\p{Extended_Pictographic}/u)
   expect(Math.round((await inbox.boundingBox())!.height)).toBe(36)
   await expect(inbox).toHaveCSS('border-radius', '9px')
   await expect(inbox.locator('.badge')).toHaveText('2')
@@ -80,7 +80,7 @@ test('GNOME sidebar and message rows: symbolic icons, neutral selection, unread 
   const starred = row(app, 'Row starred later')
   await expect(read.locator('.unread-dot')).toHaveCSS('background-color', 'rgb(53, 132, 228)')
   await expect(read.locator('.sender-name')).toHaveCSS('font-weight', '700')
-  expect(await app.locator('.message-list').textContent()).not.toMatch(/\p{Extended_Pictographic}/u)
+  await expect(app.locator('.message-list')).not.toContainText(/\p{Extended_Pictographic}/u)
 
   await openRow(app, 'Row read later')
   await expect.poll(() => flagsOf(mailbox, 'INBOX', 'Row read later')).toContain('\\Seen')
@@ -222,7 +222,7 @@ test('reading pane: icon-only toolbar with tooltips; More → Show Headers shows
     await expect(b).toHaveAttribute('title', tip)
     await expect(b.locator('[data-icon]')).toHaveCount(1)
   }
-  expect(await app.locator('.message-view .view-header').textContent()).not.toMatch(/\p{Extended_Pictographic}/u)
+  await expect(app.locator('.message-view .view-header')).not.toContainText(/\p{Extended_Pictographic}/u)
 
   await moreMenu(app, /^Show Headers/)
   const dlg = app.getByRole('dialog', { name: 'Message Headers' })
@@ -237,7 +237,7 @@ test('reading pane: icon-only toolbar with tooltips; More → Show Headers shows
       return (await c.fetchOne(String(uid), { headers: true }, { uid: true }))?.headers?.toString('utf-8') ?? ''
     } finally { lock.release() }
   })
-  expect((await shown.textContent())?.trim()).toBe(onServer.trim())
+  await expect.poll(async () => (await shown.textContent())?.trim()).toBe(onServer.trim())
 
   const hops = dlg.getByTestId('received-chain').locator('li')
   await expect(hops).toHaveCount(2)
