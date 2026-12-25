@@ -59,6 +59,11 @@ function ruleView(msg, body) {
   }
 }
 
+function selective(rule) {
+  const conditions = rule.conditions
+  return Array.isArray(conditions) && conditions.length > 0 && conditions.every((c) => String(c?.value ?? '').trim() !== '')
+}
+
 async function act(client, uid, action) {
   if (action.type === 'move') {
     if (!action.value) return null
@@ -98,8 +103,8 @@ export async function runRulesOnNewMail(client, { key, rules, cursors, save }) {
   }
   if (exists === 0) return []
 
-  const enabled = (rules || []).filter((r) => r && r.enabled && r.action)
-  const needBody = enabled.some((r) => (r.conditions || []).some((c) => c.field === 'body'))
+  const enabled = (rules || []).filter((r) => r && r.enabled && r.action && selective(r))
+  const needBody = enabled.some((r) => r.conditions.some((c) => c.field === 'body'))
   const fresh = []
   for await (const m of client.fetch(`${cur.lastUid + 1}:*`, { uid: true, envelope: true, source: needBody }, { uid: true })) {
     if (m.uid > cur.lastUid) fresh.push(m)

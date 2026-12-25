@@ -41,6 +41,11 @@ function validateRule(rule, index) {
     if (!r.ok) return r
     conditions.push(r.condition)
   }
+  if (rule.enabled) {
+    if (conditions.length === 0) return fail(`${at}: add a condition, or the rule would match every message`)
+    const empty = conditions.findIndex((c) => !c.value.trim())
+    if (empty >= 0) return fail(`${at}, condition ${empty + 1}: enter a value`)
+  }
   const action = rule.action
   if (!isObject(action) || !ACTIONS.includes(action.type)) {
     return fail(`${at}: action.type must be one of ${ACTIONS.join(', ')}`)

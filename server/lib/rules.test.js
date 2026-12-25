@@ -171,8 +171,8 @@ test('runRules: disabled rules do nothing; the first matching rule wins', async 
   const c = inbox([{ uid: 2, from: 'bill@acme.test' }])
   const rules = [
     { enabled: false, conditions: [], action: { type: 'move', value: 'Nope' } },
-    { enabled: true, conditions: [], action: { type: 'flag' } },
-    { enabled: true, conditions: [], action: { type: 'move', value: 'Archive' } }
+    { enabled: true, conditions: [{ field: 'from', operator: 'contains', value: 'acme' }], action: { type: 'flag' } },
+    { enabled: true, conditions: [{ field: 'from', operator: 'contains', value: 'acme' }], action: { type: 'move', value: 'Archive' } }
   ]
   const { done } = await run(c, rules, { 'me@example.test': { uidValidity: '7', lastUid: 1 } })
   assert.deepEqual(done, [{ uid: 2, flagged: true }])
@@ -211,4 +211,16 @@ test('runRules: with no rules the cursor still advances, so a rule created later
   const cursors = { 'me@example.test': { uidValidity: '7', lastUid: 3 } }
   await run(c, [], cursors)
   assert.equal(cursors['me@example.test'].lastUid, 5)
+})
+
+test('runRules: a stored rule without a condition or with an empty value is skipped, not applied to all mail', async () => {
+  const c = inbox([{ uid: 2, from: 'bill@acme.test' }])
+  const rules = [
+    { enabled: true, conditions: [], action: { type: 'move', value: 'Everything' } },
+    { enabled: true, action: { type: 'move', value: 'Everything' } },
+    { enabled: true, conditions: [{ field: 'from', operator: 'contains', value: '' }], action: { type: 'move', value: 'Everything' } },
+    { enabled: true, conditions: [{ field: 'from', operator: 'contains', value: 'acme' }], action: { type: 'flag' } }
+  ]
+  const { done } = await run(c, rules, { 'me@example.test': { uidValidity: '7', lastUid: 1 } })
+  assert.deepEqual(done, [{ uid: 2, flagged: true }])
 })
