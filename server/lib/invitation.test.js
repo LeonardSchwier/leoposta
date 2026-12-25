@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readInvitation, storableEvent, withPartstat, buildReply, findCalendarPart, planAdd, planReply, planRemove, storedState } from './invitation.js'
-import { unfoldLines, parseProperty } from './ics.js'
+import { unfoldLines, parseProperty, expandForRange } from './ics.js'
 import { linearTime, describeTiming } from '../testing/linearTime.js'
 
 const TZ = [
@@ -224,4 +224,95 @@ test('the reply subject is one line, whatever the invitation title contains', ()
   assert.doesNotMatch(mail.subject, /[\r\n]/)
   assert.match(mail.subject, /^Accepted: Plan Bcc: evil@example\.test/)
   assert.doesNotMatch(mail.text.split('\n')[0], /[\r\n]/)
+})
+
+const vcal = (...parts) => ['BEGIN:VCALENDAR', 'VERSION:2.0', ...parts.flat(), 'END:VCALENDAR', ''].join('\r\n')
+const vevent = (...lines) => ['BEGIN:VEVENT', 'UID:series-7@example.test', ...lines, 'END:VEVENT']
+const PEOPLE = (partstat) => ['ORGANIZER:mailto:max@example.test', `ATTENDEE;CN=Erika Muster;PARTSTAT=${partstat}:mailto:${ME}`]
+const BERLIN = (name, day, hour = '10') => `${name};TZID=Europe/Berlin:202612${day}T${hour}0000`
+
+const FORMS = {
+  zoned: { zone: TZ, at: (name, day, hour) => BERLIN(name, day, hour), exdate: BERLIN('EXDATE', '22') },
+  utc: { zone: [], at: (name, day, hour = '09') => `${name}:202612${day}T${hour}0000Z`, exdate: 'EXDATE:20261222T090000Z' },
+  allDay: { zone: [], at: (name, day) => `${name};VALUE=DATE:202612${day}`, exdate: 'EXDATE;VALUE=DATE:20261222' }
+}
+
+const series = (f, ...overrides) => vcal(f.zone, vevent(f.at('DTSTART', '15'), 'RRULE:FREQ=WEEKLY;COUNT=3', 'SUMMARY:Weekly', ...PEOPLE('ACCEPTED'), 'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT10M', 'END:VALARM'), ...overrides)
+const oneDate = (f, { method = 'REQUEST', day = '22', summary = 'Moved' } = {}) =>
+  vcal(`METHOD:${method}`, f.zone, vevent(f.at('RECURRENCE-ID', day), f.at('DTSTART', day), 'SEQUENCE:1', `SUMMARY:${summary}`, ...PEOPLE('NEEDS-ACTION')))
+const inCalendar = (ics) => storedState({ href: '/cal/work/series.ics', etag: '', ics }, ME)
+const shown = (ics) => expandForRange(ics).map((e) => `${e.start.slice(0, 8)} ${e.summary}`).sort()
+
+for (const [name, f] of Object.entries(FORMS)) {
+  test(`one date of a stored series (${name}): update and accept merge it, the series stays`, () => {
+    const stored = inCalendar(series(f))
+    const added = planAdd({ ics: oneDate(f), ownAddress: ME, stored })
+    assert.equal(added.op, 'put')
+    assert.equal(added.href, '/cal/work/series.ics')
+    assert.deepEqual(shown(added.ics), ['20261215 Weekly', '20261222 Moved', '20261229 Weekly'])
+    assert.match(added.ics, /RRULE:FREQ=WEEKLY;COUNT=3/)
+    assert.match(added.ics, /BEGIN:VALARM[\s\S]*END:VALARM/)
+    assert.equal((added.ics.match(/BEGIN:VTIMEZONE/g) || []).length, f.zone.length ? 1 : 0)
+    assert.doesNotMatch(added.ics, /^METHOD:/m)
+    const invitationIcs = oneDate(f)
+    const accepted = planReply({ inv: readInvitation(invitationIcs, [ME]), ics: invitationIcs, ownAddress: ME, partstat: 'TENTATIVE', stored, now: NOW })
+    assert.deepEqual(shown(accepted.calendar.ics), ['20261215 Weekly', '20261222 Moved', '20261229 Weekly'])
+    assert.match(accepted.calendar.ics, /PARTSTAT=TENTATIVE/)
+    assert.match(accepted.calendar.ics, /PARTSTAT=ACCEPTED/)
+  })
+
+  test(`one date of a stored series (${name}): cancel and decline take out that date only`, () => {
+    const stored = inCalendar(series(f))
+    const cancel = oneDate(f, { method: 'CANCEL' })
+    const removed = planRemove({ inv: readInvitation(cancel, [ME]), stored })
+    assert.equal(removed.op, 'put')
+    assert.equal(removed.href, '/cal/work/series.ics')
+    assert.ok(unfoldLines(removed.ics).includes(f.exdate), removed.ics)
+    assert.deepEqual(shown(removed.ics), ['20261215 Weekly', '20261229 Weekly'])
+    assert.equal(planRemove({ inv: readInvitation(cancel, [ME]), stored: inCalendar(removed.ics) }), null)
+    const request = oneDate(f)
+    const declined = planReply({ inv: readInvitation(request, [ME]), ics: request, ownAddress: ME, partstat: 'DECLINED', stored, now: NOW })
+    assert.equal(declined.calendar.op, 'put')
+    assert.deepEqual(shown(declined.calendar.ics), ['20261215 Weekly', '20261229 Weekly'])
+  })
+}
+
+test('an existing override for the same date is replaced or dropped, the others stay', () => {
+  const f = FORMS.zoned
+  const override = (day, summary, partstat) => vevent(f.at('RECURRENCE-ID', day), f.at('DTSTART', day, '14'), `SUMMARY:${summary}`, ...PEOPLE(partstat))
+  const stored = inCalendar(series(f, override('22', 'Old', 'TENTATIVE'), override('29', 'Other', 'ACCEPTED')))
+  const added = planAdd({ ics: oneDate(f), ownAddress: ME, stored })
+  assert.deepEqual(shown(added.ics), ['20261215 Weekly', '20261222 Moved', '20261229 Other'])
+  assert.equal((added.ics.match(/BEGIN:VEVENT/g) || []).length, 3)
+  const moved = added.ics.slice(added.ics.lastIndexOf('BEGIN:VEVENT'))
+  assert.equal(readInvitation(vcal(unfoldLines(moved).slice(0, -2)), [ME]).own.partstat, 'TENTATIVE')
+  const removed = planRemove({ inv: readInvitation(oneDate(f, { method: 'CANCEL' }), [ME]), stored })
+  assert.deepEqual(shown(removed.ics), ['20261215 Weekly', '20261229 Other'])
+  assert.equal((removed.ics.match(/BEGIN:VEVENT/g) || []).length, 2)
+})
+
+test('a date written in UTC finds the series kept in a time zone, and accepting it again lifts the exclusion', () => {
+  const stored = inCalendar(series(FORMS.zoned))
+  const removed = planRemove({ inv: readInvitation(oneDate(FORMS.utc, { method: 'CANCEL' }), [ME]), stored })
+  assert.ok(unfoldLines(removed.ics).includes(FORMS.zoned.exdate), removed.ics)
+  const again = planAdd({ ics: oneDate(FORMS.zoned), ownAddress: ME, stored: inCalendar(removed.ics) })
+  assert.doesNotMatch(again.ics, /EXDATE/)
+  assert.deepEqual(shown(again.ics), ['20261215 Weekly', '20261222 Moved', '20261229 Weekly'])
+})
+
+test('a stored object with only overrides: a date is added, dropped, and the object deleted with its last date', () => {
+  const f = FORMS.zoned
+  const stored = inCalendar(vcal(f.zone, vevent(f.at('RECURRENCE-ID', '29'), f.at('DTSTART', '29'), 'SUMMARY:Other', ...PEOPLE('ACCEPTED'))))
+  const added = planAdd({ ics: oneDate(f), ownAddress: ME, stored })
+  assert.deepEqual(shown(added.ics), ['20261222 Moved', '20261229 Other'])
+  const cancel = readInvitation(oneDate(f, { method: 'CANCEL' }), [ME])
+  assert.equal(planRemove({ inv: cancel, stored }), null)
+  assert.deepEqual(shown(planRemove({ inv: cancel, stored: inCalendar(added.ics) }).ics), ['20261229 Other'])
+  const last = readInvitation(oneDate(f, { method: 'CANCEL', day: '29' }), [ME])
+  assert.deepEqual(planRemove({ inv: last, stored }), { op: 'delete', href: '/cal/work/series.ics' })
+})
+
+test('a cancellation of the whole series still deletes it', () => {
+  const cancel = vcal('METHOD:CANCEL', vevent(FORMS.utc.at('DTSTART', '15'), 'RRULE:FREQ=WEEKLY;COUNT=3'))
+  assert.deepEqual(planRemove({ inv: readInvitation(cancel, [ME]), stored: inCalendar(series(FORMS.utc)) }), { op: 'delete', href: '/cal/work/series.ics' })
 })

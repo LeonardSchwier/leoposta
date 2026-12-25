@@ -1,4 +1,4 @@
-import { unfoldLines, parseProperty, unescapeText, parseDateValue, formatForClient, rawBlocks, splitIcsByUid } from './ics.js'
+import { unfoldLines, parseProperty, unescapeText, parseDateValue, formatForClient, rawBlocks, splitIcsByUid, valueInFormOf } from './ics.js'
 
 const MAX_ICS_BYTES = 2 * 1024 * 1024
 export const PARTSTATS = ['ACCEPTED', 'TENTATIVE', 'DECLINED']
@@ -160,6 +160,122 @@ export function withPartstat(ics, ownAddress, partstat) {
   return out.join('\r\n') + '\r\n'
 }
 
+function split(ics) {
+  const head = []
+  const parts = []
+  let current = null
+  let depth = 0
+  for (const line of unfoldLines(ics)) {
+    const begin = /^BEGIN:(.*)$/i.exec(line)
+    const end = /^END:(.*)$/i.exec(line)
+    if (current) {
+      current.lines.push(line)
+      if (begin) depth++
+      else if (end && depth-- === 0) current = null
+    } else if (begin && begin[1].trim().toUpperCase() !== 'VCALENDAR') {
+      current = { name: begin[1].trim().toUpperCase(), lines: [line] }
+      depth = 0
+      parts.push(current)
+    } else if (line && !begin && !end && !/^METHOD[:;]/i.test(line)) head.push(line)
+  }
+  return { head, parts }
+}
+
+function join({ head, parts }) {
+  return ['BEGIN:VCALENDAR', ...head, ...parts.flatMap((c) => c.lines), 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n'
+}
+
+function ownProps(component) {
+  let depth = 0
+  const out = []
+  component.lines.slice(1, -1).forEach((line, i) => {
+    if (/^BEGIN:/i.test(line)) depth++
+    else if (/^END:/i.test(line)) depth--
+    else if (depth === 0) {
+      const p = parseProperty(line)
+      if (p) out.push({ p, index: i + 1 })
+    }
+  })
+  return out
+}
+
+function propOf(component, name) {
+  return ownProps(component).find((x) => x.p.name === name)?.p || null
+}
+
+function dateKey(value, params) {
+  return formatForClient(parseDateValue(value, params))
+}
+
+function dateOf(component) {
+  const p = propOf(component, 'RECURRENCE-ID')
+  return p ? dateKey(p.value, p.params) : ''
+}
+
+const isEvent = (c) => c.name === 'VEVENT'
+const zoneOf = (c) => ownProps(c).find((x) => x.p.name === 'TZID')?.p.value.trim()
+
+function withoutExclusions(master, dates) {
+  const changed = new Map()
+  for (const { p, index } of ownProps(master)) {
+    if (p.name !== 'EXDATE') continue
+    const values = p.value.split(',')
+    const kept = values.filter((v) => !dates.has(dateKey(v, p.params)))
+    if (kept.length !== values.length) changed.set(index, kept.length ? serialize('EXDATE', p.params, kept.join(',')) : '')
+  }
+  return { ...master, lines: master.lines.map((line, i) => changed.get(i) ?? line).filter(Boolean) }
+}
+
+function mergeOccurrences(storedIcs, incomingIcs) {
+  const stored = split(storedIcs)
+  const incoming = split(incomingIcs)
+  const events = incoming.parts.filter(isEvent)
+  const dates = new Set(events.map(dateOf))
+  const zones = new Set(stored.parts.filter((c) => c.name === 'VTIMEZONE').map(zoneOf))
+  const newZones = incoming.parts.filter((c) => c.name === 'VTIMEZONE' && !zones.has(zoneOf(c)))
+  const kept = stored.parts.filter((c) => !isEvent(c) || !dates.has(dateOf(c))).map((c) => (isEvent(c) && !dateOf(c) ? withoutExclusions(c, dates) : c))
+  return join({ head: stored.head, parts: [...newZones, ...kept, ...events] })
+}
+
+function excluding(master, date) {
+  const excluded = ownProps(master).some(({ p }) => p.name === 'EXDATE' && p.value.split(',').some((v) => dateKey(v, p.params) === date))
+  const start = propOf(master, 'DTSTART')
+  const startParts = start && parseDateValue(start.value, start.params)
+  const dateParts = parseDateValue(date)
+  if (excluded || !startParts || !dateParts) return master
+  const params = startParts.allDay ? { VALUE: 'DATE' } : startParts.tzid ? { TZID: start.params.TZID } : {}
+  const nested = master.lines.findIndex((line, i) => i > 0 && /^(BEGIN|END):/i.test(line))
+  return { ...master, lines: master.lines.toSpliced(nested, 0, serialize('EXDATE', params, valueInFormOf(dateParts, startParts))) }
+}
+
+function dropDate(stored, date) {
+  const calendar = split(stored.ics)
+  const parts = calendar.parts.filter((c) => !isEvent(c) || dateOf(c) !== date).map((c) => (isEvent(c) && !dateOf(c) ? excluding(c, date) : c))
+  if (!parts.some(isEvent)) return { op: 'delete', href: stored.href }
+  const unchanged = parts.length === calendar.parts.length && parts.every((c, i) => c === calendar.parts[i])
+  return unchanged ? null : putPlan(join({ head: calendar.head, parts }), stored)
+}
+
+function answerIn(component, ownAddress) {
+  const own = address(ownAddress)
+  const mine = ownProps(component).find((x) => x.p.name === 'ATTENDEE' && address(x.p.value) === own)
+  return mine?.p.params.PARTSTAT?.trim().toUpperCase() || ''
+}
+
+function eventPlan(ics, ownAddress, partstat, stored) {
+  const event = storableEvent(ics)
+  if (!event) return null
+  const incoming = split(event.ics).parts.filter(isEvent)
+  const occurrence = !!stored && incoming.every(dateOf)
+  let answer = partstat
+  if (!answer && stored) {
+    const override = occurrence ? split(stored.ics).parts.find((c) => isEvent(c) && dateOf(c) === dateOf(incoming[0])) : null
+    answer = (override && answerIn(override, ownAddress)) || stored.partstat
+  }
+  const answeredIcs = answer && answer !== 'NEEDS-ACTION' ? withPartstat(event.ics, ownAddress, answer) : event.ics
+  return putPlan(occurrence ? mergeOccurrences(stored.ics, answeredIcs) : answeredIcs, stored)
+}
+
 function stamp(now) {
   return now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
 }
@@ -216,13 +332,14 @@ export function findCalendarPart(parsed) {
 export function storedState(found, ownAddress) {
   if (!found) return null
   const inv = readInvitation(found.ics, [ownAddress])
-  return {
+  const state = {
     href: found.href,
     etag: found.etag || '',
     sequence: inv ? inv.sequence : 0,
     dtstamp: inv ? inv.dtstamp : '',
     partstat: inv && inv.own ? inv.own.partstat : ''
   }
+  return Object.defineProperty(state, 'ics', { value: found.ics })
 }
 
 function putPlan(ics, stored) {
@@ -230,10 +347,7 @@ function putPlan(ics, stored) {
 }
 
 export function planAdd({ ics, ownAddress, stored }) {
-  const event = storableEvent(ics)
-  if (!event) return null
-  const keep = stored && stored.partstat && stored.partstat !== 'NEEDS-ACTION' ? withPartstat(event.ics, ownAddress, stored.partstat) : event.ics
-  return putPlan(keep, stored)
+  return eventPlan(ics, ownAddress, '', stored)
 }
 
 const VERB = { ACCEPTED: 'Accepted', TENTATIVE: 'Tentative', DECLINED: 'Declined' }
@@ -254,16 +368,13 @@ export function planReply({ inv, ics, ownAddress, partstat, stored, now }) {
     icalEvent: { method: 'REPLY', content: buildReply({ ics, ownAddress, partstat, now }) }
   }
   let calendar = null
-  if (partstat === 'DECLINED') {
-    if (stored) calendar = { op: 'delete', href: stored.href }
-  } else {
-    const event = storableEvent(ics)
-    if (event) calendar = putPlan(withPartstat(event.ics, ownAddress, partstat), stored)
-  }
+  if (partstat !== 'DECLINED') calendar = eventPlan(ics, ownAddress, partstat, stored)
+  else if (stored) calendar = inv.recurrenceId ? dropDate(stored, inv.recurrenceId) : { op: 'delete', href: stored.href }
   return { mail, calendar }
 }
 
 export function planRemove({ inv, stored }) {
   if (!inv || inv.method !== 'CANCEL') throw new Error('this mail is not a cancellation')
-  return stored ? { op: 'delete', href: stored.href } : null
+  if (!stored) return null
+  return inv.recurrenceId ? dropDate(stored, inv.recurrenceId) : { op: 'delete', href: stored.href }
 }
