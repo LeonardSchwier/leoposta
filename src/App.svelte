@@ -363,7 +363,7 @@
       const data = await MailAPI.search(query, getState().activeFolder)
       if (!current() || searchQuery !== query) return
       if (data.messages) {
-        setMessages(data.messages, 'search')
+        setMessages(keepLoadedBodies(getState().messages, data.messages), 'search')
         if (getState().selectedMessageId && !data.messages.some((m) => m.id === getState().selectedMessageId)) selectMessage(null)
       }
       setError(null)

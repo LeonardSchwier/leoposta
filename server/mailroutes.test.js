@@ -862,3 +862,20 @@ test('a message the server reports twice in one list answer is listed once', asy
   const body = await res.json()
   assert.deepEqual(body.messages.map((x) => x.id).sort(), ['1', '2', '3'])
 })
+
+test('search rows carry the preview and the attachment mark, like the list rows', async () => {
+  const bodyStructure = {
+    type: 'multipart/mixed',
+    childNodes: [
+      { part: '1', type: 'text/plain', parameters: { charset: 'utf-8' }, encoding: '7bit' },
+      { part: '2', type: 'application/pdf', disposition: 'attachment', dispositionParameters: { filename: 'plan.pdf' }, size: 10 }
+    ]
+  }
+  const found = { ...message(3, { bodyStructure }), bodyParts: new Map([['1', Buffer.from('Meet at the harbour.')]]) }
+  useClient({ messages: [found], searchResult: [3] })
+  const res = await fetch(`${base}/api/search?q=harbour`, { headers: authed })
+  const [row] = (await res.json()).messages
+  assert.equal(row.snippet, 'Meet at the harbour.')
+  assert.equal(row.hasAttachment, true)
+  assert.equal(row.attachments[0].filename, 'plan.pdf')
+})
