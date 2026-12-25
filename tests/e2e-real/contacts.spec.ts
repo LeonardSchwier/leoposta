@@ -88,6 +88,55 @@ test.describe('contacts', () => {
     await expect(app.locator('.row .nm')).toHaveCount(3)
   })
 
+  test('editing one field keeps the types and the other properties of the card; search misses say so; & in a book name', async ({ app, user }) => {
+    const dav = new Dav(user)
+    const book = await dav.mkaddressbook('people', 'Friends &amp; Family')
+    await dav.put(`${book}k.vcf`, card('keep-1', ['FN:Erika Muster', 'N:Muster;Erika;;;', 'EMAIL;TYPE=WORK:erika@example.test', 'TEL;TYPE=WORK:+49 30 1', 'ORG:ACME;Sales', 'ADR;TYPE=WORK:;;Hauptstr. 1;Köln;;50667;DE']), 'text/vcard')
+
+    await openContacts(app)
+    await expect(app.locator('.c-item .c-name')).toHaveText(['Friends & Family'])
+    await app.locator('.contacts input[type=search]').fill('nobody-here')
+    await expect(app.locator('.contacts .hint')).toHaveText('No contacts match "nobody-here".')
+    await app.locator('.contacts input[type=search]').fill('')
+
+    const opener = app.getByRole('button', { name: 'Edit contact Erika Muster' })
+    await opener.focus()
+    await app.keyboard.press('Enter')
+    await expect(app.getByLabel('Name')).toBeFocused()
+    await app.getByLabel('Phone').fill('+49 30 2')
+    await app.keyboard.press('Enter')
+    await expect(app.getByRole('dialog', { name: 'Edit contact' })).toHaveCount(0)
+    await expect(app.locator('.row .d2', { hasText: '+49 30 2' })).toBeVisible()
+    const [stored] = Object.values(await dav.list(book))
+    const unfolded = stored.replace(/\r?\n[ \t]/g, '')
+    for (const line of ['EMAIL;TYPE=WORK:erika@example.test', 'TEL;TYPE=WORK:+49 30 2', 'ORG:ACME;Sales', 'ADR;TYPE=WORK:;;Hauptstr. 1;Köln;;50667;DE']) expect(unfolded).toContain(line)
+  })
+
+  test('an import takes the good cards and names the rejected ones', async ({ app, user }) => {
+    const dav = new Dav(user)
+    const book = await dav.mkaddressbook('people', 'People')
+    const vcf = card('good-1', ['FN:Good Card', 'EMAIL:good@example.test']) + 'BEGIN:VCARD\r\nUID:no-version\r\nEND:VCARD\r\n'
+    await openContacts(app)
+    await expect(app.locator('.c-item', { hasText: 'People' })).toBeVisible()
+    await app.locator('input[type=file][accept*=".vcf"]').setInputFiles({ name: 'mixed.vcf', mimeType: 'text/vcard', buffer: Buffer.from(vcf, 'utf8') })
+    await expect(app.getByTestId('toast')).toContainText('Imported 1 of 2 contact(s), 1 rejected')
+    await expect(app.getByTestId('toast')).toContainText('VERSION')
+    await expect(app.locator('.row .nm', { hasText: 'Good Card' })).toBeVisible()
+    expect(Object.keys(await dav.list(book))).toHaveLength(1)
+  })
+
+  test('a complete address typed in Compose is not replaced by a contact that contains it', async ({ app, user }) => {
+    const dav = new Dav(user)
+    const book = await dav.mkaddressbook('people', 'People')
+    await dav.put(`${book}j.vcf`, card('jan-1', ['FN:Jan Example', 'EMAIL:jan@example.test']), 'text/vcard')
+    await app.locator('.compose-btn').click()
+    const to = app.locator('#compose-to')
+    await to.fill('an@example.test')
+    await expect(app.getByRole('listbox').getByText('jan@example.test')).toBeVisible()
+    await to.press('Enter')
+    await expect(to).toHaveValue('an@example.test')
+  })
+
   test('recipient autocomplete in Compose suggests contacts from every book and address', async ({ app, user }) => {
     const dav = new Dav(user)
     const a = await dav.mkaddressbook('a', 'A')
