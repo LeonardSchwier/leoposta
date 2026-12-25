@@ -139,7 +139,7 @@ export const AccountAPI = {
 const enc = encodeURIComponent
 
 export const MailAPI = {
-  status: () => api<{ damagedFiles?: DamagedFile[] }>('/status'),
+  status: () => api<{ damagedFiles?: DamagedFile[], lockedPasswords?: string[] }>('/status'),
   account: () => api<Partial<MailAccount>>('/account'),
   messages: (folder: string, limit = 50, offset = 0) =>
     api<MessageListResponse>(`/messages?folder=${enc(folder)}&limit=${limit}${offset ? `&offset=${offset}` : ''}`),

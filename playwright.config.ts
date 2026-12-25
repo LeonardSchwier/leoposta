@@ -36,7 +36,8 @@ export default defineConfig({
         LEOPOSTA_DATA_DIR: '.e2e-data',
         PORT: String(API_PORT),
         ALLOWED_ORIGINS: `http://127.0.0.1:${WEB_PORT},http://127.0.0.1:${API_PORT}`,
-        LEOPOSTA_GOA: 'off'
+        LEOPOSTA_GOA: 'off',
+        LEOPOSTA_KEYRING: 'off'
       },
       url: `http://127.0.0.1:${API_PORT}/api/health`,
       reuseExistingServer: false

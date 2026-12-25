@@ -59,7 +59,8 @@ start_backend() {
              LD_LIBRARY_PATH="$BACKEND/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
              LEOPOSTA_DATA_DIR="$DATA_DIR" LEOPOSTA_TOKEN="$TOKEN"
              LEOPOSTA_GOA=off
-             LEOPOSTA_GNUPG=off)
+             LEOPOSTA_GNUPG=off
+             LEOPOSTA_KEYRING=off)
   case "$1" in
     with-origins) env+=(ALLOWED_ORIGINS="http://127.0.0.1:$PORT") ;;
     foreign-origin) env+=(ALLOWED_ORIGINS="http://127.0.0.1:1") ;;
