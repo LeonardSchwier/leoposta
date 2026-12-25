@@ -43,6 +43,8 @@ const lockedValues = new Map()
 const secretContext = (acct, field) => `${acct.id || acct.email}:${field}`
 const lockedKey = (acct, field) => `${String(acct.email).toLowerCase()}:${secretContext(acct, field)}`
 
+export const isMailLocked = (acct) => acct.imapPass === undefined && lockedValues.has(lockedKey(acct, 'imapPass'))
+
 export const lockedPasswords = () =>
   state.accounts.filter((a) => SECRET_FIELDS.some((f) => a[f] === undefined && lockedValues.has(lockedKey(a, f)))).map((a) => a.email)
 

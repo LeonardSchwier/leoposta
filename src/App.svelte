@@ -266,7 +266,15 @@
     loadMessages(real)
   }
 
+  function activeMailLocked(): boolean {
+    const s = getState()
+    return !!s.accounts.find((a) => a.id === s.activeAccountId)?.passwordLocked
+  }
+
+  const activeAccountKey = () => `${getState().activeAccountId}|${activeMailLocked()}`
+
   async function loadFolders() {
+    if (activeMailLocked()) return
     try {
       const data = await MailAPI.folders()
       if (data.folders) {
@@ -289,6 +297,7 @@
   let actionEpoch = 0
 
   async function loadMessages(folder: string, { background = false } = {}) {
+    if (activeMailLocked()) return
     if (searchQuery) return runSearch(searchQuery)
     const load = listLoads.begin({ foreground: !background })
     const current = load.current
@@ -772,13 +781,16 @@
   }
 
   let prevAccountId = $store.activeAccountId
+  let prevAccountKey = ''
   let stopRememberingAccount: () => void = () => {}
   let accountsLoaded = $state(false)
   let accountsReachable = $state(true)
   function onActiveAccountChange(current: string | null) {
+    const key = activeAccountKey()
     if (!accountsLoaded) { prevAccountId = current; return }
-    if (current === prevAccountId) return
+    if (current === prevAccountId && key === prevAccountKey) return
     prevAccountId = current
+    prevAccountKey = key
     if (moveUndo && toastAction?.run === moveUndo.run) dismissToast()
     searchDebounce.cancel()
     if (current == null) {
@@ -790,6 +802,13 @@
     activeView = appMode === 'mail' ? '' : appMode
     searchQuery = ''
     setActiveFolder('INBOX')
+    if (activeMailLocked()) {
+      setFolders([])
+      setMessages([])
+      selectMessage(null)
+      setError(null)
+      return
+    }
     loadFolders()
     loadMessages('INBOX')
   }
@@ -800,6 +819,7 @@
     loadAccounts().then(async ({ accounts, reachable }) => {
       await released
       prevAccountId = getState().activeAccountId
+      prevAccountKey = activeAccountKey()
       stopRememberingAccount = rememberActiveAccount()
       accountsReachable = reachable
       accountsLoaded = true

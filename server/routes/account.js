@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit'
 import {
   state, getAccount, getActiveAccount,
   addAccount, updateAccount, removeAccount, accountPayloadFrom, mergeAccount,
-  getRememberedAccount, setRememberedAccount
+  getRememberedAccount, setRememberedAccount, isMailLocked
 } from '../lib/state.js'
 import { dropPool, verifyAccount } from '../lib/imap.js'
 import { clearDavBaseCache } from '../lib/dav.js'
@@ -24,6 +24,7 @@ const accountWriteLimit = rateLimit({
 function sanitize(acct) {
   const { imapPass, smtpPass, davPass, ...safe } = acct
   if (!safe.signature) safe.signature = { enabled: false, text: '', position: 'standard' }
+  if (isMailLocked(acct)) safe.passwordLocked = true
   return safe
 }
 

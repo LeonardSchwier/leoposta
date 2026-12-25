@@ -87,7 +87,6 @@ test.describe('damaged state file', () => {
     await page.locator('#acct-pass').fill(accountBody(mailbox.email).imapPass)
     await page.locator('.modal-footer .btn-primary').click()
     await expect(page.locator('.settings-modal')).toHaveCount(0)
-    await page.reload()
     await expect(page.locator('.message-row').filter({ hasText: 'Waiting behind the password' })).toBeVisible()
     await expect(note).toHaveCount(0)
     const saved = fs.readFileSync(file, 'utf8')

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { MailAPI } from '../api'
+  import { store } from '../store'
 
   interface Damaged { name: string, movedTo: string, at: string }
 
@@ -23,15 +24,31 @@
   }
   const what = (d: Damaged) => WHAT[d.name] || `${d.name} could not be read`
 
-  onMount(async () => {
+  const closedLocked = new Set<string>()
+
+  async function refresh() {
     try {
       const status: { damagedFiles?: Damaged[], lockedPasswords?: string[] } = await MailAPI.status()
-      locked = Array.isArray(status?.lockedPasswords) ? status.lockedPasswords : []
+      locked = (Array.isArray(status?.lockedPasswords) ? status.lockedPasswords : []).filter((e) => !closedLocked.has(e))
       const list: Damaged[] = Array.isArray(status?.damagedFiles) ? status.damagedFiles : []
       const hidden = new Set(dismissed())
       notes = list.filter((d) => d && typeof d.movedTo === 'string' && !hidden.has(d.movedTo))
     } catch { }
+  }
+
+  onMount(() => {
+    let seen: unknown
+    return store.subscribe((s) => {
+      if (s.accounts === seen) return
+      seen = s.accounts
+      void refresh()
+    })
   })
+
+  function closeLocked(email: string) {
+    closedLocked.add(email)
+    locked = locked.filter((e) => e !== email)
+  }
 
   function dismiss(d: Damaged) {
     const next = [...new Set([...dismissed(), d.movedTo])].slice(-50)
@@ -58,7 +75,7 @@
       <b>The stored password of {email} cannot be read</b> (the key it was encrypted with is not available).
       Enter it again in Preferences &gt; Accounts, or make the key available and restart Leoposta.
     </p>
-    <button type="button" onclick={() => { locked = locked.filter((e) => e !== email) }} aria-label={`Dismiss the notice about ${email}`}>Dismiss</button>
+    <button type="button" onclick={() => closeLocked(email)} aria-label={`Dismiss the notice about ${email}`}>Dismiss</button>
   </div>
 {/each}
 

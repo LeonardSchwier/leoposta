@@ -71,6 +71,16 @@ test('without the key the sealed values survive other changes and come back with
   assert.equal(back.accounts[0].name, 'Renamed')
 })
 
+test('only an account whose mail password cannot be read counts as locked for reading mail', () => {
+  const dir = dataDir()
+  boot(dir)
+  loseKey(dir)
+  const then = `m.state.accounts.forEach((a) => { a.name = String(m.isMailLocked(a)) })`
+  assert.equal(boot(dir, { then }).accounts[0].name, 'true')
+  const typed = `m.updateAccount(${JSON.stringify(EMAIL)}, { imapPass: 'new-imap' }); ${then}`
+  assert.equal(boot(dir, { then: typed }).accounts[0].name, 'false')
+})
+
 test('typing the passwords again replaces the locked values', () => {
   const dir = dataDir()
   boot(dir)
