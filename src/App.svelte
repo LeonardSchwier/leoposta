@@ -33,7 +33,7 @@
   import Banner from './components/Banner.svelte'
   import { pwaUpdate, watchPwaUpdates, checkPwaUpdate } from './lib/pwaUpdate'
   import HeaderBar from './components/HeaderBar.svelte'
-  import { type Folder, type MailMessage, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, setUnreadCount, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
+  import { type Folder, type MailMessage, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, toggleSelection, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
   import { startReply } from './lib/reply'
   import { startRefresh, stopRefresh } from './refresh'
   import { loadAccounts, rememberActiveAccount } from './lib/accountsBootstrap'
@@ -50,7 +50,7 @@
   import { isSameOrBelow, movedPath } from './lib/folderTree'
   import { appendPage, createListLoads, keepOlderPages, mergeRefreshed } from './lib/listSync'
 
-  let activeView = $state('inbox')
+  let activeView = $state('')
   let appMode = $state<'mail' | 'calendar' | 'contacts'>('mail')
   let showSettings = $state(false)
   let settingsPage = $state<'accounts' | 'offline'>('accounts')
@@ -108,14 +108,14 @@
     if (searchQuery) return 'Search'
     const id = $store.activeFolder
     const folder = $store.folders.find((f) => f.id === id)
-    if (id === 'INBOX' && activeView !== 'flagged') return 'Inbox'
-    return activeView === 'flagged' ? 'Flagged' : (folder?.name || id)
+    if (id === 'INBOX') return 'Inbox'
+    return folder?.name || id
   })
   const offlineLine = $derived(headerLine($offlineStatus))
-  const mainSubtitle = $derived(
-    appMode === 'mail' && !searchQuery && $store.unreadCount > 0
-      ? `${$store.unreadCount} unread` : ''
-  )
+  const mainSubtitle = $derived.by(() => {
+    const unseen = $store.folders.find((f) => f.id === $store.activeFolder)?.unseen ?? 0
+    return appMode === 'mail' && !searchQuery && unseen > 0 ? `${unseen} unread` : ''
+  })
 
   function togglePalette() {
     showPalette = !showPalette
@@ -124,7 +124,7 @@
   function viewLabel(view: string): string {
     const map: Record<string, string> = {
       inbox: 'Inbox', sent: 'Sent', drafts: 'Drafts',
-      trash: 'Trash', archive: 'Archive', flagged: 'Flagged',
+      trash: 'Trash', archive: 'Archive',
       calendar: 'Calendar', contacts: 'Contacts',
     }
     return map[view] || view
@@ -132,18 +132,18 @@
 
   const PALETTE_ICONS: Record<string, IconName> = { inbox: 'inbox', sent: 'send', drafts: 'edit', trash: 'trash', archive: 'archive' }
   let paletteCommands = $derived.by((): PaletteCommand[] => {
-    const s = getState()
+    const s = $store
     const cmds: PaletteCommand[] = [
       { id: 'new', label: 'New Message', hint: 'n', icon: 'compose', run: () => openCompose() },
       { id: 'settings', label: 'Open Preferences', icon: 'general', run: () => { showSettings = true } },
       { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: 'keyboard', run: () => { showShortcuts = true } },
       { id: 'about', label: 'About Leoposta', icon: 'about', run: () => { showAbout = true } },
-      { id: 'calendar', label: 'Go to Calendar', icon: 'calendar', run: () => handleFolderSelect('calendar') },
-      { id: 'contacts', label: 'Go to Contacts', icon: 'contacts', run: () => handleFolderSelect('contacts') },
+      { id: 'calendar', label: 'Go to Calendar', icon: 'calendar', run: () => handleFolderSelect('calendar', 'view') },
+      { id: 'contacts', label: 'Go to Contacts', icon: 'contacts', run: () => handleFolderSelect('contacts', 'view') },
     ]
-    const views = ['inbox', 'sent', 'drafts', 'trash', 'archive', 'flagged']
+    const views = ['inbox', 'sent', 'drafts', 'trash', 'archive']
     for (const v of views) {
-      cmds.push({ id: 'folder:' + v, label: 'Go to ' + viewLabel(v), icon: v === 'flagged' ? 'starred' : PALETTE_ICONS[v], run: () => handleFolderSelect(v) })
+      cmds.push({ id: 'view:' + v, label: 'Go to ' + viewLabel(v), icon: PALETTE_ICONS[v], run: () => handleFolderSelect(v, 'view') })
     }
     for (const f of s.folders) {
       cmds.push({ id: 'folder:' + f.id, label: 'Go to ' + (f.name || f.id), icon: 'folder', run: () => handleFolderSelect(f.id) })
@@ -155,7 +155,7 @@
         label: m.subject || m.from || '(no subject)',
         hint: m.from || m.id,
         icon: selected === m.id ? 'read' : 'unread',
-        run: () => handleSelectMessage(m.id),
+        run: () => { if (appMode !== 'mail') { activeView = ''; setAppMode('mail') } handleSelectMessage(m.id) },
       })
     }
     return cmds
@@ -289,6 +289,7 @@
   let actionEpoch = 0
 
   async function loadMessages(folder: string, { background = false } = {}) {
+    if (searchQuery) return runSearch(searchQuery)
     const load = listLoads.begin({ foreground: !background })
     const current = load.current
     const epoch = actionEpoch
@@ -302,9 +303,8 @@
         const prev = getState().messages
         setMessages(background ? mergeRefreshed(prev, keepOlderPages(prev, data.messages, total)) : keepLoadedBodies(prev, data.messages), background ? 'list refresh' : 'list load')
         listTotal = total
-        setUnreadCount(data.messages.filter((m) =>
-          !m.flags?.includes('\\Seen') && !m.flags?.includes('Seen')
-        ).length)
+        const open = getState().selectedMessageId
+        if (!background && open && !getState().messages.some((m) => m.id === open)) selectMessage(null)
       }
       if (offlineServing && data.offline !== true) MailAPI.offlineSync().catch(() => {})
       offlineServing = data.offline === true
@@ -363,7 +363,7 @@
       const data = await MailAPI.search(query, getState().activeFolder)
       if (!current() || searchQuery !== query) return
       if (data.messages) {
-        setMessages(data.messages, 'search')
+        setMessages(keepLoadedBodies(getState().messages, data.messages), 'search')
         if (getState().selectedMessageId && !data.messages.some((m) => m.id === getState().selectedMessageId)) selectMessage(null)
       }
       setError(null)
@@ -425,18 +425,19 @@
     if (!confirm(`Delete folder "${folder.name || folder.id}" with ${what}? This cannot be undone.`)) return
     MailAPI.deleteFolder(folder.id).then((r) => {
       noteQueued(r)
-      if (isSameOrBelow(getState().activeFolder, folder.id, folder.delimiter)) handleFolderSelect('inbox')
+      if (isSameOrBelow(getState().activeFolder, folder.id, folder.delimiter)) handleFolderSelect('inbox', 'view')
       return loadFolders()
     }).catch(e => setError(e.message))
   }
 
-  function handleFolderSelect(folder: string) {
-    if (folder === 'scheduled') { showScheduled = true; return }
-    activeView = folder
+  function handleFolderSelect(folder: string, kind: 'view' | 'folder' = 'folder') {
+    const view = kind === 'view' ? folder : ''
+    if (view === 'scheduled') { showScheduled = true; return }
+    activeView = view
     searchDebounce.cancel()
     searchQuery = ''
-    if (folder === 'calendar') { setAppMode('calendar'); return }
-    if (folder === 'contacts') { setAppMode('contacts'); return }
+    if (view === 'calendar') { setAppMode('calendar'); return }
+    if (view === 'contacts') { setAppMode('contacts'); return }
     setAppMode('mail')
     const folders = getState().folders
     const mapping: Record<string, string> = {
@@ -444,10 +445,9 @@
       'sent': specialFolderPath(folders, '\\Sent', 'Sent'),
       'drafts': specialFolderPath(folders, '\\Drafts', 'Drafts'),
       'trash': specialFolderPath(folders, '\\Trash', 'Trash'),
-      'archive': specialFolderPath(folders, '\\Archive', 'Archive'),
-      'flagged': 'INBOX'
+      'archive': specialFolderPath(folders, '\\Archive', 'Archive')
     }
-    const imapFolder = mapping[folder] || folder
+    const imapFolder = mapping[view] || folder
     setActiveFolder(imapFolder)
     loadMessages(imapFolder)
   }
@@ -537,15 +537,17 @@
   function handleSelectMessage(id: string, open = false, extend = false) {
     const folder = getState().activeFolder
     if (open && isDraftsFolder(folder)) { void openDraft(id, folder); return }
-    bodyRequested.add(`${folder}\u0000${id}`)
+    bodyRequested.add(bodyKey(folder, id))
     if (extend) extendSelectionTo(id)
     else selectMessage(id)
     fetchBody(id)
   }
 
   const bodyRequested = new Set<string>()
+  const bodyKey = (folder: string, id: string) => `${getState().activeAccountId ?? ''}\u0000${folder}\u0000${id}`
   function fetchBody(id: string) {
     const folder = getState().activeFolder
+    const key = bodyKey(folder, id)
     const opened = getState().messages.find((m) => m.id === id)
     const wasUnread = !!opened && !hasFlag(opened, '\\Seen')
     if (opened && wasUnread) {
@@ -559,15 +561,14 @@
       onGone: messageGone
     }).then(() => {
       if (wasUnread) loadFolders()
-    }).finally(() => { bodyRequested.delete(`${folder}\u0000${id}`) })
+    }).finally(() => { bodyRequested.delete(key) })
   }
   let shownInPane: string | null = null
   function followRemovedSelection() {
     const s = getState()
     const before = shownInPane
-    const current = s.selectedMessageId ? s.messages.find((m) => m.id === s.selectedMessageId) : undefined
     const followed = !!before && before !== s.selectedMessageId && !s.messages.some((m) => m.id === before)
-    shownInPane = followed ? (current?.id ?? null) : current && current.bodyLoaded ? current.id : null
+    shownInPane = s.selectedMessageId
     if (followed) loadSelectedBody()
   }
   const actingOn = new Set<string>()
@@ -575,7 +576,7 @@
     const s = getState()
     const m = s.selectedMessageId ? s.messages.find((x) => x.id === s.selectedMessageId) : undefined
     if (!m || m.bodyLoaded || m.loadError || actingOn.has(m.id) || isDraftsFolder(s.activeFolder)) return
-    const key = `${s.activeFolder}\u0000${m.id}`
+    const key = bodyKey(s.activeFolder, m.id)
     if (bodyRequested.has(key)) return
     bodyRequested.add(key)
     fetchBody(m.id)
@@ -584,7 +585,9 @@
   function act(id: string, action: MessageAction) {
     actMany([id], action)
   }
+  let moveUndo: ToastAction | null = null
   function actMany(ids: string[], action: MessageAction) {
+    const account = getState().activeAccountId
     const notes: string[] = []
     const undos: UndoMove[] = []
     for (const id of ids) actingOn.add(id)
@@ -595,14 +598,15 @@
         changed: () => { loadFolders() },
       }).then(() => {
         actionEpoch++
-        if (!getState().messages.some((m) => m.id === id)) listTotal = Math.max(0, listTotal - 1)
-      }).finally(() => { actingOn.delete(id) })
+        if (getState().activeAccountId === account && !getState().messages.some((m) => m.id === id)) listTotal = Math.max(0, listTotal - 1)
+      }).finally(() => { actingOn.delete(id); loadSelectedBody() })
     })
     void Promise.all(runs).then(() => {
       const note = batchNote(notes)
       if (!note) return
-      if (undos.length > 0) showActionToast(note, { label: 'Undo', run: () => { void undoMoves(undos) } })
-      else showToast(note)
+      if (undos.length === 0 || getState().activeAccountId !== account) { showToast(note); return }
+      moveUndo = { label: 'Undo', run: () => { if (getState().activeAccountId === account) void undoMoves(undos) } }
+      showActionToast(note, moveUndo)
     })
   }
   async function undoMoves(moves: UndoMove[]) {
@@ -612,10 +616,6 @@
     const open = getState().activeFolder
     if (moves.some((m) => m.to === open || m.from === open)) await loadMessages(open, { background: true })
     showToast(undoNote(moves.length, errors), errors.length ? 6000 : undefined)
-  }
-  function actOnSelected(action: MessageAction) {
-    const id = getState().selectedMessageId
-    if (id) act(id, action)
   }
   function selectedIdsForAction(): string[] {
     const s = getState()
@@ -630,8 +630,17 @@
     actMany(ids, { moveTo: target })
   }
 
-  let moveFor = $state<string | null>(null)
-  function requestMove(id: string) { moveFor = id }
+  let moveFor = $state<string[] | null>(null)
+  function selectionWith(id: string): string[] {
+    const ids = getState().selectedIds
+    return ids.length > 1 && ids.includes(id) ? ids : [id]
+  }
+  function requestMove(id: string) { moveFor = selectionWith(id) }
+  function toggleFlagOnSelected(flag: string, set: MessageAction, unset: MessageAction) {
+    const ids = selectedIdsForAction()
+    const every = getState().messages.filter((m) => ids.includes(m.id)).every((m) => hasFlag(m, flag))
+    actMany(ids, every ? unset : set)
+  }
 
   function openCompose() {
     setComposing(true)
@@ -646,7 +655,7 @@
 
   function isTyping(e: KeyboardEvent): boolean {
     const t = e.target as HTMLElement
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return true
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return true
     if (getState().isComposing || showSettings || showShortcuts || showAbout || showOutbox || showScheduled) return true
     if (modalOpen()) return true
     return false
@@ -682,15 +691,15 @@
     }
     const isN = key === 'n'
     const typing = isTyping(e)
-    const wantsNewMessage = ((e.ctrlKey || e.metaKey) && isN) || (!typing && isN && !e.ctrlKey && !e.metaKey)
+    const wantsNewMessage = !e.altKey && (((e.ctrlKey || e.metaKey) && isN) || (!typing && isN && !e.ctrlKey && !e.metaKey))
     if (wantsNewMessage && !getState().isComposing && !modalOpen()) {
       e.preventDefault()
       openCompose()
       return
     }
 
-    if (isTyping(e)) return
-    if (e.ctrlKey || e.metaKey) return
+    if (appMode !== 'mail' || isTyping(e)) return
+    if (e.ctrlKey || e.metaKey || e.altKey) return
     if (moveFor) return
 
     const s = getState()
@@ -735,11 +744,11 @@
         break
       case 's':
         e.preventDefault()
-        actOnSelected('toggleStar')
+        toggleFlagOnSelected('\\Flagged', 'star', 'unstar')
         break
       case 'u':
         e.preventDefault()
-        actOnSelected('toggleRead')
+        toggleFlagOnSelected('\\Seen', 'read', 'unread')
         break
       case 'v':
         e.preventDefault()
@@ -770,13 +779,15 @@
     if (!accountsLoaded) { prevAccountId = current; return }
     if (current === prevAccountId) return
     prevAccountId = current
+    if (moveUndo && toastAction?.run === moveUndo.run) dismissToast()
+    searchDebounce.cancel()
     if (current == null) {
       setFolders([])
       setMessages([])
       selectMessage(null)
       return
     }
-    activeView = 'inbox'
+    activeView = appMode === 'mail' ? '' : appMode
     searchQuery = ''
     setActiveFolder('INBOX')
     loadFolders()
@@ -801,7 +812,8 @@
     })
     refreshQueueCount()
     window.addEventListener('online', handleOnline)
-    window.addEventListener('offline', () => { online = false; refreshQueueCount() })
+    const handleOffline = () => { online = false; refreshQueueCount() }
+    window.addEventListener('offline', handleOffline)
     window.addEventListener(QUEUE_CHANGED, refreshQueueCount)
     window.addEventListener('keydown', handleKeydown)
     if (!tauriInvoke(window)) watchPwaUpdates()
@@ -817,7 +829,7 @@
     connectOfflineStatus()
     window.addEventListener('focus', connectOfflineStatus)
     document.addEventListener('visibilitychange', onVisible)
-    return () => { stopRefresh(); stopRememberingAccount(); stopBodies(); stopAccountWatch(); stopSpell(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopBodies(); stopAccountWatch(); stopSpell(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
   })
 
   let prevRefreshKey = ''
@@ -885,18 +897,19 @@
         </StatusPage>
       </div>
     {:else if appMode === 'calendar'}
-      <Calendar showToast={showToast} />
+      {#key $store.activeAccountId}<Calendar showToast={showToast} />{/key}
     {:else if appMode === 'contacts'}
-      <Contacts showToast={showToast} />
+      {#key $store.activeAccountId}<Contacts showToast={showToast} />{/key}
     {:else}
       <div class="content" class:has-selection={!!$store.selectedMessageId} style:--list-w={listWidth}>
         <MessageList
           onCompose={openCompose}
-          onSelectMessage={(id, extend) => handleSelectMessage(id, !extend, !!extend)}
+          onSelectMessage={(id, extend, toggle) => {
+            if (toggle) { toggleSelection(id); loadSelectedBody() } else handleSelectMessage(id, !extend, !!extend)
+          }}
           onAction={act}
           onBulkAction={(action, ids) => actMany(ids, action)}
           onMoveRequest={requestMove}
-          onMoveSelectedTo={(folder, ids) => moveMessagesTo(ids, folder)}
           onSearch={handleSearch}
           searchQuery={searchQuery}
           hasMore={!searchQuery && $store.messages.length < listTotal}
@@ -915,7 +928,7 @@
         ></div>
         {#if $store.selectedMessageId}
           <MessageView
-            onAction={act}
+            onAction={(id, action) => actMany(selectionWith(id), action)}
             onMoveRequest={requestMove}
             onEditDraft={isDraftsFolder($store.activeFolder) ? (id) => openDraft(id, $store.activeFolder) : undefined}
             onReply={handleReplyKeyboard}
@@ -942,7 +955,7 @@
     <MovePicker
       folders={$store.folders}
       current={$store.activeFolder}
-      onPick={(path) => { if (moveFor) act(moveFor, { moveTo: path }) }}
+      onPick={(path) => { if (moveFor) actMany(moveFor, { moveTo: path }) }}
       onClose={() => { moveFor = null }}
     />
   {/if}

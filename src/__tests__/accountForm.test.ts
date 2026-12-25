@@ -29,4 +29,10 @@ describe('accountSavePayload', () => {
     expect([p.imapPort, p.imapTls, p.smtpPort, p.smtpTls]).toEqual([143, false, 587, false])
     expect(p.signature).toEqual(base.signature)
   })
+  it('editing leaves the stored IMAP and SMTP user names alone; a new account logs in with its address', () => {
+    const edit = accountSavePayload(base)
+    expect('imapUser' in edit || 'smtpUser' in edit).toBe(false)
+    const add = accountSavePayload({ ...base, editing: false })
+    expect([add.imapUser, add.smtpUser]).toEqual(['me@example.test', 'me@example.test'])
+  })
 })

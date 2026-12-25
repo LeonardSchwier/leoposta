@@ -5,6 +5,12 @@ All notable changes. No tagged release has been published yet.
 ## Unreleased
 
 ### Changed
+- Preferences has one row per setting: the label and its explanation on the left, the switch, selection or field on the right, with a line between rows. Checkboxes are switches, a selection is as wide as its content, the account list is a plain list with an "Active" badge, the Rules page says when there are no rules, and each page opens at its top. In a narrow window the pages are a strip of tabs above the content instead of a column that left no room for it.
+- macOS look: the panes are divided by a hairline instead of a grey bar, the mail list and the reading pane have the white (dark: the dark) content background, and a row of the mail list is a rounded row without a coloured bar at its left edge.
+- Right-click and drag no longer change which mails are selected; the row the menu belongs to gets an outline. With several mails selected, the menu, the keys s, u and v and the toolbar of the reading pane act on all of them, with one "Move to… (n)" entry. Ctrl+click (Cmd+click) adds or removes one row.
+- Editing a scheduled mail keeps its send time; before, Send delivered it at once.
+- A .vcf file with broken or too large cards imports the good ones and names how many were rejected and why; before, one bad card rejected the whole file. Calendar and contact files up to 35 MB can be imported, with a readable message above that.
+- "+N more" in the month and year view of the Calendar opens that week instead of the New event window, and the week view shows every event of a day.
 - Reply and Forward keep the formatting of the original. A reply to a formatted (HTML) mail opens the editor with the original in a quote bar below an "On <date>, <sender> wrote:" line, with its bold and italic text, links, lists, tables and earlier quotes; a forward shows it below the forwarded header. The quote is the simplified view of the mail (no images, no layout tables, no colours), and the sent mail has a plain-text alternative with `> ` lines (`>>` for a quote inside the quote). A plain-text mail is quoted as text, as before. Inline images of the original are not in the quote.
 - Reply, Forward and the signature are laid out with empty lines instead of a `--` line: the answer starts on the first line, the signature follows after one empty line, then the quote (or the quote and then the signature, when it is set to go below the quote). A new mail with a signature starts with two free lines above it.
 - The formatted editor shows what the recipient gets: paragraphs, lists, headings and tables have the spacing a mail client gives them, text wraps as in the sent mail, and indentation and several spaces in a row that came from plain text are kept in the sent HTML (they were collapsed to one space before). Every quote in a sent mail carries its own bar style, so clients without a quote style still draw it.
@@ -15,6 +21,19 @@ All notable changes. No tagged release has been published yet.
 - Send without a recipient puts the cursor in the To field.
 
 ### Fixed
+- An invitation or a cancellation for one date of a repeating event replaced or deleted the whole series in the calendar. The date is now merged into the series (accept, update) or excluded from it (decline, cancel).
+- Calendar: moving a repeating event brought deleted dates back and left changed dates behind; a move across a daylight-saving change was off by one hour; editing a date that had its own changes edited the other dates too; changing Start did not move End; the editor could be closed while it was saving and did not take the keyboard focus; an event saved into a calendar that was switched off disappeared; an attendee written as "Name <address>" was stored with a broken address.
+- The mail keys worked while Calendar or Contacts was open, so Delete moved a mail to the Trash that was not on the screen. They also fired with Alt held and inside a selection field.
+- "Move to…": Enter always took the first folder of the list, also after choosing another with the arrow keys.
+- After a switch to another account, Undo and a failed action could change mail of the account that was open before; Calendar and Contacts kept showing the other account's data.
+- Search replaced the text of mails that were already loaded, so an open mail showed "Loading…" without end; results had no preview line and no attachment mark; a reload of the list replaced the results; Escape did not leave the search.
+- The command palette showed the folders and mails from the moment the app started; its highlighted entry could scroll out of view.
+- The "N unread" line counted the unread mails that were loaded, not those in the mailbox. A folder name lost digits at its start, and a folder named like a built-in view opened that view.
+- To field: a complete address typed by hand was replaced by the first suggestion on comma, Tab or Enter.
+- Rules: a rule without a condition, or with an empty value, matched every new mail; such a rule is refused when it is switched on, and skipped if it is already stored. The value of an action stayed when the action was changed. Opening Preferences on the Rules page and saving removed all rules; a failure to load them was not shown.
+- Accounts: "New account" kept the signature of the account that was edited before; editing an account overwrote a separate IMAP or SMTP login name; the form stayed open for an account that had just been removed.
+- Contacts: editing one field rewrote the types of phone numbers, mail addresses and postal addresses, the department and the name parts; the list could show the answer to an earlier search; "&amp;" appeared in the names of address books and calendars; the editor did not take the focus and the .vcf button could not be reached with the keyboard.
+- The star button of a row opened the mail on Enter or Space; a middle click on a link in a mail skipped the link check.
 - The text of `<script>`, `<title>` and similar elements of an HTML mail was shown as part of the mail (for example the order data a shop embeds as JSON), in the simplified and in the original view: the sanitizer removed the tags and kept their text, because `FORBID_CONTENTS` replaced DOMPurify's built-in list instead of adding to it. Nothing was executed. The built-in list is used again.
 - In Calendar and Contacts the sidebar also marked the mailbox that was open before, so two entries looked selected.
 
@@ -30,6 +49,7 @@ All notable changes. No tagged release has been published yet.
 - Calendar: repeating events from the event editor. A "Repeat" control (Never / Daily / Weekly on chosen weekdays / Monthly on the start's day / Yearly; every N; ends never, after N times or on a date) writes an RFC 5545 RRULE. A new timed series is stored as `DTSTART;TZID=<your zone>` with a VTIMEZONE, so it stays at the same local time across summer time and BYDAY means your weekday; UNTIL is UTC for timed events and a DATE for all-day ones. Editing a series shows its rule; changing it replaces only RRULE (EXDATE, changed occurrences, alarms stay); "Never" turns the series into one event and drops its EXDATEs and changed occurrences. A rule the control cannot express (BYSETPOS, "2nd Tuesday", several BY* values, ...) is shown read-only as "Custom repeat" and kept as it is.
 
 ### Removed
+- Command palette: "Go to Flagged". It showed the whole Inbox, not the flagged mail.
 - Settings: the "Group messages by thread" checkbox. There is no conversation view, so it did nothing.
 
 ### Fixed

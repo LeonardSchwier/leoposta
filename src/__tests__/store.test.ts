@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { get } from 'svelte/store'
-import { store, setMessages, setActiveFolder, getState, selectMessage, deleteMessage, deleteMessages, extendSelectionTo } from '../store'
+import { store, setMessages, setActiveFolder, getState, selectMessage, deleteMessage, deleteMessages, extendSelectionTo, toggleSelection } from '../store'
 import type { MailMessage } from '../store'
 
 function makeMessage(id: string): MailMessage {
@@ -224,5 +224,43 @@ describe('Mail Store', () => {
       expect(state.selectedMessageId).toBe('2')
       expect(state.selectedIds).toEqual(['2'])
     })
+  })
+})
+
+describe('selection anchor and Ctrl+click', () => {
+  const rows = () => ['1', '2', '3', '4'].map((id) => ({ id, from: 'a', to: [], subject: id, body: '', date: '2026-11-01T00:00:00Z', flags: [], folder: 'INBOX', headers: {} }))
+
+  it('after the anchored message is removed, Shift extends from the open one', () => {
+    setActiveFolder('INBOX')
+    setMessages(rows())
+    selectMessage('2')
+    deleteMessage('2')
+    extendSelectionTo('4')
+    expect(getState().selectedIds).toEqual(['3', '4'])
+  })
+
+  it('an anchor that a reload dropped does not stick either', () => {
+    setActiveFolder('INBOX')
+    setMessages(rows())
+    selectMessage('1')
+    extendSelectionTo('2')
+    setMessages(rows().slice(1))
+    extendSelectionTo('4')
+    expect(getState().selectedIds).toEqual(['2', '3', '4'])
+  })
+
+  it('toggleSelection adds and removes one row and keeps the others', () => {
+    setActiveFolder('INBOX')
+    setMessages(rows())
+    selectMessage('1')
+    toggleSelection('3')
+    expect(getState().selectedIds).toEqual(['1', '3'])
+    expect(getState().selectedMessageId).toBe('3')
+    toggleSelection('3')
+    expect(getState().selectedIds).toEqual(['1'])
+    expect(getState().selectedMessageId).toBe('1')
+    toggleSelection('1')
+    expect(getState().selectedIds).toEqual([])
+    expect(getState().selectedMessageId).toBeNull()
   })
 })

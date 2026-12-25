@@ -110,39 +110,104 @@ function propName(line: string): string {
   return m ? m[1].toUpperCase() : ''
 }
 
+function unescVcf(v: string): string {
+  return v.replace(/\\([nN,;\\])/g, (_, ch: string) => (ch === 'n' || ch === 'N' ? '\n' : ch))
+}
+
+function splitLine(line: string): { head: string, value: string } {
+  const head = /^(?:[^:"]|"[^"]*")*/.exec(line)![0]
+  return { head, value: line.slice(head.length + 1) }
+}
+
+const components = (v: string) => v.split(/(?<!\\);/)
+
+function addressParts(value: string): string[] {
+  const f = components(value).map((x) => unescVcf(x).trim())
+  return [[f[2], f[1]].filter(Boolean).join(' '), f[3] || '', f[4] || '', f[5] || '', f[6] || '']
+}
+
+function structuredName(name: string, stored?: string): string {
+  const [, , , prefix = '', suffix = ''] = stored ? components(stored).map((x) => unescVcf(x).trim()) : []
+  let rest = name
+  const hasPrefix = !!prefix && rest.startsWith(prefix + ' ')
+  if (hasPrefix) rest = rest.slice(prefix.length).trim()
+  const hasSuffix = !!suffix && rest.endsWith(suffix)
+  if (hasSuffix) {
+    rest = rest.slice(0, -suffix.length)
+    let end = rest.length
+    while (end > 0 && (rest[end - 1] === ',' || rest[end - 1].trim() === '')) end--
+    rest = rest.slice(0, end)
+  }
+  const words = rest.split(/\s+/).filter(Boolean)
+  const family = words.length > 1 ? words[words.length - 1] : ''
+  const given = words.length > 1 ? words.slice(0, -1).join(' ') : rest
+  return [family, given, '', hasPrefix ? prefix : '', hasSuffix ? suffix : ''].map(escVcf).join(';')
+}
+
 export function contactToVCFObj(c: ContactInput, base?: string): string {
   const id = c.uid || 'leoposta-' + (globalThis.crypto?.randomUUID?.() ?? Date.now())
   const kept: string[] = []
   let version = '3.0'
   if (base) {
-    const seen = new Set<string>()
     const lines = base.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n[ \t]/g, '').split('\n')
     for (const line of lines) {
       const name = propName(line)
       if (!name || name === 'BEGIN' || name === 'END' || name === 'UID' || name === 'REV' || name === 'PRODID') continue
       if (name === 'VERSION') { version = line.slice(line.indexOf(':') + 1).trim() || version; continue }
-      if (['FN', 'N', 'ORG', 'NOTE', 'URL'].includes(name)) continue
-      if (['EMAIL', 'TEL', 'ADR'].includes(name) && !seen.has(name)) { seen.add(name); continue }
       kept.push(line)
     }
   }
-  const name = (c.name || '').trim()
-  const words = name.split(/\s+/).filter(Boolean)
-  const family = words.length > 1 ? words[words.length - 1] : ''
-  const given = words.length > 1 ? words.slice(0, -1).join(' ') : name
   const v4 = version.startsWith('4')
-  const lines = ['BEGIN:VCARD', `VERSION:${version}`, `UID:${id}`, `FN:${escVcf(name)}`, `N:${escVcf(family)};${escVcf(given)};;;`]
-  if (c.email) lines.push(v4 ? `EMAIL:${c.email.trim()}` : `EMAIL;TYPE=INTERNET:${c.email.trim()}`)
-  if (c.phone) lines.push(v4 ? `TEL;TYPE=cell:${c.phone.trim()}` : `TEL;TYPE=CELL:${c.phone.trim()}`)
-  if (c.org) lines.push(`ORG:${escVcf(c.org)}`)
-  if (c.notes) lines.push(`NOTE:${escVcf(c.notes)}`)
-  if (c.website) lines.push(`URL:${c.website.trim()}`)
-  const ac = c.addressComponents
-  if (ac && (ac.street || ac.locality || ac.region || ac.postalCode || ac.country)) {
-    const parts = ['', '', ac.street, ac.locality, ac.region, ac.postalCode, ac.country].map(x => escVcf(x || ''))
-    lines.push(`ADR;TYPE=HOME:${parts.join(';')}`)
+  const added: string[] = []
+
+  function shown(prop: string, last = false): number {
+    const found = kept.map((line, i) => ({ line, i })).filter(({ line }) => propName(line) === prop && (!['EMAIL', 'TEL'].includes(prop) || splitLine(line).value.trim() !== ''))
+    return (last ? found[found.length - 1] : found[0])?.i ?? -1
   }
-  lines.push(...kept, 'END:VCARD')
+
+  function put(at: number, unchanged: (value: string) => boolean, next: (value: string) => string, fresh: string): void {
+    if (at < 0) { if (fresh) added.push(fresh); return }
+    const { head, value } = splitLine(kept[at])
+    if (unchanged(value)) return
+    kept[at] = fresh ? `${head}:${next(value)}` : ''
+  }
+
+  const name = (c.name || '').trim()
+  const fnAt = shown('FN', true)
+  const renamed = fnAt < 0 || unescVcf(splitLine(kept[fnAt]).value).trim() !== name
+  if (fnAt < 0) added.push(`FN:${escVcf(name)}`)
+  else if (renamed) kept[fnAt] = `${splitLine(kept[fnAt]).head}:${escVcf(name)}`
+  const nAt = shown('N')
+  if (nAt < 0) added.push(`N:${structuredName(name)}`)
+  else if (renamed) kept[nAt] = `${splitLine(kept[nAt]).head}:${structuredName(name, splitLine(kept[nAt]).value)}`
+
+  const email = (c.email || '').trim()
+  put(shown('EMAIL'), (v) => v.trim().replace(/^mailto:/i, '') === email, () => email,
+    email && (v4 ? `EMAIL:${email}` : `EMAIL;TYPE=INTERNET:${email}`))
+  const phone = (c.phone || '').trim()
+  put(shown('TEL'), (v) => v.trim().replace(/^tel:/i, '') === phone, (v) => (/^tel:/i.test(v.trim()) ? `tel:${phone}` : phone),
+    phone && (v4 ? `TEL;TYPE=cell:${phone}` : `TEL;TYPE=CELL:${phone}`))
+  const org = (c.org || '').trim()
+  put(shown('ORG', true), (v) => unescVcf(components(v)[0]).trim() === org, (v) => [escVcf(org), ...components(v).slice(1)].join(';'),
+    org && `ORG:${escVcf(org)}`)
+  const notes = (c.notes || '').trim()
+  put(shown('NOTE', true), (v) => unescVcf(v).trim() === notes, () => escVcf(c.notes || ''), notes && `NOTE:${escVcf(c.notes || '')}`)
+  const website = (c.website || '').trim()
+  put(shown('URL'), (v) => v.trim() === website, () => website, website && `URL:${website}`)
+
+  const ac = c.addressComponents
+  const address = [ac?.street, ac?.locality, ac?.region, ac?.postalCode, ac?.country].map((x) => (x || '').trim())
+  const hasAddress = address.some(Boolean)
+  const [street, locality, region, postalCode, country] = address.map(escVcf)
+  put(shown('ADR'), (v) => addressParts(v).every((part, i) => part === address[i]),
+    (v) => {
+      const old = components(v)
+      const sameStreet = addressParts(v)[0] === address[0]
+      return [old[0] || '', sameStreet ? old[1] || '' : '', sameStreet ? old[2] || '' : street, locality, region, postalCode, country].join(';')
+    },
+    hasAddress ? `ADR;TYPE=HOME:;;${street};${locality};${region};${postalCode};${country}` : '')
+
+  const lines = ['BEGIN:VCARD', `VERSION:${version}`, `UID:${id}`, ...kept.filter(Boolean), ...added, 'END:VCARD']
   return lines.map(foldOctets).join('\r\n') + '\r\n'
 }
 

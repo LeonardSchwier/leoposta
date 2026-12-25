@@ -383,8 +383,10 @@
   }
 
   function followLinks(el: HTMLElement) {
+    const middle = (e: MouseEvent) => { if (e.button === 1) handleContentClick(e) }
     el.addEventListener('click', handleContentClick)
-    return () => el.removeEventListener('click', handleContentClick)
+    el.addEventListener('auxclick', middle)
+    return () => { el.removeEventListener('click', handleContentClick); el.removeEventListener('auxclick', middle) }
   }
 
   function handleContentClick(e: MouseEvent) {

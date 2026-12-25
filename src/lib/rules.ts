@@ -59,6 +59,8 @@ export const LABEL_KEYWORD = /^[A-Za-z0-9$_.-]{1,64}$/
 
 export function ruleProblem(rule: Rule, index: number): string | null {
   const n = `Rule ${index + 1}`
+  if (rule.enabled && !rule.conditions.length) return `${n}: add a condition`
+  if (rule.enabled && rule.conditions.some(c => !String(c.value ?? '').trim())) return `${n}: enter a value for every condition`
   if (rule.action.type === 'move' && !rule.action.value) return `${n}: choose the folder to move to`
   if (rule.action.type === 'label' && !LABEL_KEYWORD.test(rule.action.value || '')) {
     return `${n}: a label is one word of letters, digits, "$", "_", "." or "-"`

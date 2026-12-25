@@ -58,7 +58,7 @@ app.get('/api/status', (req, res) => {
 })
 
 const defaultJson = express.json({ limit: '1mb' })
-const OWN_JSON_PARSER = new Set(['/api/send', '/api/drafts'])
+const OWN_JSON_PARSER = new Set(['/api/send', '/api/drafts', '/api/calendar/import', '/api/contacts/import'])
 app.use((req, res, next) => (OWN_JSON_PARSER.has(req.path) ? next() : defaultJson(req, res, next)))
 
 app.use('/api', accountRoutes)

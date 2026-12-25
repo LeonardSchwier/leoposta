@@ -114,3 +114,19 @@ describe('ContextMenu as a primary menu', () => {
     unmount(c)
   })
 })
+
+describe('a context menu with more rows than the window holds', () => {
+  it('stays inside the window and scrolls', () => {
+    const items = Array.from({ length: 60 }, (_, i) => ({ label: `Row ${i}`, action: () => {} }))
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const c = mount(ContextMenu, { target: host, props: { x: 100, y: 500, items } })
+    flushSync()
+    const el = host.querySelector<HTMLElement>('.context-menu')!
+    expect(el.style.top).toBe('8px')
+    expect(el.style.maxHeight).toBe(`${window.innerHeight - 16}px`)
+    expect(el.style.overflowY).toBe('auto')
+    unmount(c)
+    host.remove()
+  })
+})

@@ -294,3 +294,52 @@ it('saves an edited outbox item as a draft in its original account', async () =>
   expect(headers).toEqual([account])
   await unmount(c)
 })
+
+describe('Edit keeps the scheduled time', () => {
+  const base = { to: 'anna@example.test', cc: null, bcc: null, accountId: 'erika@example.test', attempts: 0, lastError: null, nextAttemptAt: null, rejected: [], attachmentCount: 0, sentAt: null, text: 'Body' }
+  async function editScheduled(msg: Record<string, unknown>) {
+    scheduled = [{ ...base, ...msg }]
+    const { c, target } = mountIt(ScheduledMail, { onClose: () => {} })
+    await sleep(30)
+    flushSync()
+    target.querySelector<HTMLButtonElement>(`button[aria-label="Edit \\"${msg.subject}\\""]`)!.click()
+    await sleep(30)
+    await unmount(c)
+  }
+
+  it('a waiting mail stays scheduled: Compose shows the time and Send sends it along', async () => {
+    const at = '2027-03-01T09:00:00.000Z'
+    await editScheduled({ id: 'p', subject: 'Later', status: 'pending', scheduled: at })
+    expect(getState().composeScheduled).toBe(at)
+    const { c, target } = mountIt(Compose, { onClose: () => {} })
+    await sleep(30)
+    flushSync()
+    expect(target.textContent).toContain('Scheduled:')
+    button(target, 'Send').click()
+    await sleep(30)
+    expect(calls.find((x) => x.url.endsWith('/api/send'))?.body).toMatchObject({ scheduled: at })
+    await unmount(c)
+  })
+
+  it('a time that has passed while the mail was waiting stays visible', async () => {
+    await editScheduled({ id: 'p', subject: 'Overdue', status: 'pending', scheduled: '2026-01-01T09:00:00.000Z' })
+    expect(getState().composeScheduled).toBe('2026-01-01T09:00:00.000Z')
+  })
+
+  it('a mail held for Undo Send has no scheduled time to restore', async () => {
+    await editScheduled({ id: 'u', subject: 'Held', status: 'pending', undo: true, scheduled: '2027-03-01T09:00:00.000Z' })
+    expect(getState().composeScheduled).toBeNull()
+  })
+
+  it('a queued scheduled mail from the outbox keeps its time', async () => {
+    const at = '2027-03-01T09:00:00.000Z'
+    queue.items = [{ id: 4, to: ['anna@example.test'], subject: 'Queued later', body: 'B', scheduled: at, createdAt: '2026-12-01T10:00:00Z' }]
+    const { c, target } = mountIt(Outbox, { online: false, onClose: () => {} })
+    await sleep(30)
+    flushSync()
+    target.querySelector<HTMLButtonElement>('button[aria-label="Edit \\"Queued later\\""]')!.click()
+    await sleep(20)
+    expect(getState().composeScheduled).toBe(at)
+    await unmount(c)
+  })
+})

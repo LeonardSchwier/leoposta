@@ -1,0 +1,285 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { unmount } from 'svelte'
+import Calendar from '../components/Calendar.svelte'
+import { setFetch, mountWith, jsonResponse, type TestInit } from './helpers'
+
+const tick = (ms = 50) => vi.advanceTimersByTimeAsync(ms)
+
+let target: HTMLDivElement
+let component: Record<string, never>
+let events: Record<string, unknown>[]
+let saved: { calendar: string, ics: string }[]
+let toasts: string[]
+let holdSave: Promise<void> | null
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date(2026, 2, 10, 12))
+  localStorage.clear()
+  events = []
+  saved = []
+  toasts = []
+  holdSave = null
+  setFetch(async (input: string, init?: TestInit) => {
+    const url = String(input)
+    if (url.includes('/calendar/calendars')) return jsonResponse(200, { calendars: [{ href: 'cal1', displayname: 'Work' }, { href: 'cal2', displayname: 'Home' }] })
+    if (url.includes('/calendar/events')) return jsonResponse(200, { events: url.includes('cal1') ? events : [] })
+    if (url.includes('/calendar/event') && init?.method === 'PUT') {
+      await holdSave
+      saved.push(JSON.parse(init.body ?? '{}'))
+      return jsonResponse(200, { success: true })
+    }
+    if (url.includes('/contacts/calendars')) return jsonResponse(200, { addressBooks: [] })
+    if (url.includes('/defaults')) return jsonResponse(200, { calendar: '', addressBook: '' })
+    return jsonResponse(404, {})
+  })
+  target = document.createElement('div')
+  document.body.appendChild(target)
+})
+
+afterEach(() => {
+  unmount(component)
+  target.remove()
+  vi.useRealTimers()
+})
+
+async function start(): Promise<void> {
+  component = mountWith(Calendar, target, { showToast: (m: string) => { toasts.push(m) } })
+  await tick()
+}
+
+const q = <T extends Element = HTMLElement>(sel: string) => target.querySelector(sel) as unknown as T
+const field = (label: string) => {
+  const byAria = target.querySelector(`.modal [aria-label="${label}"]`)
+  if (byAria) return byAria as HTMLInputElement
+  const l = [...target.querySelectorAll('.modal label')].find((x) => x.querySelector('span')?.textContent === label)
+  return l!.querySelector('input, select, textarea') as HTMLInputElement
+}
+const button = (text: string) => [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === text) as HTMLButtonElement
+
+async function set(label: string, value: string): Promise<void> {
+  const el = field(label)
+  el.value = value
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+  el.dispatchEvent(new Event('change', { bubbles: true }))
+  await tick()
+}
+
+async function newEvent(): Promise<void> {
+  button('+ New event').click()
+  await tick()
+}
+
+const key = (el: Element, k: string, init: KeyboardEventInit = {}) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }))
+
+describe('event editor: End follows Start', () => {
+  it('keeps the duration when the start date or time changes', async () => {
+    await start()
+    await newEvent()
+    await set('Start', '2026-03-20')
+    expect(field('End').value).toBe('2026-03-20')
+    await set('Start time', '23:30')
+    expect(field('End').value).toBe('2026-03-21')
+    expect(field('End time').value).toBe('00:30')
+  })
+  it('keeps the length of an all-day span', async () => {
+    events = [{ uid: 'a', summary: 'Trip', start: '20260312', end: '20260315', allDay: true }]
+    await start()
+    q<HTMLButtonElement>('.chip').click()
+    await tick()
+    await set('Start', '2026-03-20')
+    expect(field('End').value).toBe('2026-03-22')
+  })
+  it('moves the default "Repeat until" with the start', async () => {
+    await start()
+    await newEvent()
+    await set('Repeat', 'WEEKLY')
+    await set('Ends', 'until')
+    await set('Start', '2026-05-04')
+    expect(field('Repeat until').value).toBe('2026-08-04')
+  })
+  it('moves the default "Repeat until" of an existing event too', async () => {
+    events = [{ uid: 'a', summary: 'Once', start: '20260312', end: '20260313', allDay: true }]
+    await start()
+    q<HTMLButtonElement>('.chip').click()
+    await tick()
+    await set('Repeat', 'WEEKLY')
+    await set('Ends', 'until')
+    await set('Start', '2026-05-04')
+    expect(field('Repeat until').value).toBe('2026-08-04')
+  })
+  it('shows times after All-day is unticked', async () => {
+    events = [{ uid: 'a', summary: 'Trip', start: '20260312', end: '20260313', allDay: true }]
+    await start()
+    q<HTMLButtonElement>('.chip').click()
+    await tick()
+    ;(q<HTMLInputElement>('.modal .chk input')).click()
+    await tick()
+    expect(field('Start time').value).toBe('09:00')
+    expect(field('End time').value).toBe('10:00')
+  })
+})
+
+describe('"+N more" shows the hidden events', () => {
+  const many = () => Array.from({ length: 14 }, (_, i) => ({ uid: `e${i}`, summary: `Item ${i}`, start: '20260312', end: '20260313', allDay: true }))
+
+  it('month view opens that week with every event, not a new event', async () => {
+    events = many()
+    await start()
+    q('.cell[data-date="2026-03-12"] .more').click()
+    await tick()
+    expect(q('.modal')).toBeNull()
+    expect(q('.grid.week')).not.toBeNull()
+    expect(target.querySelectorAll('.cell[data-date="2026-03-12"] .chip')).toHaveLength(14)
+  })
+  it('year view does the same', async () => {
+    events = many()
+    await start()
+    button('Year').click()
+    await tick()
+    q('.year-cell[data-date="2026-03-12"] .year-more').click()
+    await tick()
+    expect(q('.modal')).toBeNull()
+    expect(target.querySelectorAll('.cell[data-date="2026-03-12"] .chip')).toHaveLength(14)
+  })
+})
+
+describe('closing the editor', () => {
+  async function saving(): Promise<() => void> {
+    let release = () => {}
+    holdSave = new Promise<void>((r) => { release = r })
+    await start()
+    await newEvent()
+    await set('Title', 'Lunch')
+    button('Create').click()
+    await tick()
+    return release
+  }
+  const press = (el: Element) => el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+
+  it('is blocked while the save runs', async () => {
+    const release = await saving()
+    button('Cancel').click()
+    key(window.document.body, 'Escape')
+    press(q('.modal-back'))
+    q('.modal-back').click()
+    await tick()
+    expect(q('.modal')).not.toBeNull()
+    release()
+    await tick()
+    expect(q('.modal')).toBeNull()
+  })
+  it('the backdrop closes only when the press started on it', async () => {
+    await start()
+    await newEvent()
+    press(q('.modal input'))
+    q('.modal-back').click()
+    await tick()
+    expect(q('.modal')).not.toBeNull()
+    press(q('.modal-back'))
+    q('.modal-back').click()
+    await tick()
+    expect(q('.modal')).toBeNull()
+  })
+})
+
+describe('editor keyboard', () => {
+  it('focuses Title, saves on Enter and gives the focus back', async () => {
+    await start()
+    button('+ New event').focus()
+    await newEvent()
+    expect(document.activeElement).toBe(field('Title'))
+    await set('Title', 'Lunch')
+    key(field('Title'), 'Enter')
+    await tick()
+    expect(saved).toHaveLength(1)
+    expect(q('.modal')).toBeNull()
+    expect(document.activeElement).toBe(button('+ New event'))
+  })
+  it('keeps Tab inside and closes on Escape', async () => {
+    await start()
+    await newEvent()
+    const last = button('Create')
+    last.focus()
+    key(last, 'Tab')
+    expect(document.activeElement).toBe(q('.modal select'))
+    key(q('.modal select'), 'Tab', { shiftKey: true })
+    expect(document.activeElement).toBe(last)
+    key(last, 'Escape')
+    await tick()
+    expect(q('.modal')).toBeNull()
+  })
+})
+
+describe('saving', () => {
+  it('ticks the calendar the event went into', async () => {
+    await start()
+    q<HTMLInputElement>('.cal-item input[aria-label="Home"]').click()
+    await tick()
+    await newEvent()
+    await set('Target calendar', 'cal1')
+    q<HTMLSelectElement>('.modal select').value = 'cal2'
+    q('.modal select').dispatchEvent(new Event('change', { bubbles: true }))
+    await set('Title', 'Lunch')
+    button('Create').click()
+    await tick()
+    expect(q<HTMLInputElement>('.cal-item input[aria-label="Home"]').checked).toBe(true)
+  })
+  it('saves "Name <address>" as an address with a name', async () => {
+    await start()
+    await newEvent()
+    await set('Title', 'Lunch')
+    const attendees = q<HTMLInputElement>('.modal input.ra-input')
+    attendees.value = 'Bob <bob@example.test>'
+    attendees.dispatchEvent(new Event('input', { bubbles: true }))
+    await tick(300)
+    button('Create').click()
+    await tick()
+    expect(saved[0].ics.replace(/\r\n /g, '')).toContain('ATTENDEE;CN=Bob;RSVP=TRUE:mailto:bob@example.test\r\n')
+  })
+  it('names an attendee entry that is not an address and saves nothing', async () => {
+    await start()
+    await newEvent()
+    await set('Title', 'Lunch')
+    const attendees = q<HTMLInputElement>('.modal input.ra-input')
+    attendees.value = 'bob@example.test, Carol'
+    attendees.dispatchEvent(new Event('input', { bubbles: true }))
+    await tick(300)
+    button('Create').click()
+    await tick()
+    expect(toasts.join()).toContain('"Carol" is not an email address')
+    expect(saved).toHaveLength(0)
+  })
+  it('a date with its own override is changed alone and says so', async () => {
+    const ics = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:s', 'DTSTART:20260310T100000Z', 'DTEND:20260310T110000Z', 'RRULE:FREQ=DAILY;COUNT=5', 'SUMMARY:Series', 'END:VEVENT',
+      'BEGIN:VEVENT', 'UID:s', 'RECURRENCE-ID:20260312T100000Z', 'DTSTART:20260312T120000Z', 'DTEND:20260312T130000Z', 'SUMMARY:Special', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
+    events = [{ uid: 's', summary: 'Special', start: '20260312T120000Z', end: '20260312T130000Z', recurring: true, rrule: 'FREQ=DAILY;COUNT=5', recurrenceId: '20260312T100000Z', ics }]
+    await start()
+    q<HTMLButtonElement>('.chip').click()
+    await tick()
+    expect(q('.modal').textContent).toContain('this date only')
+    expect(q('.modal [data-testid="repeat"]')).toBeNull()
+    await set('Title', 'Special 2')
+    button('Save changes').click()
+    await tick()
+    const [series, override] = saved[0].ics.split('BEGIN:VEVENT').slice(1)
+    expect(series).toContain('SUMMARY:Series')
+    expect(override).toContain('SUMMARY:Special 2')
+  })
+})
+
+describe('import', () => {
+  it('the file input can be reached by keyboard and shows when it is disabled', async () => {
+    await start()
+    const input = q<HTMLInputElement>('.import-btn input')
+    expect(input.classList.contains('vh')).toBe(true)
+    input.focus()
+    expect(document.activeElement).toBe(input)
+    expect(q('.import-btn').classList.contains('disabled')).toBe(false)
+  })
+  it('looks disabled without a calendar', async () => {
+    setFetch(async (input: string) => jsonResponse(200, String(input).includes('/calendar/calendars') ? { calendars: [] } : {}))
+    await start()
+    expect(q('.import-btn').classList.contains('disabled')).toBe(true)
+  })
+})

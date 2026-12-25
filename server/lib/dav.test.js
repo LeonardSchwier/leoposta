@@ -527,3 +527,8 @@ test('calDavTimeRange: only validated DAV times reach the REPORT XML', () => {
   assert.equal(calDavTimeRange(undefined, undefined), '')
   assert.equal(calDavTimeRange('"/><x a="', ['2025-01-01']), '')
 })
+
+test('extractResponseSet: a collection name is XML-decoded', () => {
+  const xml = '<d:multistatus xmlns:d="DAV:"><d:response><d:href>/a/</d:href><d:propstat><d:prop><d:displayname>Friends &amp; Family &lt;2&gt; &#228;&#x26;</d:displayname></d:prop></d:propstat></d:response></d:multistatus>'
+  assert.equal(extractResponseSet(xml)[0].displayname, 'Friends & Family <2> ä&')
+})

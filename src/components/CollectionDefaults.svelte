@@ -84,19 +84,5 @@
 </div>
 
 <style>
-  .form-section {
-    margin: 0 0 16px;
-    padding: 16px 18px 18px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--card-radius, 12px);
-    background: var(--card-bg-color, var(--color-bg));
-  }
-  .form-section > :last-child { margin-bottom: 0; }
-  .form-section h3 { font-size: 14px; font-weight: 600; color: var(--color-text); margin-bottom: 12px; }
-  .form-group { margin-bottom: 16px; }
-  .form-group label { display: block; font-size: 13px; font-weight: 500; color: var(--color-text-secondary); margin-bottom: 6px; }
-  .form-group select { width: 100%; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); font-size: 14px; color: var(--color-text); background: var(--color-bg); }
-  .form-group select:focus { outline: none; border-color: var(--color-accent); }
-  .hint { margin: 6px 0 0; font-size: 12px; color: var(--color-text-secondary); line-height: 1.5; }
-  .problem { margin: 4px 0 0; font-size: 12px; color: var(--error-color, #c01c28); }
+  .problem { margin: 0; padding-bottom: 10px; font-size: 12px; color: var(--color-danger); }
 </style>

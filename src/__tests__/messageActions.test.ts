@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { runMessageAction, isBusy } from '../lib/messageActions'
 import { moveTargets } from '../lib/moveTargets'
-import { getState, setActiveFolder, setFolders, setMessages, selectMessage, type MailMessage } from '../store'
+import { getState, setActiveAccount, setActiveFolder, setFolders, setMessages, selectMessage, type MailMessage } from '../store'
 import { setFetch, type TestInit, type FetchImpl } from './helpers'
 
 type Call = { url: string, method: string, body: unknown }
@@ -201,5 +201,39 @@ describe('runMessageAction: what Undo needs', () => {
       await runMessageAction('2', 'delete', h)
       expect(h.notify).toHaveBeenCalledWith('Moved to Trash')
     })
+  })
+})
+
+describe('an action that fails after the account was switched', () => {
+  async function failAfterSwitch(action: 'archive' | 'toggleStar', status: number) {
+    setActiveAccount('a1')
+    let release = () => {}
+    const held = new Promise<void>((r) => { release = r })
+    setFetch(vi.fn(async () => {
+      await held
+      return { ok: false, status, statusText: 'x', json: async () => ({ error: 'no' }) } as unknown as Response
+    }))
+    const done = runMessageAction('2', action, hooks())
+    setActiveAccount('a2')
+    setActiveFolder('INBOX')
+    setMessages([msg('2', ['\\Seen']), msg('9')])
+    release()
+    await done
+    setActiveAccount(null)
+  }
+
+  it('does not put the old account’s message or flags into the new list', async () => {
+    await failAfterSwitch('archive', 500)
+    expect(ids()).toEqual(['2', '9'])
+    expect(getState().messages[0].flags).toEqual(['\\Seen'])
+    setActiveFolder('INBOX')
+    setMessages([msg('1'), msg('2')])
+    await failAfterSwitch('toggleStar', 500)
+    expect(getState().messages[0].flags).toEqual(['\\Seen'])
+  })
+
+  it('a 404 does not remove the new account’s message with the same id', async () => {
+    await failAfterSwitch('archive', 404)
+    expect(ids()).toEqual(['2', '9'])
   })
 })

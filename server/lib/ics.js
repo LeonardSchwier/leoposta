@@ -145,6 +145,18 @@ export function formatForClient(parts) {
   return `${date}T${pad(parts.h)}${pad(parts.mi)}${pad(parts.s)}`
 }
 
+export function valueInFormOf(parts, like) {
+  const date = `${pad(parts.y, 4)}${pad(parts.mo)}${pad(parts.d)}`
+  if (like.allDay) return date
+  let p = parts
+  const offset = parts.utc && like.tzid ? tzOffset(like.tzid, toUtcMs(parts)) : null
+  if (offset !== null) {
+    const d = new Date(toUtcMs(parts) + offset)
+    p = { y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds() }
+  }
+  return `${pad(p.y, 4)}${pad(p.mo)}${pad(p.d)}T${pad(p.h)}${pad(p.mi)}${pad(p.s)}${like.utc ? 'Z' : ''}`
+}
+
 function toUtcMs(parts) {
   if (parts.tzid && !parts.utc && !parts.allDay) {
     const ms = zonedToUtc(parts, parts.tzid)

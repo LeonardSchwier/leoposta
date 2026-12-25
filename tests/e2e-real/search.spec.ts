@@ -195,3 +195,17 @@ test.describe('command palette', () => {
     await expect(app.locator('.message-row.selected')).toContainText('First palette mail')
   })
 })
+
+test('the open message keeps its text under a search, results carry a preview, Escape clears', async ({ mailbox, app }) => {
+  await seedInbox(mailbox)
+  await app.reload()
+  await app.locator('.message-row', { hasText: 'Lunch?' }).click()
+  await expect(app.locator('.message-content')).toContainText('The secret word is pineapple.')
+  await searchBox(app).fill('pineapple')
+  await expectList(app, ['Lunch?'])
+  await expect(app.locator('.message-content')).toContainText('The secret word is pineapple.')
+  await expect(app.locator('.message-row .message-preview')).toContainText('pineapple')
+  await searchBox(app).press('Escape')
+  await expect(searchBox(app)).toHaveValue('')
+  await expectList(app, ['Re: Quarterly report', 'Grüße aus Köln', 'Lunch?', 'Quarterly report'])
+})

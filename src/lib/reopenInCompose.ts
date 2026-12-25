@@ -2,7 +2,7 @@ import { splitRecipients } from './recipients'
 import type { ScheduledFull } from '../api'
 import type { OutboundAttachment } from './attachments'
 import {
-  clearCompose, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject,
+  clearCompose, setComposeScheduled, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject,
   setComposeBody, setComposeDraft, setComposing
 } from '../store'
 
@@ -16,6 +16,7 @@ export interface UnsentMessage {
   inReplyTo?: string
   references?: string
   attachments?: OutboundAttachment[]
+  scheduled?: string | null
 }
 
 export function openInCompose(m: UnsentMessage, source: { outboxId?: number, scheduledId?: string, account?: string }): void {
@@ -25,6 +26,7 @@ export function openInCompose(m: UnsentMessage, source: { outboxId?: number, sch
   setComposeBcc(m.bcc ?? [])
   setComposeSubject(m.subject)
   setComposeBody(m.body)
+  setComposeScheduled(m.scheduled ?? null)
   setComposeDraft({
     attachments: m.attachments ?? [],
     ...(m.bodyHtml ? { bodyHtml: m.bodyHtml } : {}),
@@ -40,8 +42,11 @@ export function recipientList(v: unknown): string[] {
   return []
 }
 
-export function scheduledForEdit(full: ScheduledFull): UnsentMessage {
+type StoredScheduled = ScheduledFull & { scheduled?: string | null, status?: string, undo?: boolean }
+
+export function scheduledForEdit(full: StoredScheduled): UnsentMessage {
   return {
+    scheduled: full.undo || full.status === 'failed' ? null : full.scheduled,
     to: recipientList(full.to),
     cc: recipientList(full.cc),
     bcc: recipientList(full.bcc),

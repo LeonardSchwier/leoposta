@@ -71,6 +71,33 @@ test('Scheduled panel: Cancel stops a pending mail; a failed one is fixed in Com
 
 test.describe('offline', () => {
   test.use({ allowApiErrors: [[/ERR_INTERNET_DISCONNECTED/, /Failed to fetch/, /Failed to load/], { scope: 'test' }] })
+test('Outbox → Edit keeps the scheduled time of a queued mail', async ({ app, context }) => {
+  const rcpt = await newRecipient()
+  const subject = unique('Edit queued scheduled')
+  await openCompose(app)
+  await waitSeeded(app)
+  await typeRecipients(app, 'to', rcpt.email)
+  await fillMessage(app, subject, 'Later.')
+  const at = new Date(Date.now() + 7 * 86_400_000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  await app.getByRole('button', { name: 'Schedule send' }).click()
+  await app.getByLabel('Schedule date').fill(`${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`)
+  await app.getByLabel('Schedule time').fill(`${pad(at.getHours())}:${pad(at.getMinutes())}`)
+  await app.locator('.schedule-panel').getByRole('button', { name: 'Schedule', exact: true }).click()
+  const compose = app.locator('.modal.compose')
+  const badge = await compose.locator('.schedule-badge').innerText()
+  await context.setOffline(true)
+  await compose.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(app.locator('.queue-badge')).toContainText('1 queued')
+
+  await app.locator('.queue-badge').click()
+  await app.getByRole('dialog', { name: 'Unsent messages' }).getByRole('button', { name: `Edit "${subject}"` }).click()
+  await waitSeeded(app)
+  await expect(compose.locator('.schedule-badge')).toHaveText(badge)
+  await context.setOffline(false)
+  await settled(app)
+  expect(await envelopesFor(subject)).toHaveLength(0)
+})
 test('Outbox → Edit: back online the old version is not sent; the edited one is sent once', async ({ app, context }) => {
   const rcpt = await newRecipient()
   const subject = unique('Edit queued')

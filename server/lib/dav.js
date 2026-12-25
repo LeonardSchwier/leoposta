@@ -277,7 +277,7 @@ export function extractResponseSet(xml) {
     const nameM = inner.match(tagRe('displayname'))
     const etagM = inner.match(tagRe('etag'))
     const href = hrefM ? innerOf(hrefM) : ''
-    const displayname = nameM ? innerOf(nameM) : ''
+    const displayname = nameM ? decodeXmlText(innerOf(nameM)).trim() : ''
     const etag = etagM ? innerOf(etagM).replace(/"/g, '') : ''
     const resourcetype = []
     const rtM = inner.match(RT_RE)

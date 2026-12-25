@@ -49,6 +49,7 @@
     smtpHost = 'smtp.example.com'; smtpPort = '465'; smtpTls = true
     davUrl = ''; davUser = ''; davPass = ''
     password = ''; editingId = null; error = ''
+    useSignature()
     syncPgpAccount()
   }
 
@@ -61,9 +62,14 @@
     smtpHost = a.smtpHost; smtpPort = String(a.smtpPort); smtpTls = a.smtpTls
     davUrl = a.davUrl || ''; davUser = a.davUser || ''; davPass = ''
     password = ''
-    const s = a.signature
-    if (s) { sigEnabled = s.enabled; sigText = s.text || ''; sigPosition = s.position === 'after_quote' ? 'after_quote' : 'standard' }
+    useSignature(a.signature)
     error = ''
+  }
+
+  function useSignature(s?: MailAccount['signature']) {
+    sigEnabled = s?.enabled ?? false
+    sigText = s?.text || ''
+    sigPosition = s?.position === 'after_quote' ? 'after_quote' : 'standard'
   }
 
   let privacyError = $state('')
@@ -150,12 +156,14 @@
 
   let undoSendError = $state('')
   async function onUndoSendChange(e: Event) {
-    const seconds = Number((e.currentTarget as HTMLSelectElement).value)
+    const select = e.currentTarget as HTMLSelectElement
+    const before = $preferences.undoSendSeconds
     undoSendError = ''
     try {
-      await savePreferences({ undoSendSeconds: seconds })
+      await savePreferences({ undoSendSeconds: Number(select.value) })
     } catch (err) {
       undoSendError = `Could not save: ${err instanceof Error ? err.message : String(err)}`
+      select.value = String(before)
     }
   }
 
@@ -196,9 +204,9 @@
     offlineBusy = email; offlineError = ''
     try { await OfflineAPI.pause(email, paused) } catch (e) { offlineError = e instanceof Error ? e.message : String(e) } finally { offlineBusy = '' }
   }
-  async function saveScope(email: string, scope: OfflineScopeKind, skip: string[]) {
+  async function saveScope(email: string, scope: OfflineScopeKind, skip: string[], revert: () => void) {
     offlineBusy = email; offlineError = ''
-    try { await OfflineAPI.setScope(email, scope, skip) } catch (e) { offlineError = e instanceof Error ? e.message : String(e) } finally { offlineBusy = '' }
+    try { await OfflineAPI.setScope(email, scope, skip) } catch (e) { offlineError = e instanceof Error ? e.message : String(e); revert() } finally { offlineBusy = '' }
   }
   async function dismissFailed(email: string) {
     offlineBusy = email; offlineError = ''
@@ -209,13 +217,19 @@
   let rulesMsg = $state('')
   let rulesErr = $state('')
   let rulesLoading = $state(false)
+  let rulesLoaded = $state(false)
 
   async function loadRules() {
+    rulesErr = ''
     try {
       const r = await apiFetch('/api/rules')
-      const d = await r.json()
-      rules = Array.isArray(d.rules) ? d.rules : []
-    } catch { }
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok || d.error || !Array.isArray(d.rules)) throw new Error(d.error || `the server answered ${r.status}`)
+      rules = d.rules
+      rulesLoaded = true
+    } catch (e) {
+      rulesErr = `The rules could not be loaded: ${e instanceof Error ? e.message : String(e)}`
+    }
   }
 
   function addRule() {
@@ -380,14 +394,16 @@
   async function refreshGnupg() {
     try { gnupg = await gnupgState() } catch { gnupg = null }
   }
-  async function toggleGnupg(enabled: boolean) {
+  async function toggleGnupg(box: HTMLInputElement) {
+    const enabled = box.checked
     pgpErr = ''; pgpMsg = ''
-    try { await setGnupg(enabled); pgpMsg = enabled ? 'GnuPG keys are used for mail Leoposta cannot open' : 'GnuPG keys are not used'; await refreshGnupg() } catch (e) { pgpErr = e instanceof Error ? e.message : String(e) }
+    try { await setGnupg(enabled); pgpMsg = enabled ? 'GnuPG keys are used for mail Leoposta cannot open' : 'GnuPG keys are not used'; await refreshGnupg() } catch (e) { pgpErr = e instanceof Error ? e.message : String(e); box.checked = !enabled }
   }
   onMount(() => {
     loadAccounts().catch(() => {})
     loadGoaAccounts().catch(() => {})
     void refreshGnupg()
+    if (page === 'rules') void loadRules()
     return store.subscribe(syncPgpAccount)
   })
 
@@ -431,6 +447,7 @@
     if (!acc || !confirm(`Remove ${acc.email}?`)) return
     AccountAPI.remove(acc.email)
       .then(async () => {
+        if (editingId === id) resetForm()
         const saved = await AccountAPI.list()
         setAccounts(Array.isArray(saved) ? saved : [])
         if (getState().activeAccountId === id) {
@@ -461,10 +478,11 @@
       <button type="button" class="close-btn" aria-label="Close preferences" title="Close" onclick={onClose}><Icon name="close" /></button>
     </div>
     
+    {#key page}
     <div class="modal-body" id="prefs-page" role="tabpanel" aria-labelledby={`prefs-tab-${page}`}>
       {#if page === 'rules'}
-        <p class="hint">Rules run on the server for new mail arriving in the Inbox. The first matching rule wins.</p>
-        {#if rulesMsg}<div class="error-banner" style="background:rgba(52,199,89,0.1);border-color:var(--color-success);color:var(--color-success)">{rulesMsg}</div>{/if}
+        <p class="hint rules-intro">Rules run on the server for new mail arriving in the Inbox. The first matching rule wins.</p>
+        {#if rulesMsg}<div class="error-banner ok-banner" role="status">{rulesMsg}</div>{/if}
         {#if rulesErr}<div class="error-banner">{rulesErr}</div>{/if}
 
         {#each rules as rule, i (i)}
@@ -485,13 +503,13 @@
                   {#each RULE_OPERATORS as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
                 </select>
                 <input type="text" bind:value={cond.value} placeholder="value" aria-label="Condition value" />
-                <button class="btn-tiny" onclick={() => rule.conditions = rule.conditions.filter((_, j) => j !== ci)} title="Remove condition" aria-label="Remove condition">✕</button>
+                <button class="btn-tiny" onclick={() => rule.conditions = rule.conditions.filter((_, j) => j !== ci)} title="Remove condition" aria-label="Remove condition"><Icon name="close" /></button>
               </div>
             {/each}
-            <button class="btn-secondary btn-tiny" onclick={() => rule.conditions = [...rule.conditions, { field: 'subject', operator: 'contains', value: '' }]}>+ Add condition</button>
+            <button class="btn-secondary btn-tiny rule-add-cond" onclick={() => rule.conditions = [...rule.conditions, { field: 'subject', operator: 'contains', value: '' }]}>+ Add condition</button>
             <div class="rule-action">
               <span class="rule-arrow">→</span>
-              <select bind:value={rule.action.type} aria-label="Rule action">
+              <select value={rule.action.type} onchange={(e) => rule.action = { type: (e.currentTarget as HTMLSelectElement).value as Rule['action']['type'] }} aria-label="Rule action">
                 {#each RULE_ACTIONS as a (a.value)}<option value={a.value}>{a.label}</option>{/each}
               </select>
               {#if rule.action.type === 'move'}
@@ -511,9 +529,12 @@
           </div>
         {/each}
 
+        {#if rulesLoaded && !rules.length}
+          <div class="rules-empty"><strong>No rules yet</strong>A rule files, flags or labels new mail for you, for example everything from one sender into a folder.</div>
+        {/if}
         <div class="pgp-actions">
-          <button class="btn-primary" onclick={addRule}>+ Add rule</button>
-          <button class="btn-secondary" onclick={saveRules} disabled={rulesLoading}>
+          <button class="btn-primary" onclick={addRule} disabled={!rulesLoaded}>+ Add rule</button>
+          <button class="btn-secondary" onclick={saveRules} disabled={rulesLoading || !rulesLoaded}>
             {#if rulesLoading}Saving...{:else}Save rules{/if}
           </button>
         </div>
@@ -647,7 +668,7 @@
             {/if}
             <div class="form-group" data-testid="offline-scope">
               <label for="offline-scope-{ai}">Copy to this computer</label>
-              <select id="offline-scope-{ai}" value={scope.scope} disabled={offlineBusy === acct.email} onchange={(e) => saveScope(acct.email, (e.currentTarget as HTMLSelectElement).value as OfflineScopeKind, scope.skip)}>
+              <select id="offline-scope-{ai}" value={scope.scope} disabled={offlineBusy === acct.email} onchange={(e) => { const el = e.currentTarget as HTMLSelectElement; saveScope(acct.email, el.value as OfflineScopeKind, scope.skip, () => { el.value = scope.scope }) }}>
                 {#each Object.entries(SCOPE_LABELS) as [value, label] (value)}<option {value}>{label}</option>{/each}
               </select>
             </div>
@@ -658,7 +679,7 @@
                   <div class="form-group checkbox">
                     <label for="offline-folder-{ai}-{fi}">
                       <input id="offline-folder-{ai}-{fi}" type="checkbox" checked={isInbox(folder) || !scope.skip.includes(folder)} disabled={isInbox(folder) || offlineBusy === acct.email}
-                        onchange={(e) => saveScope(acct.email, scope.scope, withFolder(scope.skip, folder, (e.currentTarget as HTMLInputElement).checked))} />
+                        onchange={(e) => { const box = e.currentTarget as HTMLInputElement; const on = box.checked; saveScope(acct.email, scope.scope, withFolder(scope.skip, folder, on), () => { box.checked = !on }) }} />
                       {folder}
                     </label>
                   </div>
@@ -733,7 +754,7 @@
              {#each accounts as a (a.id)}
                <div class="acct-row" class:active={a.id === $store.activeAccountId}>
                  <div class="acct-info">
-                   <div class="acct-name">{a.name || a.email}{a.id === $store.activeAccountId ? ' · active' : ''}</div>
+                   <div class="acct-name">{a.name || a.email}{#if a.id === $store.activeAccountId}<span class="acct-badge">Active</span>{/if}</div>
                    <div class="acct-email">{a.email}</div>
                  </div>
                  <div class="acct-actions">
@@ -877,7 +898,7 @@
       </div>
 
       <div class="form-section pgp-section">
-      <h3>PGP — your key for this account, and other people's public keys</h3>
+      <h3>PGP keys</h3>
       {#if accounts.length > 1}
         <div class="form-group">
           <label for="pgp-account">PGP key of account</label>
@@ -931,7 +952,7 @@
           {:else}
             <div class="form-group checkbox">
               <label>
-                <input type="checkbox" checked={gnupg.enabled === true} onchange={(e) => toggleGnupg((e.currentTarget as HTMLInputElement).checked)} />
+                <input type="checkbox" checked={gnupg.enabled === true} onchange={(e) => toggleGnupg(e.currentTarget as HTMLInputElement)} />
                 <span>Use the PGP keys of GnuPG on this computer</span>
               </label>
               <p class="hint">For mail Leoposta's own keys cannot open. The keys stay in GnuPG; it asks for their passphrase itself.</p>
@@ -965,6 +986,7 @@
       </div>
       {/if}
     </div>
+    {/key}
 
     {#if page === 'accounts'}
       <div class="modal-footer">
@@ -990,7 +1012,7 @@
   .pgp-public-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .pgp-public-fp { font-size: 11px; color: var(--color-text-secondary); }
   .pgp-unlock-row { display: flex; gap: 8px; margin-top: 6px; }
-  .pgp-unlock-row input { flex: 1; padding: 6px 10px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-bg); color: var(--color-text); }
+  .pgp-unlock-row input { flex: 1; }
   .settings-overlay {
     position: fixed;
     top: 0;
@@ -1020,8 +1042,9 @@
     display: flex;
     align-items: center;
     flex: none;
-    height: 46px;
-    padding: 6px 7px;
+    height: 52px;
+    padding: 0 9px 0 24px;
+    border-bottom: 1px solid var(--color-border);
     box-sizing: border-box;
   }
 
@@ -1052,12 +1075,14 @@
   .modal-body {
     flex: 1;
     overflow-y: auto;
-    padding: 4px 24px 24px;
+    padding: 18px 24px 24px;
+    scrollbar-gutter: stable;
   }
   
+  .ok-banner { border-color: var(--color-success) !important; background: color-mix(in srgb, var(--color-success) 10%, transparent) !important; color: var(--color-success) !important; }
   .error-banner {
     padding: 12px 16px;
-    background: rgba(255, 59, 48, 0.1);
+    background: color-mix(in srgb, var(--color-danger) 10%, transparent);
     border: 1px solid var(--color-danger);
     border-radius: var(--radius-sm);
     color: var(--color-danger);
@@ -1065,90 +1090,15 @@
     margin-bottom: 16px;
   }
   
-  .form-group {
-    margin-bottom: 16px;
-  }
-  
-  .form-group label {
-    display: block;
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--color-text-secondary);
-    margin-bottom: 6px;
-  }
-  
-  .form-group input[type="text"],
-  .form-group input[type="email"],
-  .form-group input[type="number"],
-  .form-group input[type="password"],
-  .form-group input[type="url"],
-  .form-group select {
-    width: 100%;
-    padding: 10px 12px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    font-size: 14px;
-    color: var(--color-text);
-    background: var(--color-bg);
-  }
-  
-  .form-group input:focus {
-    outline: none;
-    border-color: var(--color-accent);
-  }
-  
-  .download-dir-label { display: block; font-size: 13px; font-weight: 500; color: var(--color-text-secondary); margin-bottom: 6px; }
   .download-dir { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .download-dir-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 
-  .form-section {
-    margin: 0 0 16px;
-    padding: 16px 18px 18px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--card-radius, 12px);
-    background: var(--card-bg-color, var(--color-bg));
-  }
-  
-  .form-section > :last-child { margin-bottom: 0; }
-  .form-section > .form-group.checkbox:last-child > label { margin-bottom: 0; }
-
-  .form-section h3 {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--color-text);
-    margin-bottom: 12px;
-  }
-  
-  .form-row {
-    display: flex;
-    gap: 12px;
-  }
-  
-  .form-row .form-group {
-    flex: 1;
-  }
-  
-  .form-group.checkbox label {
-    color: var(--color-text);
-    display: flex;
-    align-items: center;
-    flex-direction: row-reverse;
-    justify-content: space-between;
-    gap: 12px;
-    cursor: pointer;
-  }
-  
-  .form-group.checkbox input[type="checkbox"] {
-    width: 16px;
-    height: 16px;
-    accent-color: var(--color-accent);
-  }
-  
   .modal-footer {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 16px 24px;
+    justify-content: flex-end;
+    gap: 12px;
+    padding: 12px 24px;
     border-top: 1px solid var(--color-border);
     background: var(--color-bg-secondary);
   }
@@ -1192,35 +1142,6 @@
   .btn-primary:disabled {
     opacity: 0.5;
     cursor: not-allowed;
-  }
-
-  .form-group .hint { margin: 6px 0 0; }
-
-  .hint {
-    font-size: 12px;
-    color: var(--color-text-secondary);
-    margin-bottom: 12px;
-    line-height: 1.5;
-  }
-
-  .hint code {
-    background: var(--color-bg-secondary);
-    padding: 1px 4px;
-    border-radius: 3px;
-    font-size: 11px;
-  }
-
-  textarea {
-    width: 100%;
-    padding: 8px 10px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg);
-    color: var(--color-text);
-    font-size: 12px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    line-height: 1.4;
-    resize: vertical;
   }
 
   .pgp-status {
@@ -1287,15 +1208,24 @@
   .settings-title {
     flex: 1;
     margin: 0;
-    padding-left: 17px;
-    font-size: 1.15em;
-    font-weight: 800;
+    font-size: 16px;
+    font-weight: 700;
   }
 
+  .rules-empty {
+    padding: 36px 24px;
+    border: 1px dashed var(--color-border);
+    border-radius: var(--card-radius, 12px);
+    text-align: center;
+    color: var(--color-text-secondary);
+  }
+  .rules-empty strong { display: block; margin-bottom: 4px; color: var(--color-text); font-size: 15px; }
+  .rules-intro { margin-bottom: 14px !important; }
   .rule-card {
     border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    padding: 12px;
+    border-radius: var(--card-radius, 12px);
+    background: var(--card-bg-color, var(--color-bg));
+    padding: 14px 16px;
     margin-bottom: 12px;
     display: flex;
     flex-direction: column;
@@ -1308,22 +1238,6 @@
     align-items: center;
   }
 
-  .rule-toggle {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    font-size: inherit;
-    font-weight: 400;
-    color: var(--color-text);
-    cursor: pointer;
-  }
-
-  .rule-toggle input {
-    width: 16px;
-    height: 16px;
-    accent-color: var(--color-accent);
-  }
-
   .rule-cond {
     display: flex;
     gap: 6px;
@@ -1334,19 +1248,17 @@
   .rule-cond input {
     flex: 1;
     min-width: 0;
-    padding: 6px 8px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg);
-    color: var(--color-text);
-    font-size: 12px;
   }
 
   .rule-cond select {
-    flex: 0 0 auto;
-    width: auto;
-    max-width: 140px;
+    flex: 0 0 150px;
+    width: 150px;
   }
+  .rule-action select {
+    flex: 0 0 auto;
+    max-width: 220px;
+  }
+  .rule-add-cond { align-self: flex-start; }
 
   .rule-action {
     display: flex;
@@ -1354,23 +1266,8 @@
     align-items: center;
   }
 
-  .rule-action select {
-    padding: 6px 8px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg);
-    color: var(--color-text);
-    font-size: 12px;
-  }
-
   .rule-action input {
     flex: 1;
-    padding: 6px 8px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg);
-    color: var(--color-text);
-    font-size: 12px;
   }
 
   .rule-arrow {
@@ -1379,8 +1276,12 @@
   }
 
   .btn-tiny {
-    padding: 4px 10px;
-    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    min-height: 26px;
+    padding: 0 11px;
+    font-size: 13px;
+    transition: background-color var(--motion-hover, 120ms) ease-out;
     background: transparent;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-sm);
@@ -1388,6 +1289,7 @@
     cursor: pointer;
   }
 
+  .btn-tiny:hover:not(:disabled) { background: var(--color-hover); }
   .btn-tiny-danger {
     color: var(--color-danger, #e5534b);
     border-color: color-mix(in srgb, var(--color-danger, #e5534b) 40%, var(--color-border));
@@ -1397,24 +1299,29 @@
   }
 
   .acct-list-sec { display: flex; flex-direction: column; }
-  .acct-list-sec > :not(h3) + * { margin-top: 10px; }
   .acct-list {
     display: flex;
     flex-direction: column;
     gap: 6px;
   }
+  .acct-list { gap: 0; }
   .acct-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 10px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    gap: 8px;
+    gap: 12px;
+    padding: 10px 0;
   }
-  .acct-row.active {
-    border-color: var(--color-accent, #3478f6);
-    background: color-mix(in srgb, var(--color-accent, #3478f6) 8%, transparent);
+  .acct-row + .acct-row { border-top: 1px solid var(--color-border); }
+  .acct-badge {
+    margin-left: 6px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+    color: var(--color-accent);
+    font-size: 11px;
+    font-weight: 600;
+    vertical-align: 1px;
   }
   .acct-info {
     display: flex;
@@ -1451,5 +1358,30 @@
   .acct-actions-row {
     display: flex;
     justify-content: flex-start;
+  }
+  .offline-line:first-of-type { padding-top: 8px; }
+  .offline-folders summary { cursor: pointer; }
+
+  @media (max-width: 640px) {
+    .settings-modal {
+      flex-direction: column !important;
+      width: 100vw;
+      height: 100dvh;
+      border-radius: 0;
+    }
+    .settings-nav {
+      flex-direction: row;
+      width: auto;
+      padding: 8px 10px;
+      overflow-x: auto;
+      border-right: none;
+      border-bottom: 1px solid var(--color-border);
+    }
+    .nav-item { flex: none; min-height: 34px; padding: 0 10px; }
+    .settings-main { min-height: 0; }
+    .modal-header { padding-left: 16px; }
+    .modal-body { padding: 14px 14px 20px; }
+    .modal-footer { padding: 10px 14px; }
+    .rule-cond { flex-wrap: wrap; }
   }
 </style>

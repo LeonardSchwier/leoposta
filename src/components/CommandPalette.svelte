@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import Icon from './Icon.svelte'
   import type { IconName } from '../lib/icons'
 
@@ -57,13 +57,18 @@
     onClose()
   }
 
+  function highlight(index: number) {
+    pickedIndex = index
+    void tick().then(() => document.getElementById(`palette-opt-${index}`)?.scrollIntoView({ block: 'nearest' }))
+  }
+
   function handleKey(e: KeyboardEvent) {
     if (e.key === 'ArrowDown') {
       e.preventDefault()
-      pickedIndex = Math.min(activeIndex + 1, Math.max(filtered.length - 1, 0))
+      highlight(Math.min(activeIndex + 1, Math.max(filtered.length - 1, 0)))
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
-      pickedIndex = Math.max(activeIndex - 1, 0)
+      highlight(Math.max(activeIndex - 1, 0))
     } else if (e.key === 'Enter') {
       e.preventDefault()
       const c = filtered[activeIndex]

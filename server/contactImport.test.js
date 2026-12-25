@@ -93,16 +93,32 @@ test('POST /api/contacts/import rejects an oversized card with 400', async () =>
   assert.match((await res.json()).error, /too large/i)
 })
 
-test('POST /api/contacts/import rejects a too-many-cards payload with 400', async () => {
-  davLastBody = null
-  const many = 'BEGIN:VCARD\r\nVERSION:4.0\r\nUID:u\r\nEND:VCARD\r\n'.repeat(501)
-  const res = await fetch(`${base}/api/contacts/import`, {
-    method: 'POST',
-    headers: { ...authed, 'content-type': 'application/json' },
-    body: JSON.stringify({ book: '/dav/path', vcf: many }),
-  })
-  assert.equal(res.status, 400)
-  assert.match((await res.json()).error, /too many cards/i)
+const importVcf = (vcf) => fetch(`${base}/api/contacts/import`, {
+  method: 'POST',
+  headers: { ...authed, 'content-type': 'application/json' },
+  body: JSON.stringify({ book: '/dav/path', vcf }),
+})
+
+test('POST /api/contacts/import takes the first 500 cards and reports the ones over the limit', async () => {
+  const many = 'BEGIN:VCARD\r\nVERSION:4.0\r\nUID:u\r\nEND:VCARD\r\n'.repeat(502)
+  const res = await importVcf(many)
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(body.imported, 500)
+  assert.equal(body.total, 502)
+  assert.equal(body.failed.length, 2)
+  assert.match(body.failed[0].error, /limit of 500/)
+})
+
+test('POST /api/contacts/import imports the good cards next to broken and oversized ones', async () => {
+  const good = 'BEGIN:VCARD\r\nVERSION:4.0\r\nUID:ok\r\nFN:Ok\r\nEND:VCARD\r\n'
+  const big = 'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:' + 'x'.repeat(70 * 1024) + '\r\nEND:VCARD\r\n'
+  const res = await importVcf(good + big + 'BEGIN:VCARD\r\nUID:nov\r\nEND:VCARD\r\n')
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.deepEqual([body.imported, body.total, body.failed.length], [1, 3, 2])
+  assert.match(body.failed[0].error, /too large/)
+  assert.match(body.failed[1].error, /VERSION/)
 })
 
 test('POST /api/contacts/import accepts valid cards and PUTs each to DAV', async () => {
@@ -160,3 +176,35 @@ test('PUT /api/contact accepts a valid card and PUTs it to the DAV server', asyn
   assert.match(body.uid, /good-01/)
   assert.ok(davLastBody && davLastBody.includes('good-01'))
 })
+
+const IMPORT_LIMIT = 35 * 1024 * 1024
+
+const IMPORTS = [
+  { route: '/api/contacts/import', field: 'vcf', target: { book: '/dav/path' }, file: 'BEGIN:VCARD\r\nVERSION:4.0\r\nUID:big-01\r\nFN:Erika Muster\r\nEND:VCARD\r\n' },
+  { route: '/api/calendar/import', field: 'ics', target: { calendar: '/dav/path' }, file: 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:big-02\r\nDTSTART:20261215T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n' }
+]
+
+function postOfSize({ route, field, target, file }, bytes) {
+  const envelope = (pad) => JSON.stringify({ ...target, [field]: file + pad })
+  const body = envelope('x'.repeat(bytes - Buffer.byteLength(envelope(''))))
+  assert.equal(Buffer.byteLength(body), bytes)
+  return fetch(`${base}${route}`, { method: 'POST', headers: { ...authed, 'content-type': 'application/json' }, body })
+}
+
+for (const imp of IMPORTS) {
+  test(`POST ${imp.route} takes a file up to the limit`, async () => {
+    davLastBody = null
+    const res = await postOfSize(imp, IMPORT_LIMIT)
+    assert.equal(res.status, 200)
+    assert.equal((await res.json()).imported, 1)
+    assert.ok(davLastBody.includes('big-0'))
+  })
+
+  test(`POST ${imp.route} answers a file over the limit with a readable error and writes nothing`, async () => {
+    davLastBody = null
+    const res = await postOfSize(imp, IMPORT_LIMIT + 1)
+    assert.equal(res.status, 413)
+    assert.deepEqual(await res.json(), { error: 'The file is too large to import (the limit is 35 MB).', code: 'too_large' })
+    assert.equal(davLastBody, null)
+  })
+}
