@@ -67,6 +67,12 @@ Routes (`server/routes/invitation.js`, under `/api`):
 - `POST /message/:id/invitation/remove { folder, calendar }` for a cancelled
   event: DELETE the stored copy.
 
+A UID is no proof that a mail belongs to the event it names. `stored` therefore also carries `event` (title, time,
+organizer) and `conflict`: `organizer` (the organizers differ, or neither names one), `sender` (the mail is not from
+the organizer) or `older` (lower SEQUENCE, or the same with an older DTSTAMP). A mail that changes nothing in the
+event has no conflict. With a conflict the card asks first, and the routes refuse with `409 calendar_conflict`
+unless `confirm=1` is given. The From address can be forged; the authentication warning of the message covers that.
+
 The target calendar is the account's **default calendar** (below), else the
 first calendar selected in the Calendar view (`src/lib/calSelection.ts`),
 else the first calendar of the account.

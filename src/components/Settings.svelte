@@ -10,6 +10,8 @@
   import PgpOwnKeys from './PgpOwnKeys.svelte'
   import Icon from './Icon.svelte'
   import { preferences, savePreferences, UNDO_SEND_CHOICES } from '../lib/preferences'
+  import ConfirmDialog from './ConfirmDialog.svelte'
+  import { plainDavOrigin } from '../lib/plainDav'
   import GnupgConsent from './GnupgConsent.svelte'
   import { accountSavePayload } from '../lib/accountForm'
   import { RULE_FIELDS, RULE_OPERATORS, RULE_ACTIONS, ruleProblem } from '../lib/rules'
@@ -407,9 +409,17 @@
     return store.subscribe(syncPgpAccount)
   })
 
+  const plainDav = $derived(plainDavOrigin(davUrl))
+  let askPlainDav = $state(false)
+
   function handleSave() {
     if (!email) { error = 'Email is required'; return }
     if (!editingId && !password) { error = 'Password is required for a new account'; return }
+    if (plainDav && accounts.find(a => a.id === editingId)?.davPlainOk !== plainDav) { askPlainDav = true; return }
+    save()
+  }
+
+  function save() {
 
     isLoading = true
     error = ''
@@ -417,7 +427,7 @@
     const payload = accountSavePayload({
       editing: !!editingId, name: accountName, email,
       imapHost, imapPort, imapTls, smtpHost, smtpPort, smtpTls,
-      davUrl, davUser, davPass, password,
+      davUrl, davUser, davPass, davPlainOk: plainDav, password,
       signature: { enabled: sigEnabled, text: sigText, position: sigPosition }
     })
 
@@ -860,8 +870,9 @@
          <p class="hint">Optional. Calendar and Contacts use this server; leave it empty if you have none. The server address alone (e.g. https://dav.example.com/) is enough: the calendars and address books are found automatically. Clear it to switch Calendar/Contacts off.</p>
          <div class="form-group">
            <label for="dav-url">CalDAV/CardDAV URL</label>
-           <input id="dav-url" type="url" placeholder="https://dav.example.com/" bind:value={davUrl} />
+           <input id="dav-url" type="url" placeholder="https://dav.example.com/" bind:value={davUrl} aria-describedby={plainDav ? 'dav-plain' : undefined} />
          </div>
+         {#if plainDav}<p class="hint" id="dav-plain">Not encrypted: with http:// the password and your calendar and contacts can be read by others on the network. Use https:// if the server offers it.</p>{/if}
          <div class="form-row">
            <div class="form-group">
              <label for="dav-user">DAV user</label>
@@ -1001,6 +1012,13 @@
     </div>
   </div>
 </div>
+
+{#if askPlainDav}
+  <ConfirmDialog label="Connect without encryption?" confirmLabel="Save Anyway" onConfirm={save} onClose={() => { askPlainDav = false }}>
+    <p>The calendar server <strong>{plainDav}</strong> is used without encryption. Anyone on the network between you and the server can read the password, the calendar and the contacts.</p>
+    <p>If this account has no DAV password of its own, the password sent is that of your mail account.</p>
+  </ConfirmDialog>
+{/if}
 
 <style>
   .pgp-gnupg { margin: 10px 0; }

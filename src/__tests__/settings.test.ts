@@ -55,7 +55,7 @@ async function open(initialPage?: string) {
   return c
 }
 const q = <T extends Element = HTMLElement>(sel: string) => target.querySelector(sel) as unknown as T
-const byText = (text: string) => Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.trim() === text) as HTMLButtonElement
+const byText = (text: string) => Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === text) as HTMLButtonElement
 async function type(sel: string, value: string) {
   const el = q<HTMLInputElement>(sel)
   el.value = value
@@ -89,6 +89,33 @@ describe('Preferences: accounts', () => {
     await settle()
     expect(q<HTMLInputElement>('#acct-email').value).toBe('')
     expect(target.textContent).toContain('Add account')
+    await unmount(c)
+  })
+
+  it('an unencrypted calendar server is saved only after a question, once per server', async () => {
+    const c = await open()
+    const edit = async () => { q<HTMLButtonElement>('button[aria-label="Edit one@example.test"]').click(); await settle() }
+    const press = async (text: string) => { byText(text).click(); await settle() }
+    await edit()
+    const saveLabel = q<HTMLButtonElement>('.modal-footer .btn-primary').textContent!.trim()
+    await type('#dav-url', 'http://nas.example.test/')
+    expect(q('#dav-plain').textContent).toContain('Not encrypted')
+    await press(saveLabel)
+    expect(puts).toHaveLength(0)
+    await press('Cancel')
+    expect(puts).toHaveLength(0)
+    await press(saveLabel)
+    accounts = [account({ davUrl: 'http://nas.example.test/', davPlainOk: 'http://nas.example.test' })]
+    await press('Save Anyway')
+    expect(puts).toHaveLength(1)
+    expect(puts[0].body.davPlainOk).toBe('http://nas.example.test')
+    await edit()
+    await press(saveLabel)
+    expect(puts).toHaveLength(2)
+    await edit()
+    await type('#dav-url', 'http://other.example.test/')
+    await press(saveLabel)
+    expect(puts).toHaveLength(2)
     await unmount(c)
   })
 })

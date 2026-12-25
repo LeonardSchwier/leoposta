@@ -232,3 +232,41 @@ test('an invitation whose organizer is not the sender says where the answer goes
   await openMessage(app, title)
   await expect(card(app).getByTestId('invitation-sender-warning')).toHaveText(`This mail came from eve@example.test, but an answer goes to ${ORGANIZER}.`)
 })
+
+test('a mail that names a known event of another organizer changes the calendar only after a question', async ({ app, user, mailbox, request, baseURL }) => {
+  const dav = new Dav(user)
+  const cal = await dav.mkcalendar('personal', 'Personal')
+  const uid = `known-${Date.now()}@example.test`
+  const title = unique('Board')
+  const hostile = (method: string, sequence: number) => invitationIcs(user, uid, { method, sequence, summary: `${title} (fake)` }).replaceAll(ORGANIZER, 'eve@example.test')
+  await dav.put(`${cal}board.ics`, invitationIcs(user, uid, { summary: title }).replace(/METHOD:REQUEST\r\n/, ''), 'text/calendar')
+  await appendRaw(mailbox, 'INBOX', [
+    invitationMail(user, `Update: ${title}`, hostile('REQUEST', 5), 'REQUEST', 'Eve <eve@example.test>'),
+    invitationMail(user, `Cancelled: ${title}`, hostile('CANCEL', 6), 'CANCEL', 'Eve <eve@example.test>')
+  ])
+
+  await openMessage(app, `Update: ${title}`)
+  await card(app).getByRole('button', { name: 'Accept' }).click()
+  const replace = app.getByRole('dialog', { name: 'Replace this event in your calendar?' })
+  await expect(replace).toContainText(title)
+  const box = (await replace.boundingBox())!
+  expect(Math.abs(box.x + box.width / 2 - app.viewportSize()!.width / 2)).toBeLessThan(2)
+  await expect(replace).toContainText(`organized by ${ORGANIZER}. This mail names eve@example.test.`)
+  await replace.getByRole('button', { name: 'Cancel' }).click()
+  await expect(replace).toHaveCount(0)
+  expect((await stored(dav, cal))[0]).toContain(`SUMMARY:${title}\r\n`)
+  expect(await envelopesFor(`Accepted: ${title} (fake)`)).toHaveLength(0)
+
+  const uidOf = (await mailbox.messages('INBOX')).find((m) => m.subject === `Cancelled: ${title}`)!.uid
+  const direct = await request.post(`${baseURL}/api/message/${uidOf}/invitation/remove?folder=INBOX&calendar=${encodeURIComponent(cal)}`, { headers: { 'x-leoposta-token': TOKEN, 'x-account': user } })
+  expect(direct.status(), await direct.text()).toBe(409)
+
+  await openMessage(app, `Cancelled: ${title}`)
+  await card(app).getByRole('button', { name: 'Remove from Calendar' }).click()
+  const remove = app.getByRole('dialog', { name: 'Remove this event from your calendar?' })
+  await expect(remove).toBeVisible()
+  expect(await stored(dav, cal)).toHaveLength(1)
+  await remove.getByRole('button', { name: 'Remove Event' }).click()
+  await expect(card(app).getByRole('status').filter({ hasText: 'Removed from your calendar.' })).toBeVisible()
+  expect(await stored(dav, cal)).toHaveLength(0)
+})

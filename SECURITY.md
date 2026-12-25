@@ -70,6 +70,13 @@ script out. This is the first place to look when reviewing a change to rendering
 
 The headers of a mail (subject, date, recipients) are not signed.
 
+### Calendar
+
+| Protection | Where | Proven by |
+|------------|-------|-----------|
+| A mail replaces or removes an event of another organizer, an event its sender does not organize, or a newer copy only after a question; the server refuses the change without the confirmation | `describeStored` in [`invitation.js`](server/lib/invitation.js), [`routes/invitation.js`](server/routes/invitation.js) | `invitation.test.js`, `tests/e2e-real/invitations.spec.ts` |
+| A CalDAV/CardDAV server without TLS is saved only after a question, except on this computer; the account form keeps a warning | [`plainDav.ts`](src/lib/plainDav.ts), `Settings.svelte` | `plainDav.test.ts`, `settings.test.ts`, `tests/e2e-real/accounts.spec.ts` |
+
 ### Secrets at rest
 
 - The data directory is created with mode 0700, files inside with 0600

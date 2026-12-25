@@ -5,6 +5,8 @@ All notable changes. No tagged release has been published yet.
 ## Unreleased
 
 ### Security
+- Invitations: a mail that names an event you already have can no longer replace or remove it with one click when the organizer is another one, the mail is not from the organizer, or your copy is newer. Leoposta shows the event and asks first, also for Accept, Maybe and Decline.
+- Preferences warns when a calendar server is used over `http://` and asks once per server before it saves such an address. Servers on this computer are not affected.
 - PGP: content that was never signed could stand under "signature verified": a part added to a signed mail, text or HTML around a clearsigned block, text around an encrypted block, or a file with the name of a decrypted one. The text, HTML, attachments and invitation under the signature now come only from the signed (or encrypted) bytes; everything else is shown apart as "Not signed" or "Outside the encrypted part". An HTML version that is not covered is not shown.
 - PGP: a signature is green only when the key that made it belongs to the sender's address. A signature by another known key says "Signed by <address>, not by the sender", also for encrypted files. The signer is always named.
 - PGP: Reply, Reply All and Forward of a decrypted mail turn Encrypt on. Sending the quote or a decrypted file without encryption, or saving it as a draft (drafts are stored unencrypted), asks first and offers to remove the quote.
@@ -38,6 +40,7 @@ All notable changes. No tagged release has been published yet.
 - Desktop app: "Open" after a download also refuses a file whose content is a program, whatever it is called.
 
 ### Fixed
+- The invitation card compares an update of one date of a series with that date in your calendar, not with the series, so it no longer says "Newer than your calendar copy" after you updated it.
 - PGP: clearsigned mail was never checked, and a signed mail with text that is not UTF-8 was reported as invalid.
 - An invitation or a cancellation for one date of a repeating event replaced or deleted the whole series in the calendar. The date is now merged into the series (accept, update) or excluded from it (decline, cancel).
 - Calendar: moving a repeating event brought deleted dates back and left changed dates behind; a move across a daylight-saving change was off by one hour; editing a date that had its own changes edited the other dates too; changing Start did not move End; the editor could be closed while it was saving and did not take the keyboard focus; an event saved into a calendar that was switched off disappeared; an attendee written as "Name <address>" was stored with a broken address.

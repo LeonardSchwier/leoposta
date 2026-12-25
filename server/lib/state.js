@@ -213,7 +213,8 @@ export function accountPayloadFrom(body) {
     signature: body.signature || { enabled: false, text: '', position: 'standard' },
     davUrl: body.davUrl || undefined,
     davUser: body.davUser || undefined,
-    davPass: body.davPass || undefined
+    davPass: body.davPass || undefined,
+    davPlainOk: typeof body.davPlainOk === 'string' && body.davPlainOk ? body.davPlainOk : undefined
   }
 }
 
