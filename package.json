@@ -48,7 +48,7 @@
     "fake-indexeddb": "^6.2.7",
     "jsdom": "31.0.1",
     "pdfjs-dist": "^6.5.438",
-    "smtp-server": "^3.21.4",
+    "smtp-server": "^3.23.0",
     "svelte": "^5.25.0",
     "svelte-check": "^4.7.8",
     "tailwindcss": "^4.1.0",
