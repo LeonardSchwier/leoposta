@@ -4,6 +4,7 @@ import { accountHeaders } from '../lib/accountHeader'
 import type { Invitation, StoredCopy, Partstat } from '../lib/invitation'
 import { contactsFirst } from '../lib/addressBooks'
 import type { MailMessage, MailAccount, Folder } from '../store'
+import type { HealthCheck } from '../lib/health'
 import type { OutboundAttachment } from '../lib/attachments'
 
 export const API_BASE = import.meta.env.VITE_API_URL || ''
@@ -141,6 +142,7 @@ export interface ServerSettings {
 export const AccountAPI = {
   lookup: (email: string) => api<{ settings: ServerSettings | null }>('/autoconfig', { method: 'POST', body: JSON.stringify({ email }) }),
   list: () => api<MailAccount[]>('/accounts'),
+  check: (email: string) => api<HealthCheck>(`/accounts/${encodeURIComponent(email)}/check`, { method: 'POST' }),
   add: (data: SavePayload) => api<MailAccount>('/accounts', { method: 'POST', body: JSON.stringify(data) }),
   update: (email: string, data: SavePayload) =>
     api<MailAccount>(`/accounts/${encodeURIComponent(email)}`, { method: 'PUT', body: JSON.stringify(data) }),

@@ -479,9 +479,9 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
       sender name, and catch-all domains: a reply goes out from the address the
       mail was sent to.
     - [x] **Server settings filled in by provider** when an account is added.
-    - [ ] **Account health page**: what is broken (sign-in refused, mail or calendar
-      sync stopped, changes not sent), what it means and a button that repairs it.
-      Builds on Preferences > Offline.
+    - [x] **Account health page**: Preferences > Account Health names what is broken
+      (sign-in refused, mail or calendar sync stopped, changes not sent), what it
+      means and a button that repairs it (design `docs/design/account-health.md`).
     - [ ] **Colour per account**, shown in the message list. With "Unified inbox".
   - Calendar and tasks
     - [x] **Event reminders**: set in the event editor, stored in the event (VALARM),
