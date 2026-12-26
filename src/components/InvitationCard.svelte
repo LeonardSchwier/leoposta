@@ -2,6 +2,7 @@
   import { onMount, onDestroy } from 'svelte'
   import Icon from './Icon.svelte'
   import ConfirmDialog from './ConfirmDialog.svelte'
+  import JoinMeeting from './JoinMeeting.svelte'
   import { CalendarAPI, DefaultsAPI, InvitationAPI, type InvitationResult } from '../api'
   import { preferences } from '../lib/preferences'
   import { localeFor } from '../lib/dateFormat'
@@ -103,6 +104,7 @@
     {#if otherSender && organizer}
       <p class="inv-warning" data-testid="invitation-sender-warning">This mail came from <bdi>{sender || 'an unknown address'}</bdi>, but an answer goes to <bdi>{organizer.address}</bdi>.</p>
     {/if}
+    {#if inv.meeting && inv.method !== 'CANCEL'}<JoinMeeting meeting={inv.meeting} />{/if}
     {#if loading}
       <p class="inv-meta" role="status">Checking your calendar…</p>
     {:else if status}

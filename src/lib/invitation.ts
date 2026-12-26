@@ -1,3 +1,5 @@
+import type { Meeting } from './meeting'
+
 export type Partstat = 'ACCEPTED' | 'TENTATIVE' | 'DECLINED'
 
 export interface Invitation {
@@ -7,6 +9,7 @@ export interface Invitation {
   dtstamp: string
   summary: string
   location: string
+  meeting?: Meeting
   start: string
   end: string
   allDay: boolean
