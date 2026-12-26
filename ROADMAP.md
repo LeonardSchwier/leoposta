@@ -470,7 +470,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
       the recipient's own domain) and key servers. Today `POST /api/pgp/lookup`
       searches only the local keyring. The lookup tells that server whom you write
       to, so it needs a switch.
-    - [ ] **Create an OpenPGP key in the app.** Today a key can only be imported.
+    - [x] **Create an OpenPGP key in the app**, with a backup file.
     - [ ] **Publish your OpenPGP key and recover it**: upload to keys.openpgp.org,
       Web Key Directory for your own domain, and a recovery phrase for the private
       key. After "Create an OpenPGP key in the app".

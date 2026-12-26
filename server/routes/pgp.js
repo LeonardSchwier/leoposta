@@ -3,7 +3,7 @@ import { resolveAccount } from '../lib/state.js'
 import { createAttemptLimiter } from '../lib/throttle.js'
 import {
   pgpState, savePgp, deletePgp, deleteOwnKey, setDefaultOwnKey, unlockFromPassphrase, pgpLock, hasOwnKey,
-  listPublicKeys, deletePublicKeys
+  listPublicKeys, deletePublicKeys, generatePgp, exportOwnKey
 } from '../lib/pgp.js'
 import { lookupRecipientKeys } from '../lib/pgpSend.js'
 import { secretKeys, gnupgEnabledByEnv } from '../lib/gnupg.js'
@@ -43,6 +43,24 @@ router.put('/pgp', async (req, res) => {
     res.json({ success: true, state: await savePgp(resolveAccount(req), { privateAsc, publicAsc, passphrase }) })
   } catch (err) {
     res.status(400).json({ error: err.message })
+  }
+})
+
+router.post('/pgp/generate', async (req, res) => {
+  try {
+    res.json({ success: true, state: await generatePgp(resolveAccount(req), req.body && req.body.passphrase) })
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message })
+  }
+})
+
+router.get('/pgp/keys/:fingerprint/export', async (req, res) => {
+  try {
+    const part = req.query.part === 'private' ? 'private' : 'public'
+    const armored = await exportOwnKey(resolveAccount(req), req.params.fingerprint, part)
+    res.type('application/pgp-keys').set('Cache-Control', 'no-store').attachment(`${part}-key.asc`).send(armored)
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message })
   }
 })
 
