@@ -2,12 +2,11 @@
   import { untrack } from 'svelte'
   import { AccountAPI, OfflineAPI } from '../api'
   import type { MailAccount } from '../store'
-  import { healthIssues, type HealthAction, type HealthCheck } from '../lib/health'
+  import { healthIssues, isSyncing, type HealthAction, type HealthCheck } from '../lib/health'
   import { offlineStatus } from '../lib/offlineStatus'
 
-  let { accounts, onEdit, onShowChanges }: { accounts: MailAccount[], onEdit: (a: MailAccount) => void, onShowChanges: () => void } = $props()
+  let { accounts, onEdit, onShowChanges, checks = $bindable() }: { accounts: MailAccount[], onEdit: (a: MailAccount) => void, onShowChanges: () => void, checks: Record<string, HealthCheck | undefined> } = $props()
 
-  let checks = $state<Record<string, HealthCheck | undefined>>({})
   let checking = $state<Record<string, boolean>>({})
   let busy = $state('')
   let errors = $state<Record<string, string>>({})
@@ -22,7 +21,7 @@
       checks[email] = await AccountAPI.check(email)
     } catch (e) {
       checks[email] = undefined
-      errors[email] = `The check could not run: ${message(e)}`
+      errors[email] = message(e) === 'too_many_requests' ? 'Too many checks. Wait a minute, then check again.' : `The check could not run: ${message(e)}`
     } finally {
       checking[email] = false
     }
@@ -45,7 +44,7 @@
     }
   }
 
-  untrack(() => { for (const a of accounts) void check(a.email) })
+  untrack(() => { for (const a of accounts) if (!checks[a.email]) void check(a.email) })
 </script>
 
 {#if !accounts.length}
@@ -58,9 +57,10 @@
     <h3>{a.email}</h3>
     {#if checking[a.email]}
       <p class="hint" role="status">Checking the sign-in…</p>
-    {:else if !issues.length && checks[a.email]?.ok}
+    {:else if !issues.length && checks[a.email]?.ok && offline && !isSyncing(offline)}
       <p class="health-ok" role="status">Sign-in for mail and sending works. Nothing needs your attention.</p>
     {/if}
+    {#if isSyncing(offline)}<p class="hint" role="status">Syncing…</p>{/if}
     {#each issues as found (found.id)}
       <div class="health-issue" data-testid="health-{found.id}">
         <p class="health-title">{found.title}</p>
@@ -68,7 +68,7 @@
         {#if found.detail}<p class="hint health-detail">{found.detail}</p>{/if}
         <div class="health-actions">
           {#each found.actions as action (action.id)}
-            <button class="btn-secondary" disabled={busy === a.email || checking[a.email]} onclick={() => repair(a, action.id)}>{action.label}</button>
+            <button class="btn-secondary" disabled={busy === a.email || checking[a.email] || (action.id === 'sync' && isSyncing(offline))} onclick={() => repair(a, action.id)}>{action.label}</button>
           {/each}
         </div>
       </div>

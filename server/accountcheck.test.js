@@ -40,3 +40,10 @@ test('an unknown account is 404, and the check is limited to 20 a minute', async
   for (let i = 0; i < 19; i++) codes.push((await check('nobody@example.test')).status)
   assert.equal(codes.at(-1), 429)
 })
+
+test('a closed outgoing port reads as a refused connection', async () => {
+  const { verifyAccount } = await import('./lib/imap.js')
+  const acct = { imapHost: '127.0.0.1', imapPort: CLOSED, smtpHost: '127.0.0.1', smtpPort: CLOSED, smtpTls: false, email: 'erika@example.test', smtpPass: 'p' }
+  const imap = () => ({ connect: async () => {}, logout: async () => {}, close: () => {} })
+  await assert.rejects(verifyAccount(acct, { makeImap: imap }), (e) => e.field === 'smtp' && /connection refused/.test(e.message))
+})

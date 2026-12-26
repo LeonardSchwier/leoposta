@@ -17,12 +17,21 @@ describe('healthIssues', () => {
   })
 
   it('reports only the locked password while the keyring is locked', () => {
-    expect(found(true, offline({ state: 'error' }), { ok: false, field: 'locked' })).toEqual(['locked:check'])
+    expect(found(true, offline({ state: 'error' }), { ok: false, field: 'locked' })).toEqual(['locked:edit'])
   })
 
   it('tells a refused mail sign-in from a refused send', () => {
     expect(found(false, undefined, { ok: false, field: 'imap', error: 'no' })).toEqual(['imap:edit,check'])
     expect(found(false, undefined, { ok: false, field: 'smtp', error: 'no' })).toEqual(['smtp:edit,check'])
+  })
+
+  it('does not blame the password when the server cannot be reached', () => {
+    expect(healthIssues(false, undefined, { ok: false, field: 'imap', error: 'IMAP login failed: host not found' })[0].title).toBe('The mail server cannot be reached')
+    expect(healthIssues(false, undefined, { ok: false, field: 'smtp', error: 'SMTP login failed: connect ECONNREFUSED' })[0].title).toBe('The outgoing server cannot be reached')
+  })
+
+  it('offers no Sync Now while the account is paused', () => {
+    expect(found(false, offline({ paused: 'user', state: 'error' }), undefined)).toEqual(['paused:resume', 'sync:'])
   })
 
   it('reports stopped copying, calendars and changes with their repairs', () => {

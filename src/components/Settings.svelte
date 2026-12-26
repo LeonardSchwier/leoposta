@@ -29,6 +29,7 @@
   import { withoutLookup, type Servers } from '../lib/lookedUpServers'
   import { spellAttrs } from '../lib/spell'
   import HealthPage from './HealthPage.svelte'
+  import type { HealthCheck } from '../lib/health'
   import { offlineStatus, connectOfflineStatus, accountLines, storageLines, bytesLabel, CHANGE_LABEL, scopeOf, scopeHint, withFolder, isInbox, SCOPE_LABELS, type OfflineScopeKind } from '../lib/offlineStatus'
 
   let { onClose, initialPage = 'accounts' }: { onClose: () => void, initialPage?: 'accounts' | 'general' | 'privacy' | 'rules' | 'offline' } = $props()
@@ -264,6 +265,7 @@
 
   connectOfflineStatus()
 
+  let healthChecks = $state<Record<string, HealthCheck | undefined>>({})
   let offlineBusy = $state('')
   let offlineError = $state('')
   async function syncNow(email: string) {
@@ -499,6 +501,7 @@
       signature: { enabled: sigEnabled, text: sigText, position: sigPosition }
     })
 
+    healthChecks = {}
     const op = editingId ? AccountAPI.update(email, payload) : AccountAPI.add(payload)
 
     op
@@ -722,7 +725,7 @@
        {/if}
 
        {:else if page === 'health'}
-        <HealthPage {accounts} onEdit={(a) => { selectPage('accounts'); startEdit(a) }} onShowChanges={() => selectPage('offline')} />
+        <HealthPage bind:checks={healthChecks} {accounts} onEdit={(a) => { selectPage('accounts'); startEdit(a) }} onShowChanges={() => selectPage('offline')} />
 
        {:else if page === 'offline'}
         {#if !$offlineStatus || !$offlineStatus.accounts.length}

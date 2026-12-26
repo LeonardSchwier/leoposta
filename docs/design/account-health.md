@@ -6,7 +6,7 @@ Preferences > Account Health answers one question: what does not work, and how t
 
 | Finding | Source | Repair |
 |---|---|---|
-| The password is locked | `passwordLocked` of the account | Check Again |
+| The stored password cannot be read | `passwordLocked` of the account | Account Settings |
 | Mail sign-in does not work | `POST /api/accounts/:email/check` (IMAP) | Account Settings, Check Again |
 | Sending does not work | the same check (SMTP) | Account Settings, Check Again |
 | Mail is not being copied, or some folders are not | offline status | Sync Now |
