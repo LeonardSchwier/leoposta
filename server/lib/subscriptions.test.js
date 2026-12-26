@@ -27,9 +27,25 @@ test('too large, unreachable and redirected answers are told apart', async () =>
   await assert.rejects(failing('socket hang up'), /cannot be reached/)
 })
 
-test('the number of events and the length of a repeat rule are bounded', () => {
-  assert.throws(() => checkCalendar(wrap(event('a').repeat(MAX_EVENTS + 1))), /more than/)
-  assert.throws(() => checkCalendar(wrap(event('a', `RRULE:FREQ=DAILY;BYMONTHDAY=${'1,'.repeat(600)}1\r\n`))), /repeat rule/)
+test('the number of events is bounded in every spelling the parser reads', () => {
+  for (const begin of ['BEGIN:VEVENT', 'BEGIN: VEVENT', 'begin:vevent ', 'BEGIN:\tVEVENT']) {
+    const one = event('a').replace('BEGIN:VEVENT', begin)
+    assert.throws(() => checkCalendar(wrap(one.repeat(MAX_EVENTS + 1))), /more than/, begin)
+  }
+})
+
+test('the length of a repeat rule is bounded in every spelling the parser reads', () => {
+  const rule = `FREQ=DAILY;BYMONTHDAY=${'1,'.repeat(600)}1\r\n`
+  for (const name of ['RRULE:', 'X.RRULE:', 'RRULE :', ' \r\nrrule:', 'RRULE;X=1:', 'RR\r\n ULE:']) {
+    const line = name.startsWith(' ') ? name.slice(3) : name
+    assert.throws(() => checkCalendar(wrap(event('a', `${line}${rule}`))), /repeat rule/, name)
+  }
+})
+
+test('repeated and impossible BY values count once or not at all', () => {
+  const ics = wrap(event('a', `RRULE:FREQ=YEARLY;COUNT=3;BYMONTH=${'1,'.repeat(200)}99;BYMONTHDAY=${'1,'.repeat(200)}400\r\n`))
+  const { events, truncated } = subscribedEvents(ics, Date.UTC(2026, 0, 1), Date.UTC(2030, 0, 1))
+  assert.deepEqual([events.map((e) => e.start.slice(0, 8)), truncated], [['20260101', '20270101', '20280101'], false])
 })
 
 test('an endless series is cut off and reported', () => {

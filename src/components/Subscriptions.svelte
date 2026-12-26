@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { SubscriptionAPI, type CalSubscription } from '../api'
+  import { ApiError, SubscriptionAPI, type CalSubscription } from '../api'
   import { focusOnMount } from './attach'
   import Icon from './Icon.svelte'
 
@@ -27,7 +27,13 @@
     try {
       await action()
       await onchange()
-    } catch (e) { error = e instanceof Error ? e.message : String(e) } finally { busy = false }
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e)
+      if (e instanceof ApiError && e.status === 404) {
+        renaming = null
+        await onchange()
+      }
+    } finally { busy = false }
   }
 
   function subscribe(e: SubmitEvent) {

@@ -44,7 +44,7 @@ export function escapeText(v) {
   return String(v || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,')
 }
 
-function blocks(lines, comp) {
+export function blocks(lines, comp) {
   const out = []
   let depth = 0
   let cur = null
@@ -247,6 +247,22 @@ export function parseEvents(ics) {
 
 const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
 
+function byNumbers(value, max) {
+  if (!value) return null
+  return [...new Set(value.split(',').map(Number))].filter((n) => Number.isInteger(n) && n !== 0 && Math.abs(n) <= max)
+}
+
+function byDays(value) {
+  if (!value) return null
+  const found = new Map()
+  for (const x of value.split(',')) {
+    const m = /^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/.exec(x.trim().toUpperCase())
+    const n = m?.[1] ? parseInt(m[1], 10) : 0
+    if (m && Math.abs(n) <= 53) found.set(`${n}${m[2]}`, { n, day: DAYS.indexOf(m[2]) })
+  }
+  return [...found.values()]
+}
+
 function parseRrule(s) {
   const r = {}
   for (const kv of String(s || '').split(';')) {
@@ -258,10 +274,10 @@ function parseRrule(s) {
     interval: Math.max(1, parseInt(r.INTERVAL || '1', 10) || 1),
     count: r.COUNT ? parseInt(r.COUNT, 10) : null,
     until: r.UNTIL ? parseDateValue(r.UNTIL) : null,
-    byday: r.BYDAY ? r.BYDAY.split(',').map(x => { const m = /^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/.exec(x.trim().toUpperCase()); return m ? { n: m[1] ? parseInt(m[1], 10) : 0, day: DAYS.indexOf(m[2]) } : null }).filter(Boolean) : null,
-    bymonthday: r.BYMONTHDAY ? r.BYMONTHDAY.split(',').map(Number).filter(Number.isFinite) : null,
-    bymonth: r.BYMONTH ? r.BYMONTH.split(',').map(Number).filter(Number.isFinite) : null,
-    bysetpos: r.BYSETPOS ? r.BYSETPOS.split(',').map(Number).filter(n => Number.isInteger(n) && n !== 0) : null
+    byday: byDays(r.BYDAY),
+    bymonthday: byNumbers(r.BYMONTHDAY, 31),
+    bymonth: byNumbers(r.BYMONTH, 12),
+    bysetpos: byNumbers(r.BYSETPOS, 366)
   }
 }
 
@@ -409,7 +425,7 @@ export function occurrenceStarts(ev, rangeEndMs, until = Infinity) {
       if (!ex.has(keyOf(cand)) && !ex.has(dateKey(cand))) out.push(cand)
     }
     ;[py, pmo, pd] = advance(rule, py, pmo, pd)
-    if (Date.UTC(py, pmo - 1, pd) > rangeEndMs + 366 * 86400000) return out
+    if (!(Date.UTC(py, pmo - 1, pd) <= rangeEndMs + 366 * 86400000)) return out
   }
   return out
 }

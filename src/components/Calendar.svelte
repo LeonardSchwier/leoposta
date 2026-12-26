@@ -49,6 +49,7 @@
   let subscriptions = $state<CalSubscription[]>([])
   let hiddenSubs = $state<string[]>(readHiddenSubs())
   let subsError = $state('')
+  let subsNotes = $state<string[]>([])
   let listError = ''
   let viewing = $state<Ev | null>(null)
   let shownSubs = $derived(subscriptions.filter((s) => !hiddenSubs.includes(s.id)))
@@ -209,7 +210,7 @@
   async function loadEvents() {
     const seq = ++loadSeq
     const sources = [...selectedCals, ...shownSubs.map((s) => SUB + s.id)]
-    if (!sources.length) { events = []; partialErrors = []; err = listError; return }
+    if (!sources.length) { events = []; partialErrors = []; subsNotes = []; err = listError; return }
     const r = visibleRange()
     const s = fmtISODate(new Date(r.start.getFullYear(), r.start.getMonth(), r.start.getDate() - 1))
     const e = fmtISODate(new Date(r.end.getFullYear(), r.end.getMonth(), r.end.getDate() + 1))
@@ -222,16 +223,18 @@
       }))
       if (seq !== loadSeq) return
       const errors: string[] = []
+      const notes: string[] = []
       const byKey = new Map<string, Ev>()
       results.forEach((res, i) => {
         if (res.status === 'rejected') { errors.push(String((res.reason && res.reason.message) || res.reason)); return }
-        if (res.value.warning) errors.push(res.value.warning)
+        if (res.value.warning) notes.push(res.value.warning)
         for (const ev of (res.value.events || [])) {
           const full: Ev = { ...ev, calendar: ('calendar' in ev && typeof ev.calendar === 'string' && ev.calendar) || sources[i] }
           if (!byKey.has(evKey(full))) byKey.set(evKey(full), full)
         }
       })
       partialErrors = errors
+      subsNotes = notes
       offlineCopy = results.some((res) => res.status === 'fulfilled' && res.value.offline === true)
       events = Array.from(byKey.values())
       const allFailed = results.every((res) => res.status === 'rejected')
@@ -707,6 +710,15 @@
     {/if}
     {#if !err && partialErrors.length}
       <div class="cal-warn">Could not load {partialErrors.length} calendar(s): {partialErrors[0]}</div>
+    {/if}
+    {#each subsNotes as note (note)}
+      <div class="cal-warn" role="status">{note}</div>
+    {/each}
+    {#if listHidden && subsError}
+      <div class="cal-err" role="alert">
+        <span>{subsError}</span>
+        <button onclick={subscriptionsChanged}>Retry</button>
+      </div>
     {/if}
     {#if viewMode === 'year'}
     <div class="year" data-testid="year-view">

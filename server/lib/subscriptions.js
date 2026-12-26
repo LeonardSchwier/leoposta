@@ -1,6 +1,6 @@
 import net from 'node:net'
 import { fetchPublic } from './publicFetch.js'
-import { expandForRange, unfoldLines, unescapeText, parseProperty } from './ics.js'
+import { expandForRange, parseEvents, blocks, unfoldLines, unescapeText, parseProperty } from './ics.js'
 import { trimEndChar } from './trim.js'
 
 export const MAX_BYTES = 2_000_000
@@ -51,12 +51,8 @@ function reason(err) {
 export function checkCalendar(text) {
   const lines = unfoldLines(text)
   if (!lines.some((line) => /^BEGIN:VCALENDAR\s*$/i.test(line.replace(/^\uFEFF/, '')))) throw new SubscriptionError('The address does not hold a calendar.')
-  let events = 0
-  for (const line of lines) {
-    if (/^BEGIN:VEVENT\s*$/i.test(line)) events++
-    if (line.length > MAX_RULE && /^RRULE[;:]/i.test(line)) throw new SubscriptionError('The calendar has a repeat rule that is too long.')
-  }
-  if (events > MAX_EVENTS) throw new SubscriptionError(`The calendar has more than ${MAX_EVENTS} events.`)
+  if (blocks(lines, 'VEVENT').length > MAX_EVENTS) throw new SubscriptionError(`The calendar has more than ${MAX_EVENTS} events.`)
+  if (parseEvents(text).some((ev) => ev.rrule?.length > MAX_RULE)) throw new SubscriptionError('The calendar has a repeat rule that is too long.')
   return text
 }
 

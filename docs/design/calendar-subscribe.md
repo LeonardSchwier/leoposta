@@ -26,7 +26,8 @@ It is read-only and needs no CalDAV account. Subscriptions are the same for all 
 ## Expansion
 
 One request returns at most 2000 occurrences and works for at most 1.5 seconds.
-A range longer than 400 days is refused. The view shows a note when events are missing.
+A range longer than 400 days is refused. In a repeat rule, each BY value counts once and
+impossible values are ignored. The view shows a note when events are missing.
 
 ## Read-only
 
