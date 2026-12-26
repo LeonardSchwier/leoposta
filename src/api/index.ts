@@ -243,13 +243,14 @@ const asAccount = (email?: string): RequestInit => (email ? { headers: accountHe
 function toCal(e: CollectionEntry) { return { uri: e.href ?? e.uri ?? '', name: e.displayname ?? e.name ?? '' } }
 
 export const CalendarAPI = {
-  calendars: (email?: string) => api<RawCollections>('/calendar/calendars', asAccount(email)).then((r) => ({
+  calendars: (email?: string, background = false) => api<RawCollections & { failed?: boolean }>(`/calendar/calendars${background ? '?background=1' : ''}`, asAccount(email)).then((r) => ({
+    failed: r.failed === true,
     configured: r.configured !== false,
     calendars: (r.calendars || []).map(toCal),
     offline: r.offline === true
   })),
-  events: (calendar: string, start: string, end: string, email?: string) =>
-    api<{ events?: ApiEvent[], offline?: boolean }>(`/calendar/events?calendar=${encodeURIComponent(calendar)}&start=${start}&end=${end}`, asAccount(email)),
+  events: (calendar: string, start: string, end: string, email?: string, background = false) =>
+    api<{ events?: ApiEvent[], offline?: boolean, failed?: boolean }>(`/calendar/events?calendar=${encodeURIComponent(calendar)}&start=${start}&end=${end}${background ? '&background=1' : ''}`, asAccount(email)),
   saveEvent: (calendar: string, ics: string, uid?: string, href?: string) =>
     api<QueuedResult>('/calendar/event', { method: 'PUT', body: JSON.stringify({ calendar, ics, uid, href }) }),
   deleteEvent: (calendar: string, uid: string, href?: string) =>

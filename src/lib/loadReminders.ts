@@ -4,7 +4,8 @@ import type { ReminderSource } from './reminders'
 async function loadAccount(email: string, from: string, to: string): Promise<ReminderSource[]> {
   let calendars
   try {
-    const answer = await CalendarAPI.calendars(email)
+    const answer = await CalendarAPI.calendars(email, true)
+    if (answer.failed) return [{ email, calendar: '', events: null }]
     if (!answer.configured) return []
     calendars = answer.calendars
   } catch (e) {
@@ -13,7 +14,8 @@ async function loadAccount(email: string, from: string, to: string): Promise<Rem
   }
   return Promise.all(calendars.map(async ({ uri }) => {
     try {
-      const answer = await CalendarAPI.events(uri, from, to, email)
+      const answer = await CalendarAPI.events(uri, from, to, email, true)
+      if (answer.failed) return { email, calendar: uri, events: null }
       return { email, calendar: uri, events: (answer.events ?? []).map((e) => ({ ...e, calendar: uri })) }
     } catch (e) {
       console.warn('[leoposta] reminders of one calendar could not be loaded:', e)
