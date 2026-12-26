@@ -30,7 +30,8 @@ test('All Inboxes shows two accounts newest first and every row action acts on i
   await contextAction(app, 'Newer of the second', 'Reply')
   await waitSeeded(app)
   await sendAndClose(app)
-  await expect.poll(() => smtpLog().filter((m) => m.raw.includes('Re: Newer of the second')).map((m) => m.from)).toEqual([second.email])
+  const replies = () => smtpLog().filter((m) => m.raw.includes('Re: Newer of the second') && (m.from === user || m.from === second.email))
+  await expect.poll(() => replies().map((m) => m.from)).toEqual([second.email])
 
   await mailbox.seed('INBOX', [{ subject: 'To be archived', text: 'three', date: new Date(Date.UTC(2025, 11, 31)) }])
   await app.locator('.sidebar .folder-item', { hasText: 'All Inboxes' }).click()

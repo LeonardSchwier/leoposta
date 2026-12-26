@@ -599,7 +599,7 @@
       const { id, seconds, subject, account } = info.undo
       showActionToast(`Sending “${subject.trim() || '(no subject)'}” in ${seconds} s`,
         { label: 'Undo', run: () => { void undoSend(id, account) } }, seconds * 1000,
-        { label: 'Send Now', run: () => { void sendNow(id) } }, seconds * 1000)
+        { label: 'Send Now', run: () => { void sendNow(id, account) } }, seconds * 1000)
     }
     if (info?.queued) showToast('The mail server cannot be reached. The message waits on this computer and is sent when it can be reached.', 8000)
     if (info?.rejected?.length) showToast(`Sent, but the server refused: ${info.rejected.join(', ')}`, 8000)
@@ -621,9 +621,9 @@
     }
   }
 
-  async function sendNow(id: string) {
+  async function sendNow(id: string, account?: string) {
     try {
-      const r = await MailAPI.sendScheduledNow(id)
+      const r = await MailAPI.sendScheduledNow(id, account)
       showToast(r.rejected?.length ? `Sent, but the server refused: ${r.rejected.join(', ')}` : 'Sent', r.rejected?.length ? 8000 : undefined)
     } catch (e) {
       showToast(e instanceof ApiError && e.status === 409 ? 'Already sent' : `Could not send: ${e instanceof Error ? e.message : String(e)}`, 6000)

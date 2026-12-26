@@ -302,7 +302,7 @@
 
   let discarding = $state(false)
   async function discard() {
-    if (discarding) return
+    if (discarding || sending || savingDraft) return
     if (draft?.takenBack && draft.uid) {
       discarding = true
       try {
@@ -523,7 +523,6 @@
     }
 
     sending = true
-    const owner = draft?.account || accountEmail
     sendError = null
 
     const pgp = { sign: pgpSign, encrypt: pgpEncrypt }
@@ -627,7 +626,7 @@
         await settleSource()
         const rejected = Array.isArray(data.rejected) ? data.rejected.filter((r: unknown) => typeof r === 'string') : []
         if (typeof data.scheduledId === 'string' && typeof message.undoDelay === 'number') {
-          onSent?.({ undo: { id: data.scheduledId, seconds: message.undoDelay, subject: subjectInput, ...(owner ? { account: owner } : {}) } })
+          onSent?.({ undo: { id: data.scheduledId, seconds: message.undoDelay, subject: subjectInput, ...(account ? { account } : {}) } })
         } else if (data.queued === true) onSent?.({ queued: true })
         else onSent?.(rejected.length ? { rejected } : undefined)
         done()
