@@ -116,6 +116,17 @@ export async function pgpRemoveOwnKey(fingerprint: string, account?: string | nu
   if (!r.ok && r.status !== 404) throw new Error(`Removing the key failed (${r.status})`)
 }
 
+export async function pgpCreateKey(passphrase: string, account?: string | null): Promise<void> {
+  const r = await apiFetch(`${API_BASE}/api/pgp/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...forAccount(account) }, body: JSON.stringify({ passphrase }) })
+  if (!r.ok) {
+    const d: { error?: string } | null = await r.json().catch(() => null)
+    throw new Error(d?.error || `Creating the key failed (${r.status})`)
+  }
+}
+
+export const pgpKeyFile = (fingerprint: string, part: 'private' | 'public', account?: string | null): Promise<Response> =>
+  apiFetch(`${API_BASE}/api/pgp/keys/${encodeURIComponent(fingerprint)}/export?part=${part}`, { headers: forAccount(account) })
+
 export async function pgpSetDefaultKey(fingerprint: string, account?: string | null): Promise<void> {
   const r = await apiFetch(`${API_BASE}/api/pgp/keys/${encodeURIComponent(fingerprint)}/default`, { method: 'PUT', headers: forAccount(account) })
   if (!r.ok) throw new Error(`Changing the default key failed (${r.status})`)

@@ -142,6 +142,8 @@ HTML part was left out). Unprotected attachments have `outside: true`.
 |-------|--------------|
 | `GET /api/pgp/status` | Own keys of the account, lock state |
 | `PUT /api/pgp`, `DELETE /api/pgp` | Import or remove the account's own key |
+| `POST /api/pgp/generate` | Create a passphrase-protected key for an account that has none |
+| `GET /api/pgp/keys/:fingerprint/export?part=public\|private` | Own key as a file; a private key only when it has a passphrase |
 | `PUT /api/pgp/keys/:fingerprint/default`, `DELETE /api/pgp/keys/:fingerprint` | Choose or remove one of several own keys |
 | `POST /api/pgp/unlock`, `POST /api/pgp/lock` | Unlock the key for 15 minutes, or lock it now (5 wrong tries lock the route for a minute) |
 | `GET /api/pgp/publics`, `DELETE /api/pgp/publics`, `DELETE /api/pgp/publics/:fingerprint` | Public keys of other people |
