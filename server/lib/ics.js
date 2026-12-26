@@ -503,15 +503,19 @@ export function mergeCalendars(list) {
   for (const ics of list) {
     const renamed = new Map()
     for (const tz of rawBlocks(ics, 'VTIMEZONE')) {
-      const id = /^TZID[^:\r\n]*:(.*)$/im.exec(unfold(tz))?.[1].trim() ?? tz
+      const id = /^TZID[^:\r\n]*:(.*)$/im.exec(unfold(tz))?.[1].trim().replace(/\\([,;\\])/g, '$1') ?? tz
       let name = id
       for (let n = 2; zones.has(name) && zones.get(name).rules !== zoneRules(tz) && !isPublicZone(id); n++) name = `${id}-${n}`
       if (name !== id) renamed.set(id, name)
-      if (!zones.has(name)) zones.set(name, { rules: zoneRules(tz), text: name === id ? tz : unfold(tz).replace(/^TZID([^:\r\n]*):.*$/im, `TZID$1:${name}`) })
+      if (!zones.has(name)) zones.set(name, { rules: zoneRules(tz), text: name === id ? tz : unfold(tz).replace(/^TZID([^:\r\n]*):.*$/im, `TZID$1:${name.replace(/[,;\\]/g, '\\$&')}`) })
     }
     for (const component of ['VEVENT', 'VTODO', 'VJOURNAL']) {
       for (const entry of rawBlocks(ics, component)) {
-        entries.push(renamed.size === 0 ? entry : unfold(entry).replace(/;TZID=("?)([^:;"\r\n]+)\1/g, (all, quote, id) => (renamed.has(id) ? `;TZID=${quote}${renamed.get(id)}${quote}` : all)))
+        entries.push(renamed.size === 0 ? entry : unfold(entry).replace(/;TZID=(?:"([^"\r\n]*)"|([^:;"\r\n]+))/g, (all, quoted, plain) => {
+          const next = renamed.get(quoted ?? plain)
+          if (next === undefined) return all
+          return quoted === undefined ? `;TZID=${next}` : `;TZID="${next}"`
+        }))
       }
     }
   }

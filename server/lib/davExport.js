@@ -1,7 +1,8 @@
-import { sameHref } from './dav.js'
+import { hrefKey } from './dav.js'
 
 export function missingEntries(listed, received) {
-  return listed.filter((href) => !received.some((entry) => sameHref(entry.href, href)))
+  const sent = new Set(received.map((entry) => hrefKey(entry.href)))
+  return listed.filter((href) => !sent.has(hrefKey(href)))
 }
 
 export function refuseExport(res, missing, found, what) {

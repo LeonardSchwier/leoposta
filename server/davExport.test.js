@@ -52,3 +52,18 @@ test('entries the server listed but did not send are found', () => {
   const listed = ['/dav/a%20b.ics', '/dav/c.ics', '/dav/d.ics']
   assert.deepEqual(missingEntries(listed, [{ href: '/dav/a b.ics' }, { href: 'https://dav.example.test/dav/c.ics' }]), ['/dav/d.ics'])
 })
+
+test('zone names with a colon, a comma or a semicolon are renamed where they are used too', () => {
+  for (const [property, parameter] of [['(UTC+01:00) Amsterdam', '(UTC+01:00) Amsterdam'], ['A\\, B\\; C', 'A, B; C']]) {
+    const out = mergeCalendars([wrap(zone(property, '+0100'), at('a', `"${parameter}"`)), wrap(zone(property, '+0500'), at('b', `"${parameter}"`))])
+    assert.ok(out.includes(`UID:b\r\nDTSTART;TZID="${parameter}-2":`), out)
+    assert.ok(out.includes(`UID:a\r\nDTSTART;TZID="${parameter}":`), out)
+  }
+})
+
+test('a large collection is compared in one pass', () => {
+  const listed = Array.from({ length: 50_000 }, (_, i) => `/dav/entry-${i}.ics`)
+  const started = performance.now()
+  assert.deepEqual(missingEntries(listed, listed.map((href) => ({ href }))), [])
+  assert.ok(performance.now() - started < 3000)
+})
