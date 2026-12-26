@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { exportCollection, exportFileName } from '../lib/davExport'
   import { createDebouncer } from '../lib/debounce'
   import Icon from './Icon.svelte'
   import { onMount, tick } from 'svelte'
@@ -143,6 +144,15 @@
     } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false }
   }
 
+  async function exportVcf() {
+    if (!currentBook) return
+    try {
+      busy = true
+      const note = await exportCollection(() => ContactsAPI.exportVCF(currentBook!.uri), exportFileName(currentBook.name, 'vcf'))
+      if (note) showToast(note, 4000)
+    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false }
+  }
+
   function handleImportVcf(file: File) {
     const reader = new FileReader()
     reader.onload = async () => {
@@ -204,6 +214,7 @@
         Import .vcf
         <input type="file" accept=".vcf,text/vcard" onchange={importVcf} disabled={busy || !currentBook} />
       </label>
+      <button type="button" class="export-btn" onclick={exportVcf} disabled={busy || !currentBook}>Export .vcf</button>
     </div>
   </aside>
 
@@ -298,6 +309,9 @@
   .c-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty { font-size: 12px; color: var(--color-text-secondary); padding: 8px; }
   .c-import { padding: 10px; border-top: 1px solid var(--color-border); }
+  .export-btn { display: block; width: 100%; margin-top: 6px; padding: 7px 10px; border: 1px solid var(--color-border); border-radius: 6px; background: transparent; font-size: 12px; font-weight: 500; text-align: left; color: var(--color-text-secondary); cursor: pointer; }
+  .export-btn:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-accent); }
+  .export-btn:disabled { opacity: 0.4; cursor: default; }
   .import-btn { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px dashed var(--color-border); border-radius: 6px; font-size: 12px; color: var(--color-text-secondary); cursor: pointer; font-weight: 500; }
   .import-btn:hover { border-color: var(--color-accent); color: var(--color-accent); }
   .import-btn { position: relative; }

@@ -232,6 +232,7 @@ export const CalendarAPI = {
     api<QueuedResult>(`/calendar/event?calendar=${encodeURIComponent(calendar)}&uid=${encodeURIComponent(uid)}${href ? `&href=${encodeURIComponent(href)}` : ''}`, { method: 'DELETE' }),
   importICS: (calendar: string, ics: string): Promise<{ imported: number, total: number, failed?: { uid: string, error: string }[] }> =>
     api('/calendar/import', { method: 'POST', body: JSON.stringify({ calendar, ics }) }),
+  exportICS: (calendar: string) => apiFetch(`${API_BASE}/api/calendar/export?calendar=${encodeURIComponent(calendar)}`),
 }
 
 export interface InvitationState { invitation: Invitation, stored: StoredCopy | null, calendar: boolean }
@@ -279,4 +280,5 @@ export const ContactsAPI = {
     api<QueuedResult>(`/contact?book=${encodeURIComponent(book)}&uid=${encodeURIComponent(uid)}${href ? `&href=${encodeURIComponent(href)}` : ''}`, { method: 'DELETE' }),
   importVCF: (book: string, vcf: string): Promise<{ imported: number, total: number, failed?: { uid: string, error: string }[] }> =>
     api('/contacts/import', { method: 'POST', body: JSON.stringify({ book, vcf }) }),
+  exportVCF: (book: string) => apiFetch(`${API_BASE}/api/contacts/export?book=${encodeURIComponent(book)}`),
 }

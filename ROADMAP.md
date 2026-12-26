@@ -495,7 +495,8 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     - [ ] **Subscribe to a public calendar** by its address (`.ics`, `webcal:`),
       read-only. The server fetches a user-supplied address: refuse private and
       loopback targets.
-    - [ ] **Export of calendars (`.ics`) and contacts (`.vcf`).** Import exists.
+    - [x] **Export of calendars (`.ics`) and contacts (`.vcf`)**: one file per
+      calendar or address book.
     - [ ] **Tasks** with two-way CalDAV sync (VTODO): lists, due date, steps,
       repeats, reminders.
     - [ ] **Events found in mail**: bookings with machine-readable markup, and dates

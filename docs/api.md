@@ -101,9 +101,11 @@ copy. Repeat the request with `&confirm=1` after the user agreed.
 | `GET /api/calendar/calendars`, `GET /api/calendar/events` | Calendars and their events for a time range |
 | `PUT /api/calendar/event`, `DELETE /api/calendar/event` | Create, change or delete an event |
 | `POST /api/calendar/import` | Import an `.ics` file |
+| `GET /api/calendar/export?calendar=` | All entries of one calendar as one `.ics` |
 | `GET /api/contacts`, `GET /api/contacts/calendars` | Contacts and address books |
 | `PUT /api/contact`, `DELETE /api/contact` | Create, change or delete a contact |
 | `POST /api/contacts/import` | Import a `.vcf` file |
+| `GET /api/contacts/export?book=` | All cards of one address book as one `.vcf` |
 | `GET /api/defaults`, `PUT /api/defaults` | The default calendar and address book of an account |
 
 ## Offline copy

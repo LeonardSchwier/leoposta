@@ -182,6 +182,19 @@ router.delete('/contact', async (req, res) => {
   }
 })
 
+router.get('/contacts/export', async (req, res) => {
+  const acct = davAccount(req)
+  if (!acct) return fail(res, new DavNotConfiguredError(), null, 'export')
+  try {
+    const { book } = req.query
+    if (!book || typeof book !== 'string') return res.status(400).json({ error: 'book param required' })
+    const contacts = await fetchBookContacts(acct, book)
+    res.type('text/vcard').send(contacts.map((c) => c.vcf.trim().replace(/\r?\n/g, '\r\n') + '\r\n').join(''))
+  } catch (err) {
+    fail(res, err, acct, 'export')
+  }
+})
+
 router.post('/contacts/import', importBody, async (req, res) => {
   const acct = davAccount(req)
   if (!acct) return fail(res, new DavNotConfiguredError(), null, 'import')

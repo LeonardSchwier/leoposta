@@ -4,7 +4,7 @@ import {
   davRequest, resolveDavBase, extractResponseSet, extractDataBlocks, isCalendarResource, joinDavPath, calDavTimeRange,
   isDavConfigured, davErrorResponse, sameHref, DavNotConfiguredError, decodeXmlText
 } from '../lib/dav.js'
-import { expandForRange, boundToMs, splitIcsByUid, parseEvents } from '../lib/ics.js'
+import { expandForRange, boundToMs, splitIcsByUid, parseEvents, mergeCalendars } from '../lib/ics.js'
 import { TTL_LONG } from '../lib/davcache.js'
 import { trimEndChar } from '../lib/trim.js'
 import { importBody } from '../lib/importBody.js'
@@ -129,6 +129,26 @@ router.delete('/calendar/event', async (req, res) => {
   } catch (err) {
     if (req.offlineQueue && await davFromCopy(res, err, acct, req.offlineQueue)) return
     fail(res, err, acct, 'event DELETE')
+  }
+})
+
+router.get('/calendar/export', async (req, res) => {
+  const acct = davAccount(req)
+  if (!acct) return fail(res, new DavNotConfiguredError(), null, 'export')
+  try {
+    const { calendar } = req.query
+    if (!calendar || typeof calendar !== 'string') return res.status(400).json({ error: 'calendar param required' })
+    const basePath = (await resolveDavBase(acct, 'calendar')).basePath
+    const report = `<?xml version="1.0" encoding="utf-8"?>
+<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+  <d:prop><c:calendar-data/></d:prop>
+  <c:filter><c:comp-filter name="VCALENDAR"/></c:filter>
+</c:calendar-query>`
+    const r = await davRequest('REPORT', joinDavPath(basePath, calendar) + '/', report, null, acct, 1)
+    const objects = extractDataBlocks(r.body, 'calendar-data').map((b) => decodeXmlText(b.body))
+    res.type('text/calendar').send(mergeCalendars(objects))
+  } catch (err) {
+    fail(res, err, acct, 'export')
   }
 })
 

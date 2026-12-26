@@ -56,6 +56,8 @@ or the encryption is shown apart. An answer to a decrypted mail has Encrypt on.
   and Add to calendar.
 - Contacts with several address books; you choose the default calendar and address book.
 - Import of `.ics` and `.vcf` files.
+- Export a calendar as one `.ics` or an address book as one `.vcf`. The export
+  needs the server; it does not use the offline copy.
 
 ## Offline
 

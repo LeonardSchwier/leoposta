@@ -483,3 +483,16 @@ export function splitIcsByUid(ics) {
   }
   return out
 }
+
+export function mergeCalendars(list) {
+  const zones = new Map()
+  const entries = []
+  for (const ics of list) {
+    for (const tz of rawBlocks(ics, 'VTIMEZONE')) {
+      const id = /^TZID[^:\r\n]*:(.*)$/im.exec(tz.replace(/\r?\n[ \t]/g, ''))?.[1].trim() ?? tz
+      if (!zones.has(id)) zones.set(id, tz)
+    }
+    for (const component of ['VEVENT', 'VTODO', 'VJOURNAL']) entries.push(...rawBlocks(ics, component))
+  }
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//leoposta//EN', ...zones.values(), ...entries, 'END:VCALENDAR'].join('\r\n') + '\r\n'
+}
