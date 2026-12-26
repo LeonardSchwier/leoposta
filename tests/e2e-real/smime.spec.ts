@@ -91,7 +91,8 @@ test.describe('S/MIME', () => {
     const opened = await simpleParser(verifyMail(inner, authority))
     expect(opened.text?.trim()).toBe('Only for Max ✓')
 
-    const copy = await sourceOf(mailbox, await sentPath(mailbox), secret)
+    await sentPath(mailbox)
+    const copy = await sourceOf(mailbox, 'Sent', secret)
     expect(copy.toString()).not.toContain('Only for Max')
     await append(mailbox, copy)
     await app.reload()
