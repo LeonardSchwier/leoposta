@@ -1,0 +1,16 @@
+[
+ {
+  "name": "narrow-list",
+  "js": "return true",
+  "until": "document.querySelectorAll('.message-row').length >= 8",
+  "shot": "narrow-list-{theme}.png",
+  "settle": 1.2
+ },
+ {
+  "name": "narrow-message",
+  "js": "[...document.querySelectorAll('.message-row')].find((r) => r.textContent.includes('Lunch on Friday')).click(); return true",
+  "until": "document.querySelector('.message-view') && document.querySelector('.reading-bottombar') && document.querySelector('.message-view').textContent.includes('station')",
+  "shot": "narrow-message-{theme}.png",
+  "settle": 1.2
+ }
+]

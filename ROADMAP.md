@@ -121,7 +121,8 @@ update it as each item lands.
   - [x] Phase 2, packages 4 and 5b: popovers, a header bar per pane, adaptive
     layout (folder pane as overlay, one pane at a time on narrow windows).
     Preferences as sidebar + cards is done (see its own item).
-  - [ ] README screenshots (fictional data).
+  - [x] README screenshots (fictional data): `npm run screenshots` writes light
+    and dark pictures of the desktop layout and of the narrow layout.
 - [x] **Privacy & Safety** (after FairEmail's features of the same names,
   each switchable) — spec `docs/design/privacy-safety.md`.
   - [x] Tracking protection (pixels never load, tracking parameters removed
