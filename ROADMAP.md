@@ -98,7 +98,7 @@ update it as each item lands.
   - [x] 8b. A change the server refuses shows a toast in the app at once, with the reason and an "Open Offline preferences" button (once per failure, not again after a restart of the pane)
   - [x] 9. Scope and folder choice per account in Preferences > Offline (Everything / last 12 months / last 3 months; every folder ticked by default, INBOX always copied; `POST /api/offline/scope`, `scope.json`): the backend filters the folder list and the UID SEARCH (`SINCE`), and removes from the copy what falls outside the choice. Default unchanged.
   - [x] 9b. QRESYNC where the server has it (`createImapClient(acct, { qresync: true })` for the offline client): a pass over a folder selects it with UIDVALIDITY and HIGHESTMODSEQ, takes removals from `VANISHED` and flag changes from the SELECT, and fetches only UIDs above the highest known; falls back to the full UID comparison when the server lacks QRESYNC, the message count does not match afterwards, or the last full comparison is over 24 hours old. Tested with a fake server (`sync.qresync.test.js`) and against the real Dovecot of the e2e stack. Not done: using the same mechanism for the time window of the scope item (it needs the full list) and the live IDLE path.
-- [ ] **Native look (GNOME)** — spec `docs/design/native-ui.md`,
+- [x] **Native look (GNOME)** — spec `docs/design/native-ui.md`,
   plan `docs/plans/native-ui-phase2.md`.
   - [x] Phase 1: platform detection, GNOME tokens, header bars, window
     chrome (#27).
