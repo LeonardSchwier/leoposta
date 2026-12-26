@@ -1,6 +1,5 @@
 import { ImapFlow } from 'imapflow'
 import MailComposer from 'nodemailer/lib/mail-composer/index.js'
-import { squarePdf } from '../../server/fixtures/pdf.js'
 
 const [base, token] = process.argv.slice(2)
 if (!base || !token) {
@@ -21,6 +20,35 @@ const pad = (n) => String(n).padStart(2, '0')
 const ymd = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`
 const stamp = (d) => `${ymd(d)}T${pad(d.getHours())}${pad(d.getMinutes())}00`
 const at = (offset, hour = 10, minutes = 0) => { const d = new Date(); d.setDate(d.getDate() + offset); d.setHours(hour, minutes, 0, 0); return d }
+
+function invoicePdf() {
+  const line = (size, x, y, text) => `BT /F1 ${size} Tf ${x} ${y} Td (${text}) Tj ET`
+  const content = [
+    line(22, 50, 780, 'Invoice 2026-12'), line(11, 50, 755, 'Example Corp, 1 Example Street, Sampletown'), line(11, 50, 725, 'Billed to: Erika Muster'),
+    '50 700 m 545 700 l S', line(11, 50, 680, 'Item'), line(11, 450, 680, 'Amount'), '50 670 m 545 670 l S',
+    line(11, 50, 648, 'Hosting, December'), line(11, 450, 648, '24.00 EUR'), line(11, 50, 626, 'Domain renewal'), line(11, 450, 626, '12.00 EUR'),
+    line(11, 50, 604, 'Support, 2 hours'), line(11, 450, 604, '90.00 EUR'), '50 590 m 545 590 l S',
+    line(13, 50, 566, 'Total'), line(13, 450, 566, '126.00 EUR'), line(11, 50, 525, 'Please pay within 14 days. Thank you.')
+  ].join('\n') + '\n'
+  const objects = [
+    '<</Type/Catalog/Pages 2 0 R>>',
+    '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+    '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',
+    `<</Length ${content.length}>>\nstream\n${content}endstream`,
+    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'
+  ]
+  let out = '%PDF-1.4\n'
+  const offsets = []
+  objects.forEach((body, i) => {
+    offsets.push(out.length)
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`
+  })
+  const xref = out.length
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+  out += offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')
+  out += `trailer\n<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`
+  return Buffer.from(out, 'latin1')
+}
 
 const RECEIVED = 'Received: from mx.example.test (mx.example.test [192.0.2.10]) by imap.example.test with ESMTPS; Mon, 1 Dec 2026 08:00:00 +0100'
 const trusted = (extra) => [RECEIVED, `Authentication-Results: imap.example.test; ${extra}`]
@@ -47,7 +75,7 @@ const mails = [
   { when: ago(1, 2), from: 'Max Muster <max@example.test>', cc: 'anna@example.test', subject: 'Lunch on Friday?', headers: trusted('spf=pass; dkim=pass header.d=example.test; dmarc=pass'),
     text: 'Hi Erika,\n\nare you free for lunch on Friday? The new place near the station has a good lunch menu.\n\nMax' },
   { when: ago(1, 7), from: 'Billing <billing@example.test>', subject: 'Invoice December', headers: trusted('spf=pass; dkim=pass header.d=example.test; dmarc=pass'),
-    text: 'Please find the invoice for December attached.', attachments: [{ filename: 'invoice-2026-12.pdf', content: squarePdf(), contentType: 'application/pdf' }] },
+    text: 'Please find the invoice for December attached.', attachments: [{ filename: 'invoice-2026-12.pdf', content: invoicePdf(), contentType: 'application/pdf' }] },
   { when: ago(2), flagged: true, from: 'Anna Beispiel <anna@example.test>', subject: 'Photos from the weekend', text: 'The photos from our trip are finally sorted. I will send the album link tomorrow.' },
   { when: ago(3), from: 'Team Calendar <calendar@example.test>', subject: 'Reminder: dentist appointment on Thursday', text: 'This is a reminder of your appointment on Thursday at 09:30.' },
   { when: ago(4), from: 'Max Muster <max@example.test>', subject: 'Re: Train tickets', text: 'Booked. The tickets are in the shared folder.' },

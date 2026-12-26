@@ -15,6 +15,14 @@ A modern, web-based mail client with a clean, familiar native-mail UX.
 <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/calendar-year-dark.png"><img src="assets/screenshots/calendar-year-light.png" alt="The calendar in year view"></picture><br><sub>Calendar, year view</sub></td>
 <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/preferences-dark.png"><img src="assets/screenshots/preferences-light.png" alt="Preferences with a sidebar and cards"></picture><br><sub>Preferences</sub></td>
 </tr>
+<tr>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/attachment-dark.png"><img src="assets/screenshots/attachment-light.png" alt="The preview of a PDF invoice attached to a mail"></picture><br><sub>Attachment preview</sub></td>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/compose-dark.png"><img src="assets/screenshots/compose-light.png" alt="The window to write a new message, with a formatting bar"></picture><br><sub>Compose</sub></td>
+</tr>
+<tr>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/narrow-list-dark.png"><img src="assets/screenshots/narrow-list-light.png" alt="The message list in a narrow window"></picture><br><sub>Narrow window: message list</sub></td>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/narrow-message-dark.png"><img src="assets/screenshots/narrow-message-light.png" alt="A message in a narrow window, with the actions in a bottom bar"></picture><br><sub>Narrow window: message</sub></td>
+</tr>
 </table>
 
 The pictures show the desktop interface (GNOME style) in WebKitGTK, the engine of the desktop app, against a fictional mailbox, calendar and address book (`example.test` addresses only). They are regenerated with `npm run screenshots`; Calendar (month) and Contacts are in `assets/screenshots/` too.
