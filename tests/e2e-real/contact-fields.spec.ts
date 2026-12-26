@@ -1,8 +1,6 @@
 import { test, expect } from './fixtures'
 import { Dav } from './dav'
 
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpMIQAAAABJRU5ErkJggg==', 'base64')
-
 test('a contact keeps several addresses and numbers, a birthday and a photo on the server', async ({ app, user }) => {
   const dav = new Dav(user)
   const book = await dav.mkaddressbook('people', 'People')
@@ -18,7 +16,13 @@ test('a contact keeps several addresses and numbers, a birthday and a photo on t
   await dialog.getByRole('button', { name: 'Add phone' }).click()
   await dialog.getByLabel('Phone 2').fill('222')
   await dialog.getByLabel('Birthday').fill('2001-05-06')
-  await dialog.getByLabel('Photo').setInputFiles({ name: 'face.png', mimeType: 'image/png', buffer: PNG })
+  const drawn = await app.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 400
+    canvas.getContext('2d')!.fillRect(0, 0, 200, 400)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  await dialog.getByLabel('Photo').setInputFiles({ name: 'face.png', mimeType: 'image/png', buffer: Buffer.from(drawn, 'base64') })
   await expect(dialog.getByRole('img', { name: 'Contact' })).toBeVisible()
   await dialog.getByRole('button', { name: 'Create' }).click()
   await expect(app.locator('.contacts img.av')).toBeVisible()
