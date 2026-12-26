@@ -10,6 +10,7 @@ export interface EventEdit {
   rrule?: string | null
   zone?: string
   recurrenceId?: string
+  timesOnly?: boolean
 }
 
 import { buildVTimezone, isKnownZone, utcToIcs, utcToWall, wallToIcs, wallToUtc } from './tz'
@@ -345,7 +346,8 @@ export function patchEventICS(ics: string, uid: string, edit: EventEdit): string
   }
 
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')
-  const replaced = new Set(['DTSTART', 'DTEND', 'DURATION', 'SUMMARY', 'LOCATION', 'DESCRIPTION', 'ATTENDEE', 'DTSTAMP', 'LAST-MODIFIED', 'SEQUENCE'])
+  const replaced = new Set(['DTSTART', 'DTEND', 'DURATION', 'DTSTAMP', 'LAST-MODIFIED', 'SEQUENCE'])
+  if (!edit.timesOnly) for (const name of ['SUMMARY', 'LOCATION', 'DESCRIPTION', 'ATTENDEE']) replaced.add(name)
   if (rule !== undefined) replaced.add('RRULE')
   if (removeRule) { replaced.add('EXDATE'); replaced.add('RDATE') }
   const kept: string[] = []
@@ -367,10 +369,12 @@ export function patchEventICS(ics: string, uid: string, edit: EventEdit): string
     `SEQUENCE:${sequence + 1}`,
     ...timeLines,
     rule ? `RRULE:${rule}` : null,
-    edit.summary ? `SUMMARY:${escText(edit.summary)}` : null,
-    edit.location ? `LOCATION:${escText(edit.location)}` : null,
-    edit.description ? `DESCRIPTION:${escText(edit.description)}` : null,
-    ...(edit.attendees || []).map((a) => origAttendees.get(parseAttendee(a).address.toLowerCase()) ?? attendeeLine(a))
+    ...(edit.timesOnly ? [] : [
+      edit.summary ? `SUMMARY:${escText(edit.summary)}` : null,
+      edit.location ? `LOCATION:${escText(edit.location)}` : null,
+      edit.description ? `DESCRIPTION:${escText(edit.description)}` : null,
+      ...(edit.attendees || []).map((a) => origAttendees.get(parseAttendee(a).address.toLowerCase()) ?? attendeeLine(a))
+    ])
   ].filter((x): x is string => !!x)
 
   const firstNested = kept.findIndex((l) => /^BEGIN:/i.test(l))
@@ -527,4 +531,11 @@ export function removeOccurrence(ics: string, uid: string, recurrenceId: string)
   if (rule < 0) return null
   lines.splice(master.begin - offset + 1 + rule + 1, 0, `EXDATE${params}:${value}`)
   return join(lines)
+}
+
+export function dragRefusal(ics: string): string | null {
+  const lines = unfold(ics)
+  if (lines.some((l) => ['ORGANIZER', 'ATTENDEE'].includes(splitProp(l).name))) return 'This is a meeting. Open it to change its time.'
+  if (lines.some((l) => splitProp(l).name === 'RECURRENCE-ID' && /;RANGE=/i.test(splitProp(l).params))) return 'This series can only be changed in the editor'
+  return null
 }

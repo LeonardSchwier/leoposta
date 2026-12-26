@@ -21,34 +21,40 @@
 
   function toMorning(node: HTMLElement) { node.scrollTop = FIRST_HOUR * HOUR_PX }
 
-  interface Drag { key: string, mode: Shift['mode'], x: number, y: number, from: string, over: string, minutes: number, top: number, height: number, moving: boolean }
+  interface Drag { key: string, mode: Shift['mode'], x: number, y: number, scroll: number, from: string, over: string | null, minutes: number, top: number, height: number, moving: boolean }
   let drag = $state<Drag | null>(null)
   let dragged = false
 
+  let grid = $state<HTMLElement>()
+
   function dragStart(e: PointerEvent, ev: T, dateStr: string, block: { top: number, height: number }) {
-    dragged = false
+    drag = null
     if (e.button !== 0 || e.pointerType !== 'mouse') return
     const chip = e.currentTarget as HTMLElement
     const resize = !!(e.target as HTMLElement).closest('.resize')
     chip.setPointerCapture(e.pointerId)
-    drag = { key: keyOf(ev), mode: resize ? 'resize' : 'move', x: e.clientX, y: e.clientY, from: dateStr, over: dateStr, minutes: 0, top: block.top, height: block.height, moving: false }
+    drag = { key: keyOf(ev), mode: resize ? 'resize' : 'move', x: e.clientX, y: e.clientY, scroll: grid?.scrollTop ?? 0, from: dateStr, over: dateStr, minutes: 0, top: block.top, height: block.height, moving: false }
   }
 
   function dragMove(e: PointerEvent) {
     if (!drag) return
+    if (e.type === 'pointermove' && !(e.buttons & 1)) { drag = null; return }
     if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < DRAG_THRESHOLD_PX) return
     drag.moving = true
-    drag.minutes = snapMinutes(e.clientY - drag.y, HOUR_PX)
+    const minutes = snapMinutes(e.clientY - drag.y + (grid?.scrollTop ?? 0) - drag.scroll, HOUR_PX)
+    drag.minutes = drag.mode === 'move' ? Math.min(1440 - 15 - drag.top, Math.max(-drag.top, minutes)) : minutes
     if (drag.mode === 'resize') return
     const column = document.elementsFromPoint(e.clientX, e.clientY).map((n) => n.closest<HTMLElement>('.cell[data-date]')).find((n) => !!n)
-    if (column?.dataset.date) drag.over = column.dataset.date
+    drag.over = column?.dataset.date ?? null
   }
 
-  function dragEnd(ev: T) {
+  function dragEnd(e: PointerEvent, ev: T) {
+    dragMove(e)
     const d = drag
     drag = null
-    if (!d?.moving) return
+    if (!d?.moving || d.key !== keyOf(ev)) return
     dragged = true
+    if (!d.over) return
     onshift(ev, { days: dayDiff(d.from, d.over), minutes: d.minutes, mode: d.mode })
   }
 
@@ -66,6 +72,7 @@
 
   function createAt(e: MouseEvent, dateStr: string) {
     e.stopPropagation()
+    if (dragged) return
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
     const hour = Math.min(23, Math.max(0, Math.floor((e.clientY - box.top) / HOUR_PX)))
     oncreate(dateStr, hours[hour])
@@ -83,7 +90,8 @@
     onclick={(e) => { e.stopPropagation(); open(ev) }}
     onpointerdown={(e) => { if (block) dragStart(e, ev, dateStr, block) }}
     onpointermove={dragMove}
-    onpointerup={() => dragEnd(ev)}
+    onpointerup={(e) => dragEnd(e, ev)}
+    onlostpointercapture={() => { drag = null }}
     onpointercancel={() => { drag = null }}
     oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); ondelete(ev) }}
   >
@@ -92,7 +100,9 @@
   </button>
 {/snippet}
 
-<div class="grid week" style:--days={days.length} style:--hour="{HOUR_PX}px" {@attach toMorning}>
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && drag) { e.preventDefault(); dragged = drag.moving; drag = null } }} />
+
+<div class="grid week" role="presentation" bind:this={grid} onpointerdowncapture={() => { dragged = false }} style:--days={days.length} style:--hour="{HOUR_PX}px" {@attach toMorning}>
   <div class="corner"></div>
   <div class="hours" aria-hidden="true">
     {#each hours as h (h)}<div class="hour">{h}</div>{/each}
@@ -100,7 +110,7 @@
   {#each days as date, i (fmtISODate(date))}
     {@const dateStr = fmtISODate(date)}
     {@const all = eventsFor(dateStr)}
-    <div class="cell" role="presentation" class:today={dateStr === fmtISODate(new Date())} data-date={dateStr} style:grid-column={i + 2} onclick={() => oncreate(dateStr)}>
+    <div class="cell" role="presentation" class:today={dateStr === fmtISODate(new Date())} data-date={dateStr} style:grid-column={i + 2} onclick={() => { if (!dragged) oncreate(dateStr) }}>
       <div class="cell-head">
         <span class="wd">{names[date.getDay()]}</span>
         <button type="button" class="daynum" aria-label={`New event on ${dateStr}`} onclick={(e) => { e.stopPropagation(); oncreate(dateStr) }}>{date.getDate()}</button>

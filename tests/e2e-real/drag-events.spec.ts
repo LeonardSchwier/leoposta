@@ -26,6 +26,7 @@ test('an event is dragged to another time and day and resized; a repeating one o
   const at = (d: Date, time: string) => `TZID=Europe/Berlin:${ymd(d)}T${time}`
   await dav.put(`${cal}one.ics`, ics('one', ['SUMMARY:Review', `DTSTART;${at(day(1), '090000')}`, `DTEND;${at(day(1), '100000')}`, 'CATEGORIES:kept']), 'text/calendar')
   await dav.put(`${cal}rep.ics`, ics('rep', ['SUMMARY:Standup', `DTSTART;${at(day(0), '120000')}`, `DTEND;${at(day(0), '123000')}`, 'RRULE:FREQ=DAILY;COUNT=3']), 'text/calendar')
+  await dav.put(`${cal}meet.ics`, ics('meet', ['SUMMARY:Board', `DTSTART;${at(day(4), '090000')}`, `DTEND;${at(day(4), '100000')}`, 'ATTENDEE:urn:uuid:room-1']), 'text/calendar')
   const stored = async (uid: string) => Object.values(await dav.list(cal)).find((o) => o.includes(`UID:${uid}`))!
   await app.reload()
   await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
@@ -39,6 +40,21 @@ test('an event is dragged to another time and day and resized; a repeating one o
   await expect(column(2).locator('.chip', { hasText: 'Review' })).toContainText('10:00')
   await expect.poll(() => stored('one')).toContain(`DTSTART;TZID=Europe/Berlin:${ymd(day(2))}T100000`)
   expect(await stored('one')).toContain('CATEGORIES:kept')
+  await expect(app.getByRole('dialog')).toHaveCount(0)
+
+  await drag(app, column(4).locator('.chip', { hasText: 'Board' }), 0, 48)
+  await expect(app.getByTestId('toast')).toContainText('This is a meeting')
+  expect(await stored('meet')).toContain(`DTSTART;TZID=Europe/Berlin:${ymd(day(4))}T090000`)
+
+  const held = (await review.boundingBox())!
+  await app.mouse.move(held.x + held.width / 2, held.y + 8)
+  await app.mouse.down()
+  await app.mouse.move(held.x + held.width / 2, held.y + 104, { steps: 4 })
+  await expect(app.getByTestId('drag-ghost')).toBeVisible()
+  await app.keyboard.press('Escape')
+  await expect(app.getByTestId('drag-ghost')).toHaveCount(0)
+  await app.mouse.up()
+  await expect(review).toContainText('10:00')
   await expect(app.getByRole('dialog')).toHaveCount(0)
 
   const handle = review.locator('.resize')

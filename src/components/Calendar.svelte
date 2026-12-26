@@ -6,7 +6,7 @@
   import { CalendarAPI, DefaultsAPI } from '../api'
   import { pickCollection } from '../lib/invitation'
   import { eventToICS } from '../lib/vcf'
-  import { patchEventICS, masterStartInfo, masterStartLocalDate, weeklyStartMismatch, reminderOf, setReminder, type Reminder, hasOverride, addOverride, removeOccurrence, addAttendees, parseAttendee } from '../lib/icsPatch'
+  import { patchEventICS, masterStartInfo, masterStartLocalDate, weeklyStartMismatch, reminderOf, setReminder, type Reminder, hasOverride, dragRefusal, addOverride, removeOccurrence, addAttendees, parseAttendee } from '../lib/icsPatch'
   import { splitRecipients } from '../lib/recipients'
   import { focusOnMount } from './attach'
   import { askNotificationPermission } from '../lib/newMailNotify'
@@ -467,11 +467,12 @@
   async function shiftEvent(ev: Ev, shift: Shift) {
     const times = shiftedTimes(ev, shift)
     if (!times || busy || showEditor) return
-    if (!ev.ics) { showToast('This event cannot be moved', 5000); return }
+    const refused = ev.ics ? dragRefusal(ev.ics) : 'This event cannot be moved'
+    if (refused || !ev.ics) { showToast(refused ?? 'This event cannot be moved', 5000); return }
     const single = !!(ev.recurring && ev.recurrenceId)
     const source = single ? addOverride(ev.ics, ev.uid, ev.recurrenceId!) : ev.recurring ? null : ev.ics
     const patched = source && patchEventICS(source, ev.uid, {
-      summary: ev.summary || '', location: ev.location || '', description: ev.description || '', attendees: ev.attendees, allDay: times.allDay,
+      summary: '', location: '', description: '', timesOnly: true, allDay: times.allDay,
       occurrenceStart: ev.start, start: times.start, end: times.end, zone: browserZone(), recurrenceId: ev.recurrenceId
     })
     if (!patched) { showToast('This event cannot be moved', 5000); return }
@@ -489,7 +490,7 @@
   let cellDragged = false
 
   function chipDown(e: PointerEvent, ev: Ev, from: string) {
-    cellDragged = false
+    cellDrag = null
     if (e.button !== 0 || e.pointerType !== 'mouse') return
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
     cellDrag = { key: evKey(ev), from, x: e.clientX, y: e.clientY }
@@ -580,7 +581,7 @@
   onMount(() => { reload() })
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && showEditor && !e.defaultPrevented) { e.preventDefault(); closeEditor() } }} />
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && cellDrag) { cellDrag = null; cellDragged = true } if (e.key === 'Escape' && showEditor && !e.defaultPrevented) { e.preventDefault(); closeEditor() } }} />
 
 <section class="calendar">
   {#if !listHidden}
@@ -720,7 +721,7 @@
     <div class="weekdays">
       {#each weekdayNames as wd, i}<div class="wd">{wd}</div>{/each}
     </div>
-    <div class="grid">
+    <div class="grid" role="presentation" onpointerdowncapture={() => { cellDragged = false }}>
       {#each monthGrid(viewDate) as cell (cell.dateStr)}
         {@const dayEvents = eventsForDay(cell.dateStr)}
         <div
@@ -729,7 +730,7 @@
           class:out={!cell.inMonth}
           class:today={cell.dateStr === fmtISODate(new Date())}
           data-date={cell.dateStr}
-          onclick={() => createOn(cell.dateStr)}
+          onclick={() => { if (!cellDragged) createOn(cell.dateStr) }}
         >
           <div class="cell-head">
             <button type="button" class="daynum" aria-label={`New event on ${cell.dateStr}`}

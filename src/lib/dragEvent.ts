@@ -21,7 +21,7 @@ export function shiftedTimes(ev: CalEventLike, shift: Shift): { start: string, e
     return { start: dateToIcsDate(fmtISODate(moved(r.start, shift.days, 0))), end: dateToIcsDate(fmtISODate(moved(r.end, shift.days, 0))), allDay }
   }
   const start = shift.mode === 'resize' ? r.start : moved(r.start, shift.days, shift.minutes)
-  let end = moved(r.end, shift.days, shift.minutes)
+  let end = shift.mode === 'move' ? new Date(start.getTime() + r.end.getTime() - r.start.getTime()) : moved(r.end, shift.days, shift.minutes)
   if (shift.mode === 'resize') {
     const shortest = moved(r.start, 0, SNAP_MINUTES)
     if (end < shortest) end = shortest
