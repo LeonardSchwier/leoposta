@@ -2,22 +2,29 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import { get } from 'svelte/store'
 import MessageView from '../components/MessageView.svelte'
-import { setMessages, selectMessage, setActiveFolder, store } from '../store'
+import { setMessages, selectMessage, setActiveFolder, setActiveAccount, store, type Folder } from '../store'
 import { preferences } from '../lib/preferences'
 
 let target: HTMLDivElement
 let view: ReturnType<typeof mount> | null = null
 let asked: string[] = []
 let threadStatus = 200
+let unread: string[] = []
+let release: () => void = () => {}
+let held = false
+let consumed: Promise<void>
 
 const entry = (id: string, folder: string, current: boolean, from: string) => ({
   id, folder, current, from, fromAddress: `${from.toLowerCase()}@example.test`, to: ['max@example.test'], subject: 'Plan', body: '',
-  date: `2026-01-0${id}T09:00:00Z`, flags: ['\\Seen'], attachments: [], headers: {}
+  date: `2026-01-0${id}T09:00:00Z`, flags: unread.includes(id) ? [] : ['\\Seen'], attachments: [], headers: {}
 })
 
 beforeEach(() => {
   asked = []
   threadStatus = 200
+  unread = []
+  held = false
+  consumed = undefined as unknown as Promise<void>
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     asked.push(url)
     if (url.includes('/thread')) {
@@ -26,7 +33,11 @@ beforeEach(() => {
         : { error: 'The conversation needs the mail server, which cannot be reached.' }
       return new Response(JSON.stringify(body), { status: threadStatus })
     }
-    return new Response(JSON.stringify({ ...entry('1', 'INBOX', false, 'Erika'), bodyHtml: '<p>older <script>window.bad=1</script>words</p>' }), { status: 200 })
+    if (held) await new Promise<void>((resolve) => { release = resolve })
+    const answer = new Response(JSON.stringify({ ...entry('1', 'INBOX', false, 'Erika'), flags: ['\\Seen'], bodyHtml: '<p>older <script>window.bad=1</script>words</p>' }), { status: 200 })
+    const read = answer.json.bind(answer)
+    consumed = new Promise((done) => { answer.json = async () => { const body = await read(); done(); return body } })
+    return answer
   }))
   target = document.createElement('div')
   document.body.appendChild(target)
@@ -74,7 +85,72 @@ describe('conversation view', () => {
   it('says why the conversation is missing and keeps the opened message', async () => {
     threadStatus = 503
     show(true)
-    await vi.waitFor(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain('needs the mail server'))
+    await vi.waitFor(() => expect(target.querySelector('[data-testid="conversation-offline"]')?.textContent).toContain('needs the mail server'))
+    expect(target.querySelector('[role="alert"]')).toBeNull()
     expect(target.textContent).toContain('Opened text')
+  })
+
+  it('reports another failure as an error', async () => {
+    threadStatus = 500
+    show(true)
+    await vi.waitFor(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain('could not be loaded'))
+  })
+
+  const unseen = (id: string) => get(store).folders.find((f) => f.id === id)?.unseen
+  const rowFlags = () => get(store).messages.find((m) => m.id === '1')?.flags
+  function withUnread(ids: string[]) {
+    unread = ids
+    store.update((s) => ({ ...s, folders: ['INBOX', 'Sent'].map((id) => ({ id, name: id, unseen: 2 }) as Folder) }))
+    show(true)
+    setMessages([...get(store).messages, { ...entry('1', 'INBOX', false, 'Erika') }])
+    flushSync()
+  }
+  const open = (n: number) => items()[n].querySelector('button')!.click()
+
+  it('marks the list row read, keeps its other flags and lowers the badge', async () => {
+    withUnread(['1'])
+    await vi.waitFor(() => expect(items()).toHaveLength(2))
+    store.update((s) => ({ ...s, messages: s.messages.map((m) => (m.id === '1' ? { ...m, flags: ['\\Flagged'] } : m)) }))
+    open(0)
+    await vi.waitFor(() => expect(rowFlags()).toEqual(['\\Flagged', '\\Seen']))
+    expect(unseen('INBOX')).toBe(1)
+  })
+
+  it('lowers the badge of another folder', async () => {
+    withUnread(['3'])
+    await vi.waitFor(() => expect(items()).toHaveLength(2))
+    open(1)
+    await vi.waitFor(() => expect(unseen('Sent')).toBe(1))
+    expect(unseen('INBOX')).toBe(2)
+  })
+
+  it.each([
+    ['message', () => selectMessage('1')],
+    ['folder', () => store.update((s) => ({ ...s, activeFolder: 'Sent' }))],
+    ['account', () => setActiveAccount('other')]
+  ])('leaves the store alone when an answer arrives after switching the %s', async (_what, change) => {
+    withUnread(['1'])
+    await vi.waitFor(() => expect(items()).toHaveLength(2))
+    held = true
+    open(0)
+    await vi.waitFor(() => expect(asked.some((u) => u.includes('/message/1?'))).toBe(true))
+    change()
+    flushSync()
+    release()
+    await vi.waitFor(() => expect(consumed).toBeDefined())
+    await consumed
+    for (let i = 0; i < 20; i++) await null
+    expect(rowFlags()).toEqual([])
+    expect(unseen('INBOX')).toBe(2)
+    setActiveAccount(null)
+  })
+
+  it('keeps the opened message in place when earlier entries appear above it', async () => {
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ top: items().length * 40 }) as DOMRect)
+    show(true)
+    const scroller = target.querySelector('.message-content')!
+    Object.defineProperty(scroller, 'scrollTop', { value: 0, writable: true })
+    await vi.waitFor(() => expect(scroller.scrollTop).toBe(80))
+    rect.mockRestore()
   })
 })

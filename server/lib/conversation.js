@@ -17,6 +17,8 @@ function linksOf(msg) {
 
 const ownIdOf = (msg) => idsIn(msg.envelope?.messageId)[0] ?? ''
 
+const named = (boxes, name) => boxes.find((b) => String(b.name || b.path).toLowerCase() === name)?.path
+
 const capped = (ids) => (ids.length <= LIMITS.ids ? ids : [ids[0], ...ids.slice(1 - LIMITS.ids)])
 
 const criteriaFor = (ids) => ({
@@ -39,7 +41,7 @@ async function openedMessage(client, folder, uid) {
 async function foldersToSearch(client, folder) {
   const boxes = (await client.list()).filter((b) => !b.flags?.has('\\Noselect') && !b.flags?.has('\\NonExistent'))
   const inbox = boxes.find((b) => String(b.path).toUpperCase() === 'INBOX')?.path
-  const archive = boxes.find((b) => b.specialUse === '\\Archive')?.path ?? boxes.find((b) => b.specialUse === '\\All')?.path
+  const archive = boxes.find((b) => b.specialUse === '\\Archive')?.path ?? named(boxes, 'archive') ?? boxes.find((b) => b.specialUse === '\\All')?.path
   const wanted = [folder, inbox, findSentPath(boxes), archive].filter(Boolean)
   return [...new Set(wanted)].slice(0, LIMITS.folders)
 }

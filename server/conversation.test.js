@@ -38,7 +38,7 @@ function fake(folders, { refuse = [] } = {}) {
   })
   const client = {
     async list() {
-      return Object.keys(folders).map((p) => ({ path: p, specialUse: p === 'Sent' ? '\\Sent' : p === 'Archive' ? '\\Archive' : undefined, flags: new Set() }))
+      return Object.keys(folders).map((p) => ({ path: p, name: p.split('.').pop(), specialUse: p === 'Sent' ? '\\Sent' : p === 'Archive' ? '\\Archive' : undefined, flags: new Set() }))
     },
     async getMailboxLock(p) { open = p; return { release() {} } },
     async fetchOne(uid) { return folders[open].find((m) => m.uid === Number(uid)) || false },
@@ -109,6 +109,11 @@ test('a long References header is searched with a bounded number of ids', async 
   const r = await conversationOf(f.run, { folder: 'INBOX', uid: 1 })
   assert.ok(f.searches.every(([, terms]) => terms <= LIMITS.ids * 3))
   assert.equal(r.truncated, true)
+})
+
+test('an Archive folder without the special-use mark is found by its name', async () => {
+  const f = fake({ INBOX: [mail(1, '<a@example.test>')], 'Old.archive': [mail(2, '<b@example.test>', { replyTo: '<a@example.test>' })] })
+  assert.deepEqual(shown(await conversationOf(f.run, { folder: 'INBOX', uid: 1 })), ['INBOX/1', 'Old.archive/2'])
 })
 
 test('a message without ids is alone and nothing is searched; a refused folder is named', async () => {

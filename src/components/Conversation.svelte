@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount, onDestroy, type Snippet } from 'svelte'
+  import { onMount, onDestroy, tick, type Snippet } from 'svelte'
   import ThreadMessage from './ThreadMessage.svelte'
-  import { MailAPI, type ThreadEntry } from '../api'
+  import { ApiError, MailAPI, type ThreadEntry } from '../api'
   import { getState, updateMessage, adjustUnseen, type MailMessage } from '../store'
   import { preferences } from '../lib/preferences'
   import { formatDateTime, localeFor } from '../lib/dateFormat'
@@ -14,9 +14,29 @@
   let entries = $state<ThreadEntry[]>([])
   let loading = $state(false)
   let problem = $state('')
+  let unreachable = $state('')
+  let openedBlock = $state<HTMLElement>()
   let notes = $state<string[]>([])
   let opened = $state<Record<string, Opened>>({})
   const request = new AbortController()
+  const account = getState().activeAccountId
+  const shownIn = getState().activeFolder
+  const shownMessage = getState().selectedMessageId
+
+  function stale() {
+    const now = getState()
+    return request.signal.aborted || now.activeAccountId !== account || now.activeFolder !== shownIn || now.selectedMessageId !== shownMessage
+  }
+
+  const offline = (e: unknown) => (e instanceof ApiError ? e.status === 503 : e instanceof TypeError)
+
+  async function place(list: ThreadEntry[]) {
+    const before = openedBlock?.getBoundingClientRect().top
+    entries = list
+    await tick()
+    const scroller = openedBlock?.closest('.message-content')
+    if (scroller && openedBlock && before !== undefined) scroller.scrollTop += openedBlock.getBoundingClientRect().top - before
+  }
 
   const reason = (e: unknown) => (e instanceof Error ? e.message : String(e))
   const keyOf = (e: ThreadEntry) => `${e.folder}/${e.id}`
@@ -29,14 +49,20 @@
     if (!enabled) return
     loading = true
     MailAPI.thread(id, folder, request.signal)
-      .then((r) => {
-        entries = r.messages
+      .then(async (r) => {
+        if (request.signal.aborted) return
+        loading = false
         notes = [
           ...(r.truncated ? ['This conversation is long. Only part of it is shown.'] : []),
           ...(r.failed.length ? [`Not searched: ${r.failed.join(', ')}.`] : [])
         ]
+        await place(r.messages)
       })
-      .catch((e: unknown) => { if (!request.signal.aborted) problem = `The conversation could not be loaded: ${reason(e)}` })
+      .catch((e: unknown) => {
+        if (request.signal.aborted) return
+        if (offline(e)) unreachable = 'The conversation needs the mail server, which cannot be reached.'
+        else problem = `The conversation could not be loaded: ${reason(e)}`
+      })
       .finally(() => { loading = false })
   })
   onDestroy(() => request.abort())
@@ -44,9 +70,12 @@
   function markRead(entry: ThreadEntry) {
     if (entry.flags?.includes('\\Seen')) return
     entry.flags = [...(entry.flags || []), '\\Seen']
-    if (entry.folder !== getState().activeFolder) return
-    updateMessage(entry.id, { flags: entry.flags })
-    adjustUnseen(entry.folder, -1)
+    const row = entry.folder === getState().activeFolder ? getState().messages.find((m) => m.id === entry.id) : undefined
+    if (row) {
+      if (row.flags?.includes('\\Seen')) return
+      updateMessage(row.id, { flags: [...(row.flags || []), '\\Seen'] })
+    }
+    adjustUnseen(entry.folder || folder, -1)
   }
 
   async function load(entry: ThreadEntry) {
@@ -56,7 +85,7 @@
     try {
       const data = await MailAPI.message(entry.id, entry.folder || folder)
       state.message = { ...entry, ...data, folder: entry.folder, bodyLoaded: true }
-      markRead(entry)
+      if (!stale() && data.flags?.includes('\\Seen')) markRead(entry)
     } catch (e) {
       state.error = `The message could not be loaded: ${reason(e)}`
     } finally {
@@ -103,9 +132,10 @@
 
 {#if loading}<p class="thread-note" aria-busy="true">Loading conversation…</p>{/if}
 {#if problem}<p class="thread-note failed" role="alert">{problem}</p>{/if}
+{#if unreachable}<p class="thread-note" data-testid="conversation-offline">{unreachable}</p>{/if}
 {#each notes as note (note)}<p class="thread-note">{note}</p>{/each}
 {@render list(earlier, 'Earlier in this conversation')}
-{@render children()}
+<div bind:this={openedBlock} data-testid="conversation-opened">{@render children()}</div>
 {@render list(later, 'Later in this conversation')}
 
 <style>

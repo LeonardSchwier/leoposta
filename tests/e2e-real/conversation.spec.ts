@@ -8,7 +8,7 @@ test('the whole conversation is shown, with the own reply from Sent, and each pa
   const at = (n: number) => new Date(Date.now() - n * hour)
   await mailbox.createFolder('Sent')
   await mailbox.seed('INBOX', [
-    { subject: 'Trip plan', from: 'Erika Muster <erika@example.test>', text: 'First proposal', messageId: '<trip-1@example.test>', date: at(3), flags: ['\\Seen'] },
+    { subject: 'Trip plan', from: 'Erika Muster <erika@example.test>', text: 'First proposal', messageId: '<trip-1@example.test>', date: at(3) },
     { subject: 'Re: Trip plan', from: 'Erika Muster <erika@example.test>', text: 'Latest answer', messageId: '<trip-3@example.test>', inReplyTo: '<trip-2@example.test>', references: '<trip-1@example.test> <trip-2@example.test>', date: at(1) },
     { subject: 'Trip plan', from: 'Max Muster <max@example.test>', text: 'Unrelated, same subject', messageId: '<else@example.test>', date: at(1.5), flags: ['\\Seen'] }
   ])
@@ -28,8 +28,11 @@ test('the whole conversation is shown, with the own reply from Sent, and each pa
 
   await items.nth(1).getByRole('button', { expanded: false }).click()
   await expect(items.nth(1)).toContainText('My own reply')
+  const first = async () => (await mailbox.messages('INBOX')).find((m) => m.source?.includes('<trip-1@example.test>'))
+  await expect.poll(async () => (await first())?.flags).not.toContain('\\Seen')
   await items.nth(0).getByRole('button', { expanded: false }).click()
   await expect(items.nth(0)).toContainText('First proposal')
+  await expect.poll(async () => (await first())?.flags).toContain('\\Seen')
 
   await items.nth(0).getByRole('button', { name: 'Reply', exact: true }).click()
   const compose = app.locator('.modal.compose')

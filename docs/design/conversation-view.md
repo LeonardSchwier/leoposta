@@ -7,7 +7,8 @@
   earlier ones above the opened message, later ones below it. All are collapsed.
 - A collapsed line shows sender, subject, folder and date. Expanding loads the message and renders it with the
   same sanitiser, simplified view, remote-image and tracker blocking and sender warnings as the opened message.
-  Expanding an unread message marks it read. Each expanded message has Reply, Reply All and Forward.
+  Expanding an unread message marks it read. When the earlier messages
+  appear, the pane scrolls so that the opened message stays where it was. Each expanded message has Reply, Reply All and Forward.
 - Attachments of an expanded message can be downloaded. Protected parts (encrypted files, unsigned parts,
   invitations) and messages that cannot be decrypted are read in their folder; a note says so.
 - Drafts have no conversation view.
