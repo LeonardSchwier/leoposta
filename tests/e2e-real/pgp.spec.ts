@@ -146,7 +146,7 @@ test.describe('pgp', () => {
     await resetPgp(request, baseURL!)
   })
 
-  test('a reply to a decrypted mail: Encrypt is on; without it the quote goes out only after a question, and can be removed', async ({ app, mailbox, request, baseURL, user }) => {
+  for (const formatted of [false, true]) test(`a reply to a decrypted mail${formatted ? ' after a formatting button' : ''}: Encrypt is on; without it the quote goes out only after a question, and can be removed`, async ({ app, mailbox, request, baseURL, user }) => {
     await resetPgp(request, baseURL!)
     const alice = await newRecipient('alice')
     const me = await makeKey({ email: user })
@@ -162,6 +162,11 @@ test.describe('pgp', () => {
     await expect(encrypt).toBeChecked()
     await expect(compose.locator('#compose-body')).toHaveValue(/seven left turns/)
 
+    if (formatted) {
+      await compose.getByRole('button', { name: 'Bold' }).click()
+      await expect(compose.locator('#compose-body')).toHaveAttribute('contenteditable', 'true')
+    }
+
     const before = smtpLog().length
     await compose.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(compose.locator('.send-error')).toContainText(`No PGP public key for ${alice.email}`)
@@ -171,7 +176,8 @@ test.describe('pgp', () => {
     await expect(question).toBeVisible()
     expect(smtpLog().length).toBe(before)
     await question.getByRole('button', { name: 'Remove quote' }).click()
-    await expect(compose.locator('#compose-body')).not.toHaveValue(/seven left turns/)
+    if (formatted) await expect(compose.locator('#compose-body')).not.toContainText('seven left turns')
+    else await expect(compose.locator('#compose-body')).not.toHaveValue(/seven left turns/)
     await compose.locator('#compose-body').fill('Understood')
     await compose.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(compose).toHaveCount(0, { timeout: 30_000 })

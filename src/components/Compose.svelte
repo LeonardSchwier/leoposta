@@ -9,6 +9,7 @@
   import { store, getState, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeScheduled, clearCompose, setComposing } from '../store'
   import Dialog from './Dialog.svelte'
   import { cleanBody, markdownBody, plainHtml, textAlternative } from '../lib/composePaste'
+  import FormatBar from './FormatBar.svelte'
   import { flushSync, onDestroy, onMount } from 'svelte'
   import { createDebouncer } from '../lib/debounce'
   import { focusOnMount } from './attach'
@@ -43,6 +44,7 @@
   let pending = $state.raw<{ text: string, html: string, range?: Range } | null>(null)
 
   function updateRich() {
+    dropStandards()
     bodyHtml = editor.innerHTML
     bodyInput = editor.innerText ?? editor.textContent ?? ''
     setComposeBody(bodyInput)
@@ -89,6 +91,91 @@
     insertPaste(item.text, format ? item.html : '', item.range)
   }
 
+  function becomeRich(): Range {
+    const { selectionStart, selectionEnd, value } = plain
+    flushSync(() => { rich = true })
+    const selected = document.createElement('template')
+    selected.innerHTML = plainHtml(value.slice(selectionStart, selectionEnd))
+    if (!selected.content.firstChild) selected.content.append('')
+    const first = selected.content.firstChild as ChildNode
+    const last = selected.content.lastChild as ChildNode
+    editor.innerHTML = plainHtml(value.slice(0, selectionStart))
+    editor.append(selected.content)
+    editor.insertAdjacentHTML('beforeend', plainHtml(value.slice(selectionEnd)))
+    if (selectionEnd === value.length && value.endsWith('\n')) editor.append(document.createElement('br'))
+    const range = document.createRange()
+    range.setStartBefore(first)
+    range.setEndAfter(last)
+    return range
+  }
+
+  function select(wanted?: Range): Range {
+    editor.focus()
+    let range = wanted
+    if (!range) {
+      range = document.createRange()
+      range.selectNodeContents(editor)
+      range.collapse(false)
+    }
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+    return range
+  }
+
+  let lastRange: Range | undefined
+
+  function rememberRange() {
+    const selection = window.getSelection()
+    if (rich && editor && selection?.rangeCount && editor.contains(selection.getRangeAt(0).commonAncestorContainer)) lastRange = selection.getRangeAt(0).cloneRange()
+  }
+
+  function currentRange(): Range | undefined {
+    rememberRange()
+    return lastRange && editor.contains(lastRange.commonAncestorContainer) ? lastRange.cloneRange() : undefined
+  }
+
+  const DEFAULTS = { fontSize: ['7', 'xxx-large'], foreColor: ['#010101', 'rgb(1, 1, 1)'] } as const
+
+  function dropStandards() {
+    for (const element of editor.querySelectorAll<HTMLElement>('[style], font')) {
+      if (element.style.fontSize === DEFAULTS.fontSize[1]) element.style.fontSize = ''
+      if (element.style.color === DEFAULTS.foreColor[1]) element.style.color = ''
+    }
+  }
+
+  function format(command: string, value?: string) {
+    const untouched = snapshot() === pristine
+    const range = select(rich ? currentRange() : becomeRich())
+    const nothingSelected = range.toString() === ''
+    const standard = value === 'default' && (command === 'fontSize' || command === 'foreColor') ? command : null
+    document.execCommand?.('styleWithCSS', false, 'true')
+    document.execCommand?.(command, false, standard ? DEFAULTS[standard][0] : value)
+    if (command === 'removeFormat') document.execCommand?.('unlink')
+    updateRich()
+    if (untouched && nothingSelected && !command.startsWith('insert')) pristine = snapshot()
+  }
+
+  function linkRange(): Range | undefined {
+    return rich ? currentRange() : undefined
+  }
+
+  function leaveLink(range?: Range) {
+    if (rich) select(range)
+    else plain.focus()
+  }
+
+  function link(address: string, range?: Range) {
+    const target = select(rich ? range : becomeRich())
+    if (target.toString() === '') {
+      const anchor = document.createElement('a')
+      anchor.href = address
+      anchor.textContent = address
+      document.execCommand?.('insertHTML', false, anchor.outerHTML)
+    } else document.execCommand?.('createLink', false, address)
+    updateRich()
+  }
+
   function insertPaste(text: string, html: string, range?: Range) {
     if (!html && !text) return
     if (!rich && !html) {
@@ -99,26 +186,8 @@
       }
       return
     }
-    if (!rich) {
-      const { selectionStart, selectionEnd, value } = plain
-      flushSync(() => { rich = true })
-      const selected = document.createTextNode(value.slice(selectionStart, selectionEnd))
-      editor.innerHTML = plainHtml(value.slice(0, selectionStart))
-      editor.append(selected)
-      editor.insertAdjacentHTML('beforeend', plainHtml(value.slice(selectionEnd)))
-      range = document.createRange()
-      range.setStartBefore(selected)
-      range.setEndAfter(selected)
-    }
-    editor.focus()
-    if (!range) {
-      range = document.createRange()
-      range.selectNodeContents(editor)
-      range.collapse(false)
-    }
-    const selection = window.getSelection()
-    selection?.removeAllRanges()
-    selection?.addRange(range)
+    if (!rich) range = becomeRich()
+    range = select(range)
     const source = html || plainHtml(text)
     if (!document.execCommand?.('insertHTML', false, source)) {
       const fragment = range.createContextualFragment(source)
@@ -329,7 +398,8 @@
     attachments = attachments.filter((a) => !a.decrypted)
     if (!protectedQuote) return
     if (rich) {
-      removeQuoteNodes(editor, protectedQuote)
+      if (hasQuoteNodes(editor)) removeQuoteNodes(editor, protectedQuote)
+      else editor.innerHTML = plainHtml(protectedQuote.withoutQuote(editor.innerText))
       updateRich()
     } else {
       bodyInput = protectedQuote.withoutQuote(bodyInput)
@@ -685,6 +755,8 @@
   }
 </script>
 
+<svelte:document onselectionchange={rememberRange} />
+
 <div class="modal-back lp-backdrop" onclick={onCloseBack} role="presentation">
 <div class="modal compose lp-dialog" role="dialog" aria-modal="true" aria-label="Compose message" tabindex="-1">
   <div class="compose-header">
@@ -747,6 +819,7 @@
     </div>
 
     <div class="compose-editor">
+      <FormatBar onFormat={format} onLinkStart={linkRange} onLinkCancel={leaveLink} onLink={link} />
       {#if rich}
         <div
           id="compose-body" class="rich" contenteditable="true" role="textbox"

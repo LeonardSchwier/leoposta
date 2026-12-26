@@ -25,6 +25,7 @@ const domTests = [
   'src/__tests__/calendarEditor.test.ts',
   'src/__tests__/compose.test.ts',
   'src/__tests__/composePaste.test.ts',
+  'src/__tests__/composePasteSize.test.ts',
   'src/__tests__/composeDecryptedReply.test.ts',
   'src/__tests__/composePgp.test.ts',
   'src/__tests__/contactsEditor.test.ts',

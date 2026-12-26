@@ -450,8 +450,8 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     "Group messages by thread" option was removed because nothing was behind it.
   - [x] **Notification for new mail** (design
     `docs/design/new-mail-notification.md`).
-  - [ ] **Formatting bar in the editor** (bold, italic, lists, links, size,
-    colour). Formatting arrives today only by paste, Markdown or a quoted original.
+  - [x] **Formatting bar in the editor** (bold, italic, lists, links, size,
+    colour; design `docs/design/format-bar.md`).
   - [ ] **S/MIME sign and encrypt.** OpenPGP is there; an S/MIME mail is only
     recognised.
   - [x] **Snooze**: hide a message until a chosen time.

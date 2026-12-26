@@ -32,9 +32,10 @@
     else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus() }
   }
 
+  const opener = document.activeElement as HTMLElement | null
+
   onMount(() => {
-    const opener = document.activeElement as HTMLElement | null
-    panel?.focus()
+    if (!panel?.contains(document.activeElement)) panel?.focus()
     return () => { if (opener && opener.isConnected && opener !== document.body) opener.focus() }
   })
 </script>
