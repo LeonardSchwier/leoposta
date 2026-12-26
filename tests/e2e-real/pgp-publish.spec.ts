@@ -91,7 +91,7 @@ test('a removed key comes back with the recovery file and phrase, and is not rep
   await createKey(app)
   const [{ fingerprint }] = await keysOnServer(request, baseURL!, user)
 
-  await app.getByRole('button', { name: 'Recovery file…' }).click()
+  await app.getByRole('button', { name: 'Recovery file…', exact: true }).click()
   const recovery = app.getByTestId('pgp-recovery')
   await recovery.getByLabel('Passphrase of this key').fill(PASS)
   const answered = app.waitForResponse((r) => r.url().endsWith('/recovery'))

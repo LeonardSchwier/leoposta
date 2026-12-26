@@ -53,7 +53,7 @@
   })
 
   const savePolicy = () => act(async () => {
-    note = await exportCollection(async () => new Response(POLICY), 'policy')
+    note = await exportCollection(async () => new Response(POLICY, { headers: { 'Content-Type': 'application/octet-stream' } }), 'policy')
   })
 </script>
 
