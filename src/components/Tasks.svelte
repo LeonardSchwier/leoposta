@@ -5,7 +5,7 @@
   import { remindersChanged, forgetReminders } from '../lib/reminders'
   import { reminderChoices, reminderFor } from '../lib/reminderChoices'
   import { askNotificationPermission } from '../lib/newMailNotify'
-  import { newTodoIcs, patchTodo, advanceTodo, reminderOfTask, type TodoChange } from '../lib/todo'
+  import { newTodoIcs, patchTodo, advanceTodo, nextDue, reminderOfTask, type TodoChange } from '../lib/todo'
   import { taskTree, dueFields, dueValue, dueLabel, overdue, repeatFields, repeatRule, type RepeatChoice, type TaskNode } from '../lib/taskList'
   import type { Reminder } from '../lib/icsPatch'
   import { QUEUED_NOTE } from '../lib/messageActions'
@@ -143,10 +143,10 @@
         forgetReminders(task.uid)
         return
       }
-      await save(list, task, advanceTodo(task.ics, task, task.next))
+      await save(list, task, advanceTodo(task.ics, task, task.next, task.nextCount))
       forgetReminders(task.uid)
       for (const s of tasks.filter((t) => t.parent === task.uid && t.done)) await save(list, s, patchTodo(s.ics, { done: false }))
-      say(`Done. Next due ${dueLabel(task.next)}`, 6000)
+      say(`Done. Next due ${dueLabel(nextDue(task, task.next) || task.next)}`, 6000)
     })
   }
 
@@ -192,8 +192,8 @@
     const what = steps.length ? ` and its ${steps.length} step${steps.length > 1 ? 's' : ''}` : ''
     if (!confirm(`Delete “${task.summary || '(no title)'}”${what}?`)) return
     const ok = await change(async (list) => {
-      for (const t of [...steps, task]) {
-        const r = await TasksAPI.remove(list, t, account)
+      for (const t of [task, ...steps]) {
+        const r = await TasksAPI.remove(list, t, account, t === task ? undefined : task.href)
         if (r.queued) say(QUEUED_NOTE)
         forgetReminders(t.uid)
       }
@@ -282,7 +282,7 @@
             <button type="button" class="toggle-done" aria-expanded={showDone} onclick={() => { showDone = !showDone }}>Completed ({tree.done.length})</button>
             {#if showDone}<ul aria-label="Completed tasks">{@render group(tree.done)}</ul>{/if}
           {/if}
-          {#if skipped}<p class="hint">{skipped} tasks are too large to show.</p>{/if}
+          {#if skipped}<p class="hint">{skipped} tasks could not be shown.</p>{/if}
         {/if}
       </div>
     {:else if !loading && !err}

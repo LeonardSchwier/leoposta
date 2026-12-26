@@ -53,3 +53,49 @@ describe('the tasks view', () => {
     expect(saved.ics).toContain('DUE;VALUE=DATE:20300507')
   })
 })
+
+describe('deleting a task with steps', () => {
+  const parent = { ...water, uid: 'p', href: '/c/p.ics', summary: 'Parent', rrule: '', next: undefined }
+  const child = { ...parent, uid: 's', href: '/c/s.ics', summary: 'Child', parent: 'p' }
+
+  async function deleteWith(status: number) {
+    vi.stubGlobal('confirm', () => true)
+    setAccounts([{ id: '1', email: 'erika@example.test' }] as MailAccount[])
+    setActiveAccount('1')
+    const deletes: string[] = []
+    let reads = 0
+    setFetch(async (url: string, init?: TestInit) => {
+      if (url.includes('/tasks/lists')) return jsonResponse(200, { configured: true, lists: [{ href: '/c/', name: 'Home' }] })
+      if (init?.method === 'DELETE') {
+        deletes.push(decodeURIComponent(url.slice(url.indexOf('?'))))
+        return jsonResponse(status, status < 400 ? { success: true } : { error: 'changed' })
+      }
+      reads++
+      return jsonResponse(200, { tasks: [parent, child] })
+    })
+    target = document.createElement('div')
+    document.body.appendChild(target)
+    view = mountWith(Tasks, target, { showToast: () => {} })
+    const open = () => [...target.querySelectorAll<HTMLButtonElement>('button.open')].find((b) => b.textContent!.includes('Parent'))
+    await vi.waitFor(() => expect(open()).toBeDefined())
+    open()!.click()
+    flushSync()
+    target.querySelector<HTMLButtonElement>('.actions .danger')!.click()
+    await vi.waitFor(() => expect(reads).toBe(2))
+    vi.unstubAllGlobals()
+    return deletes
+  }
+
+  it('deletes the task first and names it as what each step depends on', async () => {
+    const deletes = await deleteWith(200)
+    expect(deletes).toHaveLength(2)
+    expect(deletes[0]).toContain('href=/c/p.ics')
+    expect(deletes[0]).not.toContain('parent=')
+    expect(deletes[1]).toContain('href=/c/s.ics')
+    expect(deletes[1]).toContain('parent=/c/p.ics')
+  })
+
+  it('keeps the steps when the task cannot be deleted', async () => {
+    expect(await deleteWith(409)).toHaveLength(1)
+  })
+})

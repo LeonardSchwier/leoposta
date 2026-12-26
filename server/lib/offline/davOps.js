@@ -14,25 +14,29 @@ export const isDavOp = (op) => DAV_OPS.has(op.kind)
 
 const uidOf = (data) => (UID_LINE.exec(data) || [])[0]?.replace(/^UID[^:]*:/, '').trim() || ''
 
+const pendingPuts = (store, href) => store.pending().filter((op) => op.kind === 'dav-put' && op.payload.href === href)
+
 export function queuePut(store, { kind, collection, href, uid, data, etag, create }) {
   store.transaction(() => {
-    const earlier = store.pending().filter((op) => op.kind === 'dav-put' && op.payload.href === href)
+    const earlier = pendingPuts(store, href)
     for (const op of earlier) store.completeOp(op.id)
     const base = earlier.length ? earlier[0].payload.etag : etag || ''
+    const created = earlier.length ? earlier[0].payload.create : create
+    const first = earlier.length && created ? earlier[0].payload.first ?? earlier[0].payload.data : undefined
     store.upsertObjects(kind, collection, [{ href, etag: base, uid: uid || uidOf(data), data }])
-    store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: base, ...(create && !earlier.length ? { create: true } : {}) } })
+    store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: base, ...(created ? { create: true } : {}), ...(first ? { first } : {}) } })
   })
 }
 
-export function queueDelete(store, { kind, collection, href, etag }) {
+export function queueDelete(store, { kind, collection, href, etag, after }) {
+  let id = 0
   store.transaction(() => {
-    const earlier = kind === 'task' ? store.pending().filter((op) => op.kind === 'dav-put' && op.payload.href === href) : []
-    for (const op of earlier) store.completeOp(op.id)
+    const made = pendingPuts(store, href).find((op) => op.payload.create)
+    const versions = made ? [made.payload.first ?? made.payload.data, made.payload.data] : undefined
     store.removeObjects(kind, [href])
-    if (earlier[0]?.payload.create) return
-    const base = earlier.length ? earlier[0].payload.etag : etag
-    store.enqueue({ kind: 'dav-delete', folder: collection, uid: 0, payload: { type: kind, href, etag: base || '' } })
+    id = store.enqueue({ kind: 'dav-delete', folder: collection, uid: 0, payload: { type: kind, href, etag: etag || '', ...(versions ? { versions } : {}), ...(after ? { after } : {}) } })
   })
+  return id
 }
 
 const stripQuotes = (value) => String(value || '').replace(/^W\//, '').replace(/"/g, '')
@@ -48,21 +52,65 @@ async function putCopy({ acct, store, dav, op }) {
   store.upsertObjects(type, op.folder, [{ href: copyHref, etag: stripQuotes(r.headers && r.headers.etag), uid: copyUid, data: copyData }])
 }
 
-async function replayPut({ acct, store, dav, op }) {
-  const { type, href, data, etag } = op.payload
-  const headers = etag ? { 'If-Match': quoted(etag) } : { 'If-None-Match': '*' }
-  try {
-    const r = await dav.request('PUT', href, data, KINDS[type].type, acct, undefined, headers)
-    store.upsertObjects(type, op.folder, [{ href, etag: stripQuotes(r.headers && r.headers.etag), uid: op.payload.uid, data }])
+const VOLATILE = /^(PRODID|VERSION|CALSCALE)[;:]/i
+const fingerprint = (data) => String(data).replace(/\r?\n[ \t]/g, '').split(/\r?\n/).filter((line) => line && !VOLATILE.test(line)).sort().join('\n')
+const sameObject = (a, b) => fingerprint(a) === fingerprint(b)
+
+async function readServer({ acct, dav }, href) {
+  const r = await dav.request('GET', href, null, null, acct)
+  return { data: r.body, etag: stripQuotes(r.headers && r.headers.etag) }
+}
+
+const deletesOf = (store, href) => store.pending().filter((op) => op.kind === 'dav-delete' && op.payload.href === href)
+
+function follow(store, href, etag) {
+  if (!etag) return
+  for (const op of deletesOf(store, href)) store.setPayload(op.id, { ...op.payload, etag })
+}
+
+async function sendPut({ acct, store, dav, op }, headers) {
+  const { type, href, data } = op.payload
+  const r = await dav.request('PUT', href, data, KINDS[type].type, acct, undefined, headers)
+  let etag = stripQuotes(r.headers && r.headers.etag)
+  if (!etag && deletesOf(store, href).length) etag = (await readServer({ acct, dav }, href)).etag
+  store.upsertObjects(type, op.folder, [{ href, etag, uid: op.payload.uid, data }])
+  follow(store, href, etag)
+  store.completeOp(op.id)
+  return 'done'
+}
+
+async function replayCreated(context) {
+  const { store, op } = context
+  const { href, data, first } = op.payload
+  if (!first && !deletesOf(store, href).length) {
     store.completeOp(op.id)
     return 'done'
+  }
+  const server = await readServer(context, href)
+  if (sameObject(server.data, data)) {
+    follow(store, href, server.etag)
+    store.completeOp(op.id)
+    return 'done'
+  }
+  if (first && sameObject(server.data, first)) return sendPut(context, { 'If-Match': quoted(server.etag) })
+  if (!first) {
+    store.completeOp(op.id)
+    return 'done'
+  }
+  await putCopy(context)
+  store.failOp(op.id, 'It was changed on the server meanwhile. Your edit was saved as a separate copy.')
+  return 'failed'
+}
+
+async function replayPut(context) {
+  const { store, op } = context
+  const { etag } = op.payload
+  try {
+    return await sendPut(context, etag ? { 'If-Match': quoted(etag) } : { 'If-None-Match': '*' })
   } catch (err) {
-    if (err.davStatus === 412 && op.payload.create) {
-      store.completeOp(op.id)
-      return 'done'
-    }
+    if (err.davStatus === 412 && op.payload.create) return replayCreated(context)
     if (err.davStatus !== 412 && !(err.davStatus === 404 && etag)) throw err
-    await putCopy({ acct, store, dav, op })
+    await putCopy(context)
     store.failOp(op.id, err.davStatus === 404
       ? 'It was deleted on the server meanwhile. Your edit was saved as a separate copy.'
       : 'It was changed on the server meanwhile. Your edit was saved as a separate copy.')
@@ -70,36 +118,56 @@ async function replayPut({ acct, store, dav, op }) {
   }
 }
 
+const KEPT = 'It was changed on the server meanwhile, so it was not deleted.'
+
 async function replayDelete({ acct, store, dav, op }) {
-  const { href, etag } = op.payload
+  const { href, versions } = op.payload
+  let { etag } = op.payload
   try {
+    if (!etag && versions) {
+      const server = await readServer({ acct, dav }, href)
+      if (!versions.some((v) => sameObject(server.data, v))) {
+        store.failOp(op.id, KEPT)
+        return 'failed'
+      }
+      etag = server.etag
+    }
     await dav.request('DELETE', href, null, null, acct, undefined, etag ? { 'If-Match': quoted(etag) } : {})
     store.completeOp(op.id)
     return 'done'
   } catch (err) {
     if (err.davStatus === 404 || err.davStatus === 410) { store.completeOp(op.id); return 'done' }
     if (err.davStatus === 412) {
-      store.failOp(op.id, 'It was changed on the server meanwhile, so it was not deleted.')
+      store.failOp(op.id, KEPT)
       return 'failed'
     }
     throw err
   }
 }
 
+function failDependents(store, id) {
+  const dependents = store.pending().filter((op) => op.payload.after === id)
+  for (const op of dependents) store.failOp(op.id, 'The task it belongs to was not deleted, so it was kept.')
+  return dependents.length
+}
+
 export async function flushDavOutbox({ acct, store, dav = realDav, shouldStop = () => false }) {
   const counts = { done: 0, failed: 0 }
-  for (const op of store.pending().filter(isDavOp)) {
+  for (const { id } of store.pending().filter(isDavOp)) {
     if (shouldStop()) break
+    const op = store.pending().find((o) => o.id === id)
+    if (!op) continue
     try {
       const outcome = await (op.kind === 'dav-put' ? replayPut : replayDelete)({ acct, store, dav, op })
       counts[outcome]++
+      if (outcome === 'failed') counts.failed += failDependents(store, op.id)
     } catch (err) {
       if (davErrorResponse(err, acct).code === 'dav_unreachable') {
         store.noteAttempt(op.id, err.message)
         throw err
       }
       store.failOp(op.id, String((err && err.message) || 'The change could not be applied').slice(0, 200))
-      counts.failed++
+      counts.failed += 1 + failDependents(store, op.id)
     }
   }
   return counts

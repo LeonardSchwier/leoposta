@@ -1,16 +1,53 @@
 import {
-  unfoldLines, parseProperty, blocks, parseDateValue, formatForClient, unescapeText, readAlarm, occurrenceStarts
+  unfoldLines, parseProperty, blocks, parseDateValue, formatForClient, unescapeText, escapeText, readAlarm, occurrenceStarts
 } from './ics.js'
 
 export const MAX_TASKS = 5000
 export const MAX_TASK_ICS = 500_000
+export const READ_BUDGET_MS = 5000
+const RULE_BUDGET_MS = 100
 const MAX_ALARMS = 5
 const MAX_EXDATES = 1000
 const DAY = 86_400_000
-const SUPPORTED = /^(?:[^;]*;)*FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(?:;|$)/i
 
-function masterOf(lines) {
-  return blocks(lines, 'VTODO').find((b) => !b.some((line) => /^RECURRENCE-ID[;:]/i.test(line))) ?? null
+const DAYS = /^(SU|MO|TU|WE|TH|FR|SA)(,(SU|MO|TU|WE|TH|FR|SA))*$/
+const ORDINAL_DAYS = /^([+-]?\d{1,2})?(SU|MO|TU|WE|TH|FR|SA)$/
+const numbersUpTo = (max) => (value) => value.split(',').every((v) => /^[+-]?\d{1,3}$/.test(v) && Number(v) !== 0 && Math.abs(Number(v)) <= max)
+const ordinalDays = (value) => value.split(',').every((v) => ORDINAL_DAYS.test(v))
+const monthly = { BYDAY: ordinalDays, BYMONTHDAY: numbersUpTo(31), BYMONTH: numbersUpTo(12), BYSETPOS: numbersUpTo(366) }
+const HONOURED = {
+  DAILY: {},
+  WEEKLY: { BYDAY: (v) => DAYS.test(v), BYMONTH: numbersUpTo(12), BYSETPOS: numbersUpTo(7) },
+  MONTHLY: monthly,
+  YEARLY: monthly
+}
+const COMMON = {
+  FREQ: () => true,
+  INTERVAL: (v) => /^\d{1,3}$/.test(v) && Number(v) > 0,
+  COUNT: (v) => /^\d{1,6}$/.test(v) && Number(v) > 0,
+  UNTIL: (v) => parseDateValue(v) !== null,
+  WKST: (v) => /^(SU|MO|TU|WE|TH|FR|SA)$/.test(v)
+}
+
+function readRule(rrule) {
+  const parts = {}
+  for (const part of rrule.toUpperCase().split(';').filter(Boolean)) {
+    const at = part.indexOf('=')
+    const name = part.slice(0, at)
+    if (at < 1 || Object.hasOwn(parts, name)) return null
+    parts[name] = part.slice(at + 1)
+  }
+  if (!Object.hasOwn(HONOURED, parts.FREQ)) return null
+  const allowed = { ...COMMON, ...HONOURED[parts.FREQ] }
+  if (!Object.entries(parts).every(([name, value]) => Object.hasOwn(allowed, name) && allowed[name](value))) return null
+  const weekMatters = parts.FREQ === 'WEEKLY' && parts.BYDAY && (Number(parts.INTERVAL || 1) > 1 || parts.BYSETPOS)
+  return weekMatters && parts.WKST && parts.WKST !== 'MO' ? null : parts
+}
+
+function componentsOf(lines) {
+  const all = blocks(lines, 'VTODO')
+  const isOverride = (b) => b.some((line) => /^RECURRENCE-ID[;:]/i.test(line))
+  return { master: all.find((b) => !isOverride(b)) ?? null, overrides: all.filter(isOverride) }
 }
 
 function readBody(body) {
@@ -44,38 +81,61 @@ function readBody(body) {
   return props
 }
 
-function nextAfter(anchor, rrule, exdates) {
-  const interval = Math.min(999, Math.max(1, Number(/INTERVAL=(\d{1,4})/i.exec(rrule)?.[1]) || 1))
-  const current = formatForClient(anchor)
-  const from = Date.UTC(anchor.y, anchor.mo - 1, anchor.d)
-  const years = /FREQ=(MONTHLY|YEARLY)/i.test(rrule) ? 9 : 1
-  const starts = occurrenceStarts({ dtstart: anchor, rrule, exdates }, from + years * 366 * DAY * interval, Date.now() + 100)
-  return starts.map(formatForClient).find((v) => v > current) ?? null
+const time = (prop) => (prop ? parseDateValue(prop.value, prop.params) : null)
+
+const isDone = (p) => ['COMPLETED', 'CANCELLED'].includes(p.STATUS?.value.trim().toUpperCase()) || !!p.COMPLETED
+
+function readOverrides(overrides) {
+  const done = new Set()
+  const changed = new Set()
+  for (const block of overrides) {
+    const p = readBody(block.slice(1, -1))
+    const id = formatForClient(time(p['RECURRENCE-ID']))
+    if (!id || p['RECURRENCE-ID'].params.RANGE) return null
+    ;(isDone(p) ? done : changed).add(id)
+  }
+  return { done, changed }
 }
 
-export function parseTodo(ics) {
-  const block = masterOf(unfoldLines(ics))
-  if (!block) return null
-  const p = readBody(block.slice(1, -1))
-  const time = (prop) => (prop ? parseDateValue(prop.value, prop.params) : null)
+function nextAfter(anchor, p, overrides, until) {
+  const rule = p.RDATE || p.EXRULE ? null : readRule(p.RRULE.value.trim())
+  const exceptions = readOverrides(overrides)
+  if (!rule || !exceptions || Date.now() > until) return {}
+  const years = rule.FREQ === 'MONTHLY' || rule.FREQ === 'YEARLY' ? 9 : 1
+  const end = Date.UTC(anchor.y, anchor.mo - 1, anchor.d) + years * 366 * DAY * Number(rule.INTERVAL || 1)
+  const expand = (exdates, info) => occurrenceStarts({ dtstart: anchor, rrule: p.RRULE.value.trim(), exdates }, end, Math.min(until, Date.now() + RULE_BUDGET_MS), info).map(formatForClient)
+  const current = formatForClient(anchor)
+  const info = {}
+  const next = expand(p.exdates, info).find((v) => v > current && !exceptions.done.has(v))
+  if (next === undefined) return info.ended ? { next: null } : {}
+  if (exceptions.changed.has(next)) return {}
+  if (!rule.COUNT) return { next }
+  const all = expand([], {})
+  const at = all.indexOf(next)
+  return all[0] === current && at > 0 ? { next, nextCount: Number(rule.COUNT) - at } : {}
+}
+
+export function parseTodo(ics, until = Date.now() + RULE_BUDGET_MS) {
+  const { master, overrides } = componentsOf(unfoldLines(ics))
+  if (!master) return null
+  const p = readBody(master.slice(1, -1))
   const due = time(p.DUE)
   const start = time(p.DTSTART)
   const rrule = p.RRULE?.value.trim() || ''
-  const status = p.STATUS?.value.trim().toUpperCase() || ''
-  const anchor = due ?? start
-  const repeats = rrule && anchor && SUPPORTED.test(rrule)
+  const anchor = start ?? due
+  const repeat = !rrule ? {} : anchor ? nextAfter(anchor, p, overrides, until) : { next: null }
   return {
     uid: p.UID?.value.trim() || '',
     summary: unescapeText(p.SUMMARY?.value),
     notes: unescapeText(p.DESCRIPTION?.value),
     due: formatForClient(due),
     start: formatForClient(start),
-    done: status === 'COMPLETED' || status === 'CANCELLED' || !!p.COMPLETED,
+    done: isDone(p),
     completed: formatForClient(time(p.COMPLETED)),
     created: formatForClient(time(p.CREATED)),
     parent: p.parent,
     rrule,
-    ...(repeats ? { next: nextAfter(anchor, rrule, p.exdates) } : {}),
+    ...repeat,
     alarms: p.alarms
   }
 }
@@ -85,13 +145,17 @@ const lastName = (href) => {
   try { return decodeURIComponent(seg) } catch { return seg }
 }
 
-export function readTasks(objects) {
+const uidFromName = (href) => escapeText(lastName(href).replace(/\.ics$/i, '').replace(/\p{Cc}/gu, ''))
+
+export function readTasks(objects, now = Date.now) {
   const tasks = []
   let skipped = 0
+  const deadline = now() + READ_BUDGET_MS
   for (const o of objects) {
-    if (o.ics.length > MAX_TASK_ICS || tasks.length >= MAX_TASKS) { skipped++; continue }
-    const todo = parseTodo(o.ics)
-    if (todo) tasks.push({ ...todo, uid: todo.uid || lastName(o.href).replace(/\.ics$/i, ''), href: o.href, etag: o.etag, ics: o.ics })
+    const late = now() > deadline
+    if (late || o.ics.length > MAX_TASK_ICS || tasks.length >= MAX_TASKS) { skipped++; continue }
+    const todo = parseTodo(o.ics, Math.min(deadline, Date.now() + RULE_BUDGET_MS))
+    if (todo) tasks.push({ ...todo, uid: todo.uid || uidFromName(o.href), href: o.href, etag: o.etag, ics: o.ics })
   }
   return { tasks, skipped }
 }

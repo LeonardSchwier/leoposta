@@ -57,13 +57,53 @@ describe('editing a task', () => {
     expect(out).toContain('RELATED-TO;RELTYPE=PARENT:t1')
   })
 
-  it('moves a repeating task to the next date, counting down', () => {
-    const ics = ['BEGIN:VCALENDAR', 'BEGIN:VTODO', 'UID:r', 'DTSTART;VALUE=DATE:20300504', 'DUE;VALUE=DATE:20300506', 'RRULE:FREQ=WEEKLY;COUNT=3', 'STATUS:IN-PROCESS', 'END:VTODO', 'END:VCALENDAR'].join('\r\n')
-    const out = lines(advanceTodo(ics, { due: '20300506', start: '20300504' }, '20300513'))
-    expect(out).toContain('DUE;VALUE=DATE:20300513')
-    expect(out).toContain('DTSTART;VALUE=DATE:20300511')
-    expect(out).toContain('RRULE:FREQ=WEEKLY;COUNT=2')
+  const repeating = (...body: string[]) => ['BEGIN:VCALENDAR', 'BEGIN:VTODO', 'UID:r', ...body, 'END:VTODO', 'END:VCALENDAR'].join('\r\n')
+  const override = (id: string, status: string) => ['BEGIN:VTODO', 'UID:r', `RECURRENCE-ID;VALUE=DATE:${id}`, `STATUS:${status}`, `SUMMARY:on ${id}`, 'END:VTODO']
+
+  it('moves a repeating task from its start, keeping the distance to the due date', () => {
+    const ics = repeating('DTSTART;VALUE=DATE:20300504', 'DUE;VALUE=DATE:20300506', 'RRULE:FREQ=MONTHLY;COUNT=5', 'STATUS:IN-PROCESS')
+    const out = lines(advanceTodo(ics, { due: '20300506', start: '20300504' }, '20300604', 4))
+    expect(out).toContain('DTSTART;VALUE=DATE:20300604')
+    expect(out).toContain('DUE;VALUE=DATE:20300606')
+    expect(out).toContain('RRULE:FREQ=MONTHLY;COUNT=4')
     expect(out).toContain('STATUS:NEEDS-ACTION')
+  })
+
+  it('moves absolute reminders along', () => {
+    const ics = repeating('DUE:20300506T100000Z', 'RRULE:FREQ=DAILY', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER;VALUE=DATE-TIME:20300506T090000Z', 'END:VALARM')
+    expect(lines(advanceTodo(ics, { due: '20300506T100000Z', start: '' }, '20300507T100000Z'))).toContain('TRIGGER;VALUE=DATE-TIME:20300507T090000Z')
+  })
+
+  it('drops the changed dates that the series has passed and keeps the later ones', () => {
+    const ics = repeating('DUE;VALUE=DATE:20300506', 'RRULE:FREQ=DAILY').replace('END:VCALENDAR', [...override('20300506', 'NEEDS-ACTION'), ...override('20300509', 'COMPLETED'), 'END:VCALENDAR'].join('\r\n'))
+    const out = advanceTodo(ics, { due: '20300506', start: '' }, '20300507')!
+    expect(out).not.toContain('on 20300506')
+    expect(out).toContain('on 20300509')
+    expect(patchTodo(ics, { done: true })).not.toContain('on 20300506')
+  })
+
+  it('gives a repeating task a start, and moves it with the due date', () => {
+    const plain = repeating('DUE;VALUE=DATE:20300506')
+    const set = patchTodo(plain, { rrule: 'FREQ=WEEKLY' })!
+    expect(lines(set)).toContain('DTSTART;VALUE=DATE:20300506')
+    const moved = lines(patchTodo(repeating('DTSTART;VALUE=DATE:20300504', 'DUE;VALUE=DATE:20300506', 'RRULE:FREQ=WEEKLY'), { due: '20300509' }))
+    expect(moved).toContain('DTSTART;VALUE=DATE:20300507')
+    expect(lines(patchTodo(plain, { summary: 'x' })).some((l) => l.startsWith('DTSTART'))).toBe(false)
+  })
+
+  it('compares a zoned start in its own zone', () => {
+    const ics = repeating('DTSTART;TZID=Pacific/Auckland:20300506T200000', 'DUE:20300506T120000Z')
+    expect(lines(patchTodo(ics, { due: '20300506T090000Z' }))).toContain('DTSTART;TZID=Pacific/Auckland:20300506T200000')
+  })
+
+  it('keeps a time zone it does not know', () => {
+    const ics = repeating('DUE;TZID=Custom/Zone:20300506T090000', 'RRULE:FREQ=DAILY')
+    expect(lines(patchTodo(ics, { due: dueValue('2030-05-07', '09:00') }))).toContain('DUE;TZID=Custom/Zone:20300507T090000')
+    expect(lines(advanceTodo(ics, { due: '20300506T090000', start: '' }, '20300507T090000'))).toContain('DUE;TZID=Custom/Zone:20300507T090000')
+  })
+
+  it('cannot be made to add lines through the parent', () => {
+    expect(lines(newTodoIcs({ uid: 'u', summary: 's', parent: 'a\r\nX-EVIL:1' })).some((l) => l.startsWith('X-EVIL'))).toBe(false)
   })
 })
 

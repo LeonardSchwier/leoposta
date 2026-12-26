@@ -89,7 +89,7 @@ test('a task changed on the server is neither overwritten nor deleted', async ()
 })
 
 test('bad input does not reach the server', async () => {
-  for (const extra of [{ ics: 'nonsense' }, { uid: '' }, { href: '/dav/other/a.ics' }, { href: `${LIST}%2e%2e/x.ics` }, { list: '/dav/../' }]) {
+  for (const extra of [{ ics: 'nonsense' }, { uid: '' }, { href: '/dav/other/a.ics' }, { href: `${LIST}%2e%2e/x.ics` }, { list: '/dav/../' }, { list: '/dav/%2e%2e/', href: undefined }, { list: '/dav/.%2E/', href: undefined }, { list: '/dav/a%2F..%2Fb/', href: undefined }]) {
     assert.equal((await send('PUT', '/api/tasks/item', item(extra))).status, 400, JSON.stringify(extra))
   }
   assert.equal((await del('e1', EMAIL, '/dav/other/a.ics')).status, 400)
@@ -123,4 +123,19 @@ test('offline, tasks come from the copy of their account and changes are queued 
   await flushDavOutbox({ acct: state.accounts[1], store, dav: { request: async (method, href, data, type, acct, depth, headers) => { sent.push([method, href, headers]); return { headers: { etag: '"n"' } } } } })
   store.close()
   assert.deepEqual(sent, [['PUT', `${LIST}b.ics`, { 'If-None-Match': '*' }], ['PUT', `${LIST}a.ics`, { 'If-Match': '"e1"' }]])
+})
+
+test('offline, the delete of a step waits for the delete of its task', async () => {
+  const store = openStore(path.join(DATA_DIR, 'offline', 'acct-down'))
+  store.dismissFailed()
+  for (const op of store.pending()) store.completeOp(op.id)
+  store.upsertObjects('task', LIST, [{ href: `${LIST}p.ics`, etag: 'p1', uid: 'p', data: todo('p', 'Parent') }, { href: `${LIST}s.ics`, etag: 's1', uid: 's', data: todo('s', 'Step') }])
+  store.close()
+  const remove = (name, etag, parent) => send('DELETE', `/api/tasks/item?list=${encodeURIComponent(LIST)}&uid=${name}&href=${encodeURIComponent(`${LIST}${name}.ics`)}&etag=${etag}${parent ? `&parent=${encodeURIComponent(`${LIST}${parent}.ics`)}` : ''}`, null, 'max@example.test')
+  assert.equal((await remove('p', 'p1')).body.queued, true)
+  assert.equal((await remove('s', 's1', 'p')).body.queued, true)
+  const after = openStore(path.join(DATA_DIR, 'offline', 'acct-down'))
+  const [parent, step] = after.pending()
+  after.close()
+  assert.equal(step.payload.after, parent.id)
 })

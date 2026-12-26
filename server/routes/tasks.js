@@ -31,14 +31,19 @@ function fail(res, err, acct, what) {
   res.status(r.status).json({ error: r.error, code: r.code })
 }
 
-const isList = (list) => typeof list === 'string' && list.startsWith('/') && !list.split('/').includes('..')
+function plainSegment(segment) {
+  let decoded
+  try { decoded = decodeURIComponent(segment) } catch { return false }
+  return decoded !== '.' && decoded !== '..' && !/[/\\\p{Cc}]/u.test(decoded)
+}
+
+const isList = (list) => typeof list === 'string' && list.startsWith('/') && list.split('/').every(plainSegment)
 
 function itemPath(list, uid, href) {
   const base = joinDavPath('', list)
   if (!href) return `${base}/${encodeURIComponent(uid)}.ics`
   if (typeof href !== 'string' || !href.startsWith('/')) return null
-  const key = hrefKey(href)
-  return key.startsWith(`${hrefKey(base)}/`) && !key.split('/').includes('..') ? href : null
+  return hrefKey(href).startsWith(`${hrefKey(base)}/`) && href.split('/').every(plainSegment) ? href : null
 }
 
 const cleanEtag = (etag) => (typeof etag === 'string' ? decodeXmlText(etag).replace(/^W\//, '').replace(/["\r\n]/g, '') : '')
@@ -119,6 +124,7 @@ router.delete('/tasks/item', async (req, res) => {
   const path = itemPath(list, uid, href)
   if (!path) return res.status(400).json({ error: 'href is not in this list' })
   const etag = cleanEtag(req.query.etag)
+  const parent = typeof req.query.parent === 'string' ? req.query.parent : ''
   try {
     await davRequest('DELETE', path, null, null, acct, undefined, { 'If-Match': `"${etag}"` })
     invalidateAccountDavCache(acct.id)
@@ -126,7 +132,7 @@ router.delete('/tasks/item', async (req, res) => {
   } catch (err) {
     if (err.davStatus === 404) return res.json({ success: true })
     if (err.davStatus === 412) return res.status(409).json({ error: CHANGED })
-    if (await davFromCopy(res, err, acct, (store) => queueRemove(store, { kind: 'task', collection: list, uid, href: path, seen: etag }))) return
+    if (await davFromCopy(res, err, acct, (store) => queueRemove(store, { kind: 'task', collection: list, uid, href: path, seen: etag, parent }))) return
     fail(res, err, acct, 'task DELETE')
   }
 })

@@ -402,7 +402,7 @@ function advance(rule, y, mo, d) {
 
 const MAX_ITERATIONS = 20000
 
-export function occurrenceStarts(ev, rangeEndMs, until = Infinity) {
+export function occurrenceStarts(ev, rangeEndMs, until = Infinity, info = {}) {
   if (!ev.rrule) return [ev.dtstart]
   const rule = parseRrule(ev.rrule)
   if (!['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(rule.freq)) return [ev.dtstart]
@@ -418,8 +418,10 @@ export function occurrenceStarts(ev, rangeEndMs, until = Infinity) {
     for (const cand of periodDates(rule, start, py, pmo, pd)) {
       const ms = toUtcMs(cand)
       if (ms < startMs) continue
-      if (ms > untilMs) return out
-      if (rule.count !== null && produced >= rule.count) return out
+      if (ms > untilMs || (rule.count !== null && produced >= rule.count)) {
+        info.ended = true
+        return out
+      }
       produced++
       if (ms >= rangeEndMs) return out
       if (!ex.has(keyOf(cand)) && !ex.has(dateKey(cand))) out.push(cand)

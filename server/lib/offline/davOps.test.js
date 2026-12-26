@@ -155,13 +155,90 @@ test('a second offline change to one object replaces the first and keeps what th
   assert.match(ops[0].payload.data, /Second/)
 })
 
-test('deleting what still waits to be sent drops the waiting change, and keeps the etag it started from', () => {
-  const store = openStore(fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-davdel-')))
-  queuePut(store, { kind: 'task', collection: '/c/', href: '/c/new.ics', uid: 'n', data: 'UID:n', create: true })
-  queueDelete(store, { kind: 'task', collection: '/c/', href: '/c/new.ics', etag: '' })
-  assert.deepEqual(store.pending(), [])
-  queuePut(store, { kind: 'task', collection: '/c/', href: '/c/a.ics', uid: 'a', data: 'UID:a', etag: 'e1' })
-  queueDelete(store, { kind: 'task', collection: '/c/', href: '/c/a.ics', etag: 'e1' })
-  assert.deepEqual(store.pending().map((o) => [o.kind, o.payload.etag]), [['dav-delete', 'e1']])
-  store.close()
+function live(initial = {}) {
+  const files = new Map(Object.entries(initial))
+  const calls = []
+  let n = 0
+  return {
+    files,
+    calls,
+    async request(method, urlPath, body, ct, _acct, _depth, headers = {}) {
+      calls.push([method, urlPath, headers['If-Match']])
+      const file = files.get(urlPath)
+      if (headers['If-None-Match'] && file) throw status(412)
+      if (headers['If-Match'] && headers['If-Match'] !== `"${file?.etag}"`) throw status(412)
+      if (method !== 'PUT' && !file) throw status(404)
+      if (method === 'GET') return { body: file.data, headers: { etag: `"${file.etag}"` } }
+      if (method === 'DELETE') { files.delete(urlPath); return { headers: {} } }
+      const etag = `s${++n}`
+      files.set(urlPath, { data: body, etag })
+      return { headers: { etag: `"${etag}"` } }
+    },
+  }
+}
+
+const A = `${COL}a.ics`
+const N = `${COL}n.ics`
+const put = (s, href, data, extra = {}) => queuePut(s, { kind: 'calendar', collection: COL, href, uid: 'n', data, etag: '', ...extra })
+const del = (s, href, etag = '') => queueDelete(s, { kind: 'calendar', collection: COL, href, etag })
+const flush = (s, d) => flushDavOutbox({ acct, store: s, dav: d })
+
+for (const kind of ['calendar', 'card', 'task']) {
+  test(`${kind}: edited and then deleted offline is deleted on the server, with the ETag of the edit`, async () => {
+    const s = seeded()
+    queuePut(s, { kind, collection: COL, href: A, uid: 'a', data: ics('a', 'Moved'), etag: 'e1' })
+    queueDelete(s, { kind, collection: COL, href: A, etag: 'e1' })
+    const d = live({ [A]: { data: ics('a', 'Planning'), etag: 'e1' } })
+    assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
+    assert.deepEqual(d.calls, [['PUT', A, '"e1"'], ['DELETE', A, '"s1"']])
+    assert.equal(d.files.size, 0)
+    s.close()
+  })
+}
+
+test('created, edited and already on the server: the edit is applied, not dropped', async () => {
+  const s = seeded()
+  put(s, N, ics('n', 'First'), { create: true })
+  put(s, N, ics('n', 'Second'))
+  const d = live({ [N]: { data: ics('n', 'First'), etag: 'x1' } })
+  assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
+  assert.match(d.files.get(N).data, /Second/)
+  assert.equal(d.files.size, 1)
+  s.close()
+})
+
+test('created and deleted offline is gone from the server whether or not the create had reached it', async () => {
+  for (const initial of [{}, { [N]: { data: ics('n', 'First'), etag: 'x1' } }]) {
+    const s = seeded()
+    put(s, N, ics('n', 'First'), { create: true })
+    del(s, N)
+    const d = live(initial)
+    await flush(s, d)
+    assert.equal(d.files.size, 0)
+    assert.equal(s.failedOps().length, 0)
+    s.close()
+  }
+})
+
+test('a create that meets another object never deletes it', async () => {
+  const s = seeded()
+  put(s, N, ics('n', 'Mine'), { create: true })
+  del(s, N)
+  const d = live({ [N]: { data: ics('n', 'Somebody else'), etag: 'x1' } })
+  await flush(s, d)
+  assert.equal(d.files.size, 1)
+  assert.match(s.failedOps()[0].error, /not deleted/)
+  s.close()
+})
+
+test('a delete that depends on another is not sent when that one fails', async () => {
+  const s = seeded()
+  s.setCollections('task', [{ href: COL, name: 'Home' }])
+  const parent = queueDelete(s, { kind: 'task', collection: COL, href: A, etag: 'old' })
+  queueDelete(s, { kind: 'task', collection: COL, href: N, etag: 'n1', after: parent })
+  const d = live({ [A]: { data: 'x', etag: 'e9' }, [N]: { data: 'y', etag: 'n1' } })
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 2 })
+  assert.equal(d.files.size, 2)
+  assert.deepEqual(d.calls, [['DELETE', A, '"old"']])
+  s.close()
 })

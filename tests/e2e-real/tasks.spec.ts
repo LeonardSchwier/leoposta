@@ -39,6 +39,7 @@ test('a list, a repeating task with a step and a reminder are stored as VTODO an
   await expect.poll(() => find(dav, list, 'Water plants')).toContain(`DUE;VALUE=DATE:${compact(day(1))}`)
   const saved = await find(dav, list, 'Water plants')
   expect(saved).toContain('RRULE:FREQ=WEEKLY')
+  expect(saved).toContain(`DTSTART;VALUE=DATE:${compact(day(1))}`)
   expect(saved).toContain('TRIGGER;RELATED=END:PT9H')
   expect(saved).toContain('DESCRIPTION:Balcony first')
 

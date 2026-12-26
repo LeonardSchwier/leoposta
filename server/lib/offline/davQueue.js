@@ -25,12 +25,13 @@ export function queueSave(store, { kind, collection, uid, href, data, create, se
   return { success: true, uid, etag: '', queued: true }
 }
 
-export function queueRemove(store, { kind, collection, uid, href, seen }) {
+export function queueRemove(store, { kind, collection, uid, href, seen, parent }) {
   if (!known(store, kind, collection)) return null
   const target = typeof href === 'string' && href.startsWith('/') ? href : hrefIn(collection, uid, extOf(kind))
   const stored = store.objectEtags(kind, collection).get(target)
   if (stored === undefined) return null
   if (seen !== undefined && stored && stored !== seen) return { conflict: CHANGED }
-  queueDelete(store, { kind, collection, href: target, etag: stored })
+  const after = parent && store.pending().find((op) => op.kind === 'dav-delete' && op.payload.href === parent)?.id
+  queueDelete(store, { kind, collection, href: target, etag: stored, after })
   return { success: true, queued: true }
 }

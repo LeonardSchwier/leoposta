@@ -113,6 +113,7 @@ export function openStore(dir, { check = true } = {}) {
     doneOp: db.prepare('DELETE FROM outbox WHERE id = ?'),
     clearFailed: db.prepare('DELETE FROM outbox WHERE failed = 1'),
     failOp: db.prepare('UPDATE outbox SET failed = 1, last_error = ? WHERE id = ?'),
+    setPayload: db.prepare('UPDATE outbox SET payload = ? WHERE id = ?'),
     tryOp: db.prepare('UPDATE outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?'),
     opCounts: db.prepare('SELECT COALESCE(SUM(failed = 0), 0) AS pending, COALESCE(SUM(failed = 1), 0) AS failed FROM outbox'),
     davCollections: db.prepare('SELECT href, name FROM dav_collections WHERE kind = ? ORDER BY href'),
@@ -311,6 +312,7 @@ export function openStore(dir, { check = true } = {}) {
     dismissFailed: () => Number(q.clearFailed.run().changes),
     failOp: (id, error) => { q.failOp.run(String(error).slice(0, 300), id) },
     noteAttempt: (id, error) => { q.tryOp.run(String(error).slice(0, 300), id) },
+    setPayload: (id, payload) => { q.setPayload.run(JSON.stringify(payload), id) },
     outboxCounts() { const c = q.opCounts.get(); return { pending: Number(c.pending), failed: Number(c.failed) } },
     applyFlags(folder, uid, add = [], remove = []) {
       const m = q.one.get(folder, uid)
