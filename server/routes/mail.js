@@ -306,8 +306,12 @@ router.get('/contact-mail', async (req, res) => {
     if (!addresses) return res.status(400).json({ error: 'address must be one to ten e-mail addresses' })
     const acct = resolveAccount(req)
     if (!acct) return res.json({ messages: [], total: 0, failed: [] })
-    res.json(await getPoolFor(acct).run((client) => mailWith(client, addresses)))
+    const pool = getPoolFor(acct)
+    let gone = false
+    res.on('close', () => { gone = true })
+    res.json(await mailWith((fn, retry) => pool.run(fn, retry), addresses, () => gone))
   } catch (err) {
+    if (isUnreachable(err)) return res.status(503).json({ error: 'Searching all folders needs the mail server, which cannot be reached.' })
     console.error('Error searching the mail of a contact:', err)
     res.status(500).json({ error: err.message })
   }
