@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { senderProblem } from '../lib/sender.js'
 import rateLimit from 'express-rate-limit'
 import {
   state, getAccount, getActiveAccount,
@@ -71,6 +72,8 @@ router.post('/accounts', accountWriteLimit, async (req, res) => {
     if (getAccount(email)) return res.status(409).json({ error: 'account already exists' })
     const davErr = badDavUrl(req.body)
     if (davErr) return res.status(400).json({ error: davErr, field: 'dav' })
+    const senderErr = senderProblem(req.body)
+    if (senderErr) return res.status(400).json({ error: senderErr })
     if (req.body.verify === true && !await verifyOr400(res, accountPayloadFrom(req.body))) return
     if (getAccount(email)) return res.status(409).json({ error: 'account already exists' })
     const acct = addAccount(req.body)
@@ -89,6 +92,8 @@ router.put('/accounts/:email', accountWriteLimit, async (req, res) => {
     const body = req.body || {}
     const davErr = badDavUrl(body)
     if (davErr) return res.status(400).json({ error: davErr, field: 'dav' })
+    const senderErr = senderProblem(body)
+    if (senderErr) return res.status(400).json({ error: senderErr })
     if (body.verify === true && !await verifyOr400(res, mergeAccount(existing, body))) return
     const merged = updateAccount(req.params.email, body)
     dropPool(req.params.email)

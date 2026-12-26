@@ -36,3 +36,13 @@ export function senderOf(acct, from) {
   if (domain && ADDRESS.test(wanted) && lower(wanted).endsWith(`@${domain}`)) return { name: own.name, address: wanted }
   throw new MailInputError('from', 'This is not one of the sender addresses of the account.', 'unknown_sender')
 }
+
+export function senderProblem({ aliases, catchAll } = {}) {
+  if (Array.isArray(aliases)) {
+    if (aliases.length > MAX_ALIASES) return `At most ${MAX_ALIASES} sender addresses`
+    const bad = aliases.find((a) => !cleanAliases([a]).length)
+    if (bad) return `Not a valid sender address: ${oneLine(bad?.email)}`
+  }
+  if (typeof catchAll === 'string' && catchAll.trim() && !cleanCatchAll(catchAll)) return `Not a valid catch-all domain: ${oneLine(catchAll)}`
+  return null
+}

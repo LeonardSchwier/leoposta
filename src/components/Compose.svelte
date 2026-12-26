@@ -22,7 +22,7 @@
   import { quoteOriginal, quoteOriginalHtml, threadHeaders, type ReplyMode } from '../lib/reply'
   import { decryptedQuote, hasQuoteNodes, removeQuoteNodes, QUOTE_ATTRIBUTE, type DecryptedQuote } from '../lib/decryptedQuote'
   import Icon from './Icon.svelte'
-  import { replySender, senderOptions } from '../lib/sender'
+  import { isOwnSender, replySender, senderOptions } from '../lib/sender'
   import type { MailMessage } from '../store'
   import { pgpStatus, pgpLookup, pgpUnlock, pgpSendProblem, type PgpStatus } from '../lib/pgp'
 
@@ -287,7 +287,7 @@
   }
 
   function snapshot(): string {
-    return JSON.stringify([toValue, ccValue, bccValue, subjectInput, bodyInput, bodyHtml, attachments.map(a => a.filename + ':' + a.content.length)])
+    return JSON.stringify([toValue, ccValue, bccValue, subjectInput, bodyInput, bodyHtml, attachments.map(a => a.filename + ':' + a.content.length), pickedFrom])
   }
   let pristine = ''
   let confirmClose = $state(false)
@@ -431,7 +431,9 @@
   const replyTo = getState().composeOriginalMessage
   let pickedFrom = $state<string | null>(draft?.from ?? null)
   const fromValue = $derived(pickedFrom ?? (replyTo ? replySender(senderAccount, replyTo) : ''))
-  const senders = $derived(senderOptions(senderAccount, fromValue))
+  const suggested = $derived(draft?.from ?? (replyTo ? replySender(senderAccount, replyTo) : ''))
+  const senders = $derived([...new Set([...senderOptions(senderAccount, suggested), ...senderOptions(senderAccount, fromValue)])])
+  const lostSender = $derived(senderAccount && draft?.from && !isOwnSender(senderAccount, draft.from) ? draft.from : '')
   const chosenSender = () => senders.find((s) => s.toLowerCase() === fromValue.toLowerCase() && s.toLowerCase() !== senderAccount?.email.toLowerCase())
   const sender = () => { const from = chosenSender(); return from ? { from } : {} }
 
@@ -520,6 +522,12 @@
         sending = false
         return
       }
+    }
+
+    if (usePgp && chosenSender()) {
+      sendError = 'Signing and encryption work with the account address only. Choose it as the sender, or turn off Sign/Encrypt.'
+      sending = false
+      return
     }
 
     const content = messageBody()
@@ -779,6 +787,9 @@
   </div>
 
   <div class="compose-body">
+    {#if lostSender}
+      <p class="sender-gone" role="status">{lostSender} is no longer a sender address of this account. The account address is used.</p>
+    {/if}
     {#if senders.length > 1}
       <div class="field-row">
         <label class="field-label" for="compose-from">From</label>
@@ -1016,6 +1027,7 @@
 </div>
 
 <style>
+  .sender-gone { margin: 0; padding: 4px 16px; font-size: 12px; color: var(--color-text-secondary); }
   .pgp-toggle { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--color-text); cursor: pointer; white-space: nowrap; }
   .pgp-missing { margin: 0; font-size: 12px; color: var(--color-star); }
   .pgp-pass { padding: 10px 20px; border-top: 1px solid var(--color-border); background: var(--color-surface); display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }

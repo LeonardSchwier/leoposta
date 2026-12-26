@@ -12,6 +12,10 @@ describe('sender addresses', () => {
     expect(replySender(acct, { from: 'bob@example.test', to: ['shop@example.test', 'erika@example.test'] })).toBe('')
     expect(replySender(acct, { from: 'bob@example.test', to: ['eve@example.test'] })).toBe('')
   })
+  it('never takes a stranger of the catch-all domain as the sender', () => {
+    expect(replySender(acct, { fromAddress: 'bob@muster.example', to: ['info@muster.example'], folder: 'INBOX' })).toBe('info@muster.example')
+    expect(replySender(acct, { fromAddress: 'news@muster.example', to: ['bob@example.test'], folder: 'INBOX.Sent' })).toBe('news@muster.example')
+  })
   it('follows up from the address an own mail was sent from', () => {
     expect(replySender(acct, { fromAddress: 'shop@example.test', to: ['bob@example.test'] })).toBe('shop@example.test')
   })

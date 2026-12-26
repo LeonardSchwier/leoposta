@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cleanAliases, cleanCatchAll, senderOf } from './sender.js'
+import { cleanAliases, cleanCatchAll, senderOf, senderProblem } from './sender.js'
 
 const acct = { email: 'erika@example.test', name: 'Erika', aliases: [{ email: 'shop@example.test', name: 'Muster Shop' }], catchAll: 'muster.example' }
 
@@ -20,4 +20,10 @@ test('stored addresses and the catch-all domain are cleaned', () => {
   assert.deepEqual(cleanAliases([{ email: ' a@example.test ', name: 'A\r\nX: y' }, { email: 'A@example.test' }, { email: 'nonsense' }, null]), [{ email: 'a@example.test', name: 'A X: y' }])
   assert.equal(cleanCatchAll('@Muster.Example'), 'muster.example')
   for (const bad of ['', 'example', 'a@b.example', 'exa mple.test', '*.example.test']) assert.equal(cleanCatchAll(bad), '', bad)
+})
+
+test('a mistyped address or domain is named instead of dropped', () => {
+  assert.match(senderProblem({ aliases: [{ email: 'a@example.test b@example.test' }] }), /a@example\.test b@example/)
+  assert.match(senderProblem({ catchAll: '*@example.test' }), /catch-all/)
+  assert.equal(senderProblem({ aliases: [{ email: 'a@example.test', name: '' }], catchAll: '' }), null)
 })

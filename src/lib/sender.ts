@@ -10,11 +10,13 @@ export function isOwnSender(account: SenderAccount, address: string): boolean {
   return a === lower(account.email) || !!account.aliases?.some((x) => lower(x.email) === a) || (!!account.catchAll && a.endsWith(`@${lower(account.catchAll)}`))
 }
 
-export function replySender(account: SenderAccount | undefined, msg: { from?: string, fromAddress?: string, to?: string[], cc?: string[] }): string {
+export function replySender(account: SenderAccount | undefined, msg: { from?: string, fromAddress?: string, to?: string[], cc?: string[], folder?: string }): string {
   if (!account) return ''
   const addressed = [...(msg.to ?? []), ...(msg.cc ?? [])].map((r) => recipientAddress(r)).filter(Boolean)
   const sent = msg.fromAddress || recipientAddress(msg.from ?? '')
-  const all = isOwnSender(account, sent) ? [sent, ...addressed] : addressed
+  const listed = isOwnSender({ ...account, catchAll: '' }, sent)
+  const own = listed || (/(^|[./])sent/i.test(msg.folder ?? '') && isOwnSender(account, sent))
+  const all = own ? [sent, ...addressed] : addressed
   if (all.some((a) => lower(a) === lower(account.email))) return ''
   return all.find((a) => isOwnSender(account, a)) ?? ''
 }
