@@ -111,7 +111,13 @@ describe('a dialog opened from the drawer menu gives focus back', () => {
       await app.settle()
       expect(drawerOpen()).toBe(false)
       const dialog = $('[role="dialog"]')!
-      await app.click(dialog.querySelector(`button[aria-label="${close}"]`)!)
+      const press = async (el: HTMLElement) => {
+        el.focus()
+        await app.click(el)
+      }
+      const tab = dialog.querySelector<HTMLElement>('[role="tab"]:not([aria-selected="true"])')
+      if (tab) await press(tab)
+      await press(dialog.querySelector<HTMLElement>(`button[aria-label="${close}"]`)!)
       expect($('[role="dialog"]')).toBeNull()
       expect(document.activeElement).toBe(toggle)
     })
