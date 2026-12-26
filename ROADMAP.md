@@ -503,7 +503,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
       in the text. Offer them for adding, never add them unasked; ignore Junk and
       senders that fail authentication.
   - Contacts
-    - [ ] **More contact fields**: several e-mail addresses and phone numbers,
+    - [x] **More contact fields**: several e-mail addresses and phone numbers,
       birthday, photo. Today the editor shows one address and one number.
     - [x] **Add a sender or recipient to the contacts** from an open message.
     - [x] **Find and merge duplicate contacts**, with a preview before the merge
