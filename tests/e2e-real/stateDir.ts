@@ -11,3 +11,7 @@ export const STATE_DIR = stackDir()
 export function dataDir(project: string): string {
   return `${STATE_DIR}/${project === 'desktop' ? 'data-desktop' : 'data-pwa'}`
 }
+
+export function autoconfigPort(): number {
+  return 3208 + 10 * stackId()
+}
