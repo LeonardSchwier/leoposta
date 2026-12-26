@@ -125,7 +125,7 @@ function serialize(name, params, value) {
   return `${head}:${value}`
 }
 
-function fold(line) {
+export function fold(line) {
   if (Buffer.byteLength(line) <= 75) return line
   const out = []
   let cur = ''

@@ -43,6 +43,7 @@ interface ListMessage {
   unsubscribe?: unknown
   auth?: unknown
   invitation?: unknown
+  events?: unknown
   bodyLoaded?: boolean
   loadError?: string
 }

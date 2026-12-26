@@ -64,7 +64,7 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 | `GET /api/folders` | Folder tree with special-use flags |
 | `POST /api/folder`, `POST /api/folder/rename`, `DELETE /api/folder` | Create, rename, delete a folder |
 | `GET /api/messages?folder=&limit=&offset=` | Message summaries, newest first |
-| `GET /api/message/:id?folder=` | One message: cleaned body, attachments, Cc/Bcc, authentication results |
+| `GET /api/message/:id?folder=` | One message: cleaned body, attachments, Cc/Bcc, authentication results, and `events` (bookings and dates found in the mail, each with a ready `ics`) |
 | `GET /api/message/:id/thread?folder=` | The conversation of a message: `{ messages, truncated, failed }`, oldest first, the asked one marked `current`. At most 30 messages from the current folder, inbox, Sent and Archive. `503` when the mail server cannot be reached |
 | `GET /api/message/:id/headers?folder=` | All headers |
 | `GET /api/message/:id/attachment/:attachmentId?folder=` | Download an attachment |
@@ -104,7 +104,7 @@ copy. Repeat the request with `&confirm=1` after the user agreed.
 |-------|--------------|
 | `GET /api/contact-mail?address=` | The newest mail from or to up to ten addresses, in all folders except Junk and Trash |
 | `GET /api/calendar/calendars`, `GET /api/calendar/events` | Calendars and their events for a time range. With `background=1` (reminder checks) a server failure answers `{ "failed": true }` instead of an error status |
-| `PUT /api/calendar/event`, `DELETE /api/calendar/event` | Create, change or delete an event |
+| `PUT /api/calendar/event`, `DELETE /api/calendar/event` | Create, change or delete an event. With `create: true` the `PUT` never replaces an event and answers `409` when it is already there |
 | `POST /api/calendar/import` | Import an `.ics` file |
 | `GET /api/calendar/export?calendar=` | All entries of one calendar as one `.ics` |
 | `GET /api/calendar/subscriptions`, `POST /api/calendar/subscriptions` | List subscribed public calendars (`id`, `name`, `host`); subscribe with `{ url, name? }`. `400` for an address that is not public `https`/`webcal`, `422` when it cannot be read as a calendar, `409` for a duplicate or more than ten |

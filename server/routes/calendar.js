@@ -109,13 +109,15 @@ router.put('/calendar/event', async (req, res) => {
     req.offlineQueue = (store) => queueSave(store, { kind: 'calendar', collection: calendar, uid, href, data: ics })
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath
     const match = typeof req.body.etag === 'string' ? decodeXmlText(req.body.etag).replace(/^W\//, '').replace(/["\r\n]/g, '') : ''
-    const r = await davRequest('PUT', eventPath(basePath, calendar, uid, href), ics, 'text/calendar; charset=utf-8', acct, undefined, match ? { 'If-Match': `"${match}"` } : {})
+    const create = req.body.create === true
+    const condition = create ? { 'If-None-Match': '*' } : match ? { 'If-Match': `"${match}"` } : {}
+    const r = await davRequest('PUT', eventPath(basePath, calendar, uid, href), ics, 'text/calendar; charset=utf-8', acct, undefined, condition)
     invalidateAccountDavCache(acct.id)
     res.json({ success: true, uid, etag: r.headers.etag || '' })
   } catch (err) {
     if (err.davStatus === 412) {
       invalidateAccountDavCache(acct.id)
-      return res.status(409).json({ error: 'The event was changed elsewhere meanwhile. Open it again.' })
+      return res.status(409).json({ error: req.body.create === true ? 'This event is already in your calendar.' : 'The event was changed elsewhere meanwhile. Open it again.' })
     }
     if (req.offlineQueue && await davFromCopy(res, err, acct, req.offlineQueue)) return
     fail(res, err, acct, 'event PUT')

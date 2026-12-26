@@ -3,6 +3,7 @@ import { processPgp, findPgpPayload, coveredMessage } from './pgp.js'
 import { listUnsubscribe } from './unsubscribe.js'
 import { authResults } from './authResults.js'
 import { findCalendarPart, readInvitation } from './invitation.js'
+import { findMailEvents } from './mailEvents.js'
 import { listAttachments, mergePgpAttachments, outsideAttachments, parseMessageSource } from './attachments.js'
 
 export function headOfFetch(msg) {
@@ -79,6 +80,10 @@ export async function messageView({ head, source, flags, acct, folder, uid }) {
   const finalBody = bound ? text : (locked ? '' : body)
   const finalHtml = bound ? html : (locked ? '' : bodyHtml)
   const finalAttachments = bound ? mergePgpAttachments(attachments, pgpAttachments) : attachments
+  const events = invitation ? [] : findMailEvents({
+    html: finalHtml, text: finalBody, subject: head.subject, messageDate: head.date,
+    messageId: messageId || `${folder}/${uid}`, sender: head.fromAddress, bulk: !!unsubscribe
+  })
   return {
     id: head.id || String(uid),
     from: head.from,
@@ -90,7 +95,7 @@ export async function messageView({ head, source, flags, acct, folder, uid }) {
     date: head.date,
     flags,
     attachments: finalAttachments,
-    messageId, inReplyTo, references, replyTo, unsubscribe, auth, invitation,
+    messageId, inReplyTo, references, replyTo, unsubscribe, auth, invitation, events,
     folder, headers: {}
   }
 }

@@ -38,6 +38,7 @@ const domTests = [
   'src/__tests__/desktopDownload.test.ts',
   'src/__tests__/destructiveRepeat.test.ts',
   'src/__tests__/linkDialog.test.ts',
+  'src/__tests__/mailEvents.test.ts',
   'src/__tests__/dragImage.test.ts',
   'src/__tests__/editScheduledWaiting.test.ts',
   'src/__tests__/editUnsent.test.ts',

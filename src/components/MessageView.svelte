@@ -14,6 +14,8 @@
   import { peopleOf, type Person } from '../lib/messagePeople'
   import Banner from './Banner.svelte'
   import InvitationCard from './InvitationCard.svelte'
+  import FoundEvents from './FoundEvents.svelte'
+  import { offeredEvents } from '../lib/mailEvents'
   import { unsubscribeFor, type Unsubscribe } from '../lib/unsubscribe'
   import { openInCompose } from '../lib/reopenInCompose'
   import { parseMailto } from '../lib/mailto'
@@ -131,6 +133,12 @@
     const m = $store.messages.find((x) => x.id === $store.selectedMessageId)
     if (!m || m.bodyLoaded === false || !$preferences.authWarnings) return { verified: '', warnings: [] as string[] }
     return senderCheck(m)
+  })
+
+  const found = $derived.by(() => {
+    const m = $store.messages.find((x) => x.id === $store.selectedMessageId)
+    if (!m || m.bodyLoaded === false || onEditDraft) return []
+    return offeredEvents(m, isSpecialFolder($store.folders, m.folder || $store.activeFolder, '\\Junk', 'Junk'))
   })
 
   const unsub = $derived.by(() => {
@@ -562,6 +570,9 @@
         <Conversation id={msg.id} folder={msg.folder || $store.activeFolder} enabled={$preferences.conversationView && !onEditDraft} onSaved={announce}>
         {#if msg.invitation && !msg.loadError}
           {#key `${msg.folder}/${msg.id}`}<InvitationCard messageId={msg.id} folder={msg.folder} invitation={msg.invitation} sender={msg.fromAddress || ''} />{/key}
+        {/if}
+        {#if found.length && !msg.loadError}
+          {#key `${msg.folder}/${msg.id}`}<FoundEvents events={found} />{/key}
         {/if}
         {#if msg.loadError}
           <p class="load-error" role="alert">{msg.loadError}</p>

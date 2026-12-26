@@ -501,7 +501,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
       calendar or address book.
     - [ ] **Tasks** with two-way CalDAV sync (VTODO): lists, due date, steps,
       repeats, reminders.
-    - [ ] **Events found in mail**: bookings with machine-readable markup, and dates
+    - [x] **Events found in mail**: bookings with machine-readable markup, and dates
       in the text. Offer them for adding, never add them unasked; ignore Junk and
       senders that fail authentication.
   - Contacts
