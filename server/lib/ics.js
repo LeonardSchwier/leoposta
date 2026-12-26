@@ -173,15 +173,42 @@ function parseDuration(v) {
   return sign * ((+(m[2] || 0) * 7 + +(m[3] || 0)) * 86400 + +(m[4] || 0) * 3600 + +(m[5] || 0) * 60 + +(m[6] || 0)) * 1000
 }
 
+const MAX_ALARMS = 5
+
+function readAlarm({ ACTION, TRIGGER }) {
+  if (!TRIGGER || !/^(DISPLAY|AUDIO)$/i.test(ACTION?.value.trim() || '')) return null
+  const value = TRIGGER.value.trim()
+  const offset = parseDuration(value)
+  if (offset !== null) return { offset: offset / 1000, fromEnd: /^END$/i.test(TRIGGER.params.RELATED || '') }
+  return /^\d{8}T\d{6}Z$/.test(value) ? { at: value } : null
+}
+
 export function parseEvents(ics) {
   const lines = unfoldLines(ics)
   const out = []
   for (const b of blocks(lines, 'VEVENT')) {
-    const ev = { uid: '', summary: '', location: '', description: '', attendees: [], conference: [], exdates: [], rrule: null, dtstart: null, dtend: null, duration: null, recurrenceId: null, status: '' }
+    const ev = { uid: '', summary: '', location: '', description: '', attendees: [], conference: [], exdates: [], rrule: null, dtstart: null, dtend: null, duration: null, recurrenceId: null, status: '', alarms: [] }
     let depth = 0
+    let alarm = null
     for (const line of b.slice(1, -1)) {
-      if (/^BEGIN:/i.test(line)) { depth++; continue }
-      if (/^END:/i.test(line)) { depth--; continue }
+      if (/^BEGIN:/i.test(line)) {
+        if (depth === 0 && /^BEGIN:VALARM$/i.test(line.trim())) alarm = {}
+        depth++
+        continue
+      }
+      if (/^END:/i.test(line)) {
+        depth--
+        if (depth === 0 && alarm) {
+          const read = readAlarm(alarm)
+          if (read && ev.alarms.length < MAX_ALARMS) ev.alarms.push(read)
+          alarm = null
+        }
+        continue
+      }
+      if (depth === 1 && alarm) {
+        const q = parseProperty(line)
+        if (q && (q.name === 'ACTION' || q.name === 'TRIGGER')) alarm[q.name] = q
+      }
       if (depth > 0) continue
       const p = parseProperty(line)
       if (!p) continue
@@ -428,6 +455,7 @@ export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infin
       location: ev.location,
       description: ev.description,
       attendees: ev.attendees,
+      ...(ev.alarms.length && ev.status !== 'CANCELLED' ? { alarms: ev.alarms } : {}),
       allDay: !!ev.dtstart.allDay,
       start: formatForClient(startParts),
       end: (ev.dtend || ev.duration !== null || ev.dtstart.allDay) ? formatForClient(endParts(startParts, dur, ev)) : '',
