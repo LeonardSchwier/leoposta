@@ -2,6 +2,7 @@ import { formatDateTime } from './dateFormat'
 import type { MailMessage } from '../store'
 import { getState, clearCompose, setComposeTo, setComposeCc, setComposeSubject, setComposeReplyTo, setComposeForward, setComposeOriginalMessage, setComposing } from '../store'
 import { recipientAddress } from './recipients'
+import { replySender } from './sender'
 import { AccountAPI } from '../api'
 import { cleanBody, plainHtml } from './composePaste'
 import { sanitizeHtml } from './sanitizeHtml'
@@ -106,7 +107,7 @@ export function threadHeaders(msg: Original, mode: ReplyMode): { inReplyTo?: str
 }
 
 async function ownAddresses(): Promise<string[]> {
-  const known = getState().accounts.map((a) => a.email)
+  const known = getState().accounts.flatMap((a) => [a.email, ...(a.aliases ?? []).map((x) => x.email)])
   if (known.length) return known
   try {
     const list = await AccountAPI.list()
@@ -118,6 +119,9 @@ async function ownAddresses(): Promise<string[]> {
 
 export async function startReply(msg: MailMessage, mode: ReplyMode) {
   const own = mode === 'forward' ? [] : await ownAddresses()
+  const active = getState().accounts.find((a) => a.id === getState().activeAccountId)
+  const answering = mode === 'forward' ? '' : replySender(active, msg)
+  if (answering) own.push(answering)
   const { to, cc } = replyRecipients(msg, mode, own)
   clearCompose()
   setComposeTo(to)

@@ -78,7 +78,7 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 
 | Route | What it does |
 |-------|--------------|
-| `POST /api/send` | Send now or, with a date, schedule; applies the undo-send delay |
+| `POST /api/send` | Send now or, with a date, schedule; applies the undo-send delay; `from` picks a sender address of the account |
 | `GET /api/scheduled`, `GET /api/scheduled/:id` | List or read scheduled mail |
 | `POST /api/scheduled/:id/send-now` | Send a scheduled mail at once |
 | `DELETE /api/scheduled/:id` | Cancel a scheduled mail |

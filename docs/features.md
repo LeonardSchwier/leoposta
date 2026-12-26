@@ -19,6 +19,8 @@ How it protects you: [SECURITY.md](../SECURITY.md).
 - Reply, Reply all, Forward with threading headers and the original quoted with its
   formatting; Compose with rich text, Cc/Bcc, signature, drafts, recipient
   autocomplete from your contacts.
+- Several sender addresses per account, each with its own name, and a catch-all
+  domain; a reply goes out from the address the mail was sent to.
 - Format with the bar above the text: bold, italic, underline, lists, links,
   text size and colour, and **Remove formatting**.
 - Paste formatted text into new mail or replies to keep emphasis, links, lists

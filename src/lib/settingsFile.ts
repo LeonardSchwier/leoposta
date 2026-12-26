@@ -1,4 +1,5 @@
 import type { Signature } from './signature'
+import type { Alias } from './sender'
 
 const FORMAT = 'leoposta-settings'
 const VERSION = 1
@@ -20,6 +21,8 @@ export interface FileAccount {
   davUrl: string
   davUser: string
   signature: Signature | null
+  aliases: Alias[]
+  catchAll: string
   calendar: string
   addressBook: string
 }
@@ -54,6 +57,8 @@ function accountOf(v: unknown): FileAccount | null {
     smtpPort: port(v.smtpPort, 465),
     smtpTls: v.smtpTls !== false,
     signature: signatureOf(v.signature),
+    aliases: (Array.isArray(v.aliases) ? v.aliases : []).filter(isObject).map((a) => ({ email: text(a.email), name: text(a.name) })).filter((a) => a.email.includes('@')),
+    catchAll: text(v.catchAll),
     calendar: text(v.calendar),
     addressBook: text(v.addressBook),
   }

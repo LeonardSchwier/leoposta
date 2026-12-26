@@ -69,6 +69,7 @@ export interface ScheduledListItem {
   attachmentCount: number
 }
 export interface ScheduledFull {
+  from?: { name?: string, address?: string }
   inReplyTo?: string
   references?: string
   html?: string

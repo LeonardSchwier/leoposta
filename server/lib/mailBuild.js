@@ -9,11 +9,11 @@ export const composeMail = (mail) => new MailComposer({ ...mail, ...NO_ACCESS })
 export const mimeNode = (contentType, options) => new MimeNode(contentType, { ...options, ...NO_ACCESS })
 
 export class MailInputError extends Error {
-  constructor(field) {
-    super(`${field} must be text`)
+  constructor(field, message = `${field} must be text`, code = 'bad_mail_field') {
+    super(message)
     this.name = 'MailInputError'
     this.status = 400
-    this.code = 'bad_mail_field'
+    this.code = code
   }
 }
 
