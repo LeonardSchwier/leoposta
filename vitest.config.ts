@@ -80,7 +80,9 @@ const domTests = [
   'src/__tests__/layout.test.ts',
   'src/__tests__/appLayout.test.ts',
   'src/__tests__/popover.test.ts',
-  'src/__tests__/appDrawer.test.ts'
+  'src/__tests__/appDrawer.test.ts',
+  'src/__tests__/gnomeChoices.test.ts',
+  'src/__tests__/modalScrollbars.test.ts'
 ]
 
 export default defineConfig({
