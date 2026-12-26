@@ -7,10 +7,12 @@ import './app.css'
 import './styles/settings.css'
 import './styles/gnome.css'
 import './styles/macos.css'
+import { installGnomeAccents } from './lib/gnomeAccent'
 import { startPlatform } from './lib/shell'
 import { hasSession } from './lib/session'
 
 startPlatform()
+installGnomeAccents(document)
 
 const target = document.getElementById('app')!
 

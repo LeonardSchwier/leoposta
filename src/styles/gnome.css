@@ -43,9 +43,6 @@
   --toast-fg-color: #ffffff;
   --tooltip-bg-color: rgb(0 0 6 / 0.8);
 
-  --accent-bg-color: #3584e4;
-  --accent-color: #0461be;
-
   --border-opacity: 15%;
   --dim-opacity: 55%;
   --disabled-opacity: 50%;
@@ -101,26 +98,8 @@
   --error-bg-color: #c01c28;
   --error-color: #ff938c;
   --active-toggle-bg-color: rgb(255 255 255 / 0.2);
-  --accent-color: #81d0ff;
   --on-accent-text-color: #1d1d20;
 }
-
-:root[data-platform="gnome"][data-accent="teal"] { --accent-bg-color: #2190a4; --accent-color: #007184; }
-:root[data-platform="gnome"][data-accent="green"] { --accent-bg-color: #3a944a; --accent-color: #15772e; }
-:root[data-platform="gnome"][data-accent="yellow"] { --accent-bg-color: #c88800; --accent-color: #905300; }
-:root[data-platform="gnome"][data-accent="orange"] { --accent-bg-color: #ed5b00; --accent-color: #b62200; }
-:root[data-platform="gnome"][data-accent="red"] { --accent-bg-color: #e62d42; --accent-color: #c00023; }
-:root[data-platform="gnome"][data-accent="pink"] { --accent-bg-color: #d56199; --accent-color: #a2326c; }
-:root[data-platform="gnome"][data-accent="purple"] { --accent-bg-color: #9141ac; --accent-color: #8939a4; }
-:root[data-platform="gnome"][data-accent="slate"] { --accent-bg-color: #6f8396; --accent-color: #526678; }
-:root[data-platform="gnome"][data-theme="dark"][data-accent="teal"] { --accent-color: #7bdff4; }
-:root[data-platform="gnome"][data-theme="dark"][data-accent="green"] { --accent-color: #8de698; }
-:root[data-platform="gnome"][data-theme="dark"][data-accent="yellow"] { --accent-color: #ffc057; }
-:root[data-platform="gnome"][data-theme="dark"][data-accent="orange"] { --accent-color: #ff9c5b; }
-:root[data-platform="gnome"][data-theme="dark"][data-accent="red"] { --accent-color: #ff888c; }
-:root[data-platform="gnome"][data-theme="dark"][data-accent="pink"] { --accent-color: #ffa0d8; }
-:root[data-platform="gnome"][data-theme="dark"][data-accent="purple"] { --accent-color: #fba7ff; }
-:root[data-platform="gnome"][data-theme="dark"][data-accent="slate"] { --accent-color: #bbd1e5; }
 
 :root[data-platform="gnome"][data-contrast="high"] {
   --border-opacity: 50%;

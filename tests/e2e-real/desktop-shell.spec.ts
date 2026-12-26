@@ -40,6 +40,8 @@ test('desktop shell: window controls and title-bar actions call the shell', asyn
   await expect(html).toHaveAttribute('data-shell', 'desktop')
   await expect(html).toHaveAttribute('data-theme', 'dark')
   await expect(html).toHaveAttribute('data-accent', 'green')
+  await expect(html).toHaveCSS('--accent-bg-color', '#3a944a')
+  await expect(html).toHaveCSS('--accent-color', '#8de698')
   await expect(html).toHaveAttribute('data-window-state', 'normal')
 
   await expect(page.getByTestId('window-controls-start').locator('button')).toHaveCount(1)

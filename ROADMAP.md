@@ -513,7 +513,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
   - Chosen as well and already listed above: unified inbox, S/MIME, notification for
     new mail, export of the settings, Android app.
 
-- [ ] **Consume the Leoforma shell contract instead of `src/lib/shell.ts`**
+- [x] **Consume the Leoforma shell contract instead of `src/lib/shell.ts`**
   (Leoforma issue #15; unblocked by Leoforma v0.3.0, mostly done in PR #111,
   2026-12-12).
   - Done: Leoposta is pinned to the v0.3.0 tarball. `src/lib/shell.ts` parses
@@ -549,10 +549,10 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     elsewhere in the components does not scale with it. Tests:
     `src/__tests__/shellTextScale.test.ts`,
     `tests/e2e-real/shell-text-scale.spec.ts`.
-    (c) The GNOME accent
-    table in `gnome.css` stays until Leoforma's `data-palette="adwaita"`
-    accents (leoforma#22) cover it; that is a visual change and needs new
-    screenshots. (d) `data-window-buttons-start` and `-end` are written but
+    (c) Done: the GNOME accent
+    values come from Leoforma 0.4.0 (`accentBg`, `accentStandalone`, the exact
+    libadwaita values, so nothing looks different); `src/lib/gnomeAccent.ts`
+    turns them into the rules `gnome.css` had. (d) `data-window-buttons-start` and `-end` are written but
     unused. (e) `src/styles/macos.css` moved to `data-theme`; it sets fixed
     system fonts and reads no shell font property, so it needed no `--ds-*`
     change. (f) The Docker-based `npm run screenshots` was

@@ -1,12 +1,18 @@
+import { themes } from '@leonardschwier/leoforma/tokens'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { gnomeAccentCss } from '../lib/gnomeAccent'
 
 const css = readFileSync('src/styles/gnome.css', 'utf8')
+const accents = gnomeAccentCss(themes.adwaita)
 
 function block(selector: string): string {
   const i = css.indexOf(selector + ' {')
   if (i < 0) return ''
   return css.slice(i, css.indexOf('}', i))
+}
+function accentOf(selector: string): string | undefined {
+  return prop(accents.split('\n').find((line) => line.startsWith(selector + ' {')) ?? '', '--accent-color')
 }
 function prop(b: string, name: string): string | undefined {
   return new RegExp(`${name}:\\s*(#[0-9a-f]{6})`, 'i').exec(b)?.[1]
@@ -32,7 +38,7 @@ describe('GNOME accents meet WCAG AA as text and under text', () => {
         const base = block(scheme === 'light' ? LIGHT : DARK)
         const light = block(LIGHT)
         const sel = (scheme === 'light' ? LIGHT : DARK) + `[data-accent="${accent}"]`
-        const accentColor = (accent === 'blue' ? undefined : prop(block(sel), '--accent-color')) ?? prop(base, '--accent-color') ?? prop(light, '--accent-color')
+        const accentColor = accentOf(accent === 'blue' ? (scheme === 'light' ? LIGHT : DARK) : sel)
         const onAccent = prop(base, '--on-accent-text-color') ?? prop(light, '--on-accent-text-color')
         const view = prop(base, '--view-bg-color')!
         const win = prop(base, '--window-bg-color')!
