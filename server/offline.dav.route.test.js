@@ -121,8 +121,9 @@ test('offline, create never replaces an event that is in the copy or already que
   const calendar = '/dav/cal/work/'
   const ics = NEW_ICS.replace('UID:new-1', 'UID:mail-9')
   const create = (uid, data) => send('PUT', '/api/calendar/event', { calendar, ics: data, uid, create: true })
+  peek((s) => s.upsertObjects('calendar', calendar, [{ href: '/dav/cal/work/kept.ics', etag: 'k1', uid: 'kept', data: ICS.replace('UID:a', 'UID:kept') }]))
   const before = peek((s) => s.pending().length)
-  const stored = await create('a', ICS)
+  const stored = await create('kept', ICS.replace('UID:a', 'UID:kept'))
   assert.equal(stored.status, 409)
   assert.equal((await stored.json()).error, 'This event is already in your calendar.')
   assert.equal(peek((s) => s.pending().length), before)
@@ -130,4 +131,14 @@ test('offline, create never replaces an event that is in the copy or already que
   assert.equal((await create('mail-9', ics.replace('Created offline', 'Replaced'))).status, 409)
   const queued = peek((s) => s.pending().filter((o) => o.payload.href === '/dav/cal/work/mail-9.ics').map((o) => [o.payload.etag, o.payload.create, o.payload.data.includes('Replaced')]))
   assert.deepEqual(queued, [['', true, false]])
+})
+
+test('offline, an event added and deleted again can be added again', async () => {
+  const calendar = '/dav/cal/work/'
+  const href = '/dav/cal/work/mail-10.ics'
+  const create = () => send('PUT', '/api/calendar/event', { calendar, ics: NEW_ICS.replace('UID:new-1', 'UID:mail-10'), uid: 'mail-10', create: true })
+  assert.equal((await create()).status, 200)
+  const del = await send('DELETE', `/api/calendar/event?calendar=${encodeURIComponent(calendar)}&uid=mail-10&href=${encodeURIComponent(href)}`)
+  assert.equal((await del.json()).queued, true)
+  assert.equal((await create()).status, 200)
 })

@@ -34,13 +34,13 @@ export function visibleMessages(sources: readonly InboxSource[]): MailMessage[] 
 
 export const hasMoreMessages = (sources: readonly InboxSource[]) => sources.some((s) => s.more)
 
-export function syncSources(sources: readonly InboxSource[], shown: ReadonlySet<string>, current: readonly MailMessage[]): InboxSource[] {
+export function syncSources(sources: readonly InboxSource[], shown: ReadonlySet<string>, current: readonly MailMessage[], keepFresh = false): InboxSource[] {
   const now = new Map(current.map((m) => [m.id, m]))
   return sources.map((source) => {
     const messages = source.messages.flatMap((m) => {
       if (!shown.has(m.id)) return [m]
       const kept = now.get(m.id)
-      return kept ? [kept] : []
+      return kept ? [keepFresh ? m : kept] : []
     })
     return { ...source, messages, total: Math.max(0, source.total - (source.messages.length - messages.length)) }
   })
