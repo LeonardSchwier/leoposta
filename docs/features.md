@@ -61,6 +61,12 @@ missing key is searched at the mail domain and on keys.openpgp.org. The header o
 it and warns when that is not the sender. Content that is not covered by the signature
 or the encryption is shown apart. An answer to a decrypted mail has Encrypt on.
 
+Your own public key can be published, only when you ask and confirm it: uploaded to
+keys.openpgp.org (with the confirmation mail for your address), or saved as the files of a
+Web Key Directory for a domain whose web server you control. A recovery file, encrypted
+with a generated recovery phrase that is shown once, brings the private key back even if
+the passphrase is forgotten. Details: [design](design/key-publish.md).
+
 ## Calendar and contacts (CalDAV and CardDAV)
 
 - Calendar with month, week, day, agenda and year views; week and day have an

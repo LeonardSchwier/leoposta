@@ -26,7 +26,8 @@ Documentation: [ARCHITECTURE.md](ARCHITECTURE.md), [docs index](docs/README.md),
 - IMAP/SMTP with multiple accounts; attachments, signature, scheduled send, **Undo Send** (30 s by default)
 - Calendar invitations in mail (Accept, Maybe, Decline, Add to Calendar), calendar with month, week and year views, contacts (CalDAV/CardDAV)
 - **Privacy and safety**, each switchable: tracking protection, link protection, authentication warnings (SPF/DKIM/DMARC), simplified HTML view; remote images blocked by default; sanitised HTML; one-click unsubscribe for newsletters
-- OpenPGP signing and encryption (own keys, optionally the keys of GnuPG)
+- OpenPGP signing and encryption (own keys, optionally the keys of GnuPG), publishing of the
+  public key on request, and a recovery file for the private key
 - Spell check, date and time format of your choice, filter rules, virtualised list, light and dark theme
 - Offline: a full local copy of all mail, calendars and contacts owned by the backend, offline changes that are sent later, and a send queue (service worker + IndexedDB) (design: `docs/design/offline-sync.md`); installable PWA and a Tauri desktop app with a GNOME look
 

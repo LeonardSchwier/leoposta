@@ -69,6 +69,8 @@ script out. This is the first place to look when reviewing a change to rendering
 | "Signature verified" needs a key with a self-certified user ID of the From address. Leoposta trusts every key you import; it does not check who owns it | `signatureStatus` in `pgp.js`, `signatureVerdict` in [`pgp.ts`](src/lib/pgp.ts) | `pgpbinding.test.js`, `gnupg.test.js`, `pgpMessageView.test.ts` |
 | Decrypted text leaves unencrypted only after a question | [`decryptedQuote.ts`](src/lib/decryptedQuote.ts), `Compose.svelte` | `composeDecryptedReply.test.ts`, `tests/e2e-real/pgp.spec.ts` |
 | Armored blocks are found in linear time | [`armor.js`](server/lib/armor.js) | `redos.test.js`, `npm run check:redos` |
+| A key is published only after a question; only the public key is sent, to keys.openpgp.org alone, over https without redirects | [`keyPublish.js`](server/lib/keyPublish.js), [`routes/pgpPublish.js`](server/routes/pgpPublish.js), `PgpPublish.svelte` | `pgppublish.test.js`, `pgpPublishUi.test.ts`, `tests/e2e-real/pgp-publish.spec.ts` |
+| A recovery file is the private key encrypted with a random 160 bit phrase that is shown once and not stored; restore replaces a key only after a question | [`keyRecovery.js`](server/lib/keyRecovery.js) | `pgppublish.test.js`, `pgpPublishUi.test.ts`, `tests/e2e-real/pgp-publish.spec.ts` |
 | The PGP status is outside the area where mail HTML is drawn, and mail styles cannot use theme variables | `MessageView.svelte`, [`sanitizeHtml.ts`](src/lib/sanitizeHtml.ts) | `pgpMessageView.test.ts`, `sanitizeHtml.test.ts` |
 
 The headers of a mail (subject, date, recipients) are not signed.

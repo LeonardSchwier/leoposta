@@ -22,6 +22,7 @@ import invitationRoutes from './routes/invitation.js'
 import defaultsRoutes from './routes/defaults.js'
 import carddavRoutes from './routes/carddav.js'
 import pgpRoutes from './routes/pgp.js'
+import pgpPublishRoutes from './routes/pgpPublish.js'
 import sendRoutes, { processScheduledMessages } from './routes/send.js'
 import idleRoutes from './routes/idle.js'
 import newMailRoutes from './routes/newMail.js'
@@ -83,6 +84,7 @@ app.use('/api', invitationRoutes)
 app.use('/api', defaultsRoutes)
 app.use('/api', carddavRoutes)
 app.use('/api', pgpRoutes)
+app.use('/api', pgpPublishRoutes)
 app.use('/api', sendRoutes)
 app.use('/api', idleRoutes)
 app.use('/api', newMailRoutes)

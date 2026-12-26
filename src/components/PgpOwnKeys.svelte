@@ -1,12 +1,18 @@
 <script lang="ts">
   import { pgpRemoveOwnKey, pgpSetDefaultKey, pgpKeyFile, type PgpOwnKey } from '../lib/pgp'
   import { exportCollection } from '../lib/davExport'
+  import PgpPublish from './PgpPublish.svelte'
+  import PgpRecovery from './PgpRecovery.svelte'
 
   let { keys, account, onChanged }: { keys: PgpOwnKey[], account: string | null, onChanged?: () => void } = $props()
 
   let busy = $state(false)
   let error = $state('')
   let note = $state('')
+  let panel = $state<{ kind: 'publish' | 'recovery', fingerprint: string } | null>(null)
+
+  const shows = (k: PgpOwnKey, kind: 'publish' | 'recovery') => panel?.fingerprint === k.fingerprint && panel.kind === kind
+  const toggle = (k: PgpOwnKey, kind: 'publish' | 'recovery') => { panel = shows(k, kind) ? null : { kind, fingerprint: k.fingerprint } }
 
   const who = (k: PgpOwnKey) => k.userIds.map((u) => u.email || u.name).join(', ') || '(no user ID)'
   const short = (fp: string) => fp.slice(-16)
@@ -40,8 +46,12 @@
         {#if !k.isDefault}<button type="button" class="btn-tiny" disabled={busy} onclick={() => act(() => pgpSetDefaultKey(k.fingerprint, account))}>Make default</button>{/if}
         {#if k.hasPassphrase}<button type="button" class="btn-tiny" disabled={busy} onclick={() => download(k, 'private')}>Save backup</button>{/if}
         <button type="button" class="btn-tiny" disabled={busy} onclick={() => download(k, 'public')}>Save public key</button>
+        {#if k.hasPassphrase}<button type="button" class="btn-tiny" aria-expanded={shows(k, 'recovery')} onclick={() => toggle(k, 'recovery')}>Recovery file…</button>{/if}
+        <button type="button" class="btn-tiny" aria-expanded={shows(k, 'publish')} onclick={() => toggle(k, 'publish')}>Publish…</button>
         <button type="button" class="btn-tiny btn-tiny-danger" disabled={busy} aria-label={`Remove key ${short(k.fingerprint)}`} onclick={() => remove(k)}>Remove</button>
       </div>
+      {#if shows(k, 'recovery')}<PgpRecovery ownKey={k} {account} />{/if}
+      {#if shows(k, 'publish')}<PgpPublish ownKey={k} {account} />{/if}
     </li>
   {/each}
 </ul>
