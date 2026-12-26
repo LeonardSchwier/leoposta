@@ -5,7 +5,7 @@ import {
   davRequest, resolveDavBase, extractDataBlocks, joinDavPath, hrefKey, isDavConfigured, davErrorResponse, DavNotConfiguredError, decodeXmlText
 } from '../lib/dav.js'
 import { listTaskLists } from '../lib/davCollections.js'
-import { parseTodo, readTasks, MAX_TASK_ICS } from '../lib/todos.js'
+import { parseTodo, readTasks, MAX_TASK_ICS, taskListBody } from '../lib/todos.js'
 import { davFromCopy } from '../lib/offline/davFallback.js'
 import { copyTaskLists, copyTasks } from '../lib/offline/read.js'
 import { queueSave, queueRemove, CHANGED } from '../lib/offline/davQueue.js'
@@ -48,8 +48,6 @@ function itemPath(list, uid, href) {
 
 const cleanEtag = (etag) => (typeof etag === 'string' ? decodeXmlText(etag).replace(/^W\//, '').replace(/["\r\n]/g, '') : '')
 
-const xmlText = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-
 router.get('/tasks/lists', async (req, res) => {
   const acct = davAccount(req)
   if (!acct) return res.json({ configured: false, lists: [] })
@@ -70,11 +68,7 @@ router.post('/tasks/lists', async (req, res) => {
   try {
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath
     const href = `${joinDavPath(basePath, randomUUID())}/`
-    await davRequest('MKCALENDAR', href, `<?xml version="1.0" encoding="utf-8"?>
-<c:mkcalendar xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:set><d:prop>
-<d:displayname>${xmlText(name)}</d:displayname>
-<c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set>
-</d:prop></d:set></c:mkcalendar>`, null, acct)
+    await davRequest('MKCALENDAR', href, taskListBody(name), null, acct)
     res.json({ success: true, list: { href, name } })
   } catch (err) {
     fail(res, err, acct, 'new task list')

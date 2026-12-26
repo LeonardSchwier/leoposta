@@ -1,6 +1,6 @@
 import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseTodo, readTasks, MAX_TASK_ICS } from './todos.js'
+import { parseTodo, readTasks, MAX_TASK_ICS, taskListBody } from './todos.js'
 import { extractComponents, listCalendars, listTaskLists } from './davCollections.js'
 
 const todo = (...lines) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VTODO', 'UID:t1', ...lines, 'END:VTODO', 'END:VCALENDAR', ''].join('\r\n')
@@ -105,4 +105,9 @@ test('reading a list has a total time budget', () => {
 test('a UID taken from the file name cannot add lines', () => {
   const out = readTasks([{ href: '/c/a%0D%0AX-EVIL%3A1%3Bb.ics', etag: '1', ics: 'BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nSUMMARY:x\r\nEND:VTODO\r\nEND:VCALENDAR' }])
   assert.equal(out.tasks[0].uid, 'aX-EVIL:1\\;b')
+})
+
+test('a new task list keeps markup in its name as text', () => {
+  const body = taskListBody('A </d:displayname> & <b>')
+  assert.ok(body.includes('<d:displayname>A &lt;/d:displayname&gt; &amp; &lt;b&gt;</d:displayname>'))
 })
