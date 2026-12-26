@@ -1396,3 +1396,8 @@ lives here and in §14.1.
   that none is lost. The icon-only sidebar of the old layout is gone. Messages cannot be dragged onto a
   folder while the folder pane is an overlay; Move to… does that. The minimum window size in `lib.rs` is
   unchanged.
+- The drawer closes when anything else opens (Compose, a folder, a palette entry, a dialog); a dialog
+  opened from it returns focus to "Show sidebar". A layout change closes the main menu and the folder
+  menu; an open Snooze dialog stays. The window buttons of the start side are in the drawer while it is
+  open and in the reading bar in `narrow`. The app-wide banners are a strip above the header bars that
+  moves the window. In `narrow` the unsent badge has its own room below the bottom bar.

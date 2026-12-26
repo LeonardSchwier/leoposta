@@ -79,7 +79,8 @@ const domTests = [
   'src/__tests__/windowDrag.test.ts',
   'src/__tests__/layout.test.ts',
   'src/__tests__/appLayout.test.ts',
-  'src/__tests__/popover.test.ts'
+  'src/__tests__/popover.test.ts',
+  'src/__tests__/appDrawer.test.ts'
 ]
 
 export default defineConfig({

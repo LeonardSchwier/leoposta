@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { writable } from 'svelte/store'
+  import type { SnoozeDraft } from '../lib/snoozeTimes'
   import { onMount } from 'svelte'
   import { layout } from '../lib/layout'
   import HeaderBar from './HeaderBar.svelte'
@@ -54,8 +56,7 @@
     onSaved = undefined,
     onSnoozed,
     onWoken,
-    onProblem
-  }: {
+    onProblem, startControls = false }: {
     onAction?: (id: string, action: MessageAction) => void
     onMoveRequest?: (id: string) => void
     onEditDraft?: (id: string) => void
@@ -65,6 +66,7 @@
     onWoken?: (id: string) => void
     onProblem?: (message: string) => void
     onSaved?: (file: { id: number, name: string, folder: string }) => void
+    startControls?: boolean
   } = $props()
 
   let imagesLoadedFor = $state<string | null>(null)
@@ -158,6 +160,9 @@
     if (u.mailto) openInCompose({ to: [u.mailto.to], subject: u.mailto.subject || 'unsubscribe', body: u.mailto.body }, {})
   }
   const unsubTitle = (u: Unsubscribe) => (u.url ? `Open ${u.url}` : `Write an unsubscribe mail to ${u.mailto?.to ?? ''}`)
+
+  const snoozeDraft = writable<SnoozeDraft | null>(null)
+  onMount(() => store.subscribe((s) => snoozeDraft.update((d) => (d && d.key.endsWith(`/${s.selectedMessageId}`) ? d : null))))
 
   let moreAt = $state<{ x: number, y: number, anchor: number } | null>(null)
   let headersFor = $state<{ id: string, folder: string, subject: string } | null>(null)
@@ -472,7 +477,7 @@
           <button class="tool-btn star" class:starred={hasFlag(msg.flags || [], 'Flagged')} onclick={() => act(hasFlag(msg.flags || [], 'Flagged') ? 'unstar' : 'star')} title={hasFlag(msg.flags || [], 'Flagged') ? 'Unstar (s)' : 'Star (s)'} aria-label={hasFlag(msg.flags || [], 'Flagged') ? 'Unstar' : 'Star'} aria-pressed={hasFlag(msg.flags || [], 'Flagged') ? 'true' : 'false'}>
             <Icon name={hasFlag(msg.flags || [], 'Flagged') ? 'starred' : 'unstarred'} />
           </button>
-          {#if !onEditDraft && onSnoozed}{#key `${msg.folder}/${msg.id}`}<SnoozeControl messageId={msg.id} folder={$store.activeFolder} onSnoozed={snoozed} onError={(m) => onProblem?.(m)} />{/key}{/if}
+          {#if !onEditDraft && onSnoozed}{#key `${msg.folder}/${msg.id}`}<SnoozeControl draft={snoozeDraft} messageId={msg.id} folder={$store.activeFolder} onSnoozed={snoozed} onError={(m) => onProblem?.(m)} />{/key}{/if}
           <button class="tool-btn" title="More" aria-label="More" aria-haspopup="menu" aria-expanded={moreAt !== null} onclick={(e) => openMore(e, msg)}><Icon name="more" /></button>
         </div>
       </div>
@@ -515,7 +520,7 @@
   {@const msg = $store.messages.find(m => m.id === $store.selectedMessageId)}
   {#if msg}
     <div class="message-view">
-    <HeaderBar controlsEnd label="Message header bar" class="reading-headerbar">
+    <HeaderBar controlsStart={startControls} controlsEnd label="Message header bar" class="reading-headerbar">
       {#snippet start()}{@render backButton()}{/snippet}
       {#snippet title()}{#if $layout !== 'narrow'}{@render toolbar(msg)}{/if}{/snippet}
     </HeaderBar>
@@ -677,7 +682,7 @@
     </div>
   {:else}
     <div class="message-gone">
-      <HeaderBar controlsEnd label="Message header bar" class="reading-headerbar">
+      <HeaderBar controlsStart={startControls} controlsEnd label="Message header bar" class="reading-headerbar">
         {#snippet start()}{@render backButton()}{/snippet}
       </HeaderBar>
       <StatusPage class="no-message" compact icon="warning" title="Message Not Found" description="This message is no longer in this folder." />
@@ -773,7 +778,7 @@
   .message-gone { display: flex; flex-direction: column; height: 100%; flex: 1; min-width: 0; }
   .message-view :global(.reading-headerbar) { height: auto; min-height: 46px; }
   .message-view :global(.headerbar.reading-headerbar > .title) { flex-direction: row; padding: 0; overflow: visible; filter: none; }
-  :global(:root[data-backdrop]) .header-actions .tool-group { opacity: 0.5; }
+  :global(:root[data-backdrop]) .header-actions .tool-group > :global(.tool-btn) { opacity: 0.5; }
   .reading-bottombar { display: flex; flex: none; padding: 6px 7px; border-top: 1px solid var(--color-border); }
   .avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: var(--color-accent-soft); color: var(--color-text); font-weight: 700; }
   .avatar::before { content: attr(data-initial); }

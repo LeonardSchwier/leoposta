@@ -62,7 +62,7 @@
     <span class="damaged-ico" aria-hidden="true">⚠️</span>
     <p>
       <b>{what(d)}</b> (the file was damaged, e.g. by a crash while saving). Leoposta started without it.
-      The damaged file is kept so it can be recovered: <code>{d.movedTo}</code>
+      The damaged file is kept so it can be recovered: <code data-no-drag>{d.movedTo}</code>
     </p>
     <button type="button" onclick={() => dismiss(d)} aria-label={`Dismiss the notice about ${d.name}`}>Dismiss</button>
   </div>

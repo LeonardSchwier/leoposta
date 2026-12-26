@@ -55,6 +55,7 @@
     if (row.contains(e.relatedTarget as Node | null)) return
     if (dropTargetId === folderId) dropTargetId = null
   }
+  onMount(() => layout.subscribe(() => closeMenu()))
   onMount(() => {
     const clear = () => { dropTargetId = null }
     window.addEventListener('dragend', clear, true)
@@ -231,7 +232,7 @@
 {/snippet}
 
 <aside class="sidebar">
-  <HeaderBar controlsStart={$layout === 'wide'} label="Folders header bar" class="sidebar-headerbar">
+  <HeaderBar controlsStart={$layout === 'wide' || !!onClose} label="Folders header bar" class="sidebar-headerbar">
     {#snippet start()}
       {#if onClose}
         <button type="button" class="compose-btn drawer-close" aria-label="Hide sidebar" title="Hide sidebar" onclick={onClose}>
