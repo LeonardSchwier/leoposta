@@ -48,7 +48,7 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 |-------|--------------|
 | `GET /api/accounts` | List accounts (passwords are never returned) |
 | `POST /api/accounts` | Add an account; `verify: true` tests IMAP and SMTP first |
-| `PUT /api/accounts/:email` | Change an account |
+| `PUT /api/accounts/:email` | Change an account. `color` (also on `POST`) is `blue`, `green`, `orange`, `purple`, `red`, `teal`, `pink`, `brown` or empty for automatic; anything else is `400` |
 | `DELETE /api/accounts/:email` | Remove an account and its PGP key |
 | `POST /api/accounts/:email/check` | Signs in to IMAP and SMTP with the stored account, sends nothing. `{ "ok": true }`, or `{ "ok": false, "field": "imap"\|"smtp"\|"locked", "error": "…" }`. `404` for an unknown account, `429` after 20 checks a minute |
 | `GET /api/active-account`, `PUT /api/active-account` | Read or set the active account |

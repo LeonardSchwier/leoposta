@@ -1,0 +1,53 @@
+import { test, expect, Mailbox, uniqueUser, accountBody, smtpLog, TOKEN } from './fixtures'
+import { row, openPreferences, contextAction, flagsOf, subjects } from './helpers-actions'
+import { sendAndClose, waitSeeded } from './helpers-sending'
+
+const H = { 'x-leoposta-token': TOKEN }
+
+test('All Inboxes shows two accounts newest first and every row action acts on its own account', async ({ app, request, baseURL, user, mailbox }) => {
+  const second = new Mailbox(uniqueUser('second'))
+  await second.with(async () => {})
+  await mailbox.seed('INBOX', [{ subject: 'Older of the first', text: 'one', date: new Date(Date.UTC(2026, 0, 1)) }])
+  await second.seed('INBOX', [{ subject: 'Newer of the second', from: 'Erika Muster <erika@example.test>', text: 'two', date: new Date(Date.UTC(2026, 0, 2)) }])
+  const added = await request.post(`${baseURL}/api/accounts`, { headers: H, data: accountBody(second.email) })
+  expect(added.status(), await added.text()).toBe(200)
+  await app.reload()
+
+  await app.locator('.sidebar .folder-item', { hasText: 'All Inboxes' }).click()
+  await expect(app.locator('.message-row .message-subject')).toHaveText(['Newer of the second', 'Older of the first'])
+  await expect(row(app, 'Newer of the second').locator('.account-mark')).toHaveAttribute('title', second.email)
+  await expect(row(app, 'Older of the first').locator('.account-mark')).toHaveAttribute('title', user)
+
+  await row(app, 'Newer of the second').locator('.message-subject').click()
+  await expect(app.locator('.message-view')).toContainText('two')
+  await second.waitFor('INBOX', (msgs) => msgs.some((m) => m.flags.includes('\\Seen')))
+  expect(await flagsOf(mailbox, 'INBOX', 'Older of the first')).not.toContain('\\Seen')
+
+  await contextAction(app, 'Older of the first', 'Star')
+  await mailbox.waitFor('INBOX', (msgs) => msgs.some((m) => m.flags.includes('\\Flagged')))
+  expect(await flagsOf(second, 'INBOX', 'Newer of the second')).not.toContain('\\Flagged')
+
+  await contextAction(app, 'Newer of the second', 'Reply')
+  await waitSeeded(app)
+  await sendAndClose(app)
+  await expect.poll(() => smtpLog().filter((m) => m.raw.includes('Re: Newer of the second')).map((m) => m.from)).toEqual([second.email])
+
+  await mailbox.seed('INBOX', [{ subject: 'To be archived', text: 'three', date: new Date(Date.UTC(2025, 11, 31)) }])
+  await app.locator('.sidebar .folder-item', { hasText: 'All Inboxes' }).click()
+  await contextAction(app, 'To be archived', 'Archive')
+  await mailbox.waitFor('Archive', (msgs) => msgs.some((m) => m.subject === 'To be archived'))
+  await expect(row(app, 'To be archived')).toHaveCount(0)
+
+  await contextAction(app, 'Newer of the second', 'Delete')
+  await second.waitFor('Trash', (msgs) => msgs.some((m) => m.subject === 'Newer of the second'))
+  await expect(row(app, 'Newer of the second')).toHaveCount(0)
+  expect(await subjects(mailbox, 'INBOX')).toEqual(['Older of the first'])
+
+  await openPreferences(app, 'Accounts')
+  await app.getByRole('button', { name: `Edit ${second.email}` }).click()
+  await app.locator('#acct-color').selectOption('pink')
+  await app.getByRole('button', { name: 'Update', exact: true }).click()
+  await expect(app.locator('.settings-modal')).toHaveCount(0)
+  const list: { email: string, color?: string }[] = await (await request.get(`${baseURL}/api/accounts`, { headers: H })).json()
+  expect(list.find((a) => a.email === second.email)?.color).toBe('pink')
+})

@@ -21,6 +21,7 @@ const domTests = [
   'src/__tests__/appSelection.test.ts',
   'src/__tests__/appShortcuts.test.ts',
   'src/__tests__/appStartRefresh.test.ts',
+  'src/__tests__/appUnifiedInbox.test.ts',
   'src/__tests__/boot.test.ts',
   'src/__tests__/calendarEditor.test.ts',
   'src/__tests__/compose.test.ts',

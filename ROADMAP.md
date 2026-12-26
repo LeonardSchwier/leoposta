@@ -445,7 +445,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
 - **Taken over from FairEmail** (user-requested, 2026-12-25; chosen from a
   comparison of its feature list with `docs/features.md` and the code). Each is
   open; specify it (AGENTS.md workflow) before building it.
-  - [ ] **Unified inbox** over all accounts. Today one account is shown at a time.
+  - [x] **Unified inbox** over all accounts (design `docs/design/unified-inbox.md`).
   - [x] **Conversation view**: the messages of a thread shown together (design
     `docs/design/conversation-view.md`). Off by default; not available offline.
   - [x] **Notification for new mail** (design
@@ -482,7 +482,8 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     - [x] **Account health page**: Preferences > Account Health names what is broken
       (sign-in refused, mail or calendar sync stopped, changes not sent), what it
       means and a button that repairs it (design `docs/design/account-health.md`).
-    - [ ] **Colour per account**, shown in the message list. With "Unified inbox".
+    - [x] **Colour per account**, shown in the message list of "All Inboxes" (design
+      `docs/design/unified-inbox.md`).
   - Calendar and tasks
     - [x] **Event reminders**: set in the event editor, stored in the event (VALARM),
       shown as a notification (design `docs/design/event-reminders.md`).

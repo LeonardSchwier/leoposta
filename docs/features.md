@@ -14,6 +14,10 @@ How it protects you: [SECURITY.md](../SECURITY.md).
 - Message list with sender, subject, preview, date, unread dot and star; a virtual
   list keeps large folders fast. Click, Ctrl/Shift-click and Shift+arrow select
   several messages; the list follows the selection.
+- **All Inboxes** (with two or more accounts): the inboxes of all accounts in one
+  list, newest first, with a colour per account (Preferences > Accounts). Every
+  action works on the account of the message; search and drag onto a folder are not
+  offered there.
 - Reading pane with cleaned HTML, inline images (`cid:`), attachments (save with a
   dialog, image and PDF preview), all headers, the chain of servers a message passed.
 - Conversation view (off by default): the reading pane shows the whole conversation of the opened message,

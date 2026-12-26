@@ -37,6 +37,7 @@
   import PdfPreview from './PdfPreview.svelte'
   import { linkify } from '../lib/linkify'
 
+  import { ownerOf, sameOwner } from '../lib/mailRef'
   import { hasFlag as messageHasFlag, isSpecialFolder, type MessageAction } from '../lib/messageActions'
 
   let {
@@ -167,7 +168,7 @@
     const seen = messageHasFlag(msg, '\\Seen')
     return [
       seen ? { label: 'Mark as Unread', accel: 'U', action: () => act('unread') } : { label: 'Mark as Read', accel: 'U', action: () => act('read') },
-      { label: 'Move to…', accel: 'V', action: () => onMoveRequest?.(msg.id) },
+      ...(sameOwner($store.selectedIds.includes(msg.id) ? $store.selectedIds : [msg.id]) ? [{ label: 'Move to…', accel: 'V', action: () => onMoveRequest?.(msg.id) }] : []),
       { divider: true, label: '' },
       ...(peopleOf(msg).length ? [{ label: 'Add to Contacts…', action: () => { contactFrom = peopleOf(msg) } }] : []),
       { label: 'Show Headers', action: () => { headersFor = { id: msg.id, folder: $store.activeFolder, subject: msg.subject || '' } } },
@@ -337,7 +338,7 @@
     unlockBusy = true
     unlockError = ''
     try {
-      await pgpUnlock(unlockPassphrase)
+      await pgpUnlock(unlockPassphrase, ownerOf(preview.messageId))
       unlockPassphrase = ''
       await decryptIntoPreview()
     } catch (err) {
