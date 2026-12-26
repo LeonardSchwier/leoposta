@@ -1,0 +1,27 @@
+import { describe, it, expect } from 'vitest'
+import { replySender, senderOptions, parseAliases, aliasText } from '../lib/sender'
+
+const acct = { email: 'erika@example.test', aliases: [{ email: 'shop@example.test', name: 'Muster Shop' }], catchAll: 'muster.example' }
+
+describe('sender addresses', () => {
+  it('answers from the address the mail was sent to', () => {
+    expect(replySender(acct, { from: 'bob@example.test', to: ['Shop <shop@example.test>'] })).toBe('shop@example.test')
+    expect(replySender(acct, { from: 'bob@example.test', to: ['eve@example.test'], cc: ['news@muster.example'] })).toBe('news@muster.example')
+  })
+  it('keeps the account address when it was addressed too, or nothing matches', () => {
+    expect(replySender(acct, { from: 'bob@example.test', to: ['shop@example.test', 'erika@example.test'] })).toBe('')
+    expect(replySender(acct, { from: 'bob@example.test', to: ['eve@example.test'] })).toBe('')
+  })
+  it('follows up from the address an own mail was sent from', () => {
+    expect(replySender(acct, { fromAddress: 'shop@example.test', to: ['bob@example.test'] })).toBe('shop@example.test')
+  })
+  it('lists each address once and offers a foreign one never', () => {
+    expect(senderOptions(acct, 'news@muster.example')).toEqual(['erika@example.test', 'shop@example.test', 'news@muster.example'])
+    expect(senderOptions(acct, 'bob@example.test')).toEqual(['erika@example.test', 'shop@example.test'])
+  })
+  it('reads and writes the address lines', () => {
+    const list = parseAliases('"Muster Shop" <shop@example.test>\n\n news@example.test ')
+    expect(list).toEqual([{ name: 'Muster Shop', email: 'shop@example.test' }, { name: '', email: 'news@example.test' }])
+    expect(aliasText(list)).toBe('Muster Shop <shop@example.test>\nnews@example.test')
+  })
+})

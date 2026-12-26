@@ -78,6 +78,8 @@ export interface MailAccount {
   smtpUser: string
   smtpPass: string
   signature: Signature
+  aliases?: { email: string, name: string }[]
+  catchAll?: string
   davUrl?: string
   davUser?: string
   davPass?: string
@@ -105,6 +107,7 @@ export interface ComposeDraft {
   outboxId?: number
   account?: string
   scheduledId?: string
+  from?: string
 }
 
 export interface State {

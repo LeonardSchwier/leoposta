@@ -1,4 +1,5 @@
 import type { Signature } from './signature'
+import type { Alias } from './sender'
 
 export interface AccountFormValues {
   editing: boolean
@@ -18,6 +19,8 @@ export interface AccountFormValues {
   davPlainOk?: string
   password: string
   signature: Signature
+  aliases?: Alias[]
+  catchAll?: string
 }
 
 export function accountSavePayload(v: AccountFormValues): Record<string, unknown> {
@@ -33,7 +36,9 @@ export function accountSavePayload(v: AccountFormValues): Record<string, unknown
     smtpTls: v.smtpTls,
     davUrl: v.davUrl.trim(),
     davUser: v.davUser.trim(),
-    signature: v.signature
+    signature: v.signature,
+    aliases: v.aliases ?? [],
+    catchAll: v.catchAll?.trim() ?? ''
   }
   const login = v.loginName?.trim() || v.email.trim()
   if (!v.editing) { payload.imapUser = login; payload.smtpUser = v.smtpLoginName?.trim() || login }

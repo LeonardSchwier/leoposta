@@ -475,7 +475,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
       Web Key Directory for your own domain, and a recovery phrase for the private
       key. After "Create an OpenPGP key in the app".
   - Accounts
-    - [ ] **Several sender addresses per account** (aliases), each with its own
+    - [x] **Several sender addresses per account** (aliases), each with its own
       sender name, and catch-all domains: a reply goes out from the address the
       mail was sent to.
     - [x] **Server settings filled in by provider** when an account is added.

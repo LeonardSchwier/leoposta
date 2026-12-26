@@ -1,0 +1,23 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { cleanAliases, cleanCatchAll, senderOf } from './sender.js'
+
+const acct = { email: 'erika@example.test', name: 'Erika', aliases: [{ email: 'shop@example.test', name: 'Muster Shop' }], catchAll: 'muster.example' }
+
+test('the sender is the account, an alias or an address of the catch-all domain', () => {
+  assert.deepEqual(senderOf(acct), { name: 'Erika', address: 'erika@example.test' })
+  assert.deepEqual(senderOf(acct, 'SHOP@example.test'), { name: 'Muster Shop', address: 'shop@example.test' })
+  assert.deepEqual(senderOf(acct, 'news@muster.example'), { name: 'Erika', address: 'news@muster.example' })
+})
+
+test('any other address is refused, look-alike domains and header tricks included', () => {
+  for (const from of ['other@example.test', 'a@evil-muster.example', 'a@muster.example.test', 'a@b@muster.example', 'x <a@muster.example>', 'a\r\nBcc: z@example.test@muster.example']) {
+    assert.throws(() => senderOf(acct, from), { code: 'unknown_sender' }, from)
+  }
+})
+
+test('stored addresses and the catch-all domain are cleaned', () => {
+  assert.deepEqual(cleanAliases([{ email: ' a@example.test ', name: 'A\r\nX: y' }, { email: 'A@example.test' }, { email: 'nonsense' }, null]), [{ email: 'a@example.test', name: 'A X: y' }])
+  assert.equal(cleanCatchAll('@Muster.Example'), 'muster.example')
+  for (const bad of ['', 'example', 'a@b.example', 'exa mple.test', '*.example.test']) assert.equal(cleanCatchAll(bad), '', bad)
+})

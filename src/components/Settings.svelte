@@ -21,6 +21,7 @@
   import { DATE_LOCALES } from '../lib/dateFormat'
   import { tauriInvoke, pickFolder } from '../lib/shell'
   import { folderLabel } from '../lib/saveRequest'
+  import { parseAliases, aliasText } from '../lib/sender'
   import CollectionDefaults from './CollectionDefaults.svelte'
   import NotificationSettings from './NotificationSettings.svelte'
   import ServerLookup from './ServerLookup.svelte'
@@ -91,6 +92,7 @@
     if (a.imapUser && a.imapUser !== a.email) login = { email: a.email, name: a.imapUser }
     if (a.smtpUser && a.smtpUser !== (a.imapUser || a.email)) smtpLogin = a.smtpUser
     useSignature(a.signature ?? undefined)
+    aliasLines = aliasText(a.aliases); catchAll = a.catchAll || ''
     fromFile = { email: a.email, servers: [...new Set([a.imapHost, a.smtpHost, hostOf(a.davUrl)].filter(Boolean))] }
   }
 
@@ -102,6 +104,8 @@
   let isLoading = $state(false)
   let error = $state('')
   let editingId = $state<string | null>(null)
+  let aliasLines = $state('')
+  let catchAll = $state('')
   let syncedPgpAccount: string | null | undefined
 
   function resetForm() {
@@ -115,6 +119,7 @@
     fromFile = null
     smtpLogin = ''
     useSignature()
+    aliasLines = ''; catchAll = ''
     syncPgpAccount()
   }
 
@@ -131,6 +136,7 @@
     davUrl = a.davUrl || ''; davUser = a.davUser || ''; davPass = ''
     password = ''
     useSignature(a.signature)
+    aliasLines = aliasText(a.aliases); catchAll = a.catchAll || ''
     error = ''
   }
 
@@ -494,7 +500,8 @@
       editing: !!editingId, name: accountName, email, loginName: loginShown ? login.name : '', smtpLoginName: fileShown ? smtpLogin : '',
       imapHost, imapPort, imapTls, smtpHost, smtpPort, smtpTls,
       davUrl, davUser, davPass, davPlainOk: plainDav, password,
-      signature: { enabled: sigEnabled, text: sigText, position: sigPosition }
+      signature: { enabled: sigEnabled, text: sigText, position: sigPosition },
+      aliases: parseAliases(aliasLines), catchAll
     })
 
     const op = editingId ? AccountAPI.update(email, payload) : AccountAPI.add(payload)
@@ -973,6 +980,19 @@
 
        {#if editingAccountEmail}{#key editingAccountEmail}<CollectionDefaults email={editingAccountEmail} />{/key}{/if}
       
+      <div class="form-section">
+        <h3>Sender addresses</h3>
+        <div class="form-group">
+          <label for="aliases">Other addresses, one per line</label>
+          <textarea id="aliases" rows="3" bind:value={aliasLines} placeholder="Name &lt;alias@example.com&gt;" spellcheck="false"></textarea>
+        </div>
+        <div class="form-group">
+          <label for="catch-all">Catch-all domain</label>
+          <input id="catch-all" type="text" bind:value={catchAll} placeholder="example.com" autocomplete="off" spellcheck="false" />
+          <p class="hint">Every address of this domain reaches you. A reply goes out from the address the mail was sent to.</p>
+        </div>
+      </div>
+
       <div class="form-section">
         <h3>Signature</h3>
         <div class="form-group checkbox">

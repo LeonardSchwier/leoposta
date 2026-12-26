@@ -1,6 +1,7 @@
 import { scrubOutboundHtml } from './sanitize.js'
 import { assertMailText, composeMail } from './mailBuild.js'
 import { MailActionError } from './removal.js'
+import { senderOf } from './sender.js'
 
 export const DEFAULT_DRAFTS_NAME = 'Drafts'
 export const DRAFT_FLAGS = ['\\Draft', '\\Seen']
@@ -15,11 +16,11 @@ export async function findDraftsPath(client) {
   return named ? named.path : null
 }
 
-export async function buildDraftSource(acct, { to, cc, bcc, subject, body, bodyHtml, inReplyTo, references, attachments } = {}) {
+export async function buildDraftSource(acct, { from, to, cc, bcc, subject, body, bodyHtml, inReplyTo, references, attachments } = {}) {
   assertMailText({ body, bodyHtml, attachments })
   const list = (v) => (Array.isArray(v) ? v.join(', ') : v) || undefined
   const mail = {
-    from: { name: acct.name || acct.email, address: acct.email },
+    from: senderOf(acct, from),
     to: list(to),
     cc: list(cc),
     bcc: list(bcc),

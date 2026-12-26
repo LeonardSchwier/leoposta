@@ -577,7 +577,7 @@
       setComposeBody(data.body || '')
       setComposeDraft({
         uid: id, attachments, bodyHtml: data.bodyHtml,
-        inReplyTo: data.inReplyTo, references: data.references?.join(' ')
+        inReplyTo: data.inReplyTo, references: data.references?.join(' '), from: data.fromAddress
       })
       setComposing(true)
     } catch (e) {

@@ -22,6 +22,7 @@
   import { quoteOriginal, quoteOriginalHtml, threadHeaders, type ReplyMode } from '../lib/reply'
   import { decryptedQuote, hasQuoteNodes, removeQuoteNodes, QUOTE_ATTRIBUTE, type DecryptedQuote } from '../lib/decryptedQuote'
   import Icon from './Icon.svelte'
+  import { replySender, senderOptions } from '../lib/sender'
   import type { MailMessage } from '../store'
   import { pgpStatus, pgpLookup, pgpUnlock, pgpSendProblem, type PgpStatus } from '../lib/pgp'
 
@@ -426,6 +427,14 @@
   let pgpMissing = $state<string[]>([])
   const accountEmail = $derived($store.accounts.find(a => a.id === $store.activeAccountId)?.email || '')
 
+  const senderAccount = $derived($store.accounts.find((a) => draft?.account ? a.email.toLowerCase() === draft.account.toLowerCase() : a.id === $store.activeAccountId))
+  const replyTo = getState().composeOriginalMessage
+  let pickedFrom = $state<string | null>(draft?.from ?? null)
+  const fromValue = $derived(pickedFrom ?? (replyTo ? replySender(senderAccount, replyTo) : ''))
+  const senders = $derived(senderOptions(senderAccount, fromValue))
+  const chosenSender = () => senders.find((s) => s.toLowerCase() === fromValue.toLowerCase() && s.toLowerCase() !== senderAccount?.email.toLowerCase())
+  const sender = () => { const from = chosenSender(); return from ? { from } : {} }
+
   onMount(() => {
     pgpStatus().then(s => { ownPgp = s }).catch(() => { })
   })
@@ -526,6 +535,7 @@
       bcc,
       subject: subjectInput,
       ...content,
+      ...sender(),
       scheduled: getState().composeScheduled
     }
     if (files.length) message.attachments = files
@@ -552,6 +562,7 @@
           to, cc, bcc,
           subject: subjectInput,
           ...content,
+          ...sender(),
           scheduled: getState().composeScheduled,
           ...(draft?.account ? { account: draft.account } : {}),
           createdAt: new Date().toISOString()
@@ -628,7 +639,8 @@
       cc: parseRecipients(ccValue),
       bcc: parseRecipients(bccValue),
       subject: subjectInput,
-      ...content
+      ...content,
+      ...sender()
     }
     if (attachments.length) payload.attachments = outgoingAttachments()
     if (draft?.uid) payload.replaceUid = draft.uid
@@ -767,6 +779,16 @@
   </div>
 
   <div class="compose-body">
+    {#if senders.length > 1}
+      <div class="field-row">
+        <label class="field-label" for="compose-from">From</label>
+        <div class="field-control">
+          <select id="compose-from" value={chosenSender() ?? senderAccount?.email} onchange={(e) => { pickedFrom = e.currentTarget.value }}>
+            {#each senders as address (address)}<option value={address}>{address}</option>{/each}
+          </select>
+        </div>
+      </div>
+    {/if}
     <div class="field-row">
       <label class="field-label" for="compose-to">To</label>
       <div class="field-control">

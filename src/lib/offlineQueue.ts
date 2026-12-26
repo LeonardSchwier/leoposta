@@ -33,6 +33,7 @@ export interface QueuedMessage {
   references?: string
   attachments?: Array<{ filename: string; content: string; contentType: string }>
   account?: string
+  from?: string
   createdAt: string
   lastError?: string
   lastAttemptAt?: string
@@ -178,6 +179,7 @@ async function doFlush(): Promise<{ sent: number; failed: number }> {
     let extra: Partial<QueuedMessage> = {}
     try {
       const payload = {
+        from: msg.from,
         to: msg.to,
         cc: msg.cc,
         bcc: msg.bcc,
