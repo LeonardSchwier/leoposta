@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { openStore } from './store.js'
+import { checkStore } from './check.js'
 import { syncAccount, DEFAULT_MAX_BYTES } from './sync.js'
 import { flushOutbox } from './outbox.js'
 import { hasFreeSpace } from './diskSpace.js'
@@ -19,7 +20,7 @@ const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
 const CHECK_MS = 24 * 60 * 60 * 1000
 
-export function createManager({ dataDir, accounts, makeClient, dav = realDav, hasRoom = null, maxBytes = DEFAULT_MAX_BYTES, intervalMs = 5 * 60 * 1000, now = Date.now }) {
+export function createManager({ dataDir, accounts, makeClient, dav = realDav, hasRoom = null, maxBytes = DEFAULT_MAX_BYTES, intervalMs = 5 * 60 * 1000, now = Date.now, check = checkStore }) {
   const root = path.join(dataDir, 'offline')
   const runs = new Map()
   const info = new Map()
@@ -78,21 +79,14 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     if (isDamaged(err)) checkedAt.delete(keyOf(acct.email))
   }
 
-  function openForRun(acct, dir) {
+  async function openForRun(acct, dir) {
     const k = keyOf(acct.email)
     const age = now() - checkedAt.get(k)
-    const due = !(age >= 0 && age < CHECK_MS)
-    const store = openStore(dir, { check: due })
-    if (due) {
-      try {
-        store.repair()
-      } catch (e) {
-        store.close()
-        throw e
-      }
+    if (!(age >= 0 && age < CHECK_MS)) {
+      await check(dir)
       checkedAt.set(k, now())
     }
-    return store
+    return openStore(dir, { check: false })
   }
 
   async function run(acct) {
@@ -105,7 +99,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     let store
     let client
     try {
-      store = openForRun(acct, dirOf(acct))
+      store = await openForRun(acct, dirOf(acct))
       client = makeClient(acct)
       await client.connect()
       await flushOutbox({ client, store, acct, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
@@ -165,7 +159,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     let store
     let client
     try {
-      store = openForRun(acct, dir)
+      store = await openForRun(acct, dir)
       if (store.outboxCounts().pending > 0) {
         client = makeClient(acct)
         await client.connect()

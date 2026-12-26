@@ -150,7 +150,8 @@ one transaction; the UI shows it immediately.
   until opened online.
 - Crash safety: temp file + rename, one transaction per batch. On start, once
   a day and after a failed run (not on every sync: on a large mailbox that is
-  most of the CPU the backend uses) the engine checks and repairs: rows without a file are re-queued, files without rows are
+  most of the CPU the backend uses) the engine checks and repairs, in a worker
+  thread so that the server answers meanwhile: rows without a file are re-queued, files without rows are
   removed. A database that fails its integrity check is moved aside and
   rebuilt from the server (the outbox is exported first and re-read).
   Body sizes are kept in the database, so progress does not read every file.
