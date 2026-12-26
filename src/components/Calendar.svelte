@@ -235,9 +235,9 @@
     fSummary = ''
     fStart = dateStr || fmtISODate(viewDate)
     const hour = Number(time.slice(0, 2))
-    fEnd = hour === 23 ? fmtISODate(new Date(new Date(`${fStart}T12:00`).getTime() + 86_400_000)) : fStart
+    fEnd = fStart
     fTime = time
-    fEndTime = `${String((hour + 1) % 24).padStart(2, '0')}${time.slice(2)}`
+    fEndTime = hour === 23 ? '23:59' : `${String(hour + 1).padStart(2, '0')}${time.slice(2)}`
     fLocation = ''
     fDescription = ''
     fReminder = initialReminder = ''
@@ -669,7 +669,7 @@
         <TimeGrid days={viewMode === 'week' ? weekDays(viewDate) : [viewDate]} eventsFor={eventsForDay} keyOf={evKey} selected={selectedKey} onopen={openFromView} ondelete={(ev) => deleteEvent(ev)} oncreate={createOn} />
       {/key}
     {:else if viewMode === 'agenda'}
-      <Agenda {events} from={viewDate} keyOf={evKey} onopen={openFromView} />
+      <Agenda {events} {loading} failed={!!err} from={viewDate} keyOf={evKey} onopen={openFromView} />
     {:else}
     <div class="weekdays">
       {#each weekdayNames as wd, i}<div class="wd">{wd}</div>{/each}
@@ -867,7 +867,7 @@
 
   .cal-main { flex: 1; overflow: hidden; display: flex; flex-direction: column; background: var(--color-bg); }
   .offline-copy { margin: 0; padding: 6px 18px; font-size: 12px; text-align: center; color: var(--color-text-secondary, #666); background: var(--color-bg-secondary, #f3f3f3); border-bottom: 1px solid var(--color-border, #ddd); }
-  .cal-top { display: flex; align-items: center; gap: 6px; padding: 10px 18px 10px 10px; border-bottom: 1px solid var(--color-border); }
+  .cal-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 18px 10px 10px; border-bottom: 1px solid var(--color-border); }
   .list-toggle, .top-new { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--color-text); cursor: pointer; flex: none; }
   .list-toggle:hover, .top-new:hover:not(:disabled) { background: var(--color-hover); }
   .list-toggle[aria-expanded="true"] { background: color-mix(in srgb, currentColor 10%, transparent); }

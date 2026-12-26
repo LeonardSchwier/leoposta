@@ -59,7 +59,7 @@
       </div>
       <div class="timeline" role="presentation" onclick={(e) => createAt(e, dateStr)}>
         {#each timedBlocks(all, dateStr) as b (keyOf(b.ev))}
-          {@render chip(b.ev, `top:${b.top / 60 * HOUR_PX}px;height:${b.height / 60 * HOUR_PX - 1}px;left:${b.lane / b.lanes * 100}%;width:${100 / b.lanes}%`, true)}
+          {@render chip(b.ev, `top:${b.top / 60 * HOUR_PX}px;height:${b.height / 60 * HOUR_PX - 1}px;left:${b.lane / b.lanes * 100}%;width:calc(${100 / b.lanes}% - ${b.lane === b.lanes - 1 ? 10 : 1}px)`, true)}
         {/each}
       </div>
     </div>
@@ -67,7 +67,7 @@
 </div>
 
 <style>
-  .grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: 48px repeat(var(--days, 7), minmax(0, 1fr)); grid-template-rows: 30px auto calc(24 * var(--hour, 48px)); align-content: start; }
+  .grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: 48px repeat(var(--days, 7), minmax(0, 1fr)); grid-template-rows: 30px auto calc(24 * var(--hour, 48px)); align-content: start; scroll-padding-top: 124px; }
   .corner { grid-column: 1; grid-row: 1 / span 2; position: sticky; top: 0; z-index: 3; background: var(--color-bg); border-bottom: 1px solid var(--color-border); height: 100%; }
   .hours { grid-column: 1; grid-row: 3; font-size: 10px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
   .hour { height: var(--hour, 48px); padding: 2px 6px 0 0; text-align: right; box-sizing: border-box; border-top: 1px solid var(--color-border); }
@@ -76,10 +76,11 @@
   .wd { font-size: 11px; font-weight: 600; color: var(--color-text-secondary); text-transform: uppercase; }
   .daynum { font: inherit; font-size: 12px; font-weight: 600; color: var(--color-text); padding: 2px 6px; border-radius: 5px; border: none; background: transparent; cursor: pointer; }
   .cell.today .daynum { background: var(--color-accent); color: var(--color-on-accent); }
-  .all-day { position: sticky; top: 30px; z-index: 2; display: flex; flex-direction: column; gap: 2px; padding: 2px; min-height: 4px; background: var(--color-bg); border-bottom: 1px solid var(--color-border); }
+  .all-day .chip { flex: none; }
+  .all-day { position: sticky; top: 30px; z-index: 2; display: flex; flex-direction: column; gap: 2px; padding: 2px; min-height: 4px; max-height: 92px; overflow-y: auto; background: var(--color-bg); border-bottom: 1px solid var(--color-border); }
   .timeline { position: relative; background: repeating-linear-gradient(to bottom, var(--color-border) 0 1px, transparent 1px var(--hour, 48px)); }
   .chip { text-align: left; font-size: 11px; border: none; background: var(--color-selected); color: var(--color-text); padding: 3px 5px; border-radius: 4px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chip.timed { position: absolute; box-sizing: border-box; white-space: normal; border-left: 3px solid var(--color-accent); display: block; line-height: 1.25; }
+  .chip.timed { position: absolute; box-sizing: border-box; white-space: normal; border-left: 3px solid var(--color-accent); display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; line-height: 1.25; }
   .chip:hover { background: var(--color-accent); color: var(--color-on-accent); }
   .chip.sel { outline: 2px solid var(--color-accent); }
   .chip-time { font-variant-numeric: tabular-nums; opacity: .75; margin-right: 3px; }

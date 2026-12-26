@@ -44,9 +44,22 @@ test('day view places events on the hours, a click on an hour creates one there,
   await expect(app.locator(`.cell[data-date="${iso(tomorrow)}"] .all-day .chip`)).toContainText('Trip')
   await app.getByRole('button', { name: 'Previous day' }).click()
 
+  for (let i = 0; i < 9; i++) await dav.put(`${cal}all${i}.ics`, ics(`all${i}`, [`SUMMARY:Busy ${i}`, `DTSTART;VALUE=DATE:${ymd(now)}`]), 'text/calendar')
+  await dav.put(`${cal}long.ics`, ics('long', ['SUMMARY:Workshop', `DTSTART;${at(now, '140000')}`, `DTEND;${at(now, '230000')}`]), 'text/calendar')
+  await app.reload()
+  await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
+  await views.getByRole('button', { name: 'Day' }).click()
+  await expect(day.locator('.all-day .chip')).toHaveCount(9)
+  await expect.poll(async () => (await day.locator('.all-day').boundingBox())?.height).toBeLessThanOrEqual(93)
+  const workshop = day.locator('.chip', { hasText: 'Workshop' })
+  await expect.poll(async () => {
+    const [box, label] = [await workshop.boundingBox(), await workshop.locator('.chip-time').boundingBox()]
+    return box && label ? label.y - box.y < 12 : null
+  }).toBe(true)
+
   await views.getByRole('button', { name: 'Agenda' }).click()
   const agenda = app.getByTestId('agenda-view')
-  await expect(agenda.locator(`section[data-date="${iso(now)}"] .what`)).toHaveText(['Planning', 'Call', 'Lunch'])
+  await expect(agenda.locator(`section[data-date="${iso(now)}"] .what`)).toContainText(['Planning', 'Call', 'Lunch', 'Workshop'])
   await expect(agenda.locator(`section[data-date="${iso(tomorrow)}"] .row`)).toContainText('All day')
   await agenda.getByRole('button', { name: /Planning/ }).click()
   await expect(app.getByRole('dialog').getByLabel('Title', { exact: true })).toHaveValue('Planning')

@@ -1,8 +1,8 @@
 <script lang="ts" generics="T extends CalEventLike & { summary: string, location?: string, recurring?: boolean }">
   import { agendaDays, fmtISODate, icsToLocalParts, isAllDay, type CalEventLike } from '../lib/calendarView'
 
-  interface Props { events: T[], from: Date, keyOf: (ev: T) => string, onopen: (ev: T) => void }
-  let { events, from, keyOf, onopen }: Props = $props()
+  interface Props { events: T[], loading: boolean, failed: boolean, from: Date, keyOf: (ev: T) => string, onopen: (ev: T) => void }
+  let { events, loading, failed, from, keyOf, onopen }: Props = $props()
 
   const days = $derived(agendaDays(events, from))
   const heading = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
@@ -33,7 +33,7 @@
       </ul>
     </section>
   {:else}
-    <p class="none">No events in these 30 days.</p>
+    {#if !failed}<p class="none">{loading ? 'Loading…' : 'No events in these 30 days.'}</p>{/if}
   {/each}
 </div>
 
