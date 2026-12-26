@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import vm from 'node:vm'
 
 export const REGEX_BUDGET_MS = 25
+export const REGEX_RETRY_MS = 100
 export const MAX_PATTERN_LENGTH = 256
 export const MAX_INPUT_LENGTH = 100_000
 export const SLOW_MEMO_TTL_MS = 5 * 60_000
@@ -18,17 +19,17 @@ let clock = Date.now
 let windowStart = -Infinity
 let spent = 0
 let warnedThisWindow = false
-const inSandbox = () => script.runInContext(context, { timeout: REGEX_BUDGET_MS })
+const inSandbox = (ms) => script.runInContext(context, { timeout: ms })
 let run = inSandbox
 
 const timedOut = (err) => !!err && err.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT'
 
 function runTwice() {
   try {
-    return run()
+    return run(REGEX_BUDGET_MS)
   } catch (err) {
     if (!timedOut(err)) throw err
-    return run()
+    return run(REGEX_RETRY_MS)
   }
 }
 
@@ -103,7 +104,7 @@ export function resetSafeRegexForTests({ now, runner } = {}) {
   compiled.clear()
   slow.clear()
   clock = now || Date.now
-  run = runner ? () => runner(inSandbox) : inSandbox
+  run = runner ? (ms) => runner(() => inSandbox(ms), ms) : inSandbox
   windowStart = -Infinity
   spent = 0
   warnedThisWindow = false
