@@ -61,6 +61,7 @@ or the encryption is shown apart. An answer to a decrypted mail has Encrypt on.
 - **All mail** with a contact, from all folders, from the contact list.
 - Contacts have several addresses and numbers, a birthday and a photo.
 - **Find duplicates** in an address book, with a preview before the merge.
+- Change or delete one date of a repeating event, or the whole series.
 - Event reminders, stored in the event. While Leoposta is open they show as a
   card and, with permission, as a system notification.
 - Contacts with several address books; you choose the default calendar and address book.

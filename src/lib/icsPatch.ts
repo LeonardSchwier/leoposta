@@ -461,3 +461,66 @@ export function setReminder(ics: string, uid: string, offset: number | '', recur
   for (const alarm of alarmsIn(lines, { begin: block.begin, end: block.end }).filter((a) => a.shown).reverse()) lines.splice(alarm.begin, alarm.end - alarm.begin + 1)
   return lines.filter((l) => l.trim() !== '').map(fold).join('\r\n') + '\r\n'
 }
+
+interface Occurrence { lines: string[], master: { begin: number, end: number }, body: string[], params: string, value: string, start: TimeVal }
+
+function occurrenceOf(ics: string, uid: string, recurrenceId: string): Occurrence | null {
+  const lines = unfold(ics)
+  const master = findMaster(lines, uid)
+  const wanted = serverValueMs(recurrenceId)
+  if (!master || wanted === null) return null
+  const body = lines.slice(master.begin + 1, master.end)
+  const first = topProps(body).find((p) => p.name === 'DTSTART')
+  const start = first && parseTime(first.value, first.params)
+  if (!first || !start) return null
+  const tz = tzidOf(first.params)
+  let value = recurrenceId
+  if (start.kind === 'local' && isKnownZone(tz)) value = wallToIcs(utcToWall(wanted, tz))
+  else if (start.kind === 'utc') value = utcToIcs(wanted)
+  else {
+    const given = parseTime(recurrenceId, '')
+    if (given) value = formatTime({ kind: start.kind, ms: given.ms })
+  }
+  return { lines, master, body, params: first.params, value, start }
+}
+
+const join = (lines: string[]) => lines.filter((l) => l.trim() !== '').map(fold).join('\r\n') + '\r\n'
+
+export function addOverride(ics: string, uid: string, recurrenceId: string): string | null {
+  const found = occurrenceOf(ics, uid, recurrenceId)
+  if (!found) return null
+  const { lines, master, body, params, value, start } = found
+  if (findOverride(lines, uid, recurrenceId)) return ics
+  const own = parseTime(value, params)
+  if (!own) return null
+  const end = topProps(body).find((p) => p.name === 'DTEND')
+  const ended = end && parseTime(end.value, end.params)
+  const dropped = new Set(['RRULE', 'EXDATE', 'RDATE', 'DTSTART', 'DTEND', 'RECURRENCE-ID'])
+  const kept: string[] = []
+  let depth = 0
+  for (const line of body) {
+    if (/^BEGIN:/i.test(line)) depth++
+    else if (/^END:/i.test(line)) depth--
+    else if (depth === 0 && dropped.has(splitProp(line).name)) continue
+    kept.push(line)
+  }
+  const times = [`RECURRENCE-ID${params}:${value}`, `DTSTART${params}:${value}`]
+  if (ended) times.push(`DTEND${params}:${formatTime({ kind: own.kind, ms: own.ms + (ended.ms - start.ms) })}`)
+  const nested = kept.findIndex((l) => /^BEGIN:/i.test(l))
+  const at = nested === -1 ? kept.length : nested
+  lines.splice(master.end + 1, 0, 'BEGIN:VEVENT', ...kept.slice(0, at), ...times, ...kept.slice(at), 'END:VEVENT')
+  return join(lines)
+}
+
+export function removeOccurrence(ics: string, uid: string, recurrenceId: string): string | null {
+  const found = occurrenceOf(ics, uid, recurrenceId)
+  if (!found) return null
+  const { lines, master, params, value } = found
+  const override = findOverride(lines, uid, recurrenceId)
+  if (override) lines.splice(override.begin, override.end - override.begin + 1)
+  const offset = override && override.begin < master.begin ? override.end - override.begin + 1 : 0
+  const rule = lines.slice(master.begin - offset + 1, master.end - offset).findIndex((l) => splitProp(l).name === 'RRULE')
+  if (rule < 0) return null
+  lines.splice(master.begin - offset + 1 + rule + 1, 0, `EXDATE${params}:${value}`)
+  return join(lines)
+}

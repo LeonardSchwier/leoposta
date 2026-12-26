@@ -6,7 +6,7 @@
   import { CalendarAPI, DefaultsAPI } from '../api'
   import { pickCollection } from '../lib/invitation'
   import { eventToICS } from '../lib/vcf'
-  import { patchEventICS, masterStartInfo, masterStartLocalDate, weeklyStartMismatch, reminderOf, setReminder, type Reminder, hasOverride, addAttendees, parseAttendee } from '../lib/icsPatch'
+  import { patchEventICS, masterStartInfo, masterStartLocalDate, weeklyStartMismatch, reminderOf, setReminder, type Reminder, hasOverride, addOverride, removeOccurrence, addAttendees, parseAttendee } from '../lib/icsPatch'
   import { splitRecipients } from '../lib/recipients'
   import { focusOnMount } from './attach'
   import { askNotificationPermission } from '../lib/newMailNotify'
@@ -70,6 +70,9 @@
   let lastStart = ''
   let lastTime = ''
   let onlyThis = $state(false)
+  let scope = $state<'all' | 'one'>('all')
+  let oneOfSeries = $derived(scope === 'one' && !onlyThis)
+  let single = $derived(onlyThis || oneOfSeries)
   let saving = $state(false)
   let session = 0
   let opener: HTMLElement | null = null
@@ -233,6 +236,7 @@
     lastStart = fStart
     lastTime = fTime
     onlyThis = false
+    scope = 'all'
     seriesAnchor = null
     startSession()
   }
@@ -277,6 +281,7 @@
     fReminder = initialReminder = ev.ics ? reminderOf(ev.ics, ev.uid, ev.recurrenceId) : ''
     fAttendees = ev.attendees?.join(', ') || ''
     fTargetCal = ev.calendar
+    scope = 'all'
     onlyThis = !!(ev.recurrenceId && ev.ics && hasOverride(ev.ics, ev.uid, ev.recurrenceId))
     const series = ev.recurring && ev.ics && !onlyThis ? masterStartLocalDate(ev.ics, ev.uid) : null
     seriesAnchor = series ? { series, opened: fStart } : null
@@ -362,18 +367,18 @@
 
   async function saveEvent() {
     if (busy) return
-    const targetUri = fTargetCal || firstSel?.uri || calendars[0]?.uri
+    const targetUri = oneOfSeries && editing ? editing.calendar : fTargetCal || firstSel?.uri || calendars[0]?.uri
     if (!targetUri) { showToast('No calendar to save to'); return }
     if (!fSummary.trim() && !fDescription.trim()) { showToast('Add a title or description'); return }
     const times = editorTimes()
     if (typeof times === 'string') { showToast(times); return }
     const orig = editing
-    if (fFreq !== 'CUSTOM' && !onlyThis) {
+    if (fFreq !== 'CUSTOM' && !single) {
       const problem = repeatProblem({ ...fRepeat, freq: fFreq }, fStart)
       if (problem) { showToast(problem); return }
     }
     const ctx = ruleContext(orig)
-    const rrule = onlyThis ? undefined : editorRule(ctx)
+    const rrule = single ? undefined : editorRule(ctx)
     const attendees = splitRecipients(fAttendees)
     const invalid = attendees.find(a => !/^[^\s@<>]+@[^\s@<>]+$/.test(parseAttendee(a).address))
     if (invalid) { showToast(`"${invalid}" is not an email address`, 5000); return }
@@ -382,7 +387,9 @@
       busy = true
       saving = true
       const uid = orig?.uid || ('leoposta-' + crypto.randomUUID())
-      const patched = orig?.ics ? patchEventICS(orig.ics, orig.uid, {
+      const source = oneOfSeries && orig?.ics && orig.recurrenceId ? addOverride(orig.ics, orig.uid, orig.recurrenceId) : orig?.ics
+      if (oneOfSeries && !source) { showToast('This date cannot be changed on its own', 5000); return }
+      const patched = orig && source ? patchEventICS(source, orig.uid, {
         summary: fSummary, location: fLocation, description: fDescription, attendees, allDay: fAllDay,
         occurrenceStart: orig.start, start: times.start, end: times.end,
         rrule, zone: browserZone(), recurrenceId: orig.recurrenceId
@@ -398,7 +405,7 @@
         rrule: newRule,
         tzid: zoned ? browserZone() : undefined
       }, uid), attendees)
-      const ics = fReminder === 'keep' || (patched && fReminder === initialReminder) ? written : setReminder(written, uid, fReminder, onlyThis ? orig?.recurrenceId : undefined)
+      const ics = fReminder === 'keep' || (patched && fReminder === initialReminder) ? written : setReminder(written, uid, fReminder, single ? orig?.recurrenceId : undefined)
       if (fReminder !== '' && fReminder !== initialReminder) void askNotificationPermission().catch((e: unknown) => console.warn('[leoposta] notification permission:', e))
       const off = rrule ? weeklyStartMismatch(ics, uid) : null
       if (off) {
@@ -422,13 +429,15 @@
     }
   }
 
-  async function deleteEvent(ev: Ev) {
-    if (!confirm(ev.recurring ? 'Delete this event and all its repetitions?' : 'Delete this event?')) return
+  async function deleteEvent(ev: Ev, one = false) {
+    const without = one && ev.ics && ev.recurrenceId ? removeOccurrence(ev.ics, ev.uid, ev.recurrenceId) : null
+    if (one && !without) { showToast('This date cannot be deleted on its own', 5000); return }
+    if (!confirm(one ? 'Delete only this date?' : ev.recurring ? 'Delete this event and all its repetitions?' : 'Delete this event?')) return
     const own = showEditor && editing === ev ? session : null
     try {
       busy = true
       if (own !== null) saving = true
-      const removed = await CalendarAPI.deleteEvent(ev.calendar, ev.uid, ev.href)
+      const removed = without ? await CalendarAPI.saveEvent(ev.calendar, without, ev.uid, ev.href) : await CalendarAPI.deleteEvent(ev.calendar, ev.uid, ev.href)
       selectedKey = null
       if (own === session) dismiss()
       if (own !== null) saving = false
@@ -689,12 +698,18 @@
       <div class="modal lp-dialog" role="dialog" aria-modal="true" aria-label={editing ? 'Edit event' : 'New event'} tabindex="-1" onkeydown={onEditorKey} bind:this={panel}>
         <h4>{editing ? 'Edit event' : 'New event'}</h4>
         {#if onlyThis}<p class="cal-target">This date of a repeating event was changed on its own: your edits apply to this date only.</p>
-        {:else if editing?.recurring}<p class="cal-target">This is a repeating event: changes apply to every repetition.</p>{/if}
+        {:else if editing?.recurring}
+          <fieldset class="scope">
+            <legend>This is a repeating event. Change:</legend>
+            <label class="chk"><input type="radio" bind:group={scope} value="all" /> <span>All dates</span></label>
+            <label class="chk"><input type="radio" bind:group={scope} value="one" /> <span>This date only</span></label>
+          </fieldset>
+        {/if}
         {#if editing?.meeting}<JoinMeeting meeting={editing.meeting} />{/if}
         {#if calendars.length}
           <label>
             <span>Target calendar</span>
-            <select bind:value={fTargetCal}>
+            <select bind:value={fTargetCal} disabled={oneOfSeries}>
               {#each calendars as c (c.uri)}
                 <option value={c.uri}>{c.name}</option>
               {/each}
@@ -716,7 +731,7 @@
           <label><span>End</span><input type="date" bind:value={fEnd} /></label>
           {#if !fAllDay}<label><span>Time</span><input type="time" bind:value={fEndTime} aria-label="End time" placeholder={fTime || '10:00'} /></label>{/if}
         </div>
-        {#if !onlyThis}
+        {#if !single}
         <div class="repeat" data-testid="repeat">
           <div class="row">
             <label>
@@ -786,7 +801,10 @@
           </select>
         </label>
         <div class="actions">
-          {#if editing}<button class="danger" disabled={busy} onclick={() => { if (editing) deleteEvent(editing) }}>Delete</button>{/if}
+          {#if editing?.recurring && editing.recurrenceId}
+            <button class="danger" disabled={busy} onclick={() => { if (editing) deleteEvent(editing, true) }}>Delete this date</button>
+            <button class="danger" disabled={busy} onclick={() => { if (editing) deleteEvent(editing) }}>Delete all dates</button>
+          {:else if editing}<button class="danger" disabled={busy} onclick={() => { if (editing) deleteEvent(editing) }}>Delete</button>{/if}
           <span class="spacer"></span>
           <button class="ghost" disabled={saving} onclick={closeEditor}>Cancel</button>
           <button class="primary" onclick={saveEvent} disabled={busy}>{editing ? 'Save changes' : 'Create'}</button>
@@ -797,6 +815,8 @@
 </section>
 
 <style>
+  .scope { border: 0; padding: 0; margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; }
+  .scope legend { margin-bottom: 4px; color: var(--color-text-secondary); }
   .calendar { display: flex; flex: 1; overflow: hidden; height: 100%; }
   .cal-side { width: 220px; background: var(--color-sidebar); border-right: 1px solid var(--color-border); display: flex; flex-direction: column; }
   .cal-side-head { padding: 12px 12px 8px; display: flex; flex-direction: column; gap: 8px; }

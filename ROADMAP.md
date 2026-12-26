@@ -486,7 +486,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
   - Calendar and tasks
     - [x] **Event reminders**: set in the event editor, stored in the event (VALARM),
       shown as a notification (design `docs/design/event-reminders.md`).
-    - [ ] **Change or delete one occurrence** of a repeating event. Today every
+    - [x] **Change or delete one occurrence** of a repeating event. Today every
       change and delete applies to the whole series.
     - [ ] **Day view, agenda view and an hourly grid** for day and week.
     - [ ] **Drag and resize events** with the mouse. After the hourly grid.
