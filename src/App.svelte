@@ -27,7 +27,7 @@
   import type { SentInfo } from './lib/sentInfo'
   import { loadPreferences, preferences } from './lib/preferences'
   import { syncShellSpellcheck } from './lib/spell'
-  import { openInCompose, scheduledForEdit } from './lib/reopenInCompose'
+  import { takeBack } from './lib/reopenInCompose'
   import { openDownload, relaunchApp, tauriInvoke } from './lib/shell'
   import SaveDialog from './components/SaveDialog.svelte'
   import { saveRequest, folderLabel } from './lib/saveRequest'
@@ -529,8 +529,10 @@
   async function undoSend(id: string) {
     try {
       const full = await MailAPI.scheduledMessage(id)
-      await MailAPI.cancelScheduled(id)
-      openInCompose(scheduledForEdit(full), full.accountId ? { account: full.accountId } : {})
+      const problem = await takeBack(id, full)
+      if (problem) showToast(`The message is open, but no copy could be saved to Drafts: ${problem}`, 10000)
+      loadFolders()
+      if (isDraftsFolder(getState().activeFolder)) loadMessages(getState().activeFolder)
     } catch (e) {
       showToast(e instanceof ApiError && (e.status === 409 || e.status === 404)
         ? 'Too late to undo: the message is already on its way'

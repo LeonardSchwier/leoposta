@@ -601,7 +601,7 @@
       const data = await res.json().catch(() => ({ error: `${res.status} ${res.statusText}`.trim() }))
       if (res.ok && data.success) {
         if (draft?.uid) {
-          try { await MailAPI.discardDraft(draft.uid) } catch (err) {
+          try { await MailAPI.discardDraft(draft.uid, draft.account) } catch (err) {
             alert('The message was sent, but its draft could not be removed from Drafts: ' + (err instanceof Error ? err.message : String(err)))
           }
         }

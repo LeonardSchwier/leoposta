@@ -22,7 +22,7 @@ const pending = async (request: APIRequestContext, baseURL: string, subject: str
   ((await (await request.get(`${baseURL}/api/scheduled`, { headers: H })).json()).messages as { subject: string, status: string }[])
     .filter((m) => m.subject === subject && m.status === 'pending').length
 
-test('Undo Send: the toast holds the mail back; Undo reopens it unsent, waiting sends it once, Send Now at once, Off sends directly', async ({ app, request, baseURL }) => {
+test('Undo Send: the toast holds the mail back; Undo reopens it unsent, waiting sends it once, Send Now at once, Off sends directly', async ({ app, request, baseURL, mailbox }) => {
   test.setTimeout(90_000)
   const rcpt = await newRecipient('undo')
   await setUndo(app, '5 seconds')
@@ -39,11 +39,22 @@ test('Undo Send: the toast holds the mail back; Undo reopens it unsent, waiting 
   await expect(reopened.locator('#compose-body')).toHaveValue(/Text that may be taken back\./)
   expect(await pending(request, baseURL!, subject)).toBe(0)
   expect(sentTo(rcpt.email, subject)).toBe(0)
+  await expect.poll(async () => (await mailbox.messages('Drafts')).filter((m) => m.subject === subject).length).toBe(1)
 
   await reopened.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(toast(app)).toContainText('in 5 s')
   await expect.poll(() => sentTo(rcpt.email, subject), { timeout: 15_000 }).toBe(1)
   expect((await waitParsed(rcpt, 'INBOX')).filter((m) => m.subject === subject)).toHaveLength(1)
+  await expect.poll(async () => (await mailbox.messages('Drafts')).filter((m) => m.subject === subject).length).toBe(0)
+
+  const closed = `Closed after Undo ${Date.now()}`
+  await compose(app, rcpt.email, closed)
+  await toast(app).getByRole('button', { name: 'Undo' }).click()
+  await expect(reopened).toBeVisible()
+  await reopened.getByRole('button', { name: 'Close compose (Esc)' }).click()
+  await expect(reopened).toHaveCount(0)
+  expect((await mailbox.messages('Drafts')).map((m) => m.subject)).toContain(closed)
+  expect(sentTo(rcpt.email, closed)).toBe(0)
 
   const now = `Right now ${Date.now()}`
   const before = Date.now()

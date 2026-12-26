@@ -2,7 +2,7 @@
   import { formatDateTime } from '../lib/dateFormat'
   import { onMount, tick } from 'svelte'
   import { MailAPI } from '../api'
-  import { openInCompose, recipientList, scheduledForEdit } from '../lib/reopenInCompose'
+  import { openInCompose, recipientList, scheduledForEdit, takeBack } from '../lib/reopenInCompose'
 
   let { onClose }: { onClose: () => void } = $props()
 
@@ -77,8 +77,10 @@
     try {
       const full = await MailAPI.scheduledMessage(m.id)
       const waiting = m.status === 'pending'
-      if (waiting) await MailAPI.cancelScheduled(m.id)
-      openInCompose(scheduledForEdit(full), waiting ? {} : { scheduledId: m.id })
+      if (waiting) {
+        const problem = await takeBack(m.id, full)
+        if (problem) alert(`The message is open, but no copy could be saved to Drafts: ${problem}`)
+      } else openInCompose(scheduledForEdit(full), { scheduledId: m.id })
       onClose()
     } catch (e) {
       error = `"${title(m)}" could not be opened: ${describe(e)}`

@@ -1,5 +1,5 @@
 import { splitRecipients } from './recipients'
-import type { ScheduledFull } from '../api'
+import { MailAPI, type ScheduledFull } from '../api'
 import type { OutboundAttachment } from './attachments'
 import {
   clearCompose, setComposeScheduled, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject,
@@ -20,7 +20,7 @@ export interface UnsentMessage {
   from?: string
 }
 
-export function openInCompose(m: UnsentMessage, source: { outboxId?: number, scheduledId?: string, account?: string }): void {
+export function openInCompose(m: UnsentMessage, source: { outboxId?: number, scheduledId?: string, account?: string, uid?: string }): void {
   clearCompose()
   setComposeTo(m.to)
   setComposeCc(m.cc ?? [])
@@ -60,4 +60,20 @@ export function scheduledForEdit(full: StoredScheduled): UnsentMessage {
     references: full.references,
     attachments: Array.isArray(full.attachments) ? full.attachments : []
   }
+}
+
+export async function takeBack(id: string, full: StoredScheduled & { accountId?: string | null }): Promise<string> {
+  await MailAPI.cancelScheduled(id)
+  const m = scheduledForEdit(full)
+  const account = full.accountId || undefined
+  let uid: number | undefined
+  let problem = ''
+  try {
+    const { scheduled, ...kept } = m
+    uid = (await MailAPI.saveDraft(scheduled ? { ...kept, scheduled } : kept, account)).uid
+  } catch (e) {
+    problem = e instanceof Error ? e.message : String(e)
+  }
+  openInCompose(m, { ...(account ? { account } : {}), ...(uid ? { uid: String(uid) } : {}) })
+  return problem
 }
