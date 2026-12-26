@@ -42,3 +42,24 @@ test('one date of a repeating event is changed and another deleted, the rest sta
   await expect(cell(11).locator('.chip')).toHaveCount(0)
   await expect(cell(10).locator('.chip', { hasText: 'Daily' })).toHaveCount(1)
 })
+
+test.describe('changed elsewhere', () => {
+  test.use({ allowApiErrors: [['/api/calendar/event -> 409', /status of 409/], { scope: 'test' }] })
+  test('deleting one date does not overwrite a change made on another device', async ({ app, user }) => {
+    const dav = new Dav(user)
+    const cal = await dav.mkcalendar('personal', 'Personal')
+    const now = new Date()
+    const ym = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`
+    const event = (title: string) => ics('daily', [`SUMMARY:${title}`, `DTSTART:${ym.replace('-', '')}10T100000Z`, `DTEND:${ym.replace('-', '')}10T103000Z`, 'RRULE:FREQ=DAILY;COUNT=3'])
+    await dav.put(`${cal}daily.ics`, event('Daily'), 'text/calendar')
+    await app.reload()
+    await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
+    await app.locator(`.cell[data-date="${ym}-11"] .chip`).click()
+    await dav.put(`${cal}daily.ics`, event('Renamed elsewhere'), 'text/calendar')
+    app.once('dialog', (d) => d.accept())
+    await app.getByRole('button', { name: 'Delete this date' }).click()
+    await expect(app.getByText('changed elsewhere')).toBeVisible()
+    expect(Object.values(await dav.list(cal))[0]).toContain('Renamed elsewhere')
+    expect(Object.values(await dav.list(cal))[0]).not.toContain('EXDATE')
+  })
+})

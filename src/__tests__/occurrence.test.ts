@@ -29,3 +29,13 @@ describe.each(cases)('one date of a %s series', (_name, ics) => {
     expect(titles(removeOccurrence(patched, 'u', second.recurrenceId!)!)).toEqual(['20300101 Daily', '20300103 Daily', '20300104 Daily'])
   })
 })
+
+describe('a date in the hour that summer time skips', () => {
+  it('is excluded with the time of the series', () => {
+    const ics = series('DTSTART;TZID=Europe/Berlin:20300330T023000', 'DTEND;TZID=Europe/Berlin:20300330T033000')
+    const gap = expandForRange(ics)[1]
+    const out = removeOccurrence(ics, 'u', gap.recurrenceId!)!
+    expect(out).toContain('EXDATE;TZID=Europe/Berlin:20300331T023000')
+    expect(titles(out)).toHaveLength(3)
+  })
+})

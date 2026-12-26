@@ -414,7 +414,7 @@
         return
       }
       const moved = !!orig && orig.calendar !== targetUri
-      const saved = await CalendarAPI.saveEvent(targetUri, ics, uid, orig && !moved ? orig.href : undefined)
+      const saved = await CalendarAPI.saveEvent(targetUri, ics, uid, orig && !moved ? orig.href : undefined, oneOfSeries ? orig?.etag : undefined)
       if (moved && orig) await CalendarAPI.deleteEvent(orig.calendar, orig.uid, orig.href)
       tickCalendar(targetUri)
       if (own === session) dismiss()
@@ -437,7 +437,7 @@
     try {
       busy = true
       if (own !== null) saving = true
-      const removed = without ? await CalendarAPI.saveEvent(ev.calendar, without, ev.uid, ev.href) : await CalendarAPI.deleteEvent(ev.calendar, ev.uid, ev.href)
+      const removed = without ? await CalendarAPI.saveEvent(ev.calendar, without, ev.uid, ev.href, ev.etag) : await CalendarAPI.deleteEvent(ev.calendar, ev.uid, ev.href)
       selectedKey = null
       if (own === session) dismiss()
       if (own !== null) saving = false
@@ -445,7 +445,7 @@
       forgetReminders(ev.uid)
       remindersChanged.update((n) => n + 1)
       showToast(removed?.queued === true ? QUEUED_NOTE : 'Event deleted')
-    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false; if (own !== null) saving = false }
+    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000); if (without) await loadEvents() } finally { busy = false; if (own !== null) saving = false }
   }
 
   async function exportIcs(cal: { uri: string, name: string }) {
@@ -801,7 +801,7 @@
           </select>
         </label>
         <div class="actions">
-          {#if editing?.recurring && editing.recurrenceId}
+          {#if editing?.recurring && editing.recurrenceId && editing.ics && masterStartInfo(editing.ics, editing.uid)}
             <button class="danger" disabled={busy} onclick={() => { if (editing) deleteEvent(editing, true) }}>Delete this date</button>
             <button class="danger" disabled={busy} onclick={() => { if (editing) deleteEvent(editing) }}>Delete all dates</button>
           {:else if editing}<button class="danger" disabled={busy} onclick={() => { if (editing) deleteEvent(editing) }}>Delete</button>{/if}

@@ -475,8 +475,11 @@ function occurrenceOf(ics: string, uid: string, recurrenceId: string): Occurrenc
   if (!first || !start) return null
   const tz = tzidOf(first.params)
   let value = recurrenceId
-  if (start.kind === 'local' && isKnownZone(tz)) value = wallToIcs(utcToWall(wanted, tz))
-  else if (start.kind === 'utc') value = utcToIcs(wanted)
+  if (start.kind === 'local' && isKnownZone(tz)) {
+    const on = utcToWall(wanted, tz)
+    const time = new Date(start.ms)
+    value = formatTime({ kind: 'local', ms: Date.UTC(on.y, on.mo - 1, on.d, time.getUTCHours(), time.getUTCMinutes(), time.getUTCSeconds()) })
+  } else if (start.kind === 'utc') value = utcToIcs(wanted)
   else {
     const given = parseTime(recurrenceId, '')
     if (given) value = formatTime({ kind: start.kind, ms: given.ms })
@@ -517,6 +520,7 @@ export function removeOccurrence(ics: string, uid: string, recurrenceId: string)
   if (!found) return null
   const { lines, master, params, value } = found
   const override = findOverride(lines, uid, recurrenceId)
+  if (override && lines.slice(override.begin, override.end).some((l) => /^RECURRENCE-ID[^:]*;RANGE=/i.test(l))) return null
   if (override) lines.splice(override.begin, override.end - override.begin + 1)
   const offset = override && override.begin < master.begin ? override.end - override.begin + 1 : 0
   const rule = lines.slice(master.begin - offset + 1, master.end - offset).findIndex((l) => splitProp(l).name === 'RRULE')
