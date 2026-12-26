@@ -1,5 +1,6 @@
 <script lang="ts" generics="T extends CalEventLike & { summary: string, recurring?: boolean }">
-  import { fmtISODate, isAllDay, timeLabel, timedBlocks, type CalEventLike } from '../lib/calendarView'
+  import { eventRange, fmtISODate, isAllDay, timeLabel, timedBlocks, type CalEventLike } from '../lib/calendarView'
+  import { dayDiff, snapMinutes, DRAG_THRESHOLD_PX, type Shift } from '../lib/dragEvent'
 
   interface Props {
     days: Date[]
@@ -9,8 +10,9 @@
     onopen: (ev: T) => void
     ondelete: (ev: T) => void
     oncreate: (dateStr: string, time?: string) => void
+    onshift: (ev: T, shift: Shift) => void
   }
-  let { days, eventsFor, keyOf, selected, onopen, ondelete, oncreate }: Props = $props()
+  let { days, eventsFor, keyOf, selected, onopen, ondelete, oncreate, onshift }: Props = $props()
 
   const HOUR_PX = 48
   const FIRST_HOUR = 7
@@ -18,6 +20,49 @@
   const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
   function toMorning(node: HTMLElement) { node.scrollTop = FIRST_HOUR * HOUR_PX }
+
+  interface Drag { key: string, mode: Shift['mode'], x: number, y: number, from: string, over: string, minutes: number, top: number, height: number, moving: boolean }
+  let drag = $state<Drag | null>(null)
+  let dragged = false
+
+  function dragStart(e: PointerEvent, ev: T, dateStr: string, block: { top: number, height: number }) {
+    dragged = false
+    if (e.button !== 0 || e.pointerType !== 'mouse') return
+    const chip = e.currentTarget as HTMLElement
+    const resize = !!(e.target as HTMLElement).closest('.resize')
+    chip.setPointerCapture(e.pointerId)
+    drag = { key: keyOf(ev), mode: resize ? 'resize' : 'move', x: e.clientX, y: e.clientY, from: dateStr, over: dateStr, minutes: 0, top: block.top, height: block.height, moving: false }
+  }
+
+  function dragMove(e: PointerEvent) {
+    if (!drag) return
+    if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < DRAG_THRESHOLD_PX) return
+    drag.moving = true
+    drag.minutes = snapMinutes(e.clientY - drag.y, HOUR_PX)
+    if (drag.mode === 'resize') return
+    const column = document.elementsFromPoint(e.clientX, e.clientY).map((n) => n.closest<HTMLElement>('.cell[data-date]')).find((n) => !!n)
+    if (column?.dataset.date) drag.over = column.dataset.date
+  }
+
+  function dragEnd(ev: T) {
+    const d = drag
+    drag = null
+    if (!d?.moving) return
+    dragged = true
+    onshift(ev, { days: dayDiff(d.from, d.over), minutes: d.minutes, mode: d.mode })
+  }
+
+  function open(ev: T) {
+    if (!dragged) onopen(ev)
+    dragged = false
+  }
+
+  const endsOn = (ev: T, dateStr: string) => {
+    const r = eventRange(ev)
+    return !!r && fmtISODate(new Date(r.end.getTime() - 1)) <= dateStr
+  }
+
+  const clock = (minutes: number) => { const m = ((minutes % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` }
 
   function createAt(e: MouseEvent, dateStr: string) {
     e.stopPropagation()
@@ -27,17 +72,23 @@
   }
 </script>
 
-{#snippet chip(ev: T, style: string, timed: boolean)}
+{#snippet chip(ev: T, style: string, dateStr: string, block: { top: number, height: number } | null)}
   <button
     class="chip"
-    class:timed
+    class:timed={!!block}
+    class:dragging={!!block && drag?.moving && drag.key === keyOf(ev)}
     class:sel={selected === keyOf(ev)}
     {style}
     title={ev.summary}
-    onclick={(e) => { e.stopPropagation(); onopen(ev) }}
+    onclick={(e) => { e.stopPropagation(); open(ev) }}
+    onpointerdown={(e) => { if (block) dragStart(e, ev, dateStr, block) }}
+    onpointermove={dragMove}
+    onpointerup={() => dragEnd(ev)}
+    onpointercancel={() => { drag = null }}
     oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); ondelete(ev) }}
   >
     {#if timeLabel(ev)}<span class="chip-time">{timeLabel(ev)}</span>{/if}{ev.summary || '(untitled)'}{#if ev.recurring}{' '}↻{/if}
+    {#if block && endsOn(ev, dateStr)}<span class="resize" aria-hidden="true"></span>{/if}
   </button>
 {/snippet}
 
@@ -55,12 +106,17 @@
         <button type="button" class="daynum" aria-label={`New event on ${dateStr}`} onclick={(e) => { e.stopPropagation(); oncreate(dateStr) }}>{date.getDate()}</button>
       </div>
       <div class="all-day">
-        {#each all.filter(isAllDay) as ev (keyOf(ev))}{@render chip(ev, '', false)}{/each}
+        {#each all.filter(isAllDay) as ev (keyOf(ev))}{@render chip(ev, '', dateStr, null)}{/each}
       </div>
       <div class="timeline" role="presentation" onclick={(e) => createAt(e, dateStr)}>
         {#each timedBlocks(all, dateStr) as b (keyOf(b.ev))}
-          {@render chip(b.ev, `top:${b.top / 60 * HOUR_PX}px;height:${b.height / 60 * HOUR_PX - 1}px;left:${b.lane / b.lanes * 100}%;width:calc(${100 / b.lanes}% - ${b.lane === b.lanes - 1 ? 10 : 1}px)`, true)}
+          {@render chip(b.ev, `top:${b.top / 60 * HOUR_PX}px;height:${b.height / 60 * HOUR_PX - 1}px;left:${b.lane / b.lanes * 100}%;width:calc(${100 / b.lanes}% - ${b.lane === b.lanes - 1 ? 10 : 1}px)`, dateStr, b)}
         {/each}
+        {#if drag?.moving && drag.over === dateStr}
+          {@const top = drag.mode === 'move' ? drag.top + drag.minutes : drag.top}
+          {@const height = drag.mode === 'move' ? drag.height : Math.max(15, drag.height + drag.minutes)}
+          <div class="ghost" data-testid="drag-ghost" style="top:{top / 60 * HOUR_PX}px;height:{height / 60 * HOUR_PX}px">{clock(top)}</div>
+        {/if}
       </div>
     </div>
   {/each}
@@ -81,6 +137,10 @@
   .timeline { position: relative; background: repeating-linear-gradient(to bottom, var(--color-border) 0 1px, transparent 1px var(--hour, 48px)); }
   .chip { text-align: left; font-size: 11px; border: none; background: var(--color-selected); color: var(--color-text); padding: 3px 5px; border-radius: 4px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip.timed { position: absolute; box-sizing: border-box; white-space: normal; border-left: 3px solid var(--color-accent); display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; line-height: 1.25; }
+  .chip.timed { user-select: none; -webkit-user-select: none; }
+  .chip.dragging { opacity: 0.45; }
+  .resize { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }
+  .ghost { position: absolute; left: 0; right: 2px; box-sizing: border-box; pointer-events: none; border: 2px dashed var(--color-accent); border-radius: 4px; font-size: 11px; padding: 1px 4px; z-index: 1; }
   .chip:hover { background: var(--color-accent); color: var(--color-on-accent); }
   .chip.sel { outline: 2px solid var(--color-accent); }
   .chip-time { font-variant-numeric: tabular-nums; opacity: .75; margin-right: 3px; }

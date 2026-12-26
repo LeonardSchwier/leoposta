@@ -25,6 +25,7 @@
   import RecipientAutocomplete from './RecipientAutocomplete.svelte'
   import Icon from './Icon.svelte'
   import TimeGrid from './TimeGrid.svelte'
+  import { shiftedTimes, dayDiff, DRAG_THRESHOLD_PX, type Shift } from '../lib/dragEvent'
   import Agenda from './Agenda.svelte'
   import { QUEUED_NOTE } from '../lib/messageActions'
 
@@ -463,6 +464,51 @@
     } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000); if (without) await loadEvents() } finally { busy = false; if (own !== null) saving = false }
   }
 
+  async function shiftEvent(ev: Ev, shift: Shift) {
+    const times = shiftedTimes(ev, shift)
+    if (!times || busy || showEditor) return
+    if (!ev.ics) { showToast('This event cannot be moved', 5000); return }
+    const single = !!(ev.recurring && ev.recurrenceId)
+    const source = single ? addOverride(ev.ics, ev.uid, ev.recurrenceId!) : ev.recurring ? null : ev.ics
+    const patched = source && patchEventICS(source, ev.uid, {
+      summary: ev.summary || '', location: ev.location || '', description: ev.description || '', attendees: ev.attendees, allDay: times.allDay,
+      occurrenceStart: ev.start, start: times.start, end: times.end, zone: browserZone(), recurrenceId: ev.recurrenceId
+    })
+    if (!patched) { showToast('This event cannot be moved', 5000); return }
+    if (single && !confirm(`${shift.mode === 'resize' ? 'Change the length of' : 'Move'} only this date of the repeating event?`)) return
+    try {
+      busy = true
+      const saved = await CalendarAPI.saveEvent(ev.calendar, patched, ev.uid, ev.href, ev.etag)
+      remindersChanged.update((n) => n + 1)
+      await loadEvents()
+      showToast(saved?.queued === true ? QUEUED_NOTE : 'Event updated')
+    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000); await loadEvents() } finally { busy = false }
+  }
+
+  let cellDrag: { key: string, from: string, x: number, y: number } | null = null
+  let cellDragged = false
+
+  function chipDown(e: PointerEvent, ev: Ev, from: string) {
+    cellDragged = false
+    if (e.button !== 0 || e.pointerType !== 'mouse') return
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    cellDrag = { key: evKey(ev), from, x: e.clientX, y: e.clientY }
+  }
+
+  function chipUp(e: PointerEvent, ev: Ev) {
+    const d = cellDrag
+    cellDrag = null
+    if (!d || d.key !== evKey(ev) || Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_THRESHOLD_PX) return
+    cellDragged = true
+    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.cell[data-date]')?.dataset.date
+    if (over) shiftEvent(ev, { days: dayDiff(d.from, over), minutes: 0, mode: 'move' })
+  }
+
+  function chipClick(ev: Ev) {
+    if (!cellDragged) openFromView(ev)
+    cellDragged = false
+  }
+
   async function exportIcs(cal: { uri: string, name: string }) {
     try {
       busy = true
@@ -666,7 +712,7 @@
     </div>
     {:else if viewMode === 'week' || viewMode === 'day'}
       {#key title()}
-        <TimeGrid days={viewMode === 'week' ? weekDays(viewDate) : [viewDate]} eventsFor={eventsForDay} keyOf={evKey} selected={selectedKey} onopen={openFromView} ondelete={(ev) => deleteEvent(ev)} oncreate={createOn} />
+        <TimeGrid days={viewMode === 'week' ? weekDays(viewDate) : [viewDate]} eventsFor={eventsForDay} keyOf={evKey} selected={selectedKey} onopen={openFromView} ondelete={(ev) => deleteEvent(ev)} oncreate={createOn} onshift={shiftEvent} />
       {/key}
     {:else if viewMode === 'agenda'}
       <Agenda {events} {loading} failed={!!err} from={viewDate} keyOf={evKey} onopen={openFromView} />
@@ -696,7 +742,10 @@
                   class="chip"
                   class:sel={selectedKey === evKey(ev)}
                   title={ev.summary}
-                  onclick={(e) => { e.stopPropagation(); selectedKey = evKey(ev); if (!showEditor) openEdit(ev) }}
+                  onclick={(e) => { e.stopPropagation(); chipClick(ev) }}
+                  onpointerdown={(e) => chipDown(e, ev, cell.dateStr)}
+                  onpointerup={(e) => chipUp(e, ev)}
+                  onpointercancel={() => { cellDrag = null }}
                   oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); deleteEvent(ev) }}
                 >
                   {#if timeLabel(ev)}<span class="chip-time">{timeLabel(ev)}</span>{/if}{ev.summary || '(untitled)'}{#if ev.recurring}{' '}↻{/if}

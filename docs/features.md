@@ -54,7 +54,8 @@ or the encryption is shown apart. An answer to a decrypted mail has Encrypt on.
 ## Calendar and contacts (CalDAV and CardDAV)
 
 - Calendar with month, week, day, agenda and year views; week and day have an
-  hourly grid, and a click on an hour starts an event; events that span several days;
+  hourly grid, and a click on an hour starts an event; events can be dragged and
+  resized with the mouse; events that span several days;
   repeating events (daily, weekly, monthly, yearly); several calendars.
 - Invitations in mail show a card: Accept, Maybe, Decline (the reply is sent for you)
   and Add to calendar.
