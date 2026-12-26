@@ -9,10 +9,13 @@ function known(store, kind, collection) {
 
 const etagAt = (store, kind, collection, href) => store.objectEtags(kind, collection).get(href) || ''
 
-export function queueSave(store, { kind, collection, uid, href, data }) {
+const queuedAt = (store, href) => store.pending().some((op) => op.kind === 'dav-put' && op.payload.href === href)
+
+export function queueSave(store, { kind, collection, uid, href, data, create }) {
   if (!known(store, kind, collection)) return null
   const target = typeof href === 'string' && href.startsWith('/') ? href : hrefIn(collection, uid, kind === 'calendar' ? '.ics' : '.vcf')
-  queuePut(store, { kind, collection, href: target, uid, data, etag: etagAt(store, kind, collection, target) })
+  if (create && (store.objectEtags(kind, collection).has(target) || queuedAt(store, target))) return { conflict: 'This event is already in your calendar.' }
+  queuePut(store, { kind, collection, href: target, uid, data, etag: create ? '' : etagAt(store, kind, collection, target), create })
   return { success: true, uid, etag: '', queued: true }
 }
 

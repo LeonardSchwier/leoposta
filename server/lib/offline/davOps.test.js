@@ -113,6 +113,15 @@ test('an unreachable server stops the replay and keeps every change pending', as
   s.close()
 })
 
+test('a create whose event is already on the server is done, without a second copy', async () => {
+  const s = seeded()
+  queuePut(s, { kind: 'calendar', collection: COL, href: `${COL}n.ics`, uid: 'n', data: ics('n', 'New'), etag: '', create: true })
+  const d = server({ [`PUT ${COL}n.ics`]: status(412) })
+  assert.deepEqual(await flushDavOutbox({ acct, store: s, dav: d }), { done: 1, failed: 0 })
+  assert.equal(d.calls.length, 1)
+  assert.equal(s.pending().length, 0)
+})
+
 test('mail changes are left alone by the DAV replay', async () => {
   const s = seeded()
   s.setFolder('INBOX', { uidvalidity: 1, uidnext: 2 })

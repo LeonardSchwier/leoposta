@@ -13,13 +13,13 @@ export const isDavOp = (op) => DAV_OPS.has(op.kind)
 
 const uidOf = (data) => (UID_LINE.exec(data) || [])[0]?.replace(/^UID[^:]*:/, '').trim() || ''
 
-export function queuePut(store, { kind, collection, href, uid, data, etag }) {
+export function queuePut(store, { kind, collection, href, uid, data, etag, create }) {
   store.transaction(() => {
     const earlier = store.pending().filter((op) => op.kind === 'dav-put' && op.payload.href === href)
     for (const op of earlier) store.completeOp(op.id)
     const base = earlier.length ? earlier[0].payload.etag : etag || ''
     store.upsertObjects(kind, collection, [{ href, etag: base, uid: uid || uidOf(data), data }])
-    store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: base } })
+    store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: base, ...(create && !earlier.length ? { create: true } : {}) } })
   })
 }
 
@@ -52,6 +52,10 @@ async function replayPut({ acct, store, dav, op }) {
     store.completeOp(op.id)
     return 'done'
   } catch (err) {
+    if (err.davStatus === 412 && op.payload.create) {
+      store.completeOp(op.id)
+      return 'done'
+    }
     if (err.davStatus !== 412 && !(err.davStatus === 404 && etag)) throw err
     await putCopy({ acct, store, dav, op })
     store.failOp(op.id, err.davStatus === 404

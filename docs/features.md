@@ -69,6 +69,9 @@ or the encryption is shown apart. An answer to a decrypted mail has Encrypt on.
   repeating events (daily, weekly, monthly, yearly); several calendars.
 - Invitations in mail show a card: Accept, Maybe, Decline (the reply is sent for you)
   and Add to calendar.
+- Events found in mail: a booking with schema.org markup, or a date with a time in the text (German and
+  English), can be added to the calendar with one click. Nothing is added unasked, and nothing is offered in
+  Junk or for a sender that fails authentication.
 - Subscribe to a public calendar by its address (`.ics`, `webcal:`), read-only, up to
   ten; fetched again when you open the calendar and the copy is older than an hour.
 - A Join button for Teams, Zoom, Google Meet, Webex, Jitsi and Nextcloud Talk in the event and on the invitation card.
