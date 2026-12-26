@@ -377,3 +377,21 @@ test('a sync run checks and repairs the copy once a day, not on every run', asyn
   assert.equal(checks(), 3)
   m.stop()
 })
+
+test('while the check runs, the database is neither opened for changes nor for reading', async () => {
+  const dir = tmp()
+  let release
+  let held = false
+  const m = createManager({ hasRoom: () => true, dataDir: dir, accounts: () => [acct], makeClient: () => client(), check: () => (held ? new Promise((r) => { release = r }) : undefined), now: () => (held ? 1e12 : 0) })
+  await m.syncNow(acct.email)
+  held = true
+  const run = m.syncNow(acct.email)
+  let used = false
+  const change = m.withCopy(acct, () => { used = true; return 1 })
+  await new Promise((r) => setImmediate(r))
+  assert.equal(used, false)
+  release()
+  await Promise.all([run, change])
+  assert.equal(used, true)
+  m.stop()
+})

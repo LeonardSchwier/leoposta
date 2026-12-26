@@ -39,7 +39,7 @@ test('only the asked address of a downloaded key is kept', async () => {
 
 test('a busy server is not "no key", and the direct directory is only used without a subdomain', async () => {
   const asked = []
-  const busy = await findKeyOnline('bob@example.test', { override: '', fetcher: async (url) => { asked.push(new URL(url).host); return { status: url.includes('keys.openpgp.org') ? 429 : 404, body: Buffer.alloc(0) } } })
+  const busy = await findKeyOnline('bob@example.test', { override: '', fetcher: async (url) => { asked.push(new URL(url).host); return { status: new URL(url).host === 'keys.openpgp.org' ? 429 : 404, body: Buffer.alloc(0) } } })
   assert.deepEqual([busy.unreachable, asked], [true, ['openpgpkey.example.test', 'keys.openpgp.org']])
   asked.length = 0
   await findKeyOnline('bob@example.test', { override: '', fetcher: async (url) => {

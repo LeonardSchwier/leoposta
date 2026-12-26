@@ -302,8 +302,6 @@ export function isCalendarResource(entry) {
 
 const NAMED_ENTITIES = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }
 const ENTITY = /&(?:#[xX]([0-9a-fA-F]+)|#(\d+)|(lt|gt|quot|apos|amp));/g
-const CDATA = /<!\[CDATA\[([\s\S]*?)\]\]>/
-
 function fromCode(code) {
   const valid = code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
   return valid ? String.fromCodePoint(code) : '\ufffd'
@@ -314,5 +312,14 @@ function decodeEntities(s) {
 }
 
 export function decodeXmlText(s) {
-  return String(s || '').split(CDATA).map((part, i) => (i % 2 ? part : decodeEntities(part))).join('')
+  const text = String(s || '')
+  let out = ''
+  let at = 0
+  for (;;) {
+    const open = text.indexOf('<![CDATA[', at)
+    const close = open < 0 ? -1 : text.indexOf(']]>', open + 9)
+    if (close < 0) return out + decodeEntities(text.slice(at))
+    out += decodeEntities(text.slice(at, open)) + text.slice(open + 9, close)
+    at = close + 3
+  }
 }

@@ -78,8 +78,8 @@
       const full = await MailAPI.scheduledMessage(m.id)
       const waiting = m.status === 'pending'
       if (waiting) {
-        const problem = await takeBack(m.id, full)
-        if (problem) alert(`The message is open, but no copy could be saved to Drafts: ${problem}`)
+        const notice = await takeBack(m.id, full)
+        if (notice) alert(notice)
       } else openInCompose(scheduledForEdit(full), { scheduledId: m.id })
       onClose()
     } catch (e) {

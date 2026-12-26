@@ -547,3 +547,10 @@ test('the getetag a server really sends is read, quoted, weak or entity-encoded'
   for (const etag of ['"abc"', '&quot;abc&quot;', 'W/"abc"']) assert.equal(extractDataBlocks(one(etag), 'calendar-data')[0].etag, 'abc', etag)
   assert.equal(extractResponseSet(one('"abc"'))[0].etag, 'abc')
 })
+
+test('decodeXmlText: many CDATA openings without an end stay quick and are kept as text', () => {
+  const text = '<![CDATA[a'.repeat(100000)
+  const started = Date.now()
+  assert.equal(decodeXmlText(text), text)
+  assert.ok(Date.now() - started < 1000)
+})

@@ -63,17 +63,20 @@ export function scheduledForEdit(full: StoredScheduled): UnsentMessage {
 }
 
 export async function takeBack(id: string, full: StoredScheduled & { accountId?: string | null }): Promise<string> {
-  await MailAPI.cancelScheduled(id)
-  const m = scheduledForEdit(full)
   const account = full.accountId || undefined
+  await MailAPI.cancelScheduled(id, account)
+  const m = scheduledForEdit(full)
   let uid: number | undefined
-  let problem = ''
+  let notice = ''
   try {
     const { scheduled, ...kept } = m
-    uid = (await MailAPI.saveDraft(scheduled ? { ...kept, scheduled } : kept, account)).uid
+    const saved = await MailAPI.saveDraft(scheduled ? { ...kept, scheduled } : kept, account)
+    uid = saved.uid
+    if (saved.queued) notice = 'The mail server cannot be reached. A copy will appear in Drafts later: delete it there if you discard or send this message.'
+    else if (!uid) notice = 'A copy is in Drafts: delete it there if you discard or send this message.'
   } catch (e) {
-    problem = e instanceof Error ? e.message : String(e)
+    notice = `The message is open, but no copy could be saved to Drafts: ${e instanceof Error ? e.message : String(e)}`
   }
   openInCompose(m, { ...(account ? { account } : {}), ...(uid ? { uid: String(uid), takenBack: true } : {}) })
-  return problem
+  return notice
 }
