@@ -165,7 +165,7 @@ describe('reading S/MIME mail', () => {
   it('names the check, the authority and what was not checked', async () => {
     await read({ pgp: { kind: 'smime', ...trusted } })
     expect(text('.pgp-chip.verified')).toBe('✓ signature verified')
-    expect(text('[data-testid="pgp-signer"]')).toContain('trusted through Example Test Root. Not checked: whether the certificate was revoked.')
+    expect(text('[data-testid="pgp-signer"]')).toContain('trusted through Example Test Root. Not signed: subject, date and recipients. Not checked: whether the certificate was revoked.')
   })
 
   it('says that encrypted mail without a signature is not proven unchanged, and never loads its images', async () => {
@@ -176,6 +176,16 @@ describe('reading S/MIME mail', () => {
     expect(target.querySelector('.message-content img[src^="https"]')).toBeNull()
   })
 
+  it('tells in both views that a known address uses another certificate', async () => {
+    const pgp = { kind: 'smime' as const, ...trusted, certificateChanged: { issuer: 'Old Issuer', notAfter: '2027-02-03T00:00:00.000Z' } }
+    const words = 'Another certificate than before: Leoposta knew one for max@example.test issued by Old Issuer (valid until 2027-02-03).'
+    await read({ pgp })
+    expect(text('[data-testid="certificate-changed"]')).toContain(words)
+    unmount(mounted!)
+    await show(ThreadMessage as unknown as Component<Record<string, unknown>>, { message: message({ pgp }), onSaved: () => {} })
+    expect(text('[data-testid="certificate-changed"]')).toContain(words)
+  })
+
   it('offers the images of encrypted mail with a trusted signature', async () => {
     await read({ pgp: { ...opened, ...trusted }, bodyHtml: REMOTE })
     expect(button('Load images')).toBeDefined()
@@ -184,6 +194,7 @@ describe('reading S/MIME mail', () => {
   it('the conversation view blocks the same images', async () => {
     serve(() => undefined)
     await show(ThreadMessage as unknown as Component<Record<string, unknown>>, { message: message({ pgp: { ...opened, signed: false }, bodyHtml: REMOTE }), onSaved: () => {} })
+    expect(target.textContent).toContain('not signed: the text may have been changed on the way')
     expect(target.textContent).toContain('Remote images stay blocked')
     expect(button('Load images')).toBeUndefined()
   })
@@ -220,9 +231,9 @@ describe('S/MIME settings', () => {
   let status: object
   const answer: Answer = ({ url, method, body }) => {
     if (url.includes('/smime/status')) return [200, status]
-    if (url.includes('/smime/recipients') && method === 'GET') return [200, { recipients: [{ ...CERT, address: MAX, fingerprint: 'CD'.repeat(32) }] }]
+    if (url.includes('/smime/recipients') && method === 'GET') return [200, { recipients: [{ ...CERT, address: MAX, fingerprint: 'CD'.repeat(32), changed: { issuer: 'Old Issuer', notAfter: CERT.notAfter } }] }]
     if (url.includes('/smime/authorities') && method === 'GET') return [200, { authorities: [] }]
-    if (url.includes('/smime/authorities')) return [200, { trusted: body.confirm, authority: { fingerprint: '12'.repeat(32), subject: 'Example Test Root', notAfter: CERT.notAfter } }]
+    if (url.includes('/smime/authorities')) return [200, { trusted: !!body.confirm, authority: { fingerprint: '12'.repeat(32), subject: 'Example Test Root', notAfter: CERT.notAfter } }]
     if (url.includes('/smime/import')) return body.password === 'right' ? [200, { success: true, state: READY }] : [400, { error: 'Wrong password for this certificate file, or the file is damaged' }]
     return [200, { success: true }]
   }
@@ -280,15 +291,16 @@ describe('S/MIME settings', () => {
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
     await pick('#smime-authority', file())
     expect(ask.mock.calls[0][0]).toContain('1212 1212 1212')
-    expect(posts('/authorities').map((c) => c.body.confirm)).toEqual([false])
+    expect(posts('/authorities').map((c) => c.body.confirm)).toEqual([undefined])
     ask.mockReturnValue(true)
     await pick('#smime-authority', file())
-    expect(posts('/authorities').map((c) => c.body.confirm)).toEqual([false, false, true])
+    expect(posts('/authorities').map((c) => c.body.confirm)).toEqual([undefined, undefined, '12'.repeat(32)])
     expect(text('[role=status]')).toContain('Example Test Root is trusted')
   })
 
   it('removes a learned certificate, and reads the chosen account', async () => {
     await open([ERIKA, MAX])
+    expect(text('[data-testid="smime-recipients"]')).toContain('replaced one issued by Old Issuer')
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     target.querySelector<HTMLButtonElement>(`[aria-label="Remove certificate of ${MAX}"]`)!.click()
     await wait()

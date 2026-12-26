@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import tls from 'node:tls'
 import * as asn1js from 'asn1js'
 import { Certificate, CertificateChainValidationEngine } from 'pkijs'
-import { normalAddress } from './address.js'
+import { certificateAddress, isHostname } from './address.js'
 import { engine } from './engine.js'
 import { SmimeError } from './errors.js'
 
@@ -65,7 +65,7 @@ export const fromPki = (pki) => loadCertificate(Buffer.from(pki.toSchema().toBER
 export const encodeCertificate = (cert) => cert.x509.raw.toString('base64')
 export const decodeCertificate = (text) => loadCertificate(Buffer.from(text, 'base64'))
 
-const plain = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, MAX_LABEL)
+const plain = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, ' ').trim().slice(0, MAX_LABEL)
 
 function nameLabel(name) {
   for (const type of NAME_PARTS) {
@@ -76,12 +76,12 @@ function nameLabel(name) {
   return '(no name)'
 }
 
-const subjectAddresses = (pki) => pki.subject.typesAndValues.filter((t) => t.type === SUBJECT_EMAIL).map((t) => normalAddress(t.value.valueBlock.value))
+const subjectNames = (pki) => pki.subject.typesAndValues.filter((t) => t.type === SUBJECT_EMAIL).map((t) => t.value.valueBlock.value)
+const alternativeNames = (pki) => (extension(pki, EXT.altName)?.parsedValue?.altNames || []).filter((n) => n.type === RFC822).map((n) => n.value)
 
 function addressesOf(pki) {
-  const names = extension(pki, EXT.altName)?.parsedValue?.altNames || []
-  const alternative = names.filter((n) => n.type === RFC822).map((n) => normalAddress(n.value))
-  return [...new Set((alternative.length ? alternative : subjectAddresses(pki)).filter(Boolean))]
+  const alternative = alternativeNames(pki)
+  return [...new Set((alternative.length ? alternative : subjectNames(pki)).map(certificateAddress).filter(Boolean))]
 }
 
 function usageBits(pki) {
@@ -95,7 +95,8 @@ function allowsEmail(pki) {
   return !found || (found.parsedValue?.keyPurposes || []).some((p) => EMAIL_USAGES.includes(p))
 }
 
-const knownCriticals = (pki) => (pki.extensions || []).every((e) => !e.critical || (CRITICAL_KNOWN.has(e.extnID) && !!e.parsedValue))
+const uniqueExtensions = (pki) => new Set((pki.extensions || []).map((e) => e.extnID)).size === (pki.extensions || []).length
+const knownCriticals = (pki) => uniqueExtensions(pki) && (pki.extensions || []).every((e) => !e.critical || (CRITICAL_KNOWN.has(e.extnID) && !!e.parsedValue))
 
 export function describe({ x509, pki }) {
   const bits = usageBits(pki)
@@ -151,9 +152,29 @@ function pathLengthsHold(path) {
 }
 
 function namesAreClear(path) {
-  if (!path.slice(1).some((c) => extension(c.pki, EXT.nameConstraints))) return true
-  const all = new Set([...addressesOf(path[0].pki), ...subjectAddresses(path[0].pki)])
-  return all.size === 1 && !all.has(null) && !!extension(path[0].pki, EXT.altName)
+  const constraints = path.slice(1).map((c) => extension(c.pki, EXT.nameConstraints)).filter(Boolean)
+  if (!constraints.length) return true
+  const leaf = path[0].pki
+  const alternative = alternativeNames(leaf)
+  const address = alternative.length === 1 ? certificateAddress(alternative[0]) : null
+  if (!address || !subjectNames(leaf).every((name) => certificateAddress(name) === address)) return false
+  return constraints.every((c) => !!c.parsedValue && addressAllowed(address, c.parsedValue))
+}
+
+function addressWithin(address, base) {
+  const wanted = String(base).toLowerCase()
+  if (wanted.includes('@')) return certificateAddress(wanted) ? address === wanted : null
+  if (!isHostname(wanted.replace(/^\./, ''))) return null
+  const domain = address.slice(address.indexOf('@') + 1)
+  return wanted.startsWith('.') ? domain.endsWith(wanted) : domain === wanted
+}
+
+function addressAllowed(address, { permittedSubtrees = [], excludedSubtrees = [] }) {
+  const matches = (trees) => trees.filter((t) => t.base.type === RFC822).map((t) => addressWithin(address, t.base.value))
+  const permitted = matches(permittedSubtrees)
+  const excluded = matches(excludedSubtrees)
+  if ([...permitted, ...excluded].includes(null)) return false
+  return (!permitted.length || permitted.includes(true)) && !excluded.includes(true)
 }
 
 async function pathHolds(path, now) {
@@ -163,11 +184,15 @@ async function pathHolds(path, now) {
   if (!upper.every((c) => (usageBits(c.pki) & USAGE.certSign) !== 0)) return false
   if (!upper.slice(0, -1).every((c) => allowsEmail(c.pki))) return false
   if (!pathLengthsHold(path) || !namesAreClear(path)) return false
+  const rootLimits = extension(upper.at(-1).pki, EXT.nameConstraints)?.parsedValue
   const checked = await new CertificateChainValidationEngine({
     trustedCerts: [upper.at(-1).pki],
     certs: [...upper.slice(0, -1).map((c) => c.pki), path[0].pki],
     checkDate: new Date(now)
-  }).verify({}, engine)
+  }).verify({
+    initialPermittedSubtreesSet: rootLimits?.permittedSubtrees || [],
+    initialExcludedSubtreesSet: rootLimits?.excludedSubtrees || []
+  }, engine)
   return checked.result === true
 }
 

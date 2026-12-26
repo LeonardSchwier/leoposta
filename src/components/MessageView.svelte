@@ -34,7 +34,7 @@
   import { attachmentPreviewKind } from '../lib/attachments'
   import { fetchDecryptedAttachment, fetchDecryptedInfo, type DecryptedInfo, type DecryptedPart } from '../lib/encryptedAttachment'
   import { pgpUnlock, signatureVerdict } from '../lib/pgp'
-  import { imagesStayBlocked } from '../lib/smime'
+  import { certificateChangeText, imagesStayBlocked, isUnsigned, NOT_SIGNED } from '../lib/smime'
   import GnupgConsent from './GnupgConsent.svelte'
   import PgpUnlock from './PgpUnlock.svelte'
   import PdfPreview from './PdfPreview.svelte'
@@ -72,6 +72,7 @@
   const currentHtml = $derived(current?.bodyHtml || '')
   const signature = $derived(current?.pgp?.signed ? signatureVerdict(current.pgp, current.fromAddress) : null)
   const imagesLocked = $derived(imagesStayBlocked(current?.pgp, !!signature?.trusted))
+  const certificateChange = $derived(certificateChangeText(current?.pgp, current?.fromAddress))
   const allowRemote = $derived(!!current && imagesLoadedFor === current.id && !imagesLocked)
   const rendered = $derived(currentHtml
     ? sanitizeMail(currentHtml, { allowRemoteImages: allowRemote, trackingProtection: $preferences.trackingProtection })
@@ -525,7 +526,7 @@
             <span class="pgp-ico">🔐</span>
             {#if msg.pgp.decrypted}
               <span class="pgp-title">Encrypted message — <b>decrypted</b> below{#if msg.pgp.via === 'gnupg'}{' '}<span class="pgp-via">by GnuPG</span>{/if}{#if msg.pgp.kind === 'smime'}{' '}<span class="pgp-via">with S/MIME</span>{/if}</span>
-              {#if msg.pgp.kind === 'smime' && !msg.pgp.signed}<span class="pgp-chip">not signed: the text may have been changed on the way</span>{/if}
+              {#if isUnsigned(msg.pgp)}<span class="pgp-chip">{NOT_SIGNED}</span>{/if}
             {:else}
               <span class="pgp-title">Encrypted message — <b>cannot decrypt</b></span>
             {/if}
@@ -552,6 +553,9 @@
       {/if}
     </div>
 
+      {#if certificateChange}
+        <Banner warning testId="certificate-changed" title={certificateChange} />
+      {/if}
       {#if auth.warnings.length}
         <Banner warning testId="auth-warning" title={auth.warnings.join(' ')} />
       {/if}

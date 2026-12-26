@@ -51,14 +51,24 @@ function unlockedKey(fingerprint) {
   const held = unlocked.get(fingerprint)
   if (!held) return null
   if (Date.now() > held.expiresAt) { unlocked.delete(fingerprint); return null }
-  held.expiresAt = Date.now() + KEY_TTL_MS
   return held.key
 }
 
 const hold = (fingerprint, key) => unlocked.set(fingerprint, { key, expiresAt: Date.now() + KEY_TTL_MS })
 
+function usedKey(fingerprint) {
+  const key = unlockedKey(fingerprint)
+  if (key) hold(fingerprint, key)
+  return key
+}
+
+export function keepUnlocked(acct, certificate) {
+  const entry = ownCertificates(acct).find((e) => e.certificate === certificate)
+  if (entry) usedKey(entry.fingerprint)
+}
+
 export const withKeys = (acct) => ownCertificates(acct).map(({ fingerprint, certificate }) => ({ certificate, key: unlockedKey(fingerprint) }))
-export const keyOf = (entry) => unlockedKey(entry.fingerprint)
+export const keyOf = (entry) => usedKey(entry.fingerprint)
 
 export const isCurrent = (entry, now = Date.now()) => Date.parse(entry.notBefore) <= now && now <= Date.parse(entry.notAfter)
 
@@ -88,6 +98,7 @@ export function smimeState(acct) {
 
 export async function importOwn(acct, { file, password, passphrase }) {
   const found = await runJob('importPkcs12', { file, password, passphrase })
+  if (!state.accounts.some((a) => accountFileId(a) === accountFileId(acct))) throw new SmimeError('smime_account_gone')
   const kept = ownCertificates(acct).filter((e) => !found.some((f) => f.fingerprint === e.fingerprint))
   if (kept.length + found.length > MAX_OWN) throw new SmimeError('smime_bad_file', 'This account already has too many certificates. Remove old ones first')
   writeList(ownFile(acct), [...found, ...kept])
@@ -101,9 +112,11 @@ export async function unlockOwn(acct, passphrase) {
   const locked = own.filter((e) => !unlockedKey(e.fingerprint))
   const asked = locked.length ? locked : own
   const keys = await runJob('unlock', { keys: asked.map((e) => e.key), passphrase })
+  const kept = new Set(ownCertificates(acct).map((e) => e.fingerprint))
+  if (!asked.some((e) => kept.has(e.fingerprint))) throw new SmimeError('smime_no_certificate')
   let opened = 0
   for (const [i, key] of keys.entries()) {
-    if (key) { hold(asked[i].fingerprint, key); opened++ }
+    if (key && kept.has(asked[i].fingerprint)) { hold(asked[i].fingerprint, key); opened++ }
   }
   if (!opened) throw new SmimeError('bad_passphrase')
 }
@@ -132,17 +145,26 @@ export function removeAccountCertificates(acct) {
   forgetUnused(gone)
 }
 
+export function certificateChange(address, fingerprint) {
+  const known = people().filter((p) => p.address === address)
+  const mine = known.find((p) => p.fingerprint === fingerprint)
+  if (mine) return mine.changed || null
+  return known.length ? { issuer: known[0].issuer, notAfter: known[0].notAfter } : null
+}
+
 export function rememberPerson(address, { signer, certificate, chain }) {
   if (!signer.canEncrypt) return
   const known = people()
   if (known.some((p) => p.address === address && p.fingerprint === signer.fingerprint)) return
-  const same = [{ address, ...publicPart(signer), certificate, chain, learnedAt: new Date().toISOString() }, ...known.filter((p) => p.address === address)]
+  const before = certificateChange(address, signer.fingerprint)
+  const entry = { address, ...publicPart(signer), certificate, chain, learnedAt: new Date().toISOString(), ...(before ? { changed: before } : {}) }
+  const same = [entry, ...known.filter((p) => p.address === address)]
     .sort((a, b) => Date.parse(b.notBefore) - Date.parse(a.notBefore))
     .slice(0, MAX_PER_ADDRESS)
   writeList(PEOPLE_FILE, [...same, ...known.filter((p) => p.address !== address)].slice(0, MAX_PEOPLE))
 }
 
-export const listPeople = () => people().map((p) => ({ address: p.address, ...publicPart(p), expired: !isCurrent(p), learnedAt: p.learnedAt }))
+export const listPeople = () => people().map((p) => ({ address: p.address, ...publicPart(p), expired: !isCurrent(p), learnedAt: p.learnedAt, ...(p.changed ? { changed: p.changed } : {}) }))
 
 export function removePerson(address, fingerprint) {
   const known = people()
@@ -155,8 +177,10 @@ export function removePerson(address, fingerprint) {
 const authorityPart = ({ fingerprint, subject, notBefore, notAfter }) => ({ fingerprint, subject, notBefore, notAfter })
 export const listAuthorities = () => authorityList().map(authorityPart)
 
-export async function addAuthority(file, confirmed) {
+export async function addAuthority(file, confirmedFingerprint) {
   const read = await runJob('readAuthority', { file })
+  const confirmed = confirmedFingerprint !== undefined
+  if (confirmed && confirmedFingerprint !== read.fingerprint) throw new SmimeError('smime_other_authority')
   if (confirmed) {
     const known = authorityList().filter((a) => a.fingerprint !== read.fingerprint)
     if (known.length >= MAX_AUTHORITIES) throw new SmimeError('smime_bad_authority', 'Too many certificate authorities. Remove some first')

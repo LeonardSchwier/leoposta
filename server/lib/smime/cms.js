@@ -136,10 +136,11 @@ async function decryptEnveloped(content, own) {
   if (found.entry) useOnly(enveloped.recipientInfos[found.index].value, found.entry)
   if (!engine.getAlgorithmByOID(enveloped.encryptedContentInfo.contentEncryptionAlgorithm.algorithmId)?.name) throw new SmimeError('smime_unsupported')
   try {
-    return Buffer.from(await enveloped.decrypt(found.index, {
+    const content = Buffer.from(await enveloped.decrypt(found.index, {
       recipientCertificate: found.mine.pki,
       recipientPrivateKey: arrayBuffer(found.mine.key.export({ format: 'der', type: 'pkcs8' }))
     }, engine))
+    return { content, openedWith: found.mine.certificate }
   } catch (err) {
     if (err?.code === 'ERR_INVALID_ARG_VALUE') throw new SmimeError('smime_unsupported')
     throw new SmimeError('smime_decrypt_failed')
@@ -148,11 +149,12 @@ async function decryptEnveloped(content, own) {
 
 export async function openCms({ cms, own, ...context }) {
   const info = readCms(cms)
-  if (info.contentType === OID.envelopedData) return { type: 'enveloped', content: await decryptEnveloped(info.content, own) }
+  if (info.contentType === OID.envelopedData) return { type: 'enveloped', ...await decryptEnveloped(info.content, own) }
   if (info.contentType !== OID.signedData) throw new SmimeError('smime_unsupported')
   const signed = new SignedData({ schema: info.content })
   const eContent = signed.encapContentInfo.eContent
   if (!eContent) throw new SmimeError('smime_unsupported')
+  if (!(eContent instanceof asn1js.OctetString)) throw new SmimeError('smime_unreadable')
   const content = Buffer.from(eContent.getValue())
   return { type: 'signed', content, status: await signatureStatus(signed, null, context).catch(() => broken('unreadable')) }
 }
@@ -209,9 +211,10 @@ export async function encryptFor({ data, certificates }) {
 export async function checkRecipients({ entries, authorities, now }) {
   const roots = trustedRoots(authorities)
   const usable = []
-  for (const { certificate, chain } of entries) {
+  for (const { address, certificate, chain } of entries) {
     const leaf = decodeCertificate(certificate)
-    usable.push(describe(leaf).canEncrypt && !!await trustedPath(leaf, chain.map(decodeCertificate), roots, now))
+    const { canEncrypt, addresses } = describe(leaf)
+    usable.push(canEncrypt && addresses.includes(address) && !!await trustedPath(leaf, chain.map(decodeCertificate), roots, now))
   }
   return usable
 }

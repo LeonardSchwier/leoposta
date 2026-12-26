@@ -80,10 +80,12 @@ The headers of a mail (subject, date, recipients) are not signed.
 | Protection | Where | Proven by |
 |------------|-------|-----------|
 | "Signature verified" needs all of: a valid SHA-2 signature over the shown bytes, one signer, a certificate for mail that is valid today, a chain to a trusted root, and the one From address in the certificate. Every other result names its reason | [`cms.js`](server/lib/smime/cms.js), [`certificates.js`](server/lib/smime/certificates.js), `smimeVerdict` in [`smime.ts`](src/lib/smime.ts) | `cms.test.js` (against OpenSSL), `smime.test.js`, `smimeVerdict.test.ts` |
-| CMS, certificates and PKCS#12 files are parsed in a worker thread with limits for size, depth, node count, memory and time; a hostile file ends the worker, not the server. Only an error code comes back | [`jobs.js`](server/lib/smime/jobs.js) | `jobs.test.js`, `smime.test.js` |
+| CMS, certificates and PKCS#12 files are parsed in a worker thread with limits for size, depth, node count, memory and time; a job over the time or memory limit ends the worker, not the server. Only an error code comes back | [`jobs.js`](server/lib/smime/jobs.js) | `jobs.test.js`, `smime.test.js` |
 | Mail that cannot be signed or encrypted as asked is not sent. Each Bcc recipient gets an own ciphertext | [`send.js`](server/lib/smime/send.js) | `smime.test.js`, `smimeUi.test.ts` |
 | A certificate is learned only from a verified signature, and its chain is checked again before each use | [`read.js`](server/lib/smime/read.js) | `smime.test.js` |
-| A root certificate is trusted only after its fingerprint was confirmed | [`SmimeSettings.svelte`](src/components/SmimeSettings.svelte), [`routes/smime.js`](server/routes/smime.js) | `smimeUi.test.ts`, `smime.test.js` |
+| An address counts only when it is one plain ASCII address (one `@`, a strict host name). Under a certificate authority with name constraints, also when they are on the trusted root, the certificate must hold exactly one address, inside the allowed domains | [`address.js`](server/lib/smime/address.js), `namesAreClear` in `certificates.js` | `address.test.js`, `cms.test.js` |
+| Another certificate for a known address is named in the message and in the preferences | `certificateChange` in [`store.js`](server/lib/smime/store.js) | `smime.test.js`, `smimeUi.test.ts` |
+| A root certificate is trusted only after its fingerprint was confirmed; the server compares the confirmed fingerprint with the file | [`SmimeSettings.svelte`](src/components/SmimeSettings.svelte), [`routes/smime.js`](server/routes/smime.js) | `smimeUi.test.ts`, `smime.test.js` |
 | Decrypted S/MIME text without a verified signature cannot load remote images (S/MIME encryption with AES-CBC does not show changes, which the EFAIL attack uses) | `imagesStayBlocked` in `smime.ts` | `smimeUi.test.ts` |
 
 Not checked: whether a certificate was revoked (CRL, OCSP); Leoposta makes no network request

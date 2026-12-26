@@ -4,9 +4,10 @@
 
 - Settings > Accounts > "S/MIME certificates" imports a PKCS#12 file per account: the password of the file, and a new passphrase for the stored key.
 - Compose offers S/MIME next to OpenPGP when the account has a certificate. It is chosen by itself when no OpenPGP key is set up, and for an answer to a decrypted S/MIME mail. One mail uses one of the two.
-- Reading decrypts and verifies. A locked key is unlocked in the message; the unlock lasts 15 minutes after the last use.
+- Reading decrypts and verifies. A locked key is unlocked in the message; the unlock lasts 15 minutes after the last time the key signed or decrypted. Showing the state does not extend it.
 - The certificate of a sender is learned when their signed mail is verified. Encrypting needs a learned certificate for every recipient.
-- A root certificate can be added after its SHA-256 fingerprint was confirmed.
+- A root certificate can be added after its SHA-256 fingerprint was confirmed. The server compares the confirmed fingerprint with the file.
+- When the sender of a verified mail uses another certificate than the one Leoposta knew, the message says so and names the old issuer. The new one is used for encryption, like after a renewal. Preferences marks it too.
 
 ## Library
 
@@ -22,8 +23,8 @@ All of these must hold. Otherwise the message says "not verified" with the reaso
 
 1. Exactly one signer. The content type and the digest are each signed once. The digest is SHA-256, SHA-384 or SHA-512, and the signature is correct for the shown bytes.
 2. The certificate allows signing mail (key usage, extended key usage), is no authority, and has an RSA key of 2048 to 8192 bits or a P-256, P-384 or P-521 key.
-3. A chain of at most 6 certificates leads to a trusted root. Each link is checked for its signature, dates, CA flag, path length, key usage, a SHA-2 signature algorithm, name constraints and unknown critical extensions. pkijs checks the same path again.
-4. The certificate names the address of the From header. The mail has one From header with one address, and it is the address that is shown.
+3. A chain of at most 6 certificates leads to a trusted root. Each link is checked for its signature, dates, CA flag, path length, key usage, a SHA-2 signature algorithm, name constraints and unknown critical extensions. pkijs checks the same path again. Constraints on the trusted root count too. If any certificate above has name constraints, the sender's certificate must hold exactly one address, in the alternative names, and it must be readable.
+4. An address in a certificate counts only if it is plain ASCII with one `@` and a strict host name. A From address with an international domain is compared in its ASCII form; characters that only fold to ASCII letters are refused. The certificate names the address of the From header. The mail has one From header with one address, and it is the address that is shown.
 5. The signature is inside the encryption, if the mail is encrypted. A signature around the ciphertext could be added by anyone.
 
 The dates are compared with today, not with the time the mail claims, because that time comes from the sender. So an old mail stops being verified when the certificate expires.
@@ -47,13 +48,13 @@ AES-CBC does not show that a ciphertext was changed (EFAIL). A decrypted mail wi
 
 ## Hostile input
 
-All parsing and cryptography runs in one worker thread, one job at a time. Limits: 20 seconds, 512 MB of memory, 48 MB of input, 64 waiting jobs, a nesting of 40, 60,000 ASN.1 nodes, 5 S/MIME layers, 20 certificates in a signature, 2 million PBKDF2 rounds in an imported file. A job over a limit ends the worker, and the next job starts a new one. Errors come back as codes without details.
+CMS, certificates, PKCS#12 and their cryptography are handled in one worker thread, one job at a time. The MIME parts of a mail are parsed in the server, as for every mail. Limits: 20 seconds, 512 MB of memory, 48 MB of input, 64 waiting jobs, a nesting of 40, 60,000 ASN.1 nodes, 5 S/MIME layers, 20 certificates in a signature, 2 million PBKDF2 rounds in an imported file. The depth and node limits are for the outer structure; inside a decrypted PKCS#12 file the defaults of `asn1js` apply (depth 100, 10,000 nodes, 16 MB). A job over the time or memory limit ends the worker, and the next job starts a new one. The other limits refuse only the job. Errors come back as codes without details.
 
 ## Storage
 
 - `smime-keys/<account id>.json` (0600, directory 0700): certificate, chain and the private key as PKCS#8 with PBES2 (PBKDF2-HMAC-SHA-256, 600,000 rounds, AES-256-CBC). Removed with the account.
 - `smime-recipients.json`: at most 3 certificates per address. `smime-authorities.json`: added roots.
-- The unlocked key is only in memory. No route returns a key. The settings export and the offline copy hold none; the offline copy keeps the mail encrypted, as the server sent it.
+- The unlocked key is only in memory, of the server and of the worker while it uses it. No route returns a key. The settings export and the offline copy hold none; the offline copy keeps the mail encrypted, as the server sent it.
 
 ## Not supported
 

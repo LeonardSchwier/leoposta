@@ -41,6 +41,7 @@ export interface MailMessage {
     notAfter?: string
     authority?: string
     notChecked?: string[]
+    certificateChanged?: { issuer: string, notAfter: string }
     error?: string
     armored?: string
     keyIds?: string[]

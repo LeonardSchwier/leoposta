@@ -10,7 +10,7 @@ describe('S/MIME signature text', () => {
     const v = signatureVerdict(good, 'Erika@Example.test')
     expect(v.trusted).toBe(true)
     expect(v.label).toBe('✓ signature verified')
-    expect(v.who).toBe('Signed by erika@example.test. Certificate of Erika Muster (erika@example.test), issued by Example Test Issuer, trusted through Example Test Root. Not checked: whether the certificate was revoked.')
+    expect(v.who).toBe('Signed by erika@example.test. Certificate of Erika Muster (erika@example.test), issued by Example Test Issuer, trusted through Example Test Root. Not signed: subject, date and recipients. Not checked: whether the certificate was revoked.')
   })
 
   it('is never trusted for another, a missing or an unknown sender', () => {

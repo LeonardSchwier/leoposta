@@ -89,6 +89,52 @@ test('name constraints, wrong usages and weak algorithms are not verified', asyn
   assert.equal((await verify(signCms(erika, DATA, { extra: ['-md', 'sha1'] }))).reason, 'weak_algorithm')
 })
 
+const VICTIM = 'ceo@victim.test'
+const trusts = async (authority, who) => (await verify(signCms(who, DATA), { from: VICTIM, authorities: [base64(authority)] })).verified === true
+
+test('a constrained authority cannot confirm an address outside its domain, however the name is written', async () => {
+  const limits = ['nameConstraints=critical,permitted;email:evil.test,permitted;email:.evil.test']
+  const middleLimited = ca.intermediate('Evil CA', limits)
+  const rootLimited = root('Evil Root', 'ec', limits)
+  const forms = [
+    ['@evil.test', VICTIM], ['ceo@victim.test/.evil.test'], ['ceo@victim.test?.evil.test'], ['ceo@victim%2etest/.evil.test'], ['ceo@evil.test@victim.test'],
+    [VICTIM], [VICTIM, 'x@evil.test'], ['x@evil.test', VICTIM], [VICTIM, VICTIM]
+  ]
+  for (const [authority, issuer] of [[ca, middleLimited], [rootLimited, rootLimited]]) {
+    for (const email of forms) assert.equal(await trusts(authority, issuer.issue({ email })), false, `${authority === ca ? 'middle' : 'root'}: ${email}`)
+    const honest = await verify(signCms(issuer.issue({ email: 'x@evil.test' }), DATA), { from: 'x@evil.test', authorities: [base64(authority)] })
+    assert.equal(honest.verified, true)
+  }
+})
+
+test('without constraints a malformed name is no address either', async () => {
+  for (const email of [['ceo@victim.test/.evil.test'], ['ceo@victim%2etest'], ['ceo@evil.test@victim.test'], ['ceo@@victim.test']]) {
+    assert.equal(await trusts(ca, ca.issue({ email })), false, String(email))
+  }
+})
+
+test('constraints of the trusted root hold: excluded domains and directory names too', async () => {
+  const excluding = root('Excluding Root', 'ec', ['nameConstraints=critical,excluded;email:victim.test'])
+  assert.equal(await trusts(excluding, excluding.issue({ email: VICTIM })), false)
+  const through = excluding.intermediate('Below Excluding')
+  assert.equal(await trusts(excluding, through.issue({ email: VICTIM })), false)
+  const named = root('Named Root', 'ec', ['nameConstraints=critical,permitted;dirName:allowed', '[allowed]', 'O=Allowed Company'])
+  assert.equal(await trusts(named, named.issue({ email: VICTIM })), false)
+  const open = root('Open Root')
+  assert.equal(await trusts(open, open.issue({ email: VICTIM })), true)
+})
+
+test('attached content must be an octet string', async () => {
+  const cms = signCms(erika, DATA, { attached: true })
+  const at = cms.indexOf(Buffer.concat([Buffer.from([0x04, DATA.length]), DATA]))
+  assert.ok(at > 0)
+  for (const tag of [0x03, 0x0c, 0x13, 0x16, 0x1a, 0x1e, 0x44, 0x80]) {
+    const changed = Buffer.from(cms)
+    changed[at] = tag
+    await assert.rejects(openCms({ cms: changed, own: [], ...context() }), (err) => /^smime_/.test(err.code), `tag ${tag}`)
+  }
+})
+
 test('a signature that brings its own content does not vouch for the shown content', async () => {
   const signature = signCms(erika, Buffer.from('something else'), { attached: true })
   const out = await verify(signature)
@@ -178,8 +224,10 @@ test('bad certificate files give a clear reason', async () => {
   await assert.rejects(load(pkcs12(ca.issue({ email: FROM, key: 'small' }), 'pw')), code('smime_key_type'))
 })
 
-test('a recipient certificate is used only while its chain holds', async () => {
-  const entries = [{ certificate: base64(erika), chain: [base64(middle)] }, { certificate: base64(erika), chain: [] }, { certificate: base64(middle), chain: [] }]
+test('a recipient certificate is used only for its address and while its chain holds', async () => {
+  const address = FROM
+  const entries = [{ address, certificate: base64(erika), chain: [base64(middle)] }, { address, certificate: base64(erika), chain: [] }, { address, certificate: base64(middle), chain: [] }]
+  assert.deepEqual(await checkRecipients({ entries: [{ ...entries[0], address: VICTIM }], authorities: [base64(ca)], now: Date.now() }), [false])
   assert.deepEqual(await checkRecipients({ entries, authorities: [base64(ca)], now: Date.now() }), [true, false, false])
   assert.deepEqual(await checkRecipients({ entries, authorities: [], now: Date.now() }), [false, false, false])
   assert.deepEqual(await checkRecipients({ entries, authorities: [base64(ca)], now: Date.now() + 400 * DAY }), [false, false, false])
@@ -188,6 +236,8 @@ test('a recipient certificate is used only while its chain holds', async () => {
 test('only a self-signed authority can be trusted', () => {
   assert.equal(readAuthority({ file: ca.der }).subject, 'Example Test Root')
   assert.equal(readAuthority({ file: ca.pem }).fingerprint.length, 64)
+  const shown = readAuthority({ file: root('Good\u2028Line\u2029\u202eEnd\u200b').der }).subject
+  assert.doesNotMatch(shown, /[\u2028\u2029\u202e\u200b]/)
   for (const file of [middle.der, erika.der, Buffer.from('x')]) assert.throws(() => readAuthority({ file }), code('smime_bad_authority'))
 })
 

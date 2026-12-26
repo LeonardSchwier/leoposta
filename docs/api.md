@@ -148,7 +148,8 @@ signature, the certificate chain and the From address were checked, `false` for 
 signature, and `null` with a `reason` (`untrusted`, `address`, `expired`, `usage`,
 `weak_algorithm`, `no_certificate`, `outside_encryption`, `several_signers`, `no_signer`,
 `too_many_certificates`, `unsupported`, `not_checked`) in every other case. `notChecked` lists
-what was not checked (`revocation`). `subject`, `issuer`, `notAfter`, `signerAddresses` and
+what was not checked (`revocation`). `certificateChanged` (`{ issuer, notAfter }` of the earlier
+one) stands when another certificate was known for the address before. `subject`, `issuer`, `notAfter`, `signerAddresses` and
 `authority` describe the certificate. A message that cannot be opened has `decrypted: false`
 and an `error` code. No route returns a private key.
 
@@ -160,7 +161,7 @@ and an `error` code. No route returns a private key.
 | `DELETE /api/smime/certificates/:fingerprint` | Remove an own certificate with its key |
 | `POST /api/smime/lookup` | Body `{ "recipients" }`. Answers `{ found, missing }`: who has a certificate that is valid now |
 | `GET /api/smime/recipients`, `DELETE /api/smime/recipients/:address/:fingerprint` | Certificates learned from verified signed mail |
-| `GET /api/smime/authorities`, `POST /api/smime/authorities`, `DELETE /api/smime/authorities/:fingerprint` | Root certificates you trust. `POST` with `{ "file" }` only describes the certificate; with `"confirm": true` it is trusted |
+| `GET /api/smime/authorities`, `POST /api/smime/authorities`, `DELETE /api/smime/authorities/:fingerprint` | Root certificates you trust. `POST` with `{ "file" }` only describes the certificate; with `"confirm"` set to its SHA-256 fingerprint, as that answer names it, it is trusted (`409` if it is another one) |
 
 ## OpenPGP
 

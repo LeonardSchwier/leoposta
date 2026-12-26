@@ -36,9 +36,9 @@ function entity(files, issuer) {
   return own
 }
 
-export function root(name = 'Example Test Root', key = 'ec') {
+export function root(name = 'Example Test Root', key = 'ec', extra = []) {
   const files = { key: temp(undefined, 'key'), cert: temp(undefined, 'crt') }
-  openssl(['req', '-x509', ...KEY[key], '-nodes', '-keyout', files.key, '-out', files.cert, '-days', '3650', '-sha256', '-config', config({ CN: name }, CA_EXTENSIONS), '-extensions', 'ext'])
+  openssl(['req', '-x509', ...KEY[key], '-nodes', '-keyout', files.key, '-out', files.cert, '-days', '3650', '-sha256', '-config', config({ CN: name }, [...CA_EXTENSIONS, ...extra]), '-extensions', 'ext'])
   return entity(files, null)
 }
 

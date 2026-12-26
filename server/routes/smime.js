@@ -93,7 +93,7 @@ router.post('/smime/authorities', async (req, res) => {
   const file = fileOf(req.body)
   if (!file) return res.status(400).json({ error: 'file must be a certificate in base64, at most 256 KB' })
   try {
-    res.json(await addAuthority(file, req.body.confirm === true))
+    res.json(await addAuthority(file, req.body.confirm))
   } catch (err) {
     fail(res, err)
   }

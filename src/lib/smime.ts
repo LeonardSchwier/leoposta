@@ -32,6 +32,7 @@ export interface SmimeRecipient {
   issuer: string
   notAfter: string
   expired: boolean
+  changed?: { issuer: string, notAfter: string }
 }
 
 export interface SmimeAuthority { fingerprint: string, subject: string, notAfter: string }
@@ -93,7 +94,7 @@ export const smimeRemoveRecipient = ({ address, fingerprint }: SmimeRecipient) =
 
 export const smimeAuthorities = async () => (await call<{ authorities: SmimeAuthority[] }>('GET', 'authorities', 'Listing certificate authorities')).authorities
 
-export async function smimeAddAuthority(file: File, confirm: boolean): Promise<SmimeAuthority> {
+export async function smimeAddAuthority(file: File, confirm?: string): Promise<SmimeAuthority> {
   return (await call<{ authority: SmimeAuthority }>('POST', 'authorities', 'Adding the certificate authority', { body: { file: await fileText(file), confirm } })).authority
 }
 
@@ -147,12 +148,21 @@ export function smimeVerdict(sig: Status, fromAddress: string | undefined): { tr
   if (sig.verified === false) return { trusted: false, label: '✕ signature invalid', who }
   const from = (fromAddress || '').trim().toLowerCase()
   if (sig.verified === true && from && sig.signerAddresses?.includes(from)) {
-    return { trusted: true, label: '✓ signature verified', who: `Signed by ${from}. ${who}, trusted through ${sig.authority}. Not checked: whether the certificate was revoked.` }
+    return { trusted: true, label: '✓ signature verified', who: `Signed by ${from}. ${who}, trusted through ${sig.authority}. Not signed: subject, date and recipients. Not checked: whether the certificate was revoked.` }
   }
   return { trusted: false, label: NOT_VERIFIED[sig.verified === true ? 'address' : sig.reason || ''] || 'signed (not verified)', who }
 }
 
 export const imagesStayBlocked = (sig: MailMessage['pgp'], trusted: boolean) => sig?.kind === 'smime' && !!sig.encrypted && !trusted
+
+export const NOT_SIGNED = 'not signed: the text may have been changed on the way'
+export const isUnsigned = (sig: MailMessage['pgp']) => sig?.kind === 'smime' && !!sig.decrypted && !sig.signed
+
+export function certificateChangeText(sig: MailMessage['pgp'], fromAddress: string | undefined): string {
+  const before = sig?.certificateChanged
+  if (!before) return ''
+  return `Another certificate than before: Leoposta knew one for ${(fromAddress || 'this sender').toLowerCase()} issued by ${before.issuer} (valid until ${before.notAfter.slice(0, 10)}). This is normal after a renewal. If you did not expect it, ask the sender in another way before you send something secret.`
+}
 
 const CANNOT_OPEN: Record<string, string> = {
   smime_no_certificate: 'No S/MIME certificate is set up for this account. Import it in Settings → S/MIME to read this message.',

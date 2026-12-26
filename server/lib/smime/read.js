@@ -1,8 +1,9 @@
 import { listAttachments, parseMessageSource } from '../attachments.js'
 import { splitSignedPart } from '../pgp.js'
+import { normalAddress } from './address.js'
 import { SmimeError } from './errors.js'
 import { runJob } from './jobs.js'
-import { authorities, rememberPerson, withKeys } from './store.js'
+import { authorities, certificateChange, keepUnlocked, rememberPerson, withKeys } from './store.js'
 
 const MAX_LAYERS = 5
 const OPAQUE = /^application\/(?:x-)?pkcs7-mime$/i
@@ -28,9 +29,9 @@ export function findSmimePayload(parsed, source) {
 export function senderOfMessage(parsed, shown) {
   const lines = (parsed.headerLines || []).filter((h) => h.key === 'from')
   const senders = parsed.from?.value || []
-  const address = senders[0]?.address?.toLowerCase()
+  const address = normalAddress(senders[0]?.address)
   if (lines.length !== 1 || senders.length !== 1 || !address) return null
-  return address === String(shown || '').toLowerCase() ? address : null
+  return address === normalAddress(shown) ? address : null
 }
 
 function statusView({ verified, reason, signer, authority }) {
@@ -51,6 +52,7 @@ async function openLayer(layer, acct, context) {
     return { type: 'signed', content: data, rest, status }
   }
   const out = await runJob('openCms', { cms: layer.cms, own: withKeys(acct), ...context })
+  if (out.openedWith) keepUnlocked(acct, out.openedWith)
   return { ...out, content: Buffer.from(out.content) }
 }
 
@@ -79,11 +81,11 @@ export async function readSmime(payload, acct, from = null) {
     const code = err instanceof SmimeError ? err.code : 'smime_unreadable'
     return { kind: 'smime', encrypted: true, decrypted: false, error: code }
   }
-  if (from && status?.verified === true) learn(status)
+  const known = from && status?.verified === true ? learn(status) : null
   const attachments = message.attachments || []
   return {
     kind: 'smime', encrypted, ...(encrypted ? { decrypted: true } : {}),
-    ...(status ? statusView(status) : { signed: false }),
+    ...(status ? statusView(status) : { signed: false }), ...(known ? { certificateChanged: known } : {}),
     text: message.text || '', html: message.html || '',
     attachments: listAttachments(attachments), parts: attachments.map((a) => a.content),
     ...outsideOf(outside)
@@ -93,7 +95,9 @@ export async function readSmime(payload, acct, from = null) {
 function learn(status) {
   try {
     rememberPerson(status.address, status)
+    return certificateChange(status.address, status.signer.fingerprint)
   } catch (err) {
     console.error('[smime] a certificate could not be stored:', err && err.code)
+    return null
   }
 }

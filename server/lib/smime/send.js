@@ -11,7 +11,7 @@ export async function recipientCertificates(addresses) {
   const known = people().filter((p) => p.canEncrypt === true && isCurrent(p))
   const asked = wanted.flatMap((address) => known.filter((p) => p.address === normalAddress(address)).map((p) => ({ ...p, wanted: address })))
   const usable = asked.length
-    ? await runJob('checkRecipients', { entries: asked.map(({ certificate, chain }) => ({ certificate, chain })), authorities: authorities(), now: Date.now() })
+    ? await runJob('checkRecipients', { entries: asked.map(({ address, certificate, chain }) => ({ address, certificate, chain })), authorities: authorities(), now: Date.now() })
     : []
   const byAddress = new Map()
   asked.forEach((p, i) => { if (usable[i] && !byAddress.has(p.wanted)) byAddress.set(p.wanted, p.certificate) })

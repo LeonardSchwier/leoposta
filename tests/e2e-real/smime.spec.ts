@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { simpleParser } from 'mailparser'
 import { test, expect, TOKEN, type Mailbox } from './fixtures'
@@ -63,6 +64,7 @@ test.describe('S/MIME', () => {
     await openMessage(app, signed)
     await expect(app.getByTestId('pgp-signed')).toContainText('signature verified')
     await expect(app.getByTestId('pgp-signer')).toContainText(`Signed by ${max.email}`)
+    await expect(app.getByTestId('pgp-signer')).toContainText('Not signed: subject, date and recipients')
     await expect(app.getByTestId('pgp-signer')).toContainText('Not checked: whether the certificate was revoked')
     await expect(app.locator('.message-content')).toContainText('Hello from Max')
 
@@ -109,7 +111,7 @@ test.describe('S/MIME', () => {
     await reset(request, baseURL!, user)
     const authority = root('Example Test Root')
     const max = authority.issue({ email: 'max@example.test' })
-    expect((await request.post(`${baseURL}/api/smime/authorities`, { headers: as(user), data: { file: authority.der.toString('base64'), confirm: true } })).status()).toBe(200)
+    expect((await request.post(`${baseURL}/api/smime/authorities`, { headers: as(user), data: { file: authority.der.toString('base64'), confirm: crypto.createHash('sha256').update(authority.der).digest('hex').toUpperCase() } })).status()).toBe(200)
     const [changed, foreign] = [unique('Changed'), unique('Foreign')]
     const good = signedMail(max, 'Pay 10 euros', { from: 'max@example.test', to: user, subject: changed }).toString()
     await append(mailbox, Buffer.from(good.replace('Pay 10', 'Pay 90')))

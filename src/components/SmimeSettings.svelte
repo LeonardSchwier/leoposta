@@ -93,10 +93,10 @@
     const chosen = input.files?.[0]
     if (!chosen) return
     await run(async () => {
-      const found = await smimeAddAuthority(chosen, false)
+      const found = await smimeAddAuthority(chosen)
       const question = `Trust "${found.subject}" for S/MIME? It can then confirm any mail address. Compare the SHA-256 fingerprint with the one its operator gave you:\n\n${readableFingerprint(found.fingerprint)}`
       if (!confirm(question)) return ''
-      await smimeAddAuthority(chosen, true)
+      await smimeAddAuthority(chosen, found.fingerprint)
       return `${found.subject} is trusted`
     })
     input.value = ''
@@ -174,7 +174,7 @@
       <div class="title">Certificates of other people ({recipients.length})</div>
       {#each recipients as r (r.address + r.fingerprint)}
         <div class="row">
-          <span class="who">{r.address}{r.expired ? ' · not valid today' : ` · valid until ${day(r.notAfter)}`} · issued by {r.issuer}</span>
+          <span class="who">{r.address}{r.expired ? ' · not valid today' : ` · valid until ${day(r.notAfter)}`} · issued by {r.issuer}{r.changed ? ` · replaced one issued by ${r.changed.issuer}` : ''}</span>
           <button type="button" class="btn-tiny btn-tiny-danger" disabled={busy} onclick={() => forget(r)} aria-label={`Remove certificate of ${r.address}`}>Remove</button>
         </div>
       {/each}

@@ -1,5 +1,6 @@
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -11,7 +12,8 @@ process.env.LEOPOSTA_TOKEN = TOKEN
 process.env.LEOPOSTA_DATA_DIR = DATA_DIR
 
 const { createApp } = await import('./index.js')
-const { getAccount } = await import('./lib/state.js')
+const { getAccount, removeAccount } = await import('./lib/state.js')
+const store = await import('./lib/smime/store.js')
 const { parseMessageSource } = await import('./lib/attachments.js')
 const { messageView } = await import('./lib/messageView.js')
 const { findAttachment } = await import('./routes/mail.js')
@@ -36,7 +38,8 @@ const p12 = (who, password = FILE_PASSWORD) => pki.pkcs12(who, password).toStrin
 const importMine = (extra = {}) => api('POST', '/smime/import', { file: p12(erika), password: FILE_PASSWORD, passphrase: PASS, ...extra })
 const unlock = () => api('POST', '/smime/unlock', { passphrase: PASS })
 const lock = () => api('POST', '/smime/lock')
-const trust = (ca) => api('POST', '/smime/authorities', { file: ca.der.toString('base64'), confirm: true })
+const fingerprintOf = (who) => crypto.createHash('sha256').update(who.der).digest('hex').toUpperCase()
+const trust = (ca, confirm = fingerprintOf(ca)) => api('POST', '/smime/authorities', { file: ca.der.toString('base64'), confirm })
 const send = (body) => api('POST', '/send', { to: [MAX], subject: 'Betreff', body: 'geheimer Text ✓', ...body })
 
 function open(raw, { from = ME, account = ME } = {}) {
@@ -155,7 +158,12 @@ test('an authority is trusted only after its fingerprint was confirmed', async (
   assert.equal(asked.body.trusted, false)
   assert.match(asked.body.authority.fingerprint, /^[0-9A-F]{64}$/)
   assert.deepEqual((await api('GET', '/smime/authorities')).body.authorities, [])
-  assert.equal((await api('POST', '/smime/authorities', { file: max.der.toString('base64'), confirm: true })).body.code, 'smime_bad_authority')
+  assert.equal((await api('POST', '/smime/authorities', { file: max.der.toString('base64'), confirm: fingerprintOf(max) })).body.code, 'smime_bad_authority')
+  for (const wrong of [true, fingerprintOf(max), fingerprintOf(authority).toLowerCase(), '']) {
+    const refused = await trust(authority, wrong)
+    assert.deepEqual([refused.status, refused.body.code], [409, 'smime_other_authority'])
+  }
+  assert.deepEqual((await api('GET', '/smime/authorities')).body.authorities, [])
   assert.deepEqual((await api('GET', '/smime/recipients')).body.recipients, [], 'nothing is learned from an untrusted signature')
   assert.equal((await trust(authority)).body.trusted, true)
   assert.equal((await api('GET', '/smime/authorities')).body.authorities[0].fingerprint, asked.body.authority.fingerprint)
@@ -305,6 +313,68 @@ test('hostile and foreign S/MIME data gives a clear state instead of an error', 
     assert.deepEqual(attachments.map((a) => a.filename), ['smime.p7m'], 'the part can still be saved')
     assert.ok(Date.now() - started < 5000)
   }
+})
+
+test('another certificate for a known address is told, each time it is used', async () => {
+  const first = await learnFrom(max, MAX)
+  assert.equal(first.pgp.certificateChanged, undefined)
+  const newcomer = authority.intermediate('Second Test Issuer').issue({ email: MAX, name: 'Max Muster' })
+  for (let i = 0; i < 2; i++) {
+    const { pgp } = await learnFrom(newcomer, MAX)
+    assert.equal(pgp.verified, true)
+    assert.equal(pgp.certificateChanged.issuer, 'Example Test Issuer')
+  }
+  assert.equal((await learnFrom(max, MAX)).pgp.certificateChanged, undefined, 'the first one is not new')
+  const signOnly = authority.issue({ email: MAX, usage: 'digitalSignature' })
+  assert.ok((await learnFrom(signOnly, MAX)).pgp.certificateChanged, 'also when it cannot encrypt')
+  const { recipients } = (await api('GET', '/smime/recipients')).body
+  const entry = recipients.find((r) => r.fingerprint === fingerprintOf(newcomer))
+  assert.equal(entry.changed.issuer, 'Example Test Issuer')
+  assert.equal((await api('DELETE', `/smime/recipients/${encodeURIComponent(MAX)}/${entry.fingerprint}`)).status, 200)
+})
+
+test('asking for the state does not keep the key unlocked; using it does', async (t) => {
+  await send({ smime: { encrypt: true } })
+  const [{ raw }] = received
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const minutes = (n) => t.mock.timers.tick(n * 60_000)
+  const unlocked = async () => { unlockLimiter.reset(); return (await api('GET', '/smime/status')).body.unlocked }
+  await unlock()
+  minutes(14)
+  assert.equal(await unlocked(), true)
+  await learnFrom(max, MAX)
+  minutes(2)
+  assert.equal(await unlocked(), false)
+  await unlock()
+  minutes(14)
+  assert.equal((await open(raw)).pgp.decrypted, true)
+  minutes(2)
+  assert.equal(await unlocked(), true)
+  minutes(14)
+  assert.equal(await unlocked(), false)
+})
+
+test('an account removed during an import or unlock keeps nothing', async () => {
+  const email = 'gone@example.test'
+  const add = () => api('POST', '/accounts', { email, name: 'Gone', imapHost: '127.0.0.1', imapPort: 1, imapTls: false, imapPass: 'x', smtpHost: '127.0.0.1', smtpPort: 1, smtpTls: false, smtpPass: 'x' })
+  const data = () => ({ file: new Uint8Array(pki.pkcs12(authority.issue({ email }), FILE_PASSWORD)), password: FILE_PASSWORD, passphrase: PASS })
+  assert.equal((await add()).status, 200)
+  const acct = getAccount(email)
+  const importing = store.importOwn(acct, data())
+  removeAccount(email)
+  store.removeAccountCertificates(acct)
+  await assert.rejects(importing, { code: 'smime_account_gone' })
+  assert.deepEqual(store.ownCertificates(acct), [])
+
+  assert.equal((await add()).status, 200)
+  const again = getAccount(email)
+  await store.importOwn(again, data())
+  const [entry] = store.ownCertificates(again)
+  const unlocking = store.unlockOwn(again, PASS)
+  store.removeOwn(again, entry.fingerprint)
+  await assert.rejects(unlocking, { code: 'smime_no_certificate' })
+  assert.equal(store.keyOf(entry), null)
+  removeAccount(email)
 })
 
 test('learned certificates and authorities can be removed again', async () => {
