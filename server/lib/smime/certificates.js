@@ -20,6 +20,8 @@ export const OID = {
   rsaEncryption: '1.2.840.113549.1.1.1'
 }
 const EXT = { keyUsage: '2.5.29.15', altName: '2.5.29.17', basic: '2.5.29.19', nameConstraints: '2.5.29.30', extendedUsage: '2.5.29.37', keyId: '2.5.29.14' }
+const RELIED_ON = new Set(Object.values(EXT))
+const PLAIN_TYPES = { [EXT.keyUsage]: asn1js.BitString, [EXT.keyId]: asn1js.OctetString }
 const CRITICAL_KNOWN = new Set([EXT.keyUsage, EXT.altName, EXT.basic, EXT.nameConstraints, EXT.extendedUsage, '2.5.29.32', '2.5.29.33', '2.5.29.36', '2.5.29.54'])
 const EMAIL_USAGES = ['1.3.6.1.5.5.7.3.4', '2.5.29.37.0']
 const SUBJECT_EMAIL = '1.2.840.113549.1.9.1'
@@ -96,11 +98,15 @@ function allowsEmail(pki) {
 }
 
 const uniqueExtensions = (pki) => new Set((pki.extensions || []).map((e) => e.extnID)).size === (pki.extensions || []).length
-const knownCriticals = (pki) => uniqueExtensions(pki) && (pki.extensions || []).every((e) => !e.critical || (CRITICAL_KNOWN.has(e.extnID) && !!e.parsedValue))
+const isRead = ({ extnID, parsedValue }) => !!parsedValue && !parsedValue.parsingError && (!PLAIN_TYPES[extnID] || parsedValue instanceof PLAIN_TYPES[extnID])
+export const readableExtensions = (pki) => uniqueExtensions(pki) && (pki.extensions || []).every((e) => {
+  if (e.critical && !CRITICAL_KNOWN.has(e.extnID)) return false
+  return (!e.critical && !RELIED_ON.has(e.extnID)) || isRead(e)
+})
 
 export function describe({ x509, pki }) {
   const bits = usageBits(pki)
-  const usable = !x509.ca && supportedKey(x509.publicKey) && allowsEmail(pki) && knownCriticals(pki)
+  const usable = !x509.ca && supportedKey(x509.publicKey) && allowsEmail(pki) && readableExtensions(pki)
   const encryption = x509.publicKey.asymmetricKeyType === 'rsa' ? USAGE.encipher : USAGE.agree
   return {
     fingerprint: x509.fingerprint256.replaceAll(':', ''),
@@ -124,7 +130,7 @@ export const validAt = ({ x509 }, now) => x509.validFromDate.getTime() <= now &&
 const selfSigned = ({ x509 }) => x509.subject === x509.issuer && x509.verify(x509.publicKey)
 
 export function isRoot(cert) {
-  return cert.x509.ca && selfSigned(cert) && supportedKeyOrLarger(cert.x509.publicKey) && (usageBits(cert.pki) & USAGE.certSign) !== 0
+  return cert.x509.ca && selfSigned(cert) && readableExtensions(cert.pki) && supportedKeyOrLarger(cert.x509.publicKey) && (usageBits(cert.pki) & USAGE.certSign) !== 0
 }
 
 const supportedKeyOrLarger = (key) => supportedKey(key) || (key.asymmetricKeyType === 'rsa' && key.asymmetricKeyDetails.modulusLength > 8192)
@@ -179,7 +185,7 @@ function addressAllowed(address, { permittedSubtrees = [], excludedSubtrees = []
 
 async function pathHolds(path, now) {
   const upper = path.slice(1)
-  if (!path.every((c) => validAt(c, now) && knownCriticals(c.pki))) return false
+  if (!path.every((c) => validAt(c, now) && readableExtensions(c.pki))) return false
   if (!path.slice(0, -1).every((c) => strongHash(c.pki.signatureAlgorithm) && supportedKeyOrLarger(c.x509.publicKey))) return false
   if (!upper.every((c) => (usageBits(c.pki) & USAGE.certSign) !== 0)) return false
   if (!upper.slice(0, -1).every((c) => allowsEmail(c.pki))) return false

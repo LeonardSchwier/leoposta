@@ -2,8 +2,10 @@ import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import tls from 'node:tls'
 import { base64, decryptCms, encryptCms, openssl, pkcs12, root, signCms, temp } from '../../fixtures/smimePki.js'
 import { checkRecipients, encryptFor, openCms, readAuthority, signDetached, verifyDetached } from './cms.js'
+import { loadCertificate, readableExtensions } from './certificates.js'
 import { importPkcs12, openKey } from './pkcs12.js'
 
 const DATA = Buffer.from('Content-Type: text/plain\r\n\r\nGenuine text\r\n')
@@ -122,6 +124,41 @@ test('constraints of the trusted root hold: excluded domains and directory names
   assert.equal(await trusts(named, named.issue({ email: VICTIM })), false)
   const open = root('Open Root')
   assert.equal(await trusts(open, open.issue({ email: VICTIM })), true)
+})
+
+const tlv = (tag, ...parts) => { const body = Buffer.concat(parts); return Buffer.concat([Buffer.from([tag, body.length]), body]) }
+const derText = (der) => `DER:${der.toString('hex').match(/../g).join(':')}`
+const limitsWithMinimum = derText(tlv(0x30, tlv(0xa0, ...['evil.test', '.evil.test'].map((base) => tlv(0x30, tlv(0x81, Buffer.from(base)), tlv(0x80, Buffer.from([0])))))))
+
+test('constraints that cannot be read are not taken for no constraints', async () => {
+  for (const critical of ['critical,', '']) {
+    const limits = [`nameConstraints=${critical}${limitsWithMinimum}`]
+    const below = ca.intermediate('Unread CA', limits)
+    const top = root('Unread Root', 'ec', limits)
+    const between = top.intermediate('Below Unread Root')
+    for (const [name, authority, issuer] of [['intermediate', ca, below], ['root', top, top], ['root above', top, between]]) {
+      const out = await verify(signCms(issuer.issue({ email: VICTIM }), DATA), { from: VICTIM, authorities: [base64(authority)] })
+      assert.deepEqual([out.verified, out.reason], [null, 'untrusted'], `${name} ${critical}`)
+      const entries = [{ address: VICTIM, certificate: base64(issuer.issue({ email: VICTIM })), chain: issuer.chain.length ? [base64(issuer)] : [] }]
+      assert.deepEqual(await checkRecipients({ entries, authorities: [base64(authority)], now: Date.now() }), [false])
+    }
+    assert.throws(() => readAuthority({ file: top.der }), code('smime_bad_authority'))
+  }
+})
+
+test('other relied-on extensions that cannot be read are refused too', async () => {
+  const garbage = derText(tlv(0x30, tlv(0x02, Buffer.from([1])), tlv(0x02, Buffer.from([1]))))
+  const base = { 'keyUsage=critical': 'digitalSignature', extendedKeyUsage: 'emailProtection', subjectAltName: `email:${VICTIM}` }
+  const issueWith = (more) => ca.issue({ extensions: ['basicConstraints=critical,CA:FALSE', ...Object.entries({ ...base, ...more }).map(([k, v]) => `${k}${k.includes('=') ? ',' : '='}${v}`)], subject: { CN: 'Ceo', emailAddress: VICTIM } })
+  assert.equal(await trusts(ca, issueWith({})), true)
+  for (const id of ['subjectAltName', 'extendedKeyUsage', 'keyUsage=critical']) assert.equal(await trusts(ca, issueWith({ [id]: garbage })), false, id)
+  assert.equal(await trusts(ca, issueWith({ 'certificatePolicies=critical': garbage })), false)
+  assert.equal(await trusts(ca, issueWith({ certificatePolicies: garbage })), true, 'an unused one that is not critical does not matter')
+})
+
+test('every built-in authority still has readable extensions', () => {
+  const refused = tls.rootCertificates.map((pem) => loadCertificate(new crypto.X509Certificate(pem).raw)).filter((c) => !readableExtensions(c.pki))
+  assert.deepEqual(refused.map((c) => c.x509.subject), [])
 })
 
 test('attached content must be an octet string', async () => {
