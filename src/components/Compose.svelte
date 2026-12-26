@@ -23,7 +23,7 @@
   import { decryptedQuote, hasQuoteNodes, removeQuoteNodes, QUOTE_ATTRIBUTE, type DecryptedQuote } from '../lib/decryptedQuote'
   import Icon from './Icon.svelte'
   import type { MailMessage } from '../store'
-  import { pgpStatus, pgpLookup, pgpUnlock, pgpSendProblem, type PgpStatus } from '../lib/pgp'
+  import { pgpStatus, pgpLookup, pgpFindOnline, foundNotes, pgpUnlock, pgpSendProblem, type PgpStatus } from '../lib/pgp'
 
   let { onClose, onDraftSaved, onSent }: { onClose: () => void, onDraftSaved?: (folder: string, queued?: boolean) => void, onSent?: (info?: SentInfo) => void } = $props()
 
@@ -424,6 +424,18 @@
   let pgpPassError = $state<string | null>(null)
   let pgpUnlocking = $state(false)
   let pgpMissing = $state<string[]>([])
+  let searching = $state(false)
+  let searchNote = $state('')
+
+  async function findKeys() {
+    if (searching) return
+    searching = true
+    searchNote = ''
+    try {
+      searchNote = foundNotes(await pgpFindOnline(pgpMissing))
+      recheckPgp()
+    } catch (e) { searchNote = e instanceof Error ? e.message : String(e) } finally { searching = false }
+  }
   const accountEmail = $derived($store.accounts.find(a => a.id === $store.activeAccountId)?.email || '')
 
   onMount(() => {
@@ -953,8 +965,13 @@
         </span>
       {/if}
     </div>
+    {#if pgpEncrypt && searchNote}
+      <p class="pgp-found" role="status">{searchNote}</p>
+    {/if}
     {#if pgpEncrypt && pgpMissing.length}
-      <p class="pgp-missing" data-testid="pgp-missing">No PGP key for: {pgpMissing.join(', ')}</p>
+      <p class="pgp-missing" data-testid="pgp-missing">No PGP key for: {pgpMissing.join(', ')}
+        {#if $preferences.keyLookup}<button type="button" class="text-btn" disabled={searching} onclick={findKeys}>{searching ? 'Searching…' : 'Search online'}</button>{/if}
+      </p>
     {/if}
     {#if sendError}
       <p class="send-error" role="alert">{sendError}</p>
@@ -994,6 +1011,7 @@
 </div>
 
 <style>
+  .pgp-found { margin: 0; padding: 4px 16px; font-size: 12px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
   .pgp-toggle { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--color-text); cursor: pointer; white-space: nowrap; }
   .pgp-missing { margin: 0; font-size: 12px; color: var(--color-star); }
   .pgp-pass { padding: 10px 20px; border-top: 1px solid var(--color-border); background: var(--color-surface); display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }

@@ -27,6 +27,7 @@ const PREFERENCES = {
   spellcheck: { fallback: true, valid: (v) => typeof v === 'boolean' },
   spellLang: { fallback: 'auto', valid: (v) => ['auto', 'de', 'en'].includes(v) },
   grammarCheck: { fallback: false, valid: (v) => typeof v === 'boolean' },
+  keyLookup: { fallback: false, valid: (v) => typeof v === 'boolean' },
   grammarPort: { fallback: DEFAULT_GRAMMAR_PORT, valid: validGrammarPort },
 }
 

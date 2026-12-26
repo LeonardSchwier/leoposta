@@ -169,7 +169,7 @@
     }
   }
 
-  async function onPrivacyChange(name: 'trackingProtection' | 'linkProtection' | 'authWarnings' | 'safeView', e: Event) {
+  async function onPrivacyChange(name: 'trackingProtection' | 'linkProtection' | 'authWarnings' | 'safeView' | 'keyLookup', e: Event) {
     const box = e.currentTarget as HTMLInputElement
     const on = box.checked
     privacyError = ''
@@ -821,6 +821,13 @@
              Authentication warnings
            </label>
            <p class="hint">Mark senders your mail server verified (SPF, DKIM, DMARC) and warn when the check failed or the name shows another address.</p>
+         </div>
+         <div class="form-group checkbox">
+           <label>
+             <input type="checkbox" checked={$preferences.keyLookup} onchange={(e) => onPrivacyChange('keyLookup', e)} />
+             Search for OpenPGP keys online
+           </label>
+           <p class="hint">Adds "Search online" in Compose when a recipient's key is missing. The mail domain of that address and keys.openpgp.org then learn whom you want to write to.</p>
          </div>
          {#if privacyError}<p class="pgp-err" role="alert">{privacyError}</p>{/if}
        </div>

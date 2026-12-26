@@ -8,6 +8,7 @@ import {
 import { lookupRecipientKeys } from '../lib/pgpSend.js'
 import { secretKeys, gnupgEnabledByEnv } from '../lib/gnupg.js'
 import { getSetting, setSetting } from '../lib/state.js'
+import { findKeyOnline } from '../lib/keyLookup.js'
 
 const router = Router()
 
@@ -91,6 +92,26 @@ router.post('/pgp/lookup', async (req, res) => {
   if (!Array.isArray(list) || list.length > 500) return res.status(400).json({ error: 'recipients must be a list' })
   const { found, missing } = await lookupRecipientKeys(list.map(String))
   res.json({ found, missing })
+})
+
+router.post('/pgp/find', async (req, res) => {
+  if (getSetting('keyLookup') !== true) return res.status(409).json({ error: 'Online key search is switched off in Preferences' })
+  const list = req.body && req.body.recipients
+  if (!Array.isArray(list) || !list.length || list.length > 20 || !list.every((a) => typeof a === 'string' && a.length <= 254)) {
+    return res.status(400).json({ error: 'recipients must be a list of 1 to 20 addresses' })
+  }
+  try {
+    const results = []
+    for (const address of list) {
+      const { key, source, unreachable } = await findKeyOnline(address)
+      if (key) await savePgp(null, { publicAsc: key.armor() })
+      results.push({ address, found: !!key, unreachable, ...(key ? { source, fingerprint: key.getFingerprint().toUpperCase() } : {}) })
+    }
+    res.json({ results })
+  } catch (err) {
+    console.error('[pgp] key lookup failed:', err && err.message)
+    res.status(500).json({ error: 'The key search failed' })
+  }
 })
 
 export default router
