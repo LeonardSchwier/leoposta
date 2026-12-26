@@ -20,6 +20,7 @@
   "GET /calendar/calendars",
   "GET /calendar/events",
   "GET /calendar/export",
+  "GET /contact-mail",
   "GET /contacts",
   "GET /contacts/calendars",
   "GET /contacts/export",

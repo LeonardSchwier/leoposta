@@ -492,6 +492,19 @@
     loadMessages(imapFolder)
   }
 
+  async function openElsewhere(message: MailMessage) {
+    const folder = message.folder
+    searchDebounce.cancel()
+    searchQuery = ''
+    activeView = ''
+    setAppMode('mail')
+    setActiveFolder(folder)
+    await loadMessages(folder)
+    if (getState().activeFolder !== folder) return
+    if (!getState().messages.some((m) => m.id === message.id)) setMessages([...getState().messages, message], 'list load')
+    handleSelectMessage(message.id)
+  }
+
   async function handleDraftSaved(folder: string, queued?: boolean) {
     showToast(queued ? QUEUED_NOTE : 'Draft saved')
     await loadFolders()
@@ -983,7 +996,7 @@
     {:else if appMode === 'calendar'}
       {#key $store.activeAccountId}<Calendar showToast={showToast} />{/key}
     {:else if appMode === 'contacts'}
-      {#key $store.activeAccountId}<Contacts showToast={showToast} />{/key}
+      {#key $store.activeAccountId}<Contacts showToast={showToast} onOpenMail={openElsewhere} />{/key}
     {:else}
       <div class="content" class:has-selection={!!$store.selectedMessageId} style:--list-w={listWidth}>
         <MessageList
