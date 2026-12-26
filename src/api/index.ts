@@ -1,6 +1,7 @@
 import type { Meeting } from '../lib/meeting'
 import { attachmentPath, decryptedAttachmentPath } from '../lib/attachmentDownload'
 import { accountHeaders } from '../lib/accountHeader'
+import { ownerOf, uidOf } from '../lib/mailRef'
 import type { Invitation, StoredCopy, Partstat } from '../lib/invitation'
 import { contactsFirst } from '../lib/addressBooks'
 import type { MailMessage, MailAccount, Folder } from '../store'
@@ -28,8 +29,16 @@ function authHeaders(extra: HeadersInit = {}): Record<string, string> {
   return Object.fromEntries(h)
 }
 
+function send(url: string, init: RequestInit): Promise<Response> {
+  const segment = /\/message\/([^/?]+)/.exec(url)?.[1] ?? ''
+  const id = decodeURIComponent(segment)
+  const owner = ownerOf(id)
+  if (!owner) return fetch(url, { ...init, headers: authHeaders(init.headers) })
+  return fetch(url.replace(`/message/${segment}`, `/message/${encodeURIComponent(uidOf(id))}`), { ...init, headers: authHeaders({ ...init.headers, ...accountHeaders(owner) }) })
+}
+
 export function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(input, { ...init, headers: authHeaders(init.headers) })
+  return send(input, init)
 }
 
 export class ApiError extends Error {
@@ -40,10 +49,7 @@ export class ApiError extends Error {
 }
 
 async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${API_BASE}/api${path}`, {
-    ...options,
-    headers: authHeaders(options.headers)
-  })
+  const res = await send(`${API_BASE}/api${path}`, options)
   if (!res.ok) {
     const err: { error?: string } = await res.json().catch(() => ({ error: res.statusText }))
     if (res.status === 401 && err.error === 'unauthorized') throw new ApiError('This browser is no longer signed in. Reload the page to sign in again.', 401)
@@ -160,6 +166,8 @@ export const MailAPI = {
   account: () => api<Partial<MailAccount>>('/account'),
   messages: (folder: string, limit = 50, offset = 0) =>
     api<MessageListResponse>(`/messages?folder=${enc(folder)}&limit=${limit}${offset ? `&offset=${offset}` : ''}`),
+  messagesOf: (email: string, folder: string, limit: number, offset: number) =>
+    api<MessageListResponse & { ruleActions?: number }>(`/messages?folder=${enc(folder)}&limit=${limit}${offset ? `&offset=${offset}` : ''}`, { headers: accountHeaders(email) }),
   message: (id: string, folder: string) => api<MailMessage>(`/message/${enc(id)}?folder=${enc(folder)}`),
   folders: () => api<{ folders?: Folder[] }>('/folders'),
   offlineSync: (): Promise<{ started: boolean }> => api('/offline/sync', { method: 'POST', body: '{}' }),

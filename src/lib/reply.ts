@@ -1,6 +1,6 @@
 import { formatDateTime } from './dateFormat'
 import type { MailMessage } from '../store'
-import { getState, clearCompose, setComposeTo, setComposeCc, setComposeSubject, setComposeReplyTo, setComposeForward, setComposeOriginalMessage, setComposing } from '../store'
+import { getState, focusAccountOf, clearCompose, setComposeTo, setComposeCc, setComposeSubject, setComposeReplyTo, setComposeForward, setComposeOriginalMessage, setComposing } from '../store'
 import { recipientAddress } from './recipients'
 import { replySender } from './sender'
 import { AccountAPI } from '../api'
@@ -118,6 +118,7 @@ async function ownAddresses(): Promise<string[]> {
 }
 
 export async function startReply(msg: MailMessage, mode: ReplyMode) {
+  focusAccountOf(msg.id)
   const own = mode === 'forward' ? [] : await ownAddresses()
   const active = getState().accounts.find((a) => a.id === getState().activeAccountId)
   const answering = mode === 'forward' ? '' : replySender(active, msg)

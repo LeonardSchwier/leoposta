@@ -96,7 +96,7 @@
     if (parts.accounts) {
       for (const a of known) {
         await step(`Account ${a.email}`, async () => {
-          await AccountAPI.update(a.email, { ...(a.name ? { name: a.name } : {}), ...(a.signature ? { signature: a.signature } : {}), ...(a.aliases.length ? { aliases: a.aliases } : {}), ...(a.catchAll ? { catchAll: a.catchAll } : {}) })
+          await AccountAPI.update(a.email, { ...(a.name ? { name: a.name } : {}), ...(a.signature ? { signature: a.signature } : {}), ...(a.aliases.length ? { aliases: a.aliases } : {}), ...(a.catchAll ? { catchAll: a.catchAll } : {}), ...(a.color ? { color: a.color } : {}) })
           if (a.calendar || a.addressBook) await DefaultsAPI.set({ ...(a.calendar ? { calendar: a.calendar } : {}), ...(a.addressBook ? { addressBook: a.addressBook } : {}) }, a.email)
         })
       }

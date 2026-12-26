@@ -36,7 +36,7 @@
   import Banner from './components/Banner.svelte'
   import { pwaUpdate, watchPwaUpdates, checkPwaUpdate } from './lib/pwaUpdate'
   import HeaderBar from './components/HeaderBar.svelte'
-  import { type Folder, type MailMessage, store, getState, setActiveAccount, setFolders, setActiveFolder, selectMessage, setMessages, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, toggleSelection, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
+  import { type Folder, type MailMessage, store, getState, setActiveAccount, setFolders, setActiveFolder, selectMessage, setMessages, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, toggleSelection, clearCompose, focusAccountOf, listScope, showAllInboxes, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
   import { startReply } from './lib/reply'
   import { startRefresh, stopRefresh } from './refresh'
   import { loadAccounts, rememberActiveAccount } from './lib/accountsBootstrap'
@@ -53,6 +53,8 @@
   import { beginSplitDrag } from './lib/splitHandle'
   import { specialFolderPath } from './lib/specialFolders'
   import { isSameOrBelow, movedPath } from './lib/folderTree'
+  import { ownerOf, sameOwner } from './lib/mailRef'
+  import { loadInboxes, syncSources, visibleMessages, hasMoreMessages, inboxNotice, inboxProblems, type InboxPage, type InboxSource } from './lib/unifiedInbox'
   import { appendPage, createListLoads, keepOlderPages, mergeRefreshed } from './lib/listSync'
 
   let activeView = $state('')
@@ -111,6 +113,7 @@
     if (appMode === 'calendar') return 'Calendar'
     if (appMode === 'contacts') return 'Contacts'
     if (searchQuery) return 'Search'
+    if ($store.unified) return 'All Inboxes'
     const id = $store.activeFolder
     const folder = $store.folders.find((f) => f.id === id)
     if (id === 'INBOX') return 'Inbox'
@@ -119,7 +122,7 @@
   const offlineLine = $derived(headerLine($offlineStatus))
   const mainSubtitle = $derived.by(() => {
     const unseen = $store.folders.find((f) => f.id === $store.activeFolder)?.unseen ?? 0
-    return appMode === 'mail' && !searchQuery && unseen > 0 ? `${unseen} unread` : ''
+    return appMode === 'mail' && !searchQuery && !$store.unified && unseen > 0 ? `${unseen} unread` : ''
   })
 
   function togglePalette() {
@@ -146,6 +149,7 @@
       { id: 'calendar', label: 'Go to Calendar', icon: 'calendar', run: () => handleFolderSelect('calendar', 'view') },
       { id: 'contacts', label: 'Go to Contacts', icon: 'contacts', run: () => handleFolderSelect('contacts', 'view') },
     ]
+    if (s.accounts.length > 1) cmds.push({ id: 'view:all', label: 'Go to All Inboxes', icon: 'inbox', run: () => handleFolderSelect('all', 'view') })
     const views = ['inbox', 'sent', 'drafts', 'trash', 'archive']
     for (const v of views) {
       cmds.push({ id: 'view:' + v, label: 'Go to ' + viewLabel(v), icon: PALETTE_ICONS[v], run: () => handleFolderSelect(v, 'view') })
@@ -308,7 +312,67 @@
 
   let actionEpoch = 0
 
+  let inboxes: InboxSource[] = []
+  let inboxShown = new Set<string>()
+  let inboxMore = $state(false)
+  let inboxNote = $state<string | null>(null)
+
+  async function loadAllInboxes(page: InboxPage) {
+    const load = listLoads.begin({ foreground: page === 'first' })
+    const current = load.current
+    const epoch = actionEpoch
+    try {
+      const data = await loadInboxes(getState().accounts, page === 'first' ? [] : syncSources(inboxes, inboxShown, getState().messages), page,
+        (email, offset) => MailAPI.messagesOf(email, 'INBOX', PAGE, offset))
+      if (!current() || !getState().unified) return
+      if (page === 'refresh' && epoch !== actionEpoch) return
+      inboxes = data.sources
+      const prev = getState().messages
+      const visible = visibleMessages(inboxes)
+      const failed = inboxes.every((s) => s.error) && visible.length === 0
+      setMessages(page === 'first' ? keepLoadedBodies(prev, visible) : mergeRefreshed(prev, visible), 'all inboxes')
+      inboxShown = new Set(visible.map((m) => m.id))
+      inboxMore = hasMoreMessages(inboxes)
+      inboxNote = failed ? null : inboxNotice(inboxes)
+      setError(failed ? inboxProblems(inboxes) : null)
+      if (data.ruleActions > 0) loadFolders()
+    } finally {
+      load.finish()
+    }
+  }
+
+  async function loadMoreInboxes() {
+    if (loadingMore) return
+    loadingMore = true
+    try {
+      await loadAllInboxes('next')
+    } finally {
+      loadingMore = false
+    }
+  }
+
+  function refreshAllInboxes() {
+    if (getState().unified && appMode === 'mail' && getState().refreshInterval !== 'off') loadAllInboxes('refresh')
+  }
+
+  let selectionSeen: string | null = null
+  let accountsSeen = ''
+  function followAllInboxes() {
+    const s = getState()
+    const emails = s.accounts.map((a) => a.email).join()
+    const accountsChanged = emails !== accountsSeen
+    accountsSeen = emails
+    const selected = s.selectedMessageId
+    const selectionChanged = selected !== selectionSeen
+    selectionSeen = selected
+    if (!s.unified) return
+    if (s.accounts.length < 2) handleFolderSelect('inbox', 'view')
+    else if (accountsChanged) loadAllInboxes('refresh')
+    else if (selectionChanged && selected) focusAccountOf(selected)
+  }
+
   async function loadMessages(folder: string, { background = false } = {}) {
+    if (getState().unified) return loadAllInboxes(background ? 'refresh' : 'first')
     if (activeMailLocked()) return
     if (searchQuery) return runSearch(searchQuery)
     const load = listLoads.begin({ foreground: !background })
@@ -343,6 +407,7 @@
   }
 
   async function loadMore() {
+    if (getState().unified) return loadMoreInboxes()
     if (loadingMore || searchQuery) return
     const folder = getState().activeFolder
     const load = listLoads.begin()
@@ -398,7 +463,10 @@
   }
 
   const newMail = createNewMailNotifier({
-    openStream: (onEvent) => openNewMailStream(NewMailAPI.stream())(onEvent),
+    openStream: (onEvent) => openNewMailStream(NewMailAPI.stream())((event) => {
+      onEvent(event)
+      if (event.folder === 'INBOX') refreshAllInboxes()
+    }),
     show: (notification, onClick) => showNotification(notification, onClick),
     open: openNewMail
   })
@@ -474,9 +542,16 @@
   function handleFolderSelect(folder: string, kind: 'view' | 'folder' = 'folder') {
     const view = kind === 'view' ? folder : ''
     if (view === 'scheduled') { showScheduled = true; return }
-    activeView = view
     searchDebounce.cancel()
     searchQuery = ''
+    if (view === 'all') {
+      activeView = ''
+      setAppMode('mail')
+      showAllInboxes()
+      loadMessages('INBOX')
+      return
+    }
+    activeView = view
     if (view === 'calendar') { setAppMode('calendar'); return }
     if (view === 'contacts') { setAppMode('contacts'); return }
     setAppMode('mail')
@@ -625,7 +700,7 @@
     }
     loadMessageBody(id, {
       fetchMessage: (mid, f) => MailAPI.message(mid, f),
-      context: () => getState(),
+      context: () => ({ activeFolder: getState().activeFolder, activeAccountId: listScope() }),
       update: updateMessage,
       onGone: messageGone
     }).then(() => {
@@ -656,7 +731,7 @@
   }
   let moveUndo: ToastAction | null = null
   function actMany(ids: string[], action: MessageAction) {
-    const account = getState().activeAccountId
+    const account = listScope()
     const notes: string[] = []
     const undos: UndoMove[] = []
     for (const id of ids) actingOn.add(id)
@@ -667,14 +742,14 @@
         changed: () => { loadFolders() },
       }).then(() => {
         actionEpoch++
-        if (getState().activeAccountId === account && !getState().messages.some((m) => m.id === id)) listTotal = Math.max(0, listTotal - 1)
+        if (listScope() === account && !getState().messages.some((m) => m.id === id)) listTotal = Math.max(0, listTotal - 1)
       }).finally(() => { actingOn.delete(id); loadSelectedBody() })
     })
     void Promise.all(runs).then(() => {
       const note = batchNote(notes)
       if (!note) return
-      if (undos.length === 0 || getState().activeAccountId !== account) { showToast(note); return }
-      moveUndo = { label: 'Undo', run: () => { if (getState().activeAccountId === account) void undoMoves(undos) } }
+      if (undos.length === 0 || listScope() !== account) { showToast(note); return }
+      moveUndo = { label: 'Undo', run: () => { if (listScope() === account) void undoMoves(undos) } }
       showActionToast(note, moveUndo)
     })
   }
@@ -704,7 +779,12 @@
     const ids = getState().selectedIds
     return ids.length > 1 && ids.includes(id) ? ids : [id]
   }
-  function requestMove(id: string) { moveFor = selectionWith(id) }
+  function requestMove(id: string) {
+    const ids = selectionWith(id)
+    if (!sameOwner(ids)) { showToast('Select messages of one account to move them'); return }
+    focusAccountOf(ids[0])
+    moveFor = ids
+  }
   function toggleFlagOnSelected(flag: string, set: MessageAction, unset: MessageAction) {
     const ids = selectedIdsForAction()
     const every = getState().messages.filter((m) => ids.includes(m.id)).every((m) => hasFlag(m, flag))
@@ -851,6 +931,11 @@
     if (current === prevAccountId && key === prevAccountKey) return
     prevAccountId = current
     prevAccountKey = key
+    if (getState().unified) {
+      setFolders([])
+      if (current != null) loadFolders()
+      return
+    }
     if (moveUndo && toastAction?.run === moveUndo.run) dismissToast()
     searchDebounce.cancel()
     if (current == null) {
@@ -902,6 +987,7 @@
     window.addEventListener(QUEUE_CHANGED, refreshQueueCount)
     window.addEventListener('keydown', handleKeydown)
     if (!tauriInvoke(window)) watchPwaUpdates()
+    const stopInboxes = store.subscribe(followAllInboxes)
     const stopBodies = store.subscribe(followRemovedSelection)
     const stopAccountWatch = store.subscribe((s) => { onActiveAccountChange(s.activeAccountId); syncRefresh(); syncReminders(s.accounts.map((a) => a.email).join()) })
     const stopSpell = syncShellSpellcheck(preferences)
@@ -913,6 +999,7 @@
     })
     window.addEventListener('focus', checkForUpdate)
     window.addEventListener('focus', recheckLocked)
+    window.addEventListener('focus', refreshAllInboxes)
     window.addEventListener('focus', syncNewMail)
     const seenFailures = new Set<string>()
     const stopFailureNotice = offlineStatus.subscribe((status) => {
@@ -922,7 +1009,7 @@
     connectOfflineStatus()
     window.addEventListener('focus', connectOfflineStatus)
     document.addEventListener('visibilitychange', onVisible)
-    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopBodies(); stopAccountWatch(); stopSpell(); stopNewMail(); newMail.apply(false); stopReminders(); stopCards(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', recheckLocked); window.removeEventListener('focus', syncNewMail); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopInboxes(); window.removeEventListener('focus', refreshAllInboxes); stopBodies(); stopAccountWatch(); stopSpell(); stopNewMail(); newMail.apply(false); stopReminders(); stopCards(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', recheckLocked); window.removeEventListener('focus', syncNewMail); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
   })
 
   let reminderAccounts = ''
@@ -935,8 +1022,8 @@
   let prevRefreshKey = ''
   function syncRefresh() {
     const { refreshInterval: mode, activeAccountId: account } = getState()
-    const locked = activeMailLocked()
-    const key = `${mode}|${account ?? ''}|${appMode}|${locked}`
+    const locked = activeMailLocked() && !getState().unified
+    const key = `${mode}|${account == null ? '' : listScope()}|${appMode}|${locked}`
     if (key === prevRefreshKey) return
     prevRefreshKey = key
     if (mode === 'off' || account == null || appMode !== 'mail' || locked) {
@@ -1013,12 +1100,12 @@
           onMoveRequest={requestMove}
           onSearch={handleSearch}
           searchQuery={searchQuery}
-          hasMore={!searchQuery && $store.messages.length < listTotal}
+          hasMore={$store.unified ? inboxMore : !searchQuery && $store.messages.length < listTotal}
           {loadingMore}
           onLoadMore={loadMore}
           isLoading={$store.isLoading}
           error={$store.error}
-          notice={offlineNote}
+          notice={$store.unified ? inboxNote : offlineNote}
         />
         <div
           class="split-handle"

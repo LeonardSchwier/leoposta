@@ -1,5 +1,6 @@
 import type { Signature } from './signature'
 import type { Alias } from './sender'
+import { ACCOUNT_COLORS } from './accountColor'
 
 const FORMAT = 'leoposta-settings'
 const VERSION = 1
@@ -23,6 +24,7 @@ export interface FileAccount {
   signature: Signature | null
   aliases: Alias[]
   catchAll: string
+  color: string
   calendar: string
   addressBook: string
 }
@@ -59,6 +61,7 @@ function accountOf(v: unknown): FileAccount | null {
     signature: signatureOf(v.signature),
     aliases: (Array.isArray(v.aliases) ? v.aliases : []).filter(isObject).map((a) => ({ email: text(a.email), name: text(a.name) })).filter((a) => a.email.includes('@')),
     catchAll: text(v.catchAll),
+    color: ACCOUNT_COLORS.find((c) => c === v.color) ?? '',
     calendar: text(v.calendar),
     addressBook: text(v.addressBook),
   }

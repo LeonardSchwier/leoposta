@@ -13,6 +13,8 @@
   import { formatListDate } from '../lib/listDate'
   import { MESSAGE_DND_MIME, messageDragIds, encodeDragIds } from '../lib/dragDrop'
   import { attachMessageDragImage, dragImageMode } from '../lib/dragImage'
+  import { ownerOf, sameOwner } from '../lib/mailRef'
+  import { accountColor } from '../lib/accountColor'
 
   let { onCompose, onSelectMessage, onAction, onBulkAction, onMoveRequest, onSearch, onLoadMore, hasMore = false, loadingMore = false, searchQuery = '', isLoading = false, error = null, notice = null }: {
     onCompose?: () => void
@@ -105,8 +107,8 @@
         ? { label: `Unstar${n}`, icon: 'unstarred', action: bulk('unstar') }
         : { label: `Star${n}`, icon: 'starred', action: bulk('star') },
       { divider: true, label: '', action: undefined },
-      { label: `Move to…${n}`, icon: 'folder', action: () => onMoveRequest?.(id) },
     ]
+    if (sameOwner(targets)) items.push({ label: `Move to…${n}`, icon: 'folder', action: () => onMoveRequest?.(id) })
     if (!inArchive) items.push({ label: `Archive${n}`, icon: 'archive', action: bulk('archive') })
     items.push(inJunk
       ? { label: `Not Junk${n}`, icon: 'inbox', action: bulk('notJunk') }
@@ -190,6 +192,7 @@
     onSearch?.('')
   }
   const folderTitle = $derived.by(() => {
+    if ($store.unified) return 'All Inboxes'
     const id = $store.activeFolder
     if (id.toUpperCase() === 'INBOX') return 'Inbox'
     return $store.folders.find((f) => f.id === id)?.name || id
@@ -206,17 +209,19 @@
     <h2 class="folder-title">
       {searchQuery ? `“${searchQuery}”` : folderTitle}
     </h2>
-    <div class="search-box">
-      <input
-        type="text"
-        placeholder="Search…"
-        value={searchQuery}
-        oninput={(e) => onSearch?.((e.target as HTMLInputElement).value)}
-        onkeydown={clearSearch}
-        class="search-input"
-        data-search-input
-      />
-    </div>
+    {#if !$store.unified}
+      <div class="search-box">
+        <input
+          type="text"
+          placeholder="Search…"
+          value={searchQuery}
+          oninput={(e) => onSearch?.((e.target as HTMLInputElement).value)}
+          onkeydown={clearSearch}
+          class="search-input"
+          data-search-input
+        />
+      </div>
+    {/if}
   </div>
   
   {#if notice}<Banner title={notice} />{/if}
@@ -254,7 +259,7 @@
           role="option"
           aria-selected={$store.selectedIds.includes(message.id)}
           tabindex={rowTabIndex(message.id)}
-          draggable="true"
+          draggable={!$store.unified}
           class:dragging={draggingIds.includes(message.id)}
           ondragstart={(e) => handleDragStart(e, message)}
           ondragend={handleDragEnd}
@@ -263,6 +268,10 @@
           onkeydown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelect(message) } }}
           oncontextmenu={(e) => showMenu(e, message)}
         >
+          {#if $store.unified}
+            {@const owner = ownerOf(message.id)}
+            <span class="account-mark" role="img" aria-label={`Account ${owner}`} title={owner} style:background={accountColor($store.accounts, owner)}></span>
+          {/if}
           <div class="row-lead">
             {#if !isRead(message)}<span class="unread-dot" role="img" aria-label="Unread"></span>{/if}
           </div>
@@ -466,6 +475,15 @@
     font-weight: 600;
   }
   
+  .account-mark {
+    position: absolute;
+    top: 6px;
+    bottom: 6px;
+    right: 2px;
+    width: 4px;
+    border-radius: 2px;
+  }
+
   .row-lead {
     width: 14px;
     flex: none;

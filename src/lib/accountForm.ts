@@ -21,6 +21,7 @@ export interface AccountFormValues {
   signature: Signature
   aliases?: Alias[]
   catchAll?: string
+  color?: string
 }
 
 export function accountSavePayload(v: AccountFormValues): Record<string, unknown> {
@@ -38,7 +39,8 @@ export function accountSavePayload(v: AccountFormValues): Record<string, unknown
     davUser: v.davUser.trim(),
     signature: v.signature,
     aliases: v.aliases ?? [],
-    catchAll: v.catchAll?.trim() ?? ''
+    catchAll: v.catchAll?.trim() ?? '',
+    color: v.color ?? ''
   }
   const login = v.loginName?.trim() || v.email.trim()
   if (!v.editing) { payload.imapUser = login; payload.smtpUser = v.smtpLoginName?.trim() || login }

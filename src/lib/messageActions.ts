@@ -1,6 +1,7 @@
 import { ApiError, MailAPI } from '../api'
-import { deleteMessage, getState, restoreMessage, selectMessage, updateMessage, type Folder, type MailMessage } from '../store'
+import { deleteMessage, getState, listScope, restoreMessage, selectMessage, updateMessage, type Folder, type MailMessage } from '../store'
 import { specialFolderPath } from './specialFolders'
+import { ownerOf, rowId } from './mailRef'
 
 export type MessageAction =
   | 'read' | 'unread' | 'toggleRead'
@@ -43,7 +44,7 @@ const running = new Set<string>()
 const runKey = (account: string | null, folder: string, id: string) => `${account ?? ''}\u0000${folder}\u0000${id}`
 
 export function isBusy(id: string, folder = getState().activeFolder): boolean {
-  return running.has(runKey(getState().activeAccountId, folder, id))
+  return running.has(runKey(listScope(), folder, id))
 }
 
 type FlagChange = { add: string[]; remove: string[] }
@@ -70,7 +71,7 @@ function withFlags(flags: string[], { add, remove }: FlagChange): string[] {
 export async function runMessageAction(id: string, action: MessageAction, hooks: ActionHooks): Promise<boolean> {
   const s = getState()
   const folder = s.activeFolder
-  const account = s.activeAccountId
+  const account = listScope()
   const index = s.messages.findIndex((m) => m.id === id)
   const msg = s.messages[index]
   if (!msg) return false
@@ -83,7 +84,7 @@ export async function runMessageAction(id: string, action: MessageAction, hooks:
   running.add(key)
   const before = msg.flags || []
   const wasSelected = s.selectedMessageId === id
-  const stillHere = () => getState().activeFolder === folder && getState().activeAccountId === account
+  const stillHere = () => getState().activeFolder === folder && listScope() === account
 
   try {
     if (change) {
@@ -121,7 +122,7 @@ export async function runMessageAction(id: string, action: MessageAction, hooks:
       hooks.changed()
       return true
     }
-    if (moved.uid && moved.folder && moved.trashed !== false) hooks.notify(note, { uid: String(moved.uid), from: moved.folder, to: folder })
+    if (moved.uid && moved.folder && moved.trashed !== false) hooks.notify(note, { uid: rowId(String(moved.uid), ownerOf(id)), from: moved.folder, to: folder })
     else hooks.notify(note)
     hooks.changed()
     return true
