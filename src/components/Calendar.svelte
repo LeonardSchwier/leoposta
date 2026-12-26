@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { exportCollection, exportFileName } from '../lib/davExport'
   import { onMount } from 'svelte'
   import { CalendarAPI, DefaultsAPI } from '../api'
   import { pickCollection } from '../lib/invitation'
@@ -424,6 +425,14 @@
     } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false; if (own !== null) saving = false }
   }
 
+  async function exportIcs(cal: { uri: string, name: string }) {
+    try {
+      busy = true
+      const note = await exportCollection(() => CalendarAPI.exportICS(cal.uri), exportFileName(cal.name, 'ics'))
+      if (note) showToast(note, 4000)
+    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false }
+  }
+
   function handleImportIcs(file: File) {
     const target = pickCollection(calendars, defaultCal, firstSel?.uri)
     if (!target) { showToast('No calendar to import into'); return }
@@ -504,6 +513,7 @@
     </div>
     <div class="cal-list">
       {#each calendars as cal (cal.uri)}
+        <div class="cal-row">
         <label class="cal-item" class:checked={selectedCals.includes(cal.uri)}>
           <input
             type="checkbox"
@@ -514,6 +524,8 @@
           <span class="cal-dot" style="background:{cal.color || 'var(--color-accent)'}"></span>
           <span class="cal-name">{cal.name}</span>
         </label>
+        <button type="button" class="cal-export" onclick={() => exportIcs(cal)} disabled={busy} aria-label={`Export ${cal.name} as .ics`} title="Export as .ics"><Icon name="download" /></button>
+        </div>
       {/each}
       {#if calendars.length === 0 && configured && !err}<p class="empty">No calendars found on the server.</p>{/if}
     </div>
@@ -778,6 +790,10 @@
   .cal-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border: none; background: transparent; color: var(--color-text); border-radius: 6px; font-size: 13px; cursor: pointer; text-align: left; margin-bottom: 2px; }
   .cal-item input[type="checkbox"] { width: 14px; height: 14px; flex: 0 0 auto; margin: 0; accent-color: var(--color-accent); }
   .cal-item.checked { font-weight: 500; }
+  .cal-row { display: flex; align-items: center; }
+  .cal-row .cal-item { flex: 1; min-width: 0; }
+  .cal-export { flex: none; display: inline-flex; padding: 6px; border: none; border-radius: 6px; background: transparent; color: var(--color-text-secondary); cursor: pointer; }
+  .cal-export:hover:not(:disabled) { background: var(--color-hover); color: var(--color-text); }
   .cal-warn { background: var(--color-bg-secondary); color: var(--color-text-secondary); border-left: 3px solid var(--color-warn, #b58900); padding: 8px 18px; font-size: 12px; }
   .cal-item:hover { background: var(--color-hover); }
   .cal-dot { width: 10px; height: 10px; border-radius: 3px; flex: 0 0 auto; }

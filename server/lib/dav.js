@@ -175,13 +175,14 @@ export function hrefPath(href) {
   return h
 }
 
+export function hrefKey(href) {
+  let p = hrefPath(href)
+  try { p = decodeURIComponent(p) } catch {}
+  return trimEndChar(p, '/')
+}
+
 export function sameHref(a, b) {
-  const norm = (h) => {
-    let p = hrefPath(h)
-    try { p = decodeURIComponent(p) } catch {}
-    return trimEndChar(p, '/')
-  }
-  return norm(a) === norm(b)
+  return hrefKey(a) === hrefKey(b)
 }
 
 export function joinDavPath(basePath, sub) {

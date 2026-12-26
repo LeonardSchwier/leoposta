@@ -8,6 +8,7 @@ import { parseVcf, parseCard, MAX_CARDS_PER_IMPORT } from '../lib/vcf.js'
 import { TTL_LONG } from '../lib/davcache.js'
 import { trimEndChar } from '../lib/trim.js'
 import { importBody } from '../lib/importBody.js'
+import { missingEntries, refuseExport } from '../lib/davExport.js'
 import { listAddressBooks } from '../lib/davCollections.js'
 import { davFromCopy } from '../lib/offline/davFallback.js'
 import { copyBooks, copyContacts } from '../lib/offline/read.js'
@@ -53,7 +54,7 @@ router.get('/contacts/calendars', async (req, res) => {
   }
 })
 
-async function fetchBookContacts(acct, book) {
+async function fetchBookContacts(acct, book, listed = []) {
   const basePath = (await resolveDavBase(acct, 'cards')).basePath
   const profind = `<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:">
@@ -67,6 +68,7 @@ async function fetchBookContacts(acct, book) {
   const r = await davRequest('PROPFIND', urlPath, profind, null, acct)
   const entries = extractResponseSet(r.body)
     .filter(e => !sameHref(e.href, urlPath) && !e.resourcetype.includes('collection'))
+  listed.push(...entries.map((e) => e.href))
   let contacts = []
   if (entries.length) {
     const fetchBatch = async (hrefs) => {
@@ -179,6 +181,21 @@ router.delete('/contact', async (req, res) => {
   } catch (err) {
     if (req.offlineQueue && await davFromCopy(res, err, acct, req.offlineQueue)) return
     fail(res, err, acct, 'contact DELETE')
+  }
+})
+
+router.get('/contacts/export', async (req, res) => {
+  const acct = davAccount(req)
+  if (!acct) return fail(res, new DavNotConfiguredError(), null, 'export')
+  try {
+    const { book } = req.query
+    if (!book || typeof book !== 'string') return res.status(400).json({ error: 'book param required' })
+    const listed = []
+    const contacts = await fetchBookContacts(acct, book, listed)
+    if (refuseExport(res, missingEntries(listed, contacts).length, contacts.length, 'address book')) return
+    res.type('text/vcard').send(contacts.map((c) => c.vcf.trim().replace(/\r?\n/g, '\r\n') + '\r\n').join(''))
+  } catch (err) {
+    fail(res, err, acct, 'export')
   }
 })
 
