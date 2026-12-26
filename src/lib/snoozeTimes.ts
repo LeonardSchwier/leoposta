@@ -16,3 +16,8 @@ export function snoozePresets(now: Date): { label: string, until: Date }[] {
 export function isSnoozedFolder(path: string): boolean {
   return /(^|[./])snoozed$/i.test(path)
 }
+
+export interface SnoozeDraft {
+  key: string
+  value: string
+}

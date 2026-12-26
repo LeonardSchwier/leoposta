@@ -3,21 +3,24 @@
   import Dialog from './Dialog.svelte'
   import Icon from './Icon.svelte'
   import { MailAPI } from '../api'
-  import { snoozePresets } from '../lib/snoozeTimes'
+  import { snoozePresets, type SnoozeDraft } from '../lib/snoozeTimes'
+  import type { Writable } from 'svelte/store'
   import { preferences } from '../lib/preferences'
   import { formatDateTime, localeFor } from '../lib/dateFormat'
   import { focusOnMount } from './attach'
 
-  let { messageId, folder, onSnoozed, onError }: {
+  let { messageId, folder, draft, onSnoozed, onError }: {
     messageId: string
     folder: string
+    draft: Writable<SnoozeDraft | null>
     onSnoozed: (id: string, until: string, moved: boolean, folder: string) => void
     onError: (message: string) => void
   } = $props()
 
   let menu = $state<{ x: number, y: number, anchor: number } | null>(null)
-  let choosing = $state(false)
-  let chosen = $state('')
+  const key = $derived(`${folder}/${messageId}`)
+  const choosing = $derived($draft?.key === key)
+  const chosen = $derived(choosing ? $draft?.value ?? '' : '')
   let problem = $state('')
   let busy = false
 
@@ -31,7 +34,7 @@
     problem = ''
     try {
       const result = await MailAPI.snooze(id, from, until.toISOString())
-      choosing = false
+      draft.set(null)
       onSnoozed(id, when(until), result.moved, from)
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e)
@@ -45,7 +48,7 @@
   const items = () => [
     ...snoozePresets(new Date()).map((p) => ({ label: `${p.label} (${when(p.until)})`, action: () => { void snooze(p.until) } })),
     { divider: true, label: '' },
-    { label: 'Pick date and time…', action: () => { chosen = ''; problem = ''; choosing = true } },
+    { label: 'Pick date and time…', action: () => { problem = ''; draft.set({ key, value: '' }) } },
   ]
   let shown = $state<ReturnType<typeof items>>([])
 
@@ -72,14 +75,14 @@
 {/if}
 
 {#if choosing}
-  <Dialog label="Snooze Until" onClose={() => { choosing = false }}>
+  <Dialog label="Snooze Until" onClose={() => { draft.set(null) }}>
     <form onsubmit={submit}>
       <label>Date and time
-        <input type="datetime-local" bind:value={chosen} required {@attach focusOnMount} />
+        <input type="datetime-local" value={chosen} oninput={(e) => draft.set({ key, value: e.currentTarget.value })} required {@attach focusOnMount} />
       </label>
       {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
       <div class="actions">
-        <button type="button" onclick={() => { choosing = false }}>Cancel</button>
+        <button type="button" onclick={() => { draft.set(null) }}>Cancel</button>
         <button type="submit" class="suggested">Snooze</button>
       </div>
     </form>

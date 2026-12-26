@@ -98,11 +98,23 @@
     primaryMenuOpen = false
     void tick().then(() => {
       const at = document.activeElement
+      if (getState().isComposing || modalOpen()) return
       if (drawerOpener?.isConnected && (!at || at === document.body || at.closest('.sidebar'))) drawerOpener.focus()
     })
   }
 
+  async function fromDrawer(show: () => void) {
+    if (drawer) {
+      const back = drawerOpener
+      closeSidebar()
+      await tick()
+      back?.focus()
+    }
+    show()
+  }
+
   async function toggleMainMenu() {
+    if (modalOpen()) return
     if (collapsed && !sidebarOpen) await openSidebar()
     primaryMenuOpen = !primaryMenuOpen
   }
@@ -178,9 +190,9 @@
     const s = $store
     const cmds: PaletteCommand[] = [
       { id: 'new', label: 'New Message', hint: 'n', icon: 'compose', run: () => openCompose() },
-      { id: 'settings', label: 'Open Preferences', icon: 'general', run: () => { showSettings = true } },
-      { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: 'keyboard', run: () => { showShortcuts = true } },
-      { id: 'about', label: 'About Leoposta', icon: 'about', run: () => { showAbout = true } },
+      { id: 'settings', label: 'Open Preferences', icon: 'general', run: () => { void fromDrawer(() => { showSettings = true }) } },
+      { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: 'keyboard', run: () => { void fromDrawer(() => { showShortcuts = true }) } },
+      { id: 'about', label: 'About Leoposta', icon: 'about', run: () => { void fromDrawer(() => { showAbout = true }) } },
       { id: 'calendar', label: 'Go to Calendar', icon: 'calendar', run: () => handleFolderSelect('calendar', 'view') },
       { id: 'contacts', label: 'Go to Contacts', icon: 'contacts', run: () => handleFolderSelect('contacts', 'view') },
       { id: 'tasks', label: 'Go to Tasks', icon: 'tasks', run: () => handleFolderSelect('tasks', 'view') },
@@ -200,7 +212,7 @@
         label: m.subject || m.from || '(no subject)',
         hint: m.from || m.id,
         icon: selected === m.id ? 'read' : 'unread',
-        run: () => { if (appMode !== 'mail') { activeView = ''; setAppMode('mail') } handleSelectMessage(m.id) },
+        run: () => { closeSidebar(); if (appMode !== 'mail') { activeView = ''; setAppMode('mail') } handleSelectMessage(m.id) },
       })
     }
     return cmds
@@ -521,7 +533,6 @@
     const account = getState().accounts.find((a) => a.email === email)
     if (!account) return
     showSettings = false
-    closeSidebar()
     if (account.id !== getState().activeAccountId) setActiveAccount(account.id)
     handleFolderSelect(folder)
   }
@@ -588,6 +599,7 @@
   }
 
   function handleFolderSelect(folder: string, kind: 'view' | 'folder' = 'folder') {
+    closeSidebar()
     const view = kind === 'view' ? folder : ''
     if (view === 'scheduled') { showScheduled = true; return }
     searchDebounce.cancel()
@@ -850,6 +862,7 @@
   }
 
   function openCompose() {
+    closeSidebar()
     setComposing(true)
   }
 
@@ -888,12 +901,12 @@
     }
     if (global === 'help') {
       e.preventDefault()
-      showShortcuts = true
+      void fromDrawer(() => { showShortcuts = true })
       return
     }
     if (global === 'preferences') {
       e.preventDefault()
-      showSettings = true
+      void fromDrawer(() => { showSettings = true })
       return
     }
     if (global === 'menu') {
@@ -1053,7 +1066,8 @@
     window.addEventListener('keydown', handleKeydown)
     if (!tauriInvoke(window)) watchPwaUpdates()
     const stopInboxes = store.subscribe(followAllInboxes)
-    const stopDrawer = layout.subscribe(() => { sidebarOpen = false })
+    const stopDrawer = layout.subscribe(() => { sidebarOpen = false; primaryMenuOpen = false })
+    const stopComposeDrawer = store.subscribe((s) => { if (s.isComposing) closeSidebar() })
     const stopBodies = store.subscribe(followRemovedSelection)
     const stopAccountWatch = store.subscribe((s) => { onActiveAccountChange(s.activeAccountId); syncRefresh(); syncReminders(s.accounts.map((a) => a.email).join()) })
     const stopSpell = syncShellSpellcheck(preferences)
@@ -1075,7 +1089,7 @@
     connectOfflineStatus()
     window.addEventListener('focus', connectOfflineStatus)
     document.addEventListener('visibilitychange', onVisible)
-    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopInboxes(); window.removeEventListener('focus', refreshAllInboxes); stopBodies(); stopAccountWatch(); stopSpell(); stopNewMail(); newMail.apply(false); stopReminders(); stopCards(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', recheckLocked); window.removeEventListener('focus', syncNewMail); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible); stopDrawer(); stopLayout() }
+    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopInboxes(); window.removeEventListener('focus', refreshAllInboxes); stopBodies(); stopAccountWatch(); stopSpell(); stopNewMail(); newMail.apply(false); stopReminders(); stopCards(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', recheckLocked); window.removeEventListener('focus', syncNewMail); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible); stopDrawer(); stopComposeDrawer(); stopLayout() }
   })
 
   let reminderAccounts = ''
@@ -1122,13 +1136,13 @@
   {/if}
 {/snippet}
 
-<div class="app" data-layout={$layout} class:sidebar-open={drawer} style:--sidebar-w={sidebarWidth}>
+<div class="app" data-layout={$layout} class:sidebar-open={drawer} class:queued={queuedCount > 0} style:--sidebar-w={sidebarWidth}>
         <Sidebar
-        onFolderSelect={(folder: string, kind?: 'view' | 'folder') => { closeSidebar(); handleFolderSelect(folder, kind) }}
-        onCompose={() => { closeSidebar(); openCompose() }}
-        onSettings={() => { closeSidebar(); showSettings = true }}
-        onShortcuts={() => { closeSidebar(); showShortcuts = true }}
-        onAbout={() => { closeSidebar(); showAbout = true }}
+        onFolderSelect={handleFolderSelect}
+        onCompose={openCompose}
+        onSettings={() => { void fromDrawer(() => { showSettings = true }) }}
+        onShortcuts={() => { void fromDrawer(() => { showShortcuts = true }) }}
+        onAbout={() => { void fromDrawer(() => { showAbout = true }) }}
         onClose={drawer ? closeSidebar : undefined}
         bind:menuOpen={primaryMenuOpen}
         onNewFolder={handleNewFolder}
@@ -1150,17 +1164,21 @@
   
   <main class="main" inert={drawer}>
     {#if !mailShown}
-      <HeaderBar controlsStart={collapsed} controlsEnd label="Content header bar" class="main-headerbar">
+      <HeaderBar controlsStart={collapsed && !drawer} controlsEnd label="Content header bar" class="main-headerbar">
         {#snippet start()}{@render showSidebar()}{/snippet}
         {#snippet title()}<PaneTitle title={mainTitle} status={offlineLine} />{/snippet}
       </HeaderBar>
     {/if}
-    <DamagedFilesNotice />
-    {#if updateReady}
-      <Banner testId="update-ready" title={restartProblem || 'Leoposta has been updated. Restart to use the new version.'} warning={!!restartProblem} actionLabel="Restart" onAction={restartIntoUpdate} secondaryLabel="Later" onSecondary={putOffUpdate} />
-    {:else if $pwaUpdate}
-      <Banner testId="update-ready" title="A new version of Leoposta is ready." actionLabel="Reload" onAction={() => { void $pwaUpdate?.() }} secondaryLabel="Later" onSecondary={() => pwaUpdate.set(null)} />
-    {/if}
+    <HeaderBar>
+      {#snippet strip()}
+        <DamagedFilesNotice />
+        {#if updateReady}
+          <Banner testId="update-ready" title={restartProblem || 'Leoposta has been updated. Restart to use the new version.'} warning={!!restartProblem} actionLabel="Restart" onAction={restartIntoUpdate} secondaryLabel="Later" onSecondary={putOffUpdate} />
+        {:else if $pwaUpdate}
+          <Banner testId="update-ready" title="A new version of Leoposta is ready." actionLabel="Reload" onAction={() => { void $pwaUpdate?.() }} secondaryLabel="Later" onSecondary={() => pwaUpdate.set(null)} />
+        {/if}
+      {/snippet}
+    </HeaderBar>
     {#if firstRun}
       <div class="first-run" data-testid="first-run">
         <StatusPage icon="inbox" title="Welcome to Leoposta" description="No mail account is set up yet. Add your IMAP/SMTP account to read and send mail; calendar and contacts use the optional CalDAV/CardDAV address of the same account.">
@@ -1195,7 +1213,7 @@
           subtitle={mainSubtitle}
           statusLine={offlineLine}
           headerStart={listStart}
-          controlsStart={collapsed}
+          controlsStart={collapsed && !drawer && !(narrow && !!$store.selectedMessageId)}
           controlsEnd={narrow && !$store.selectedMessageId}
         />
         <div
@@ -1207,6 +1225,7 @@
         ></div>
         {#if $store.selectedMessageId}
           <MessageView
+            startControls={narrow && !drawer}
             onAction={(id, action) => actMany(selectionWith(id), action)}
             onMoveRequest={requestMove}
             onEditDraft={isDraftsFolder($store.activeFolder) ? (id) => openDraft(id, $store.activeFolder) : undefined}
@@ -1371,6 +1390,7 @@
     animation: drawer-in var(--motion-dialog) var(--ease-out);
   }
   .app[data-layout="narrow"].sidebar-open :global(.sidebar) { width: 100%; }
+  .app[data-layout="narrow"].queued { padding-bottom: 46px; }
   .sidebar-scrim {
     position: fixed;
     inset: 0;
