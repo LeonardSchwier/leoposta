@@ -21,9 +21,11 @@
   import {
     fmtISODate, eventOnDay, timeLabel, icsToLocalParts, localToIcsUtc, dateToIcsDate,
     weekDays, monthGrid, isAllDay, eventRange
-  , yearGrid, yearBars } from '../lib/calendarView'
+  , yearGrid, yearBars, AGENDA_DAYS } from '../lib/calendarView'
   import RecipientAutocomplete from './RecipientAutocomplete.svelte'
   import Icon from './Icon.svelte'
+  import TimeGrid from './TimeGrid.svelte'
+  import Agenda from './Agenda.svelte'
   import { QUEUED_NOTE } from '../lib/messageActions'
 
   let { showToast } = $props()
@@ -40,7 +42,9 @@
   let selectedCals = $state<string[]>([])
   let events = $state<Ev[]>([])
   let viewDate = $state(new Date())
-  let viewMode = $state<'month' | 'week' | 'year'>('month')
+  type ViewMode = 'month' | 'week' | 'day' | 'agenda' | 'year'
+  const VIEWS: [ViewMode, string][] = [['month', 'Month'], ['week', 'Week'], ['day', 'Day'], ['agenda', 'Agenda'], ['year', 'Year']]
+  let viewMode = $state<ViewMode>('month')
   let selectedKey = $state<string | null>(null)
   let loading = $state(false)
   let busy = $state(false)
@@ -97,17 +101,20 @@
       const days = weekDays(viewDate)
       return { start: days[0], end: days[6] }
     }
+    if (viewMode === 'day') return { start: viewDate, end: viewDate }
+    if (viewMode === 'agenda') return { start: viewDate, end: new Date(viewDate.getFullYear(), viewDate.getMonth(), viewDate.getDate() + AGENDA_DAYS - 1) }
     if (viewMode === 'year') return { start: new Date(viewDate.getFullYear(), 0, 1), end: new Date(viewDate.getFullYear(), 11, 31) }
     const cells = monthGrid(viewDate)
     return { start: cells[0].date, end: cells[cells.length - 1].date }
   }
 
   let calendarsLoaded = false
-  let pendingCreate: string | null = null
+  let pendingCreate: { date: string, time?: string } | null = null
 
-  function createOn(dateStr: string) {
-    if (calendars.length) openCreate(dateStr)
-    else if (!calendarsLoaded) pendingCreate = dateStr
+  function createOn(date: string, time?: string) {
+    if (showEditor) return
+    if (calendars.length) openCreate(date, time)
+    else if (!calendarsLoaded) pendingCreate = { date, time }
   }
 
   let defaultCal = $state('')
@@ -126,7 +133,7 @@
     calendarsLoaded = true
     const wanted = pendingCreate
     pendingCreate = null
-    if (wanted && calendars.length && !showEditor) openCreate(wanted)
+    if (wanted && calendars.length && !showEditor) openCreate(wanted.date, wanted.time)
   }
 
   async function reload() {
@@ -189,9 +196,13 @@
       .sort((a, b) => (isAllDay(a) === isAllDay(b) ? (eventRange(a)?.start.getTime() ?? 0) - (eventRange(b)?.start.getTime() ?? 0) : isAllDay(a) ? -1 : 1))
   }
 
+  const stepDays: Partial<Record<ViewMode, number>> = { week: 7, day: 1, agenda: AGENDA_DAYS }
+  const stepNames: Record<ViewMode, string> = { month: 'month', week: 'week', day: 'day', agenda: '30 days', year: 'year' }
+
   function shift(delta: number) {
-    viewDate = viewMode === 'week'
-      ? new Date(viewDate.getFullYear(), viewDate.getMonth(), viewDate.getDate() + 7 * delta)
+    const days = stepDays[viewMode]
+    viewDate = days
+      ? new Date(viewDate.getFullYear(), viewDate.getMonth(), viewDate.getDate() + days * delta)
       : viewMode === 'year'
         ? new Date(viewDate.getFullYear() + delta, 0, 1)
         : new Date(viewDate.getFullYear(), viewDate.getMonth() + delta, 1)
@@ -206,23 +217,27 @@
     else localStorage.removeItem(LIST_KEY)
   }
 
-  function setMode(m: 'month' | 'week' | 'year') { if (viewMode !== m) { viewMode = m; loadEvents() } }
+  function setMode(m: ViewMode) { if (viewMode !== m) { viewMode = m; loadEvents() } }
 
   function title(): string {
     if (viewMode === 'year') return String(viewDate.getFullYear())
     if (viewMode === 'month') return `${monthNames[viewDate.getMonth()]} ${viewDate.getFullYear()}`
-    const d = weekDays(viewDate)
+    if (viewMode === 'day') return `${viewDate.toLocaleDateString('en-US', { weekday: 'long' })}, ${viewDate.getDate()} ${monthNames[viewDate.getMonth()]} ${viewDate.getFullYear()}`
+    const r = visibleRange()
+    const d = viewMode === 'agenda' ? [r.start, r.end] : weekDays(viewDate)
     const f = (x: Date) => `${x.getDate()} ${monthNames[x.getMonth()].slice(0, 3)}`
-    return `${f(d[0])} – ${f(d[6])} ${d[6].getFullYear()}`
+    const last = d[d.length - 1]
+    return `${f(d[0])} – ${f(last)} ${last.getFullYear()}`
   }
 
-  function openCreate(dateStr?: string) {
+  function openCreate(dateStr?: string, time = '09:00') {
     editing = null
     fSummary = ''
     fStart = dateStr || fmtISODate(viewDate)
-    fEnd = fStart
-    fTime = '09:00'
-    fEndTime = '10:00'
+    const hour = Number(time.slice(0, 2))
+    fEnd = hour === 23 ? fmtISODate(new Date(new Date(`${fStart}T12:00`).getTime() + 86_400_000)) : fStart
+    fTime = time
+    fEndTime = `${String((hour + 1) % 24).padStart(2, '0')}${time.slice(2)}`
     fLocation = ''
     fDescription = ''
     fReminder = initialReminder = ''
@@ -481,11 +496,9 @@
     input.value = ''
   }
 
-  function cells() {
-    if (viewMode === 'week') {
-      return weekDays(viewDate).map(d => ({ dateStr: fmtISODate(d), inMonth: true, date: d }))
-    }
-    return monthGrid(viewDate)
+  function openFromView(ev: Ev) {
+    selectedKey = evKey(ev)
+    if (!showEditor) openEdit(ev)
   }
 
   function showDay(date: Date) {
@@ -573,15 +586,15 @@
         <button type="button" class="top-new" onclick={() => openCreate()} disabled={!calendars.length} aria-label="New event" title="New event"><Icon name="add" /></button>
       {/if}
       <div class="cal-nav">
-        <button aria-label={viewMode === 'week' ? 'Previous week' : viewMode === 'year' ? 'Previous year' : 'Previous month'} onclick={() => shift(-1)}><Icon name="back" /></button>
+        <button aria-label={`Previous ${stepNames[viewMode]}`} onclick={() => shift(-1)}><Icon name="back" /></button>
         <button onclick={goToday}>Today</button>
-        <button aria-label={viewMode === 'week' ? 'Next week' : viewMode === 'year' ? 'Next year' : 'Next month'} onclick={() => shift(1)}><Icon name="next" /></button>
+        <button aria-label={`Next ${stepNames[viewMode]}`} onclick={() => shift(1)}><Icon name="next" /></button>
         <h3 data-testid="cal-title">{title()}</h3>
       </div>
       <div class="cal-mode" role="group" aria-label="View">
-        <button class:active={viewMode === 'month'} aria-pressed={viewMode === 'month'} onclick={() => setMode('month')}>Month</button>
-        <button class:active={viewMode === 'week'} aria-pressed={viewMode === 'week'} onclick={() => setMode('week')}>Week</button>
-        <button class:active={viewMode === 'year'} aria-pressed={viewMode === 'year'} onclick={() => setMode('year')}>Year</button>
+        {#each VIEWS as [mode, label] (mode)}
+          <button class:active={viewMode === mode} aria-pressed={viewMode === mode} onclick={() => setMode(mode)}>{label}</button>
+        {/each}
       </div>
     </header>
     {#if offlineCopy}<p class="offline-copy" role="status">Offline — showing the copy on this computer</p>{/if}
@@ -651,18 +664,23 @@
         {/each}
       </div>
     </div>
+    {:else if viewMode === 'week' || viewMode === 'day'}
+      {#key title()}
+        <TimeGrid days={viewMode === 'week' ? weekDays(viewDate) : [viewDate]} eventsFor={eventsForDay} keyOf={evKey} selected={selectedKey} onopen={openFromView} ondelete={(ev) => deleteEvent(ev)} oncreate={createOn} />
+      {/key}
+    {:else if viewMode === 'agenda'}
+      <Agenda {events} from={viewDate} keyOf={evKey} onopen={openFromView} />
     {:else}
     <div class="weekdays">
       {#each weekdayNames as wd, i}<div class="wd">{wd}</div>{/each}
     </div>
-    <div class="grid" class:week={viewMode === 'week'}>
-      {#each cells() as cell (cell.dateStr)}
+    <div class="grid">
+      {#each monthGrid(viewDate) as cell (cell.dateStr)}
         {@const dayEvents = eventsForDay(cell.dateStr)}
-        {@const max = viewMode === 'week' ? dayEvents.length : 3}
         <div
           class="cell"
           role="presentation"
-          class:out={cell.inMonth === false}
+          class:out={!cell.inMonth}
           class:today={cell.dateStr === fmtISODate(new Date())}
           data-date={cell.dateStr}
           onclick={() => createOn(cell.dateStr)}
@@ -673,7 +691,7 @@
           </div>
           {#if dayEvents.length > 0}
             <div class="chips">
-              {#each dayEvents.slice(0, max) as ev (evKey(ev))}
+              {#each dayEvents.slice(0, 3) as ev (evKey(ev))}
                 <button
                   class="chip"
                   class:sel={selectedKey === evKey(ev)}
@@ -684,7 +702,7 @@
                   {#if timeLabel(ev)}<span class="chip-time">{timeLabel(ev)}</span>{/if}{ev.summary || '(untitled)'}{#if ev.recurring}{' '}↻{/if}
                 </button>
               {/each}
-              {#if dayEvents.length > max}<button type="button" class="more" aria-label={`Show all events on ${cell.dateStr}`} onclick={(e) => { e.stopPropagation(); showDay(cell.date) }}>+{dayEvents.length - max} more</button>{/if}
+              {#if dayEvents.length > 3}<button type="button" class="more" aria-label={`Show all events on ${cell.dateStr}`} onclick={(e) => { e.stopPropagation(); showDay(cell.date) }}>+{dayEvents.length - 3} more</button>{/if}
             </div>
           {/if}
         </div>
@@ -924,8 +942,6 @@
   .cal-mode button:first-child { border-radius: 6px 0 0 6px; }
   .cal-mode button:last-child { border-radius: 0 6px 6px 0; border-left: none; }
   .cal-mode button.active { background: var(--color-accent); color: var(--color-on-accent); border-color: var(--color-accent); }
-  .grid.week { grid-auto-rows: minmax(260px, 1fr); }
-  .grid.week .cell { overflow-y: auto; }
   .not-configured { margin: 40px auto; max-width: 420px; text-align: center; color: var(--color-text-secondary); font-size: 14px; line-height: 1.5; }
   .not-configured h3 { color: var(--color-text); font-size: 16px; margin-bottom: 8px; }
 

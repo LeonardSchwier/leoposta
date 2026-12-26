@@ -488,7 +488,8 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
       shown as a notification (design `docs/design/event-reminders.md`).
     - [x] **Change or delete one occurrence** of a repeating event. Today every
       change and delete applies to the whole series.
-    - [ ] **Day view, agenda view and an hourly grid** for day and week.
+    - [x] **Day view, agenda view and an hourly grid** for day and week (design
+    `docs/design/day-agenda-view.md`).
     - [ ] **Drag and resize events** with the mouse. After the hourly grid.
     - [x] **Join button for online meetings** (Teams, Zoom, Google Meet, Webex,
       Jitsi, Nextcloud Talk) in the event and on the invitation card.
