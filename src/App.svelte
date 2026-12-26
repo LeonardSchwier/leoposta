@@ -33,13 +33,15 @@
   import Banner from './components/Banner.svelte'
   import { pwaUpdate, watchPwaUpdates, checkPwaUpdate } from './lib/pwaUpdate'
   import HeaderBar from './components/HeaderBar.svelte'
-  import { type Folder, type MailMessage, store, getState, setFolders, setActiveFolder, selectMessage, setMessages, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, toggleSelection, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
+  import { type Folder, type MailMessage, store, getState, setActiveAccount, setFolders, setActiveFolder, selectMessage, setMessages, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, toggleSelection, clearCompose, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
   import { startReply } from './lib/reply'
   import { startRefresh, stopRefresh } from './refresh'
   import { loadAccounts, rememberActiveAccount } from './lib/accountsBootstrap'
+  import { createNewMailNotifier, newMailSwitch, openNewMailStream, showNotification } from './lib/newMailNotify'
+  import { get } from 'svelte/store'
   import { globalShortcut, isKeyRepeat, modalOpen } from './lib/shortcuts'
   import { loadMessageBody, keepLoadedBodies } from './lib/openMessage'
-  import { ApiError, MailAPI } from './api'
+  import { ApiError, MailAPI, NewMailAPI } from './api'
   import MovePicker from './components/MovePicker.svelte'
   import { runMessageAction, QUEUED_NOTE, hasFlag, type MessageAction, type UndoMove } from './lib/messageActions'
   import { batchNote, undoNote } from './lib/undo'
@@ -246,6 +248,7 @@
 
   async function handleOnline() {
     online = true
+    syncNewMail()
     if (!accountsReachable) {
       const { reachable } = await loadAccounts()
       accountsReachable = reachable
@@ -390,7 +393,25 @@
     }
   }
 
+  const newMail = createNewMailNotifier({
+    openStream: (onEvent) => openNewMailStream(NewMailAPI.stream())(onEvent),
+    show: (notification, onClick) => showNotification(notification, onClick),
+    open: openNewMail
+  })
+  function openNewMail(email: string, folder: string) {
+    const account = getState().accounts.find((a) => a.email === email)
+    if (!account) return
+    showSettings = false
+    if (account.id !== getState().activeAccountId) setActiveAccount(account.id)
+    handleFolderSelect(folder)
+  }
+
+  function syncNewMail() {
+    NewMailAPI.settings().then((s) => newMailSwitch.set(s.enabled === true)).catch((e) => console.warn('[leoposta] notification settings not loaded:', e))
+  }
+
   function refreshNow() {
+    if (get(newMailSwitch)) NewMailAPI.check().catch(() => {})
     loadFolders()
     if (searchQuery) runSearch(searchQuery)
     else loadMessages(getState().activeFolder, { background: true })
@@ -836,6 +857,7 @@
       accountsLoaded = true
       if (reachable) loadPreferences().catch((e) => console.warn('[leoposta] preferences not loaded, using the defaults:', e))
       if (reachable && navigator.onLine) drainOutbox()
+      if (reachable) syncNewMail()
       if (accounts.length || !reachable) {
         loadFolders()
         loadMessages('INBOX')
@@ -851,8 +873,10 @@
     const stopBodies = store.subscribe(followRemovedSelection)
     const stopAccountWatch = store.subscribe((s) => { onActiveAccountChange(s.activeAccountId); syncRefresh() })
     const stopSpell = syncShellSpellcheck(preferences)
+    const stopNewMail = newMailSwitch.subscribe((enabled) => newMail.apply(enabled))
     window.addEventListener('focus', checkForUpdate)
     window.addEventListener('focus', recheckLocked)
+    window.addEventListener('focus', syncNewMail)
     const seenFailures = new Set<string>()
     const stopFailureNotice = offlineStatus.subscribe((status) => {
       const notice = newFailureNotice(seenFailures, status)
@@ -861,7 +885,7 @@
     connectOfflineStatus()
     window.addEventListener('focus', connectOfflineStatus)
     document.addEventListener('visibilitychange', onVisible)
-    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopBodies(); stopAccountWatch(); stopSpell(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', recheckLocked); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopBodies(); stopAccountWatch(); stopSpell(); stopNewMail(); newMail.apply(false); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', recheckLocked); window.removeEventListener('focus', syncNewMail); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
   })
 
   let prevRefreshKey = ''

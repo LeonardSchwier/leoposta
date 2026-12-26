@@ -18,17 +18,18 @@ function readCookie(req, name) {
   return pair ? pair.slice(name.length + 1) : ''
 }
 
-const isIdle = (req) => req.method === 'GET' && req.path === '/idle'
+const EVENT_STREAMS = new Set(['/idle', '/new-mail/stream'])
+const isEventStream = (req) => req.method === 'GET' && EVENT_STREAMS.has(req.path)
 
 function fromOwnPage(req) {
   const site = req.get('sec-fetch-site')
-  return site ? site === 'same-origin' : isIdle(req) || req.get('x-leoposta-client') === '1'
+  return site ? site === 'same-origin' : isEventStream(req) || req.get('x-leoposta-client') === '1'
 }
 
 export function tokenMatcher(token) {
   const cookie = sessionCookie(token)
   return (req) => {
-    const fromQuery = isIdle(req) && typeof req.query.token === 'string' ? req.query.token : ''
+    const fromQuery = isEventStream(req) && typeof req.query.token === 'string' ? req.query.token : ''
     const given = req.get('x-leoposta-token') || fromQuery
     if (given) return same(given, token)
     return same(readCookie(req, cookie.name), cookie.value) && fromOwnPage(req)

@@ -30,6 +30,7 @@ function smallApp(limits) {
   app.get('/api/ping', (req, res) => res.json({ ok: true }))
   app.get('/api/idle', (req, res) => res.json({ ok: true }))
   app.get('/api/offline/status', (req, res) => res.json({ ok: true }))
+  app.get('/api/new-mail/stream', (req, res) => res.json({ ok: true }))
   return app
 }
 
@@ -97,4 +98,9 @@ test('real app: bursts of bad tokens get 429, the right token still works, healt
   assert.equal(ok.status, 200)
   const health = await fetch(`${real.base}/api/health`)
   assert.equal(health.status, 200)
+})
+
+test('the new-mail stream takes the token from the query like /api/idle does, and is not throttled', async () => {
+  for (let i = 0; i < 20; i++) assert.equal((await fetch(`${small.base}/api/new-mail/stream?token=${TOKEN}`)).status, 200)
+  assert.equal((await fetch(`${small.base}/api/ping?token=${TOKEN}`)).status, 401)
 })

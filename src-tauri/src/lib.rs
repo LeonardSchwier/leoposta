@@ -10,6 +10,7 @@ use tauri::{Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 pub mod appearance;
 mod downloads;
+mod notify;
 mod relaunch;
 mod spell;
 #[cfg(target_os = "linux")]
@@ -283,6 +284,7 @@ fn window_capability(origin: &str) -> tauri::ipc::CapabilityBuilder {
         .permission("allow-pick-folder")
         .permission("allow-relaunch")
         .permission("allow-set-spellcheck")
+        .permission("allow-notify")
 }
 
 #[cfg(target_os = "linux")]
@@ -458,6 +460,14 @@ fn relaunch(window: WebviewWindow) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn notify(window: WebviewWindow, title: String, body: String) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("not allowed".into());
+    }
+    notify::send(&title, &body)
+}
+
+#[tauri::command]
 fn set_spellcheck(window: WebviewWindow, enabled: bool, language: String) -> Result<(), String> {
     if window.label() != "main" {
         return Err("not allowed".into());
@@ -514,7 +524,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(Mutex::new(Option::<Backend>::None))
         .manage(downloads::Saved::default())
-        .invoke_handler(tauri::generate_handler![window_action, save_download, open_download, pick_folder, relaunch, set_spellcheck])
+        .invoke_handler(tauri::generate_handler![window_action, save_download, open_download, pick_folder, relaunch, set_spellcheck, notify])
         .setup(move |app| {
             let handle = app.handle().clone();
 
@@ -631,7 +641,7 @@ mod tests {
         assert_eq!(cap["local"], false);
         assert_eq!(cap["windows"], serde_json::json!(["main"]));
         assert_eq!(cap["remote"]["urls"], serde_json::json!(["http://127.0.0.1:43123/*"]));
-        assert_eq!(cap["permissions"], serde_json::json!(["allow-window-action", "allow-save-download", "allow-open-download", "allow-pick-folder", "allow-relaunch", "allow-set-spellcheck"]));
+        assert_eq!(cap["permissions"], serde_json::json!(["allow-window-action", "allow-save-download", "allow-open-download", "allow-pick-folder", "allow-relaunch", "allow-set-spellcheck", "allow-notify"]));
     }
 
     #[test]

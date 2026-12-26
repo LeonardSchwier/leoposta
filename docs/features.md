@@ -30,6 +30,8 @@ How it protects you: [SECURITY.md](../SECURITY.md).
 - Filter rules (move, mark, label by conditions, including regular expressions with a
   time limit).
 - One-click unsubscribe for newsletters that offer it.
+- Notifications for new mail (Preferences > General, off by default): choose the
+  folders per account. They arrive while Leoposta is open.
 - Spell check in the editor (language chosen automatically or by you).
 
 ## Privacy and safety (Preferences, each can be switched)

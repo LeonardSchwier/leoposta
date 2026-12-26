@@ -448,7 +448,8 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
   - [ ] **Unified inbox** over all accounts. Today one account is shown at a time.
   - [ ] **Conversation view**: the messages of a thread shown together. The
     "Group messages by thread" option was removed because nothing was behind it.
-  - [ ] **Notification for new mail.**
+  - [x] **Notification for new mail** (design
+    `docs/design/new-mail-notification.md`).
   - [ ] **Formatting bar in the editor** (bold, italic, lists, links, size,
     colour). Formatting arrives today only by paste, Markdown or a quoted original.
   - [ ] **S/MIME sign and encrypt.** OpenPGP is there; an S/MIME mail is only
@@ -507,8 +508,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     - [ ] **Find and merge duplicate contacts**, with a preview before the merge.
     - [ ] **All mail with a contact**, listed on the contact, across folders.
   - App
-    - [ ] **Choose which mail notifies**, per account and folder. With
-      "Notification for new mail".
+    - [x] **Choose which mail notifies**, per account and folder.
     - [ ] **Home-screen widget with the message list.** Part of "Android app (APK)".
   - Chosen as well and already listed above: unified inbox, S/MIME, notification for
     new mail, export of the settings, Android app.
