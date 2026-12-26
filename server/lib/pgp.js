@@ -21,12 +21,15 @@ if (fs.existsSync(path.join(DATA_DIR, 'pgp_passphrase.txt'))) {
   console.warn('pgp_passphrase.txt is no longer used; delete it')
 }
 
-export function keyFileFor(acct) {
+export function accountFileId(acct) {
   const id = String((acct && (acct.id || acct.email)) || '')
-  const safe = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/.test(id)
+  return /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/.test(id)
     ? id
     : crypto.createHash('sha256').update(id).digest('hex')
-  return path.join(PGP_KEY_DIR, `${safe}.asc`)
+}
+
+export function keyFileFor(acct) {
+  return path.join(PGP_KEY_DIR, `${accountFileId(acct)}.asc`)
 }
 
 removeStaleTempFiles(DATA_DIR, ['pgp_publics.asc', 'pgp_private.asc'])
@@ -436,7 +439,7 @@ function encryptedAscWrapper(atts, text) {
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-function splitSignedPart(source, boundary) {
+export function splitSignedPart(source, boundary) {
   if (!boundary) return null
   const bytes = Buffer.from(source)
   const raw = bytes.toString('latin1')

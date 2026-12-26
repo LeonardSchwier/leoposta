@@ -1,6 +1,7 @@
 import { apiFetch, ApiError, MailAPI } from '../api'
 import { accountHeaders } from './accountHeader'
-import { getState, updateMessage } from '../store'
+import { getState, updateMessage, type MailMessage } from '../store'
+import { smimeVerdict } from './smime'
 
 export interface PgpOwnKey {
   fingerprint: string
@@ -59,7 +60,7 @@ export async function pgpLock(account?: string | null): Promise<void> {
   const r = await apiFetch(`${API_BASE}/api/pgp/lock`, { method: 'POST', headers: forAccount(account) })
   if (!r.ok) throw new Error(`Lock failed (${r.status})`)
   for (const m of getState().messages) {
-    if (m.pgp?.decrypted) {
+    if (m.pgp?.decrypted && m.pgp.kind !== 'smime') {
       updateMessage(m.id, { body: '', bodyHtml: '', attachments: [], pgp: { encrypted: true, decrypted: false, error: 'pgp_locked' } })
     }
   }
@@ -161,9 +162,10 @@ export async function setGnupg(enabled: boolean): Promise<void> {
 export interface SignatureVerdict { trusted: boolean, label: string, who: string }
 
 export function signatureVerdict(
-  sig: { verified?: boolean | null, signer?: string | null, signerAddresses?: string[] },
+  sig: NonNullable<MailMessage['pgp']>,
   fromAddress: string | undefined
 ): SignatureVerdict {
+  if (sig.kind === 'smime') return smimeVerdict(sig, fromAddress)
   const key = sig.signer ? sig.signer.toUpperCase() : ''
   const who = key ? `Key ID ${key}` : ''
   if (sig.verified === false) return { trusted: false, label: '✕ signature invalid', who }

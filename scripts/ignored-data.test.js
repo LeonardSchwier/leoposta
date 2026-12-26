@@ -9,7 +9,7 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 
 const STORED_IN_OLD_CHECKOUTS = [
   '.dev-token', 'api-token', 'secret.key', 'accounts.json', 'account.json', 'scheduled.json', 'rules.json', 'rule-cursors.json',
-  'ui-state.json', 'pgp_private.asc', 'pgp_publics.asc', 'pgp_passphrase.txt', 'pgp-keys/key.asc', 'offline/mail.db',
+  'ui-state.json', 'pgp_private.asc', 'pgp_publics.asc', 'pgp_passphrase.txt', 'pgp-keys/key.asc', 'smime-keys/account.json', 'smime-recipients.json', 'smime-authorities.json', 'offline/mail.db',
   'accounts.json.corrupt-1', 'accounts.json.tmp',
 ].map(name => `server/${name}`)
 

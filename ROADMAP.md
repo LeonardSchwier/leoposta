@@ -452,8 +452,8 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     `docs/design/new-mail-notification.md`).
   - [x] **Formatting bar in the editor** (bold, italic, lists, links, size,
     colour; design `docs/design/format-bar.md`).
-  - [ ] **S/MIME sign and encrypt.** OpenPGP is there; an S/MIME mail is only
-    recognised.
+  - [x] **S/MIME sign and encrypt** (design `docs/design/smime.md`). Revocation is
+    not checked.
   - [x] **Snooze**: hide a message until a chosen time.
   - [x] **Export of the settings** (and import, so the export can be used).
 

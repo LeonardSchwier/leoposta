@@ -28,12 +28,20 @@ export interface MailMessage {
   bodyLoaded?: boolean
   loadError?: string
   pgp?: {
+    kind?: 'smime'
     encrypted?: boolean
     decrypted?: boolean
     signed?: boolean
     verified?: boolean | null
     signer?: string | null
     signerAddresses?: string[]
+    reason?: string
+    subject?: string
+    issuer?: string
+    notAfter?: string
+    authority?: string
+    notChecked?: string[]
+    certificateChanged?: { issuer: string, notAfter: string }
     error?: string
     armored?: string
     keyIds?: string[]

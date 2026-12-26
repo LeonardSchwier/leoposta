@@ -4,7 +4,7 @@
 
 JSON with `format: "leoposta-settings"` and `version: 1`: preferences, mail rules, notification settings, the refresh interval, and for each account its name, address, servers, user names, signature and default calendar and address book.
 
-It never holds passwords, PGP keys or the download folder. A user name and password inside a CalDAV or CardDAV URL are removed.
+It never holds passwords, PGP keys, S/MIME certificates or keys, or the download folder. A user name and password inside a CalDAV or CardDAV URL are removed.
 
 ## Import
 

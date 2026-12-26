@@ -1,5 +1,7 @@
 import { parseFromAddr, messageDate } from './address.js'
-import { processPgp, findPgpPayload, coveredMessage } from './pgp.js'
+import { processPgp } from './pgp.js'
+import { coveredPart, findPayload, readPayload } from './protectedMail.js'
+import { senderOfMessage } from './smime/read.js'
 import { listUnsubscribe } from './unsubscribe.js'
 import { authResults } from './authResults.js'
 import { findCalendarPart, readInvitation } from './invitation.js'
@@ -48,6 +50,8 @@ export async function messageView({ head, source, flags, acct, folder, uid }) {
   let bulk = false
   let auth = null
   let invitation = null
+  let signerExpected = null
+  let everything = []
 
   if (source) {
     try {
@@ -62,9 +66,11 @@ export async function messageView({ head, source, flags, acct, folder, uid }) {
       if (parsed.html) bodyHtml = parsed.html
       if (parsed.text) body = parsed.text
       attachments.push(...listAttachments(parsed.attachments))
-      pgpPayload = findPgpPayload(parsed, source)
+      signerExpected = senderOfMessage(parsed, head.fromAddress)
+      pgpPayload = findPayload(parsed, source)
+      everything = attachments
       if (pgpPayload && pgpPayload.hide.length) attachments = attachments.filter((_, i) => !pgpPayload.hide.includes(i))
-      const covered = await coveredMessage(parsed, source, pgpPayload)
+      const covered = await coveredPart(parsed, source, pgpPayload)
       if (pgpPayload?.signed) attachments = outsideAttachments(attachments, parsed.attachments, covered.attachments || [])
       const calendarPart = findCalendarPart(covered)
       if (calendarPart) invitation = readInvitation(calendarPart, [acct.email])
@@ -75,13 +81,13 @@ export async function messageView({ head, source, flags, acct, folder, uid }) {
     }
   }
 
-  const pgpResult = pgpPayload ? await processPgp(pgpPayload, acct) : await processPgp(body, acct)
+  const pgpResult = pgpPayload ? await readPayload(pgpPayload, acct, signerExpected) : await processPgp(body, acct)
   const { parts: _parts, text, html, attachments: pgpAttachments, ...pgp } = pgpResult || {}
   const bound = text !== undefined
   const locked = !!(pgpResult && pgpResult.encrypted && !pgpResult.decrypted)
   const finalBody = bound ? text : (locked ? '' : body)
   const finalHtml = bound ? html : (locked ? '' : bodyHtml)
-  const finalAttachments = bound ? mergePgpAttachments(attachments, pgpAttachments) : attachments
+  const finalAttachments = bound ? mergePgpAttachments(attachments, pgpAttachments) : (locked && pgp.kind === 'smime' ? everything : attachments)
   const events = invitation ? [] : findMailEvents({
     html: finalHtml, text: finalBody, subject: head.subject, messageDate: head.date,
     messageId: messageId || `${folder}/${uid}`, sender: head.fromAddress, bulk
