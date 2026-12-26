@@ -29,6 +29,8 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
   let started = false
   const cancelled = new Set()
   const checkedAt = new Map()
+  const checking = new Map()
+  const lastChanges = new Map()
   const pausedFile = path.join(root, 'paused.json')
   const loadPaused = () => {
     const list = readJsonFile(pausedFile, { fallback: [], isValid: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string') })
@@ -83,7 +85,13 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     const k = keyOf(acct.email)
     const age = now() - checkedAt.get(k)
     if (!(age >= 0 && age < CHECK_MS)) {
-      await check(dir)
+      const done = Promise.resolve(check(dir))
+      checking.set(k, done)
+      try {
+        await done
+      } finally {
+        checking.delete(k)
+      }
       checkedAt.set(k, now())
     }
     return openStore(dir, { check: false })
@@ -197,12 +205,16 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     let dir
     try { dir = dirOf(acct) } catch { return none }
     if (!fs.existsSync(path.join(dir, 'store.sqlite'))) return none
+    const k = keyOf(acct.email)
+    if (checking.has(k)) return lastChanges.get(k) || none
     const read = (options) => {
       let store
       try {
         store = openStore(dir, options)
         const c = store.outboxCounts()
-        return { ...c, failedList: store.failedOps().map((o) => ({ kind: o.kind, folder: o.folder, uid: o.uid, error: o.error })) }
+        const changes = { ...c, failedList: store.failedOps().map((o) => ({ kind: o.kind, folder: o.folder, uid: o.uid, error: o.error })) }
+        lastChanges.set(k, changes)
+        return changes
       } finally {
         store?.close()
       }
@@ -275,6 +287,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       let dir
       try { dir = dirOf(acct) } catch { return undefined }
       if (!fs.existsSync(path.join(dir, 'store.sqlite'))) return undefined
+      await checking.get(keyOf(acct.email))?.catch(() => {})
       const use = async (options) => {
         let store
         try {

@@ -14,7 +14,7 @@ import Compose from '../components/Compose.svelte'
 import Outbox from '../components/Outbox.svelte'
 import ScheduledMail from '../components/ScheduledMail.svelte'
 import { clearCompose, getState } from '../store'
-import { openInCompose, recipientList } from '../lib/reopenInCompose'
+import { openInCompose, recipientList, takeBack } from '../lib/reopenInCompose'
 import { mountWith } from './helpers'
 
 const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms)
@@ -341,5 +341,29 @@ describe('Edit keeps the scheduled time', () => {
     await sleep(20)
     expect(getState().composeScheduled).toBe(at)
     await unmount(c)
+  })
+})
+
+describe('taking a message back', () => {
+  it('says that a copy still appears in Drafts when the mail server cannot be reached', async () => {
+    scheduled = [{ id: 's1', to: ['anna@example.test'], subject: 'Plan', text: 'Text' }]
+    const inner = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) =>
+      String(input).includes('/api/drafts') ? new Response(JSON.stringify({ success: true, queued: true, folder: 'Drafts' })) : inner(input, init)) as typeof fetch
+    const notice = await takeBack('s1', { ...(scheduled[0] as object), accountId: 'erika@example.test' } as never)
+    expect(notice).toContain('will appear in Drafts later')
+    expect(getState().composeDraft?.uid).toBeUndefined()
+  })
+
+  it('cancels and saves for the account the message belongs to, not the active one', async () => {
+    scheduled = [{ id: 's2', to: ['anna@example.test'], subject: 'Plan', text: 'Text' }]
+    const inner = globalThis.fetch
+    const sent: string[] = []
+    globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      sent.push(`${init.method || 'GET'} ${String(input)} ${JSON.stringify(init.headers)}`)
+      return inner(input, init)
+    }) as typeof fetch
+    await takeBack('s2', { ...(scheduled[0] as object), accountId: 'second@example.test' } as never)
+    expect(sent.find((line) => line.startsWith('DELETE'))).toContain('second')
   })
 })

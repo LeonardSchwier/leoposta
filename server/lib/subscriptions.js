@@ -35,7 +35,10 @@ export function cleanName(name) {
 
 async function testStackFetch(url, { base, maxBytes, deadline }) {
   const target = new URL(url)
-  const res = await fetch(`${trimEndChar(base, '/')}/${target.host}${target.pathname}${target.search}`, { signal: deadline, redirect: 'error' })
+  const stack = new URL(base)
+  stack.pathname = `${trimEndChar(stack.pathname, '/')}/${target.host}${target.pathname}`
+  stack.search = target.search
+  const res = await fetch(stack, { signal: deadline, redirect: 'error' })
   const body = Buffer.from(await res.arrayBuffer())
   if (body.length > maxBytes) throw new Error('The answer is too large')
   return { status: res.status, body }

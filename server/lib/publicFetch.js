@@ -2,6 +2,8 @@ import dns from 'node:dns'
 import https from 'node:https'
 import net from 'node:net'
 
+const HOST_NAME = /^[a-z0-9._-]+$/i
+
 const blocked = new net.BlockList()
 for (const [base, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4]]) blocked.addSubnet(base, bits, 'ipv4')
 const global6 = new net.BlockList()
@@ -26,11 +28,12 @@ export function publicLookup(resolve = dns.lookup) {
 
 export function fetchPublic(url, { maxBytes = 200_000, timeoutMs = 8000, redirects = 2, deadline = AbortSignal.timeout(timeoutMs) } = {}) {
   const target = new URL(url)
-  if (target.protocol !== 'https:' || target.port || target.username || target.password || net.isIP(target.hostname.replace(/^\[|\]$/g, ''))) {
+  const host = target.hostname
+  if (!HOST_NAME.test(host) || target.protocol !== 'https:' || target.port || target.username || target.password || net.isIP(host)) {
     return Promise.reject(new Error('Only https addresses of public hosts are fetched'))
   }
   return new Promise((resolve, reject) => {
-    const req = https.get(target, { lookup: publicLookup(), signal: deadline, agent: false }, (res) => {
+    const req = https.get({ protocol: 'https:', host, path: target.pathname + target.search, lookup: publicLookup(), signal: deadline, agent: false }, (res) => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects > 0) {
         res.resume()
         resolve(Promise.resolve().then(() => fetchPublic(new URL(res.headers.location, target).href, { maxBytes, redirects: redirects - 1, deadline })))

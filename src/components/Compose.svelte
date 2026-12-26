@@ -294,14 +294,17 @@
   let pristine = ''
   let confirmClose = $state(false)
   function requestClose() {
-    if (savingDraft || sending) return
+    if (savingDraft || sending || discarding) return
     const onlyCopy = draft && (draft.takenBack || (!draft.uid && !draft.scheduledId && draft.outboxId === undefined))
     if (!onlyCopy && snapshot() === pristine) { onClose(); return }
     confirmClose = true
   }
 
+  let discarding = $state(false)
   async function discard() {
+    if (discarding) return
     if (draft?.takenBack && draft.uid) {
+      discarding = true
       try {
         await MailAPI.discardDraft(draft.uid, account || undefined)
       } catch (err) {
@@ -499,7 +502,7 @@
   const handleSend = () => send(false)
 
   async function send(plainAllowed: boolean) {
-    if (sending || savingDraft) return
+    if (sending || savingDraft || discarding) return
     const to   = parseRecipients(toValue)
     const cc   = parseRecipients(ccValue)
     const bcc  = parseRecipients(bccValue)
@@ -520,6 +523,7 @@
     }
 
     sending = true
+    const owner = draft?.account || accountEmail
     sendError = null
 
     const pgp = { sign: pgpSign, encrypt: pgpEncrypt }
@@ -623,7 +627,7 @@
         await settleSource()
         const rejected = Array.isArray(data.rejected) ? data.rejected.filter((r: unknown) => typeof r === 'string') : []
         if (typeof data.scheduledId === 'string' && typeof message.undoDelay === 'number') {
-          onSent?.({ undo: { id: data.scheduledId, seconds: message.undoDelay, subject: subjectInput } })
+          onSent?.({ undo: { id: data.scheduledId, seconds: message.undoDelay, subject: subjectInput, ...(owner ? { account: owner } : {}) } })
         } else if (data.queued === true) onSent?.({ queued: true })
         else onSent?.(rejected.length ? { rejected } : undefined)
         done()
@@ -659,7 +663,7 @@
   const handleSaveDraft = () => saveDraft(false)
 
   async function saveDraft(plainAllowed: boolean) {
-    if (savingDraft || sending) return
+    if (savingDraft || sending || discarding) return
     const content = messageBody()
     if (!plainAllowed && holdsDecrypted(content.body)) {
       unprotected = 'draft'
@@ -1022,12 +1026,12 @@
       <p class="send-error" role="alert">{sendError}</p>
     {/if}
     <div class="footer-right">
-      <button type="button" class="btn-secondary" onclick={handleSaveDraft} disabled={savingDraft || sending}>Save Draft</button>
+      <button type="button" class="btn-secondary" onclick={handleSaveDraft} disabled={savingDraft || sending || discarding}>Save Draft</button>
       <button
         type="button"
         class="btn-primary"
         onclick={handleSend}
-        disabled={sending || savingDraft}
+        disabled={sending || savingDraft || discarding}
       >
         {#if sending}Sending…{:else}Send{/if}
       </button>

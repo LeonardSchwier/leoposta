@@ -596,9 +596,9 @@
 
   function handleSent(info?: SentInfo) {
     if (info?.undo) {
-      const { id, seconds, subject } = info.undo
+      const { id, seconds, subject, account } = info.undo
       showActionToast(`Sending “${subject.trim() || '(no subject)'}” in ${seconds} s`,
-        { label: 'Undo', run: () => { void undoSend(id) } }, seconds * 1000,
+        { label: 'Undo', run: () => { void undoSend(id, account) } }, seconds * 1000,
         { label: 'Send Now', run: () => { void sendNow(id) } }, seconds * 1000)
     }
     if (info?.queued) showToast('The mail server cannot be reached. The message waits on this computer and is sent when it can be reached.', 8000)
@@ -607,11 +607,11 @@
     if (isDraftsFolder(getState().activeFolder)) loadMessages(getState().activeFolder)
   }
 
-  async function undoSend(id: string) {
+  async function undoSend(id: string, account?: string) {
     try {
-      const full = await MailAPI.scheduledMessage(id)
-      const problem = await takeBack(id, full)
-      if (problem) showToast(`The message is open, but no copy could be saved to Drafts: ${problem}`, 10000)
+      const full = await MailAPI.scheduledMessage(id, account)
+      const notice = await takeBack(id, full)
+      if (notice) showToast(notice, 10000)
       loadFolders()
       if (isDraftsFolder(getState().activeFolder)) loadMessages(getState().activeFolder)
     } catch (e) {
