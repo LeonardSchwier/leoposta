@@ -52,6 +52,7 @@
   "GET /version",
   "POST /account",
   "POST /accounts",
+  "POST /accounts/:email/check",
   "POST /api/session",
   "POST /autoconfig",
   "POST /calendar/import",

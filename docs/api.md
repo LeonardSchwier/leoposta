@@ -50,6 +50,7 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 | `POST /api/accounts` | Add an account; `verify: true` tests IMAP and SMTP first |
 | `PUT /api/accounts/:email` | Change an account |
 | `DELETE /api/accounts/:email` | Remove an account and its PGP key |
+| `POST /api/accounts/:email/check` | Signs in to IMAP and SMTP with the stored account, sends nothing. `{ "ok": true }`, or `{ "ok": false, "field": "imap"\|"smtp"\|"locked", "error": "…" }`. `404` for an unknown account, `429` after 20 checks a minute |
 | `GET /api/active-account`, `PUT /api/active-account` | Read or set the active account |
 | `GET /api/account`, `POST /api/account`, `DELETE /api/account` | Single-account form kept for older clients |
 | `GET /api/goa/accounts`, `POST /api/goa/import` | List and import GNOME Online Accounts entries |

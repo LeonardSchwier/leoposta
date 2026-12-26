@@ -54,6 +54,26 @@ function badDavUrl(body) {
   return 'CalDAV/CardDAV URL must start with https:// (or http://)'
 }
 
+const checkLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 20,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'too_many_requests' }
+})
+
+router.post('/accounts/:email/check', checkLimit, async (req, res) => {
+  const acct = getAccount(req.params.email)
+  if (!acct) return res.status(404).json({ error: 'account not found' })
+  if (isMailLocked(acct)) return res.json({ ok: false, field: 'locked', error: 'the password is locked' })
+  try {
+    await verifyAccount(acct)
+    res.json({ ok: true })
+  } catch (err) {
+    res.json({ ok: false, field: err.field || null, error: err.message })
+  }
+})
+
 async function verifyOr400(res, candidate) {
   try {
     await verifyAccount(candidate)

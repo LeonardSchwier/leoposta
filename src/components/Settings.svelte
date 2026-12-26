@@ -28,6 +28,7 @@
   import type { FileAccount } from '../lib/settingsFile'
   import { withoutLookup, type Servers } from '../lib/lookedUpServers'
   import { spellAttrs } from '../lib/spell'
+  import HealthPage from './HealthPage.svelte'
   import { offlineStatus, connectOfflineStatus, accountLines, storageLines, bytesLabel, CHANGE_LABEL, scopeOf, scopeHint, withFolder, isInbox, SCOPE_LABELS, type OfflineScopeKind } from '../lib/offlineStatus'
 
   let { onClose, initialPage = 'accounts' }: { onClose: () => void, initialPage?: 'accounts' | 'general' | 'privacy' | 'rules' | 'offline' } = $props()
@@ -257,8 +258,9 @@
     { id: 'privacy', label: 'Privacy & Safety', icon: 'secure' },
     { id: 'offline', label: 'Offline', icon: 'offline' },
     { id: 'rules', label: 'Rules', icon: 'rules' },
+    { id: 'health', label: 'Account Health', icon: 'warning' },
   ] as const
-  let page = $state<'accounts' | 'general' | 'privacy' | 'rules' | 'offline'>(untrack(() => initialPage))
+  let page = $state<'accounts' | 'general' | 'privacy' | 'rules' | 'offline' | 'health'>(untrack(() => initialPage))
 
   connectOfflineStatus()
 
@@ -718,6 +720,9 @@
            {#if downloadError}<p class="pgp-err" role="alert">{downloadError}</p>{/if}
          </div>
        {/if}
+
+       {:else if page === 'health'}
+        <HealthPage {accounts} onEdit={(a) => { selectPage('accounts'); startEdit(a) }} onShowChanges={() => selectPage('offline')} />
 
        {:else if page === 'offline'}
         {#if !$offlineStatus || !$offlineStatus.accounts.length}

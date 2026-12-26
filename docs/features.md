@@ -79,6 +79,9 @@ account in the background (status: `GET /api/offline/status`). With the mail ser
 
 - Web app that installs as a PWA, and a Tauri desktop app with a GNOME look
   (header bar, window controls, light and dark follow the system).
+- Account health (Preferences > Account Health): per account, what does not work (mail
+  sign-in, sending, copying mail, calendars and contacts, changes that were not sent),
+  what it means and a button that repairs it.
 - Preferences: General (date and time format, writing, sending, inbox sync), Accounts,
   Privacy & Safety, Rules. Dialogs close with the X in their header or with Esc.
 - Update banner in the desktop app when a new version was installed: Restart or Later.
