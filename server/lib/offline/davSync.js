@@ -1,18 +1,24 @@
 import { decodeXmlText, extractAddressData, extractDataBlocks, multigetWithRetry, sameHref } from '../dav.js'
-import { listCalendars, listAddressBooks, listObjects, realDav } from '../davCollections.js'
+import { calDavCollections, eventCalendars, taskLists, listAddressBooks, listObjects, realDav } from '../davCollections.js'
 import { davErrorResponse } from '../dav.js'
 
 const UID = /^UID[^:\r\n]*:(.+)$/im
 
 const KINDS = {
   calendar: {
-    list: listCalendars,
+    pick: eventCalendars,
     report: (hrefs) => `<?xml version="1.0" encoding="utf-8"?>
 <c:calendar-multiget xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
   <d:prop><d:getetag/><c:calendar-data/></d:prop>
 ${hrefs.join('')}
 </c:calendar-multiget>`,
     parse: (xml) => extractDataBlocks(xml, 'calendar-data').map((b) => ({ href: b.href, etag: b.etag, data: decodeXmlText(b.body) })),
+    batch: { maxBatch: 200, minBatch: 25, concurrency: 4 },
+  },
+  task: {
+    pick: taskLists,
+    report: (hrefs) => KINDS.calendar.report(hrefs),
+    parse: (xml) => KINDS.calendar.parse(xml),
     batch: { maxBatch: 200, minBatch: 25, concurrency: 4 },
   },
   card: {
@@ -50,9 +56,11 @@ async function syncCollection({ acct, store, dav, kind, collection }) {
 
 export async function syncDav({ acct, store, dav = realDav, shouldStop = () => false }) {
   const failed = []
-  for (const kind of ['calendar', 'card']) {
+  let calDav = null
+  for (const kind of ['calendar', 'card', 'task']) {
     if (shouldStop()) break
-    const collections = await KINDS[kind].list(acct, dav)
+    const spec = KINDS[kind]
+    const collections = spec.pick ? spec.pick(calDav ??= await calDavCollections(acct, dav)) : await spec.list(acct, dav)
     store.setCollections(kind, collections.map((c) => ({ href: c.href, name: c.displayname })))
     for (const c of collections) {
       if (shouldStop()) break

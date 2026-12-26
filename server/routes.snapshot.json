@@ -12,6 +12,7 @@
   "DELETE /pgp/publics",
   "DELETE /pgp/publics/:fingerprint",
   "DELETE /scheduled/:id",
+  "DELETE /tasks/item",
   "GET /account",
   "GET /accounts",
   "GET /active-account",
@@ -54,6 +55,8 @@
   "GET /scheduled/:id",
   "GET /search",
   "GET /snoozed",
+  "GET /tasks",
+  "GET /tasks/lists",
   "GET /version",
   "PATCH /calendar/subscriptions/:id",
   "POST /account",
@@ -88,6 +91,7 @@
   "POST /scheduled/:id/send-now",
   "POST /send",
   "POST /snoozed/:id/wake",
+  "POST /tasks/lists",
   "PUT /accounts/:email",
   "PUT /active-account",
   "PUT /calendar/event",
@@ -98,5 +102,6 @@
   "PUT /pgp/gnupg",
   "PUT /pgp/keys/:fingerprint/default",
   "PUT /preferences",
-  "PUT /rules"
+  "PUT /rules",
+  "PUT /tasks/item"
 ]

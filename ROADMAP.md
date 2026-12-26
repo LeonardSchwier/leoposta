@@ -499,8 +499,8 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
       loopback targets (`docs/design/calendar-subscribe.md`).
     - [x] **Export of calendars (`.ics`) and contacts (`.vcf`)**: one file per
       calendar or address book.
-    - [ ] **Tasks** with two-way CalDAV sync (VTODO): lists, due date, steps,
-      repeats, reminders.
+    - [x] **Tasks** with two-way CalDAV sync (VTODO): lists, due date, steps,
+      repeats, reminders (design `docs/design/tasks.md`).
     - [x] **Events found in mail**: bookings with machine-readable markup, and dates
       in the text. Offer them for adding, never add them unasked; ignore Junk and
       senders that fail authentication.
