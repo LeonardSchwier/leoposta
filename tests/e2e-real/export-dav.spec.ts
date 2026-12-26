@@ -59,3 +59,18 @@ test('an address book exports to one .vcf with every card', async ({ app, user }
   expect(text).toContain('FN:Zoë Example')
   expect(text).toContain('erika@example.test')
 })
+
+test.describe('an empty collection', () => {
+  test.use({ allowApiErrors: [['GET /api/contacts/export', /status of 404/], { scope: 'test' }] })
+  test('says so instead of saving an empty file', async ({ app, user }) => {
+    const dav = new Dav(user)
+    await dav.mkaddressbook('people', 'People')
+    await open(app, 'Contacts')
+    await app.locator('.c-item', { hasText: 'People' }).click()
+    let downloads = 0
+    app.on('download', () => downloads++)
+    await app.getByRole('button', { name: 'Export .vcf' }).click()
+    await expect(app.getByTestId('toast')).toContainText('This address book is empty')
+    expect(downloads).toBe(0)
+  })
+})

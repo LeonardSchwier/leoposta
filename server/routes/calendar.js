@@ -8,6 +8,7 @@ import { expandForRange, boundToMs, splitIcsByUid, parseEvents, mergeCalendars }
 import { TTL_LONG } from '../lib/davcache.js'
 import { trimEndChar } from '../lib/trim.js'
 import { importBody } from '../lib/importBody.js'
+import { missingEntries, refuseExport } from '../lib/davExport.js'
 import { listCalendars } from '../lib/davCollections.js'
 import { davFromCopy } from '../lib/offline/davFallback.js'
 import { copyCalendars, copyEvents } from '../lib/offline/read.js'
@@ -144,9 +145,13 @@ router.get('/calendar/export', async (req, res) => {
   <d:prop><c:calendar-data/></d:prop>
   <c:filter><c:comp-filter name="VCALENDAR"/></c:filter>
 </c:calendar-query>`
-    const r = await davRequest('REPORT', joinDavPath(basePath, calendar) + '/', report, null, acct, 1)
-    const objects = extractDataBlocks(r.body, 'calendar-data').map((b) => decodeXmlText(b.body))
-    res.type('text/calendar').send(mergeCalendars(objects))
+    const urlPath = joinDavPath(basePath, calendar) + '/'
+    const listing = await davRequest('PROPFIND', urlPath, '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>', null, acct, 1)
+    const listed = extractResponseSet(listing.body).filter((e) => !sameHref(e.href, urlPath) && !e.resourcetype.includes('collection')).map((e) => e.href)
+    const r = await davRequest('REPORT', urlPath, report, null, acct, 1)
+    const blocks = extractDataBlocks(r.body, 'calendar-data')
+    if (refuseExport(res, missingEntries(listed, blocks).length, blocks.length, 'calendar')) return
+    res.type('text/calendar').send(mergeCalendars(blocks.map((b) => decodeXmlText(b.body))))
   } catch (err) {
     fail(res, err, acct, 'export')
   }

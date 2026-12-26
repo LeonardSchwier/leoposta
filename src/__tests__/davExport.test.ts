@@ -6,6 +6,9 @@ describe('exportFileName', () => {
     expect(exportFileName('Work & Family', 'ics')).toBe('Work & Family.ics')
     expect(exportFileName('../a/b:c', 'vcf')).toBe('a b c.vcf')
     expect(exportFileName('...', 'vcf')).toBe('export.vcf')
+    const long = exportFileName('名'.repeat(120) + '😀', 'ics')
+    expect(new TextEncoder().encode(long).length).toBeLessThanOrEqual(200)
+    expect(long.endsWith('.ics')).toBe(true)
   })
 })
 
@@ -18,6 +21,11 @@ describe('exportCollection', () => {
     })
     expect(written).toBe('a.vcf:BEGIN:VCARD')
     expect(note).toContain('a.vcf')
+  })
+
+  it('says it could not reach the server', async () => {
+    await expect(exportCollection(async () => { throw new TypeError('Failed to fetch') }, 'a.ics', async () => ({ where: 'browser' })))
+      .rejects.toThrow('Export failed: the server cannot be reached')
   })
 
   it('reports the server error and saves nothing', async () => {
