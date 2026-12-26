@@ -235,6 +235,54 @@
 :root[data-platform="gnome"][data-backdrop] .main-headerbar {
   background: var(--headerbar-backdrop-color);
 }
+:root[data-platform="gnome"] .main-headerbar.list-headerbar {
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-platform="gnome"] .reading-headerbar {
+  background: var(--view-bg-color);
+}
+
+:root[data-platform="gnome"] .context-menu {
+  padding: 6px;
+  gap: 0;
+  border: none;
+  border-radius: var(--popover-radius);
+  background: var(--popover-bg-color);
+  box-shadow: var(--popover-shadow), inset 0 0 0 1px rgb(255 255 255 / 0.07);
+}
+:root[data-platform="gnome"] .context-menu-item {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--button-radius);
+  font-size: inherit;
+  font-weight: 400;
+}
+:root[data-platform="gnome"] .context-menu-item:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+:root[data-platform="gnome"] .context-menu-item:active {
+  background: color-mix(in srgb, currentColor 19%, transparent);
+}
+:root[data-platform="gnome"] .context-menu-item.danger:is(:hover, :focus-visible) {
+  background: var(--danger-bg);
+}
+:root[data-platform="gnome"] .context-menu-divider {
+  margin: 6px 0;
+}
+:root[data-platform="gnome"] .ra .suggestions {
+  padding: 6px;
+  border: none;
+  border-radius: var(--popover-radius);
+  background: var(--popover-bg-color);
+  box-shadow: var(--popover-shadow), inset 0 0 0 1px rgb(255 255 255 / 0.07);
+}
+:root[data-platform="gnome"] .ra .suggestion {
+  min-height: 32px;
+  padding: 4px 12px;
+  border-bottom: none;
+  border-radius: var(--button-radius);
+}
 
 :root[data-platform="gnome"] .sidebar {
   border-right: none;
@@ -289,17 +337,15 @@
 :root[data-platform="gnome"] .sidebar .folder-list > .section-label:first-child {
   padding-top: 0;
 }
-@media (min-width: 769px) {
-  :root[data-platform="gnome"] .sidebar .badge {
-    min-width: 0;
-    height: auto;
-    padding: 0;
-    background: none;
-    color: var(--color-text-secondary);
-    font-size: inherit;
-    font-weight: 400;
-    font-variant-numeric: tabular-nums;
-  }
+:root[data-platform="gnome"] .sidebar .badge {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  background: none;
+  color: var(--color-text-secondary);
+  font-size: inherit;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
 :root[data-platform="gnome"] .split-handle {

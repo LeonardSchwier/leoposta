@@ -76,7 +76,10 @@ const domTests = [
   'src/__tests__/unsubscribeGuard.test.ts',
   'src/__tests__/tasksView.test.ts',
   'src/__tests__/undoSend.test.ts',
-  'src/__tests__/windowDrag.test.ts'
+  'src/__tests__/windowDrag.test.ts',
+  'src/__tests__/layout.test.ts',
+  'src/__tests__/appLayout.test.ts',
+  'src/__tests__/popover.test.ts'
 ]
 
 export default defineConfig({

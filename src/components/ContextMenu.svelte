@@ -7,12 +7,14 @@
     y = 0,
     items = [],
     label = undefined,
+    anchorX = undefined,
     onClose
   }: {
     x?: number
     y?: number
     items?: MenuItem[]
     label?: string
+    anchorX?: number
     onClose?: () => void
   } = $props()
 
@@ -21,8 +23,12 @@
   let menu: HTMLDivElement | undefined = $state()
 
   const view = typeof window !== 'undefined' ? window : { innerWidth: 1420, innerHeight: 740 }
-  const left = $derived(Math.min(x, view.innerWidth - 220))
+  let width = $state(220)
+  const left = $derived(anchorX === undefined
+    ? Math.min(x, view.innerWidth - 220)
+    : Math.max(6, Math.min(anchorX - width / 2, view.innerWidth - width - 6)))
   const top = $derived(Math.max(8, Math.min(y, view.innerHeight - (items.length * 34 + 20))))
+  const arrowLeft = $derived(anchorX === undefined || top !== y ? null : Math.max(left + 18, Math.min(anchorX, left + width - 18)) - 7)
 
   function handleGlobalClick(e: MouseEvent) {
     const target = e.target as HTMLElement
@@ -57,6 +63,7 @@
 
   onMount(() => {
     const opener = document.activeElement as HTMLElement | null
+    width = menu?.offsetWidth || width
     focusItem(0)
     window.addEventListener('click', handleGlobalClick)
     window.addEventListener('keydown', handleKey, true)
@@ -105,8 +112,21 @@
     {/if}
   {/each}
 </div>
+{#if arrowLeft !== null}
+  <div class="popover-arrow" aria-hidden="true" style:left="{arrowLeft}px" style:top="{top - 6}px"></div>
+{/if}
 
 <style>
+  .popover-arrow {
+    position: fixed;
+    z-index: 10000;
+    width: 14px;
+    height: 7px;
+    background: var(--popover-bg-color, var(--color-bg));
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+    pointer-events: none;
+  }
+
   .context-menu {
     position: fixed;
     z-index: 9999;

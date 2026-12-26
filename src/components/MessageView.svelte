@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { store, getState, selectMessage, type Attachment } from '../store'
+  import { layout } from '../lib/layout'
+  import HeaderBar from './HeaderBar.svelte'
+  import { store, getState, selectMessage, type Attachment, type MailMessage } from '../store'
   import { focusOnMount, onWindowKey } from './attach'
   import StatusPage from './StatusPage.svelte'
   import Icon from './Icon.svelte'
@@ -157,7 +159,7 @@
   }
   const unsubTitle = (u: Unsubscribe) => (u.url ? `Open ${u.url}` : `Write an unsubscribe mail to ${u.mailto?.to ?? ''}`)
 
-  let moreAt = $state<{ x: number, y: number } | null>(null)
+  let moreAt = $state<{ x: number, y: number, anchor: number } | null>(null)
   let headersFor = $state<{ id: string, folder: string, subject: string } | null>(null)
   let contactFrom = $state<Person[] | null>(null)
   let snoozeVersion = $state(0)
@@ -169,7 +171,7 @@
     e.stopPropagation()
     if (moreAt) { moreAt = null; return }
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-    moreAt = { x: Math.max(6, r.right - 220), y: r.bottom + 4 }
+    moreAt = { x: Math.max(6, r.right - 220), y: r.bottom + 8, anchor: r.left + r.width / 2 }
     moreFor = msg.id
   }
   let moreFor = $state<string | null>(null)
@@ -446,6 +448,40 @@
   {/if}
 {/snippet}
 
+{#snippet toolbar(msg: MailMessage)}
+      <div class="header-actions" role="toolbar" aria-label="Message actions">
+        <div class="tool-group">
+          {#if onEditDraft}
+            <button class="tool-btn" onclick={() => onEditDraft?.(msg.id)} title="Edit draft" aria-label="Edit draft"><Icon name="edit" /></button>
+          {/if}
+          <button class="tool-btn" onclick={handleReply} title="Reply (r)" aria-label="Reply"><Icon name="reply" /></button>
+          <button class="tool-btn" onclick={handleReplyAll} title="Reply all" aria-label="Reply all"><Icon name="reply-all" /></button>
+          <button class="tool-btn" onclick={handleForward} title="Forward" aria-label="Forward"><Icon name="forward" /></button>
+        </div>
+        <span class="tool-spacer"></span>
+        <div class="tool-group">
+          {#if !inArchive}
+            <button class="tool-btn" onclick={(e) => actOnce(e, 'archive')} title="Archive (a)" aria-label="Archive"><Icon name="archive" /></button>
+          {/if}
+          {#if inJunk}
+            <button class="tool-btn" onclick={(e) => actOnce(e, 'notJunk')} title="Not junk" aria-label="Not junk"><Icon name="inbox" /></button>
+          {:else}
+            <button class="tool-btn" onclick={(e) => actOnce(e, 'junk')} title="Mark as junk" aria-label="Mark as junk"><Icon name="junk" /></button>
+          {/if}
+          <button class="tool-btn" onclick={(e) => actOnce(e, 'delete')} title="Delete (d)" aria-label="Delete"><Icon name="trash" /></button>
+          <button class="tool-btn star" class:starred={hasFlag(msg.flags || [], 'Flagged')} onclick={() => act(hasFlag(msg.flags || [], 'Flagged') ? 'unstar' : 'star')} title={hasFlag(msg.flags || [], 'Flagged') ? 'Unstar (s)' : 'Star (s)'} aria-label={hasFlag(msg.flags || [], 'Flagged') ? 'Unstar' : 'Star'} aria-pressed={hasFlag(msg.flags || [], 'Flagged') ? 'true' : 'false'}>
+            <Icon name={hasFlag(msg.flags || [], 'Flagged') ? 'starred' : 'unstarred'} />
+          </button>
+          {#if !onEditDraft && onSnoozed}{#key `${msg.folder}/${msg.id}`}<SnoozeControl messageId={msg.id} folder={$store.activeFolder} onSnoozed={snoozed} onError={(m) => onProblem?.(m)} />{/key}{/if}
+          <button class="tool-btn" title="More" aria-label="More" aria-haspopup="menu" aria-expanded={moreAt !== null} onclick={(e) => openMore(e, msg)}><Icon name="more" /></button>
+        </div>
+      </div>
+{/snippet}
+
+{#snippet backButton()}
+  <button class="back-btn" aria-label="Back to message list" title="Back" onclick={() => selectMessage(null)}><Icon name="back" /></button>
+{/snippet}
+
 {#snippet attachmentRow(att: Attachment)}
   <div class="attachment-item">
     <button
@@ -479,36 +515,13 @@
   {@const msg = $store.messages.find(m => m.id === $store.selectedMessageId)}
   {#if msg}
     <div class="message-view">
+    <HeaderBar controlsEnd label="Message header bar" class="reading-headerbar">
+      {#snippet start()}{@render backButton()}{/snippet}
+      {#snippet title()}{#if $layout !== 'narrow'}{@render toolbar(msg)}{/if}{/snippet}
+    </HeaderBar>
     <div class="view-header">
-      <div class="header-actions" role="toolbar" aria-label="Message actions">
-        <div class="tool-group">
-          {#if onEditDraft}
-            <button class="tool-btn" onclick={() => onEditDraft?.(msg.id)} title="Edit draft" aria-label="Edit draft"><Icon name="edit" /></button>
-          {/if}
-          <button class="tool-btn" onclick={handleReply} title="Reply (r)" aria-label="Reply"><Icon name="reply" /></button>
-          <button class="tool-btn" onclick={handleReplyAll} title="Reply all" aria-label="Reply all"><Icon name="reply-all" /></button>
-          <button class="tool-btn" onclick={handleForward} title="Forward" aria-label="Forward"><Icon name="forward" /></button>
-        </div>
-        <span class="tool-spacer"></span>
-        <div class="tool-group">
-          {#if !inArchive}
-            <button class="tool-btn" onclick={(e) => actOnce(e, 'archive')} title="Archive (a)" aria-label="Archive"><Icon name="archive" /></button>
-          {/if}
-          {#if inJunk}
-            <button class="tool-btn" onclick={(e) => actOnce(e, 'notJunk')} title="Not junk" aria-label="Not junk"><Icon name="inbox" /></button>
-          {:else}
-            <button class="tool-btn" onclick={(e) => actOnce(e, 'junk')} title="Mark as junk" aria-label="Mark as junk"><Icon name="junk" /></button>
-          {/if}
-          <button class="tool-btn" onclick={(e) => actOnce(e, 'delete')} title="Delete (d)" aria-label="Delete"><Icon name="trash" /></button>
-          <button class="tool-btn star" class:starred={hasFlag(msg.flags || [], 'Flagged')} onclick={() => act(hasFlag(msg.flags || [], 'Flagged') ? 'unstar' : 'star')} title={hasFlag(msg.flags || [], 'Flagged') ? 'Unstar (s)' : 'Star (s)'} aria-label={hasFlag(msg.flags || [], 'Flagged') ? 'Unstar' : 'Star'} aria-pressed={hasFlag(msg.flags || [], 'Flagged') ? 'true' : 'false'}>
-            <Icon name={hasFlag(msg.flags || [], 'Flagged') ? 'starred' : 'unstarred'} />
-          </button>
-          {#if !onEditDraft && onSnoozed}{#key `${msg.folder}/${msg.id}`}<SnoozeControl messageId={msg.id} folder={$store.activeFolder} onSnoozed={snoozed} onError={(m) => onProblem?.(m)} />{/key}{/if}
-          <button class="tool-btn" title="More" aria-label="More" aria-haspopup="menu" aria-expanded={moreAt !== null} onclick={(e) => openMore(e, msg)}><Icon name="more" /></button>
-        </div>
-      </div>
       <div class="header-left">
-        <button class="back-btn" aria-label="Back to message list" title="Back" onclick={() => selectMessage(null)}><Icon name="back" /></button>
+        <span class="avatar" aria-hidden="true" data-initial={(msg.from || msg.fromAddress || '?').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 1).toUpperCase()}></span>
         <div class="subject-area">
           <h2 class="message-subject">{msg.subject || '(no subject)'}</h2>
           <div class="message-meta">
@@ -573,6 +586,7 @@
       {/if}
 
       <div class="message-content" {@attach followLinks}>
+        <div class="pane-clamp">
         {#key `${$store.activeAccountId}/${msg.folder}/${msg.id}/${$preferences.conversationView}`}
         <Conversation id={msg.id} folder={msg.folder || $store.activeFolder} enabled={$preferences.conversationView && !onEditDraft} onSaved={announce}>
         {#if msg.invitation && !msg.loadError}
@@ -624,6 +638,7 @@
         {/if}
         </Conversation>
         {/key}
+        </div>
       </div>
 
       {#if files.length > 0}
@@ -656,16 +671,24 @@
       {#if attachmentError && attachmentError.messageId === msg.id}
         <p class="att-error" role="alert">{attachmentError.text}</p>
       {/if}
+      {#if $layout === 'narrow'}
+        <div class="reading-bottombar">{@render toolbar(msg)}</div>
+      {/if}
     </div>
   {:else}
-    <StatusPage class="no-message" compact icon="warning" title="Message Not Found" description="This message is no longer in this folder." />
+    <div class="message-gone">
+      <HeaderBar controlsEnd label="Message header bar" class="reading-headerbar">
+        {#snippet start()}{@render backButton()}{/snippet}
+      </HeaderBar>
+      <StatusPage class="no-message" compact icon="warning" title="Message Not Found" description="This message is no longer in this folder." />
+    </div>
   {/if}
 {:else}
   <StatusPage class="no-message" compact icon="unread" title="No Message Selected" />
 {/if}
 
 {#if moreAt && moreItems.length}
-  <ContextMenu x={moreAt.x} y={moreAt.y} label="More" items={moreItems} onClose={() => { moreAt = null }} />
+  <ContextMenu x={moreAt.x} y={moreAt.y} anchorX={moreAt.anchor} label="More" items={moreItems} onClose={() => { moreAt = null }} />
 {/if}
 
 {#if linkToOpen}
@@ -743,8 +766,17 @@
   .preview-unlock label { font-size: 13px; color: var(--color-text); }
   .preview-unlock-row { display: flex; gap: 8px; }
   .preview-unlock-row input { flex: 1; max-width: 320px; padding: 6px 10px; font-size: 13px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-bg); color: var(--color-text); }
-  .message-view { display: flex; flex-direction: column; height: 100%; overflow: hidden; flex: 1; }
-  .view-header { display: flex; flex-direction: column; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--color-border); }
+  .message-view { display: flex; flex-direction: column; height: 100%; min-width: 0; overflow: hidden; flex: 1; }
+  .view-header { display: flex; flex-direction: column; gap: 12px; padding: 18px 24px; border-bottom: 1px solid var(--color-border); }
+  .view-header > :global(*) { width: 100%; max-width: 800px; margin-inline: auto; }
+  .pane-clamp { max-width: 800px; margin-inline: auto; }
+  .message-gone { display: flex; flex-direction: column; height: 100%; flex: 1; min-width: 0; }
+  .message-view :global(.reading-headerbar) { height: auto; min-height: 46px; }
+  .message-view :global(.headerbar.reading-headerbar > .title) { flex-direction: row; padding: 0; overflow: visible; filter: none; }
+  :global(:root[data-backdrop]) .header-actions .tool-group { opacity: 0.5; }
+  .reading-bottombar { display: flex; flex: none; padding: 6px 7px; border-top: 1px solid var(--color-border); }
+  .avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: var(--color-accent-soft); color: var(--color-text); font-weight: 700; }
+  .avatar::before { content: attr(data-initial); }
   .header-left { display: flex; align-items: flex-start; gap: 16px; min-width: 0; }
   .back-btn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; background: transparent; border: none; border-radius: var(--radius-sm); color: var(--color-text); cursor: pointer; flex-shrink: 0; }
   .back-btn:hover { background: var(--color-hover); }
@@ -753,8 +785,8 @@
   .message-meta { display: flex; flex-direction: column; gap: 4px; }
   .message-meta span { font-size: 13px; color: var(--color-text-secondary); }
   .message-meta .auth-verified { display: inline-flex; vertical-align: -3px; margin-left: 6px; color: var(--success-color, #26a269); }
-  .header-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-  .tool-group { display: flex; align-items: center; gap: 6px; }
+  .header-actions { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+  .tool-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
   .tool-spacer { flex: 1; }
   .tool-btn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; background: transparent; border: none; border-radius: var(--radius-sm); color: var(--color-text); cursor: pointer; transition: background-color var(--motion-hover, 200ms) var(--ease-out, ease-out); }
   .tool-btn:hover, .tool-btn[aria-expanded="true"] { background: color-mix(in srgb, currentColor 7%, transparent); }
@@ -805,13 +837,14 @@
     font-size: 11px; line-height: 1.4; white-space: pre-wrap; word-break: break-word;
   }
   .attachments { padding: 16px 24px; border-top: 1px solid var(--color-border); background: var(--color-bg); }
+  .attachments > :global(*) { max-width: 800px; margin-inline: auto; }
   .pgp-outside { flex-shrink: 0; max-height: 40%; overflow-y: auto; padding: 16px 24px; border-top: 1px solid var(--color-border); background: var(--color-bg-secondary); font-size: 13px; color: var(--color-text-secondary); }
   .pgp-outside h3 { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--color-star); }
   .pgp-outside p { margin: 0 0 8px; }
   .pgp-outside-text { margin-bottom: 8px; overflow-wrap: anywhere; }
   .attachments h3 { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--color-text-secondary); margin-bottom: 12px; }
-  .attachment-list { display: flex; flex-direction: column; gap: 8px; }
-  .attachment-item { display: flex; align-items: stretch; gap: 4px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sm); transition: all var(--transition); }
+  .attachment-list { display: flex; flex-flow: row wrap; gap: 8px; }
+  .attachment-item { display: flex; flex: 1 1 220px; max-width: 100%; min-width: 0; align-items: stretch; gap: 4px; background: var(--color-surface); border: 1px solid var(--color-border); box-shadow: var(--shadow-sm); border-radius: var(--radius-md); transition: all var(--transition); }
   .attachment-item:hover { border-color: var(--color-accent); background: var(--color-hover); }
   .att-main { flex: 1; display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: transparent; border: none; cursor: pointer; text-align: left; min-width: 0; color: var(--color-text); }
   .att-main:disabled { opacity: 0.6; cursor: not-allowed; }
@@ -835,8 +868,7 @@
   .preview-text { margin: 0; padding: 16px; font-family: ui-monospace, monospace; font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; flex: 1; color: var(--color-text); }
   .preview-note { margin: auto; padding: 16px; color: var(--color-text-secondary); font-size: 13px; }
   @media (max-width: 768px) {
-    .view-header { flex-wrap: wrap; padding: 12px; }
-    .header-actions { width: 100%; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
+    .view-header { padding: 12px; }
     .message-subject { font-size: 16px; }
     .message-content { padding: 16px; }
     .attachments { padding: 12px; }

@@ -15,7 +15,7 @@
     onError: (message: string) => void
   } = $props()
 
-  let menu = $state<{ x: number, y: number } | null>(null)
+  let menu = $state<{ x: number, y: number, anchor: number } | null>(null)
   let choosing = $state(false)
   let chosen = $state('')
   let problem = $state('')
@@ -54,7 +54,7 @@
     if (menu) { menu = null; return }
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
     shown = items()
-    menu = { x: Math.max(6, r.right - 260), y: r.bottom + 4 }
+    menu = { x: Math.max(6, r.right - 260), y: r.bottom + 8, anchor: r.left + r.width / 2 }
   }
 
   function submit(e: SubmitEvent) {
@@ -68,7 +68,7 @@
 <button class="tool-btn snooze-btn" title="Snooze" aria-label="Snooze" aria-haspopup="menu" aria-expanded={menu !== null} onclick={open}><Icon name="schedule" /></button>
 
 {#if menu}
-  <ContextMenu x={menu.x} y={menu.y} label="Snooze" items={shown} onClose={() => { menu = null }} />
+  <ContextMenu x={menu.x} y={menu.y} anchorX={menu.anchor} label="Snooze" items={shown} onClose={() => { menu = null }} />
 {/if}
 
 {#if choosing}
