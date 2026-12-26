@@ -20,7 +20,7 @@ export interface UnsentMessage {
   from?: string
 }
 
-export function openInCompose(m: UnsentMessage, source: { outboxId?: number, scheduledId?: string, account?: string, uid?: string }): void {
+export function openInCompose(m: UnsentMessage, source: { outboxId?: number, scheduledId?: string, account?: string, uid?: string, takenBack?: boolean }): void {
   clearCompose()
   setComposeTo(m.to)
   setComposeCc(m.cc ?? [])
@@ -74,6 +74,6 @@ export async function takeBack(id: string, full: StoredScheduled & { accountId?:
   } catch (e) {
     problem = e instanceof Error ? e.message : String(e)
   }
-  openInCompose(m, { ...(account ? { account } : {}), ...(uid ? { uid: String(uid) } : {}) })
+  openInCompose(m, { ...(account ? { account } : {}), ...(uid ? { uid: String(uid), takenBack: true } : {}) })
   return problem
 }

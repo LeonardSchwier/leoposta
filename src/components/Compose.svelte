@@ -293,9 +293,21 @@
   let confirmClose = $state(false)
   function requestClose() {
     if (savingDraft || sending) return
-    const onlyCopy = draft && !draft.uid && !draft.scheduledId && draft.outboxId === undefined
+    const onlyCopy = draft && (draft.takenBack || (!draft.uid && !draft.scheduledId && draft.outboxId === undefined))
     if (!onlyCopy && snapshot() === pristine) { onClose(); return }
     confirmClose = true
+  }
+
+  async function discard() {
+    if (draft?.takenBack && draft.uid) {
+      try {
+        await MailAPI.discardDraft(draft.uid, draft.account)
+      } catch (err) {
+        alert('The draft could not be removed from Drafts: ' + (err instanceof Error ? err.message : String(err)))
+      }
+      onSent?.()
+    }
+    onClose()
   }
 
   async function attachForwarded(orig: MailMessage) {
@@ -940,7 +952,7 @@
       <p id="confirm-close-title">Save this message as a draft before closing?</p>
       <div class="confirm-actions">
         <button type="button" class="btn-secondary" onclick={() => { confirmClose = false }}>Keep Editing</button>
-        <button type="button" class="btn-secondary danger" onclick={() => { confirmClose = false; onClose() }}>Discard</button>
+        <button type="button" class="btn-secondary danger" onclick={() => { confirmClose = false; void discard() }}>Discard</button>
         <button type="button" class="btn-primary" onclick={() => { confirmClose = false; void handleSaveDraft() }}>Save Draft</button>
       </div>
     </div>

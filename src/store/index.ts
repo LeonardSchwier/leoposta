@@ -104,6 +104,7 @@ export interface ComposeDraft {
   references?: string
   bodyHtml?: string
   uid?: string
+  takenBack?: boolean
   attachments: OutboundAttachment[]
   outboxId?: number
   account?: string

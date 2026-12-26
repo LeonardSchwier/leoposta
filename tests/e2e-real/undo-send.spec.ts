@@ -52,8 +52,9 @@ test('Undo Send: the toast holds the mail back; Undo reopens it unsent, waiting 
   await toast(app).getByRole('button', { name: 'Undo' }).click()
   await expect(reopened).toBeVisible()
   await reopened.getByRole('button', { name: 'Close compose (Esc)' }).click()
+  await app.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click()
   await expect(reopened).toHaveCount(0)
-  expect((await mailbox.messages('Drafts')).map((m) => m.subject)).toContain(closed)
+  await expect.poll(async () => (await mailbox.messages('Drafts')).filter((m) => m.subject === closed).length).toBe(0)
   expect(sentTo(rcpt.email, closed)).toBe(0)
 
   const now = `Right now ${Date.now()}`
