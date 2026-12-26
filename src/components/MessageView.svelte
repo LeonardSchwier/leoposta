@@ -7,6 +7,9 @@
   import type { IconName } from '../lib/icons'
   import ContextMenu from './ContextMenu.svelte'
   import HeadersDialog from './HeadersDialog.svelte'
+  import SnoozeControl from './SnoozeControl.svelte'
+  import SnoozedBanner from './SnoozedBanner.svelte'
+  import { isSnoozedFolder } from '../lib/snoozeTimes'
   import AddContactDialog from './AddContactDialog.svelte'
   import { peopleOf, type Person } from '../lib/messagePeople'
   import Banner from './Banner.svelte'
@@ -41,13 +44,19 @@
     onEditDraft,
     onReply: propReply,
     onGone,
-    onSaved = undefined
+    onSaved = undefined,
+    onSnoozed,
+    onWoken,
+    onProblem
   }: {
     onAction?: (id: string, action: MessageAction) => void
     onMoveRequest?: (id: string) => void
     onEditDraft?: (id: string) => void
     onReply?: () => void
     onGone?: (id: string) => void
+    onSnoozed?: (id: string, until: string, moved: boolean, folder: string) => void
+    onWoken?: (id: string) => void
+    onProblem?: (message: string) => void
     onSaved?: (file: { id: number, name: string, folder: string }) => void
   } = $props()
 
@@ -144,6 +153,11 @@
   let moreAt = $state<{ x: number, y: number } | null>(null)
   let headersFor = $state<{ id: string, folder: string, subject: string } | null>(null)
   let contactFrom = $state<Person[] | null>(null)
+  let snoozeVersion = $state(0)
+  function snoozed(id: string, until: string, moved: boolean, folder: string) {
+    snoozeVersion++
+    onSnoozed?.(id, until, moved, folder)
+  }
   function openMore(e: MouseEvent, msg: { id: string }) {
     e.stopPropagation()
     if (moreAt) { moreAt = null; return }
@@ -482,6 +496,7 @@
           <button class="tool-btn star" class:starred={hasFlag(msg.flags || [], 'Flagged')} onclick={() => act(hasFlag(msg.flags || [], 'Flagged') ? 'unstar' : 'star')} title={hasFlag(msg.flags || [], 'Flagged') ? 'Unstar (s)' : 'Star (s)'} aria-label={hasFlag(msg.flags || [], 'Flagged') ? 'Unstar' : 'Star'} aria-pressed={hasFlag(msg.flags || [], 'Flagged') ? 'true' : 'false'}>
             <Icon name={hasFlag(msg.flags || [], 'Flagged') ? 'starred' : 'unstarred'} />
           </button>
+          {#if !onEditDraft && onSnoozed}{#key `${msg.folder}/${msg.id}`}<SnoozeControl messageId={msg.id} folder={$store.activeFolder} onSnoozed={snoozed} onError={(m) => onProblem?.(m)} />{/key}{/if}
           <button class="tool-btn" title="More" aria-label="More" aria-haspopup="menu" aria-expanded={moreAt !== null} onclick={(e) => openMore(e, msg)}><Icon name="more" /></button>
         </div>
       </div>
@@ -540,6 +555,10 @@
         {:else}
           <Banner title={`Newsletter from ${msg.from || msg.fromAddress || 'this sender'}`} actionLabel="Unsubscribe" actionTitle={unsubTitle(unsub)} onAction={() => unsubscribe(unsub)} />
         {/if}
+      {/if}
+
+      {#if isSnoozedFolder($store.activeFolder) && onWoken}
+        {#key `${$store.activeFolder}/${msg.id}/${snoozeVersion}`}<SnoozedBanner messageId={msg.id} folder={$store.activeFolder} {onWoken} onError={(m) => onProblem?.(m)} />{/key}
       {/if}
 
       <div class="message-content" {@attach followLinks}>

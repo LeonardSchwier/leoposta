@@ -29,6 +29,7 @@ import goaRoutes from './routes/goa.js'
 import versionRoutes from './routes/version.js'
 import offlineRoutes from './routes/offline.js'
 import grammarRoutes from './routes/grammar.js'
+import snoozeRoutes, { snoozer } from './routes/snooze.js'
 import autoconfigRoutes from './routes/autoconfig.js'
 import { offline } from './lib/offline/index.js'
 
@@ -88,6 +89,7 @@ app.use('/api', goaRoutes)
 app.use('/api', versionRoutes)
 app.use('/api', offlineRoutes)
 app.use('/api', grammarRoutes)
+app.use('/api', snoozeRoutes)
 app.use('/api', autoconfigRoutes)
 
 const DIST_DIR = process.env.LEOPOSTA_DIST_DIR
@@ -112,6 +114,9 @@ export function createApp() {
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
 if (isMain) {
   every(30000, processScheduledMessages)
+  const wakeDue = () => { snoozer.tick().catch((err) => console.error('[snooze] tick failed:', err?.message)) }
+  every(Number(process.env.LEOPOSTA_SNOOZE_INTERVAL_MS) || 30000, wakeDue)
+  wakeDue()
   if (process.env.LEOPOSTA_OFFLINE !== '0') offline.start()
 
   const PORT = parseInt(process.env.PORT || '3001', 10)

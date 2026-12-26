@@ -1,0 +1,48 @@
+import { test, expect, TOKEN } from './fixtures'
+import { openRow, row, toast } from './helpers-actions'
+
+const pad = (n: number) => String(n).padStart(2, '0')
+const local = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+
+test('a message is snoozed into its folder and woken again, unread', async ({ app, mailbox }) => {
+  await mailbox.seed('INBOX', [{ subject: 'Later please', text: 'x' }, { subject: 'Stays', text: 'y' }])
+  await app.reload()
+  await openRow(app, 'Later please')
+
+  await app.locator('.message-view').getByRole('button', { name: 'Snooze' }).click()
+  await app.getByRole('menu', { name: 'Snooze' }).getByRole('menuitem', { name: /^Tomorrow morning/ }).click()
+  await expect(toast(app)).toContainText('Snoozed until')
+  await expect(row(app, 'Later please')).toHaveCount(0)
+  await mailbox.waitFor('INBOX', (m) => m.length === 1)
+  await mailbox.waitFor('Snoozed', (m) => m.some((x) => x.subject === 'Later please'))
+
+  await app.reload()
+  await app.locator('.sidebar').getByRole('button', { name: /Snoozed/ }).click()
+  await openRow(app, 'Later please')
+  await expect(app.locator('.message-view')).toContainText('Snoozed until')
+  await app.getByRole('button', { name: 'Wake Now' }).click()
+  await expect(row(app, 'Later please')).toHaveCount(0)
+  const back = await mailbox.waitFor('INBOX', (m) => (m.length === 2 ? m : null))
+  expect(back.find((m) => m.subject === 'Later please')!.flags).not.toContain('\\Seen')
+})
+
+test('a chosen time wakes the message by itself, and a past time is refused', async ({ app, mailbox, request, baseURL, user }) => {
+  await mailbox.seed('INBOX', [{ subject: 'Soon', text: 'x' }])
+  await app.reload()
+  await openRow(app, 'Soon')
+  await app.locator('.message-view').getByRole('button', { name: 'Snooze' }).click()
+  await app.getByRole('menuitem', { name: 'Pick date and time…' }).click()
+  const dialog = app.getByRole('dialog', { name: 'Snooze Until' })
+  await dialog.getByLabel('Date and time').fill(local(new Date(Date.now() - 3_600_000)))
+  await dialog.getByRole('button', { name: 'Snooze' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('Choose a time in the future.')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  const headers = { 'x-leoposta-token': TOKEN, 'x-account': user }
+  const [message] = (await (await request.get(`${baseURL}/api/messages?folder=INBOX`, { headers })).json()).messages
+  const res = await request.post(`${baseURL}/api/message/${message.id}/snooze`, { headers, data: { folder: 'INBOX', until: new Date(Date.now() + 4000).toISOString() } })
+  expect(res.status()).toBe(200)
+  await mailbox.waitFor('Snoozed', (m) => m.length === 1)
+  await mailbox.waitFor('INBOX', (m) => m.some((x) => x.subject === 'Soon'))
+  await mailbox.waitFor('Snoozed', (m) => m.length === 0)
+})

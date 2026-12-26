@@ -13,6 +13,7 @@ import { offline } from '../lib/offline/index.js'
 import { runFlags, runMove, runDelete } from '../lib/mailOps.js'
 import { isUnreachable, copyList, copyMessage, copyHeaders, copySource, copyFolders, copySearch, markSeenInCopy } from '../lib/offline/read.js'
 import { deleteFolder } from '../lib/folderOps.js'
+import { matchesAccount } from '../lib/snooze.js'
 import { queueFolderCreate, queueFolderRename, queueFolderDelete } from '../lib/offline/folderOps.js'
 import { parseFlagList } from '../lib/flags.js'
 import {
@@ -103,7 +104,8 @@ router.get('/messages', async (req, res) => {
         if (String(lock.path || folder).toUpperCase() === 'INBOX') {
           const done = await runRulesOnNewMail(client, {
             key: String(acct.email).toLowerCase(), rules: state.rules,
-            cursors: state.ruleCursors, save: saveRuleCursors
+            cursors: state.ruleCursors, save: saveRuleCursors,
+            skip: (messageId) => state.snoozed.some((r) => r.wokenAt !== undefined && r.messageId === messageId && matchesAccount(r, acct))
           })
           ruleActions = done.length
         }

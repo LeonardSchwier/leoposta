@@ -454,7 +454,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     colour). Formatting arrives today only by paste, Markdown or a quoted original.
   - [ ] **S/MIME sign and encrypt.** OpenPGP is there; an S/MIME mail is only
     recognised.
-  - [ ] **Snooze**: hide a message until a chosen time.
+  - [x] **Snooze**: hide a message until a chosen time.
   - [x] **Export of the settings** (and import, so the export can be used).
 
 - **Taken over from plMail** (user-requested, 2026-12-25; chosen from a numbered

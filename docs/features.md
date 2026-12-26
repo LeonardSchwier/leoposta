@@ -26,6 +26,7 @@ How it protects you: [SECURITY.md](../SECURITY.md).
 - Send now, **Undo send** (30 seconds by default, 0 turns it off), or schedule for a
   date and time. A scheduled mail that fails for a temporary reason is retried.
 - Archive, delete (to Trash, for good only from Trash), move, star, mark read or unread.
+- Snooze: a message waits in the folder "Snoozed" and comes back unread at the chosen time (while Leoposta runs).
 - Search in subject, sender, recipients and body; command palette (Ctrl+K).
 - Filter rules (move, mark, label by conditions, including regular expressions with a
   time limit).

@@ -53,6 +53,7 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 | `GET /api/active-account`, `PUT /api/active-account` | Read or set the active account |
 | `GET /api/account`, `POST /api/account`, `DELETE /api/account` | Single-account form kept for older clients |
 | `GET /api/goa/accounts`, `POST /api/goa/import` | List and import GNOME Online Accounts entries |
+| `GET`/`POST /api/message/:id/snooze`, `GET /api/snoozed`, `POST /api/snoozed/:id/wake` | Snooze a message, list what is snoozed, wake it now |
 | `POST /api/autoconfig` | Look up IMAP and SMTP settings for the domain of an address |
 
 ## Folders and messages
