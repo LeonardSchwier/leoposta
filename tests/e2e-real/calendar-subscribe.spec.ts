@@ -2,7 +2,7 @@ import http from 'node:http'
 import { test, expect, TOKEN } from './fixtures'
 import { calendarSubscribePort } from './stateDir'
 
-test.use({ allowApiErrors: [/calendar\/subscriptions -> (400|422)/, /status of (400|422)/] })
+test.use({ allowApiErrors: [/calendar\/subscriptions -> (400|422)|status of (400|422)/] })
 
 const today = new Date()
 const day = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`

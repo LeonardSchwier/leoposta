@@ -8,8 +8,7 @@ test('an alias is added, chosen as sender, and a reply goes out from the address
   await app.getByRole('button', { name: `Edit ${user}` }).click()
   await app.getByLabel('Other addresses, one per line').fill(`Muster Shop <${alias}>`)
   await app.getByRole('button', { name: 'Update', exact: true }).click()
-  await expect(app.getByLabel('Other addresses, one per line')).toHaveValue('')
-  await app.keyboard.press('Escape')
+  await expect(app.getByRole('dialog', { name: 'Preferences' })).toHaveCount(0)
 
   const rcptBox = await newRecipient()
   const rcpt = rcptBox.email
