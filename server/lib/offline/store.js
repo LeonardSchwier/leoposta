@@ -88,6 +88,7 @@ export function openStore(dir, { check = true } = {}) {
     db.prepare('INSERT INTO outbox (kind, folder, uid, uidvalidity, payload, attempts, last_error, failed, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(o.kind, o.folder, o.uid, o.uidvalidity, o.payload, o.attempts, o.last_error, o.failed, o.created)
   }
+  if (!db.prepare('PRAGMA table_info(messages)').all().some((c) => c.name === 'raw_bytes')) db.exec('ALTER TABLE messages ADD COLUMN raw_bytes INTEGER')
   fs.chmodSync(file, 0o600)
 
   const q = {
@@ -136,13 +137,18 @@ export function openStore(dir, { check = true } = {}) {
     rowCount: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE folder = ?'),
     missing: db.prepare('SELECT uid FROM messages WHERE folder = ? AND raw_path IS NULL ORDER BY uid DESC LIMIT ?'),
     one: db.prepare('SELECT * FROM messages WHERE folder = ? AND uid = ?'),
-    setBody: db.prepare('UPDATE messages SET raw_path = ? WHERE id = ?'),
+    setBody: db.prepare('UPDATE messages SET raw_path = ?, raw_bytes = ? WHERE id = ?'),
+    setPath: db.prepare('UPDATE messages SET raw_path = ? WHERE id = ?'),
+    filesIn: db.prepare('SELECT id, uid, raw_path FROM messages WHERE folder = ? AND raw_path IS NOT NULL'),
+    setBytes: db.prepare('UPDATE messages SET raw_bytes = ? WHERE id = ?'),
+    unsized: db.prepare('SELECT id, raw_path FROM messages WHERE raw_path IS NOT NULL AND raw_bytes IS NULL'),
+    bodyBytes: db.prepare('SELECT folder, SUM(raw_bytes) AS bytes FROM messages WHERE raw_path IS NOT NULL GROUP BY folder'),
     setFlags: db.prepare('UPDATE messages SET flags = ? WHERE folder = ? AND uid = ?'),
     del: db.prepare('DELETE FROM messages WHERE id = ?'),
     ftsDel: db.prepare('DELETE FROM search WHERE rowid = ?'),
     ftsPut: db.prepare('INSERT INTO search (rowid, subject, sender, recipients, body) VALUES (?, ?, ?, ?, ?)'),
     withFile: db.prepare('SELECT id, folder, uid, raw_path FROM messages WHERE raw_path IS NOT NULL'),
-    clearBody: db.prepare('UPDATE messages SET raw_path = NULL WHERE id = ?'),
+    clearBody: db.prepare('UPDATE messages SET raw_path = NULL, raw_bytes = NULL WHERE id = ?'),
     findIn: db.prepare(`SELECT m.uid, m.flags, m.entry FROM search JOIN messages m ON m.id = search.rowid
       WHERE search MATCH ? AND m.folder = ? ORDER BY m.date DESC LIMIT ?`),
     ftsHas: db.prepare('SELECT 1 AS x FROM search WHERE rowid = ?'),
@@ -178,6 +184,12 @@ export function openStore(dir, { check = true } = {}) {
   const dropFile = (p) => { try { fs.rmSync(p, { force: true }) } catch { return undefined } }
   const sizeOrZero = (p) => { try { return fs.statSync(p).size } catch { return 0 } }
 
+  function storedBytes() {
+    const unsized = q.unsized.all()
+    if (unsized.length) inTransaction(() => { for (const m of unsized) q.setBytes.run(sizeOrZero(m.raw_path), m.id) })
+    return new Map(q.bodyBytes.all().map((f) => [f.folder, f.bytes]))
+  }
+
   function removeRows(folder, uids) {
     inTransaction(() => {
       for (const uid of uids) {
@@ -188,6 +200,16 @@ export function openStore(dir, { check = true } = {}) {
         if (m.raw_path) dropFile(m.raw_path)
       }
     })
+  }
+
+  function moveBodies(folder) {
+    for (const m of q.filesIn.all(folder)) {
+      const target = bodyPath(folder, m.uid)
+      if (m.raw_path === target || !fs.existsSync(m.raw_path)) continue
+      fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 })
+      fs.renameSync(m.raw_path, target)
+      q.setPath.run(target, m.id)
+    }
   }
 
   return {
@@ -241,7 +263,7 @@ export function openStore(dir, { check = true } = {}) {
       fs.writeFileSync(tmp, buffer, { mode: 0o600 })
       fs.renameSync(tmp, target)
       inTransaction(() => {
-        q.setBody.run(target, m.id)
+        q.setBody.run(target, Buffer.byteLength(buffer), m.id)
         q.ftsDel.run(m.id)
         q.ftsPut.run(m.id, m.subject || '', m.sender || '', m.recipients || '', String(text).slice(0, FTS_TEXT_LIMIT))
         if (m.entry && snippet) q.setEntry.run(JSON.stringify({ ...JSON.parse(m.entry), snippet }), m.id)
@@ -306,6 +328,7 @@ export function openStore(dir, { check = true } = {}) {
           q.putFolder.run({ path: moved(f.path), delimiter: f.delimiter, special_use: f.special_use, uidvalidity: f.uidvalidity,
             uidnext: f.uidnext, highestmodseq: f.highestmodseq, synced_at: f.synced_at })
           q.moveRows.run(moved(f.path), moved(f.path), f.path)
+          moveBodies(moved(f.path))
           q.delFolder.run(f.path)
         }
       })
@@ -370,13 +393,11 @@ export function openStore(dir, { check = true } = {}) {
     },
     counts() {
       const c = q.counts.get()
-      let bytes = 0
-      for (const m of q.withFile.all()) bytes += sizeOrZero(m.raw_path)
+      const bytes = [...storedBytes().values()].reduce((sum, n) => sum + n, 0)
       return { folders: c.folders, messages: c.messages, bodies: c.bodies, bytes }
     },
     usage(maxBytes) {
-      const stored = new Map()
-      for (const m of q.withFile.all()) stored.set(m.folder, (stored.get(m.folder) || 0) + sizeOrZero(m.raw_path))
+      const stored = storedBytes()
       const folders = q.folderUsage.all(maxBytes).map((f) => ({ path: f.folder, messages: f.messages, bodies: f.bodies, bytes: stored.get(f.folder) || 0, serverBytes: f.size, tooLarge: f.tooLarge }))
       const mail = folders.reduce((sum, f) => sum + f.bytes, 0)
       const index = SIDE_FILES.reduce((sum, suffix) => sum + sizeOrZero(file + suffix), 0)

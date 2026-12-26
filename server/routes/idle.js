@@ -1,12 +1,13 @@
 import { Router } from 'express'
-import { every, stop } from '../lib/timers.js'
+import { after, cancel, every, stop } from '../lib/timers.js'
 import { resolveAccount } from '../lib/state.js'
 import { createImapClient } from '../lib/imap.js'
 
 export function createIdleRouter({
   createClient = createImapClient,
   resolve = resolveAccount,
-  heartbeatMs = 25000
+  heartbeatMs = 25000,
+  quietMs = 1000
 } = {}) {
   const router = Router()
 
@@ -34,8 +35,24 @@ export function createIdleRouter({
     let closed = false
     let ready = false
 
+    const cooling = new Map()
+    const held = new Set()
+    const update = (type) => {
+      if (cooling.has(type)) {
+        held.add(type)
+        return
+      }
+      send(`event: mailbox-update\ndata: {"type":"${type}"}\n\n`)
+      cooling.set(type, after(quietMs, () => {
+        cooling.delete(type)
+        if (held.delete(type)) update(type)
+      }))
+    }
+
     const teardown = () => {
       stop(heartbeat)
+      for (const handle of cooling.values()) cancel(handle)
+      cooling.clear()
       if (lock) {
         const l = lock
         lock = undefined
@@ -70,9 +87,9 @@ export function createIdleRouter({
       return
     }
 
-    client.on('exists', () => send('event: mailbox-update\ndata: {"type":"new-messages"}\n\n'))
-    client.on('expunge', () => send('event: mailbox-update\ndata: {"type":"expunge"}\n\n'))
-    client.on('flags', () => send('event: mailbox-update\ndata: {"type":"flags"}\n\n'))
+    client.on('exists', () => update('new-messages'))
+    client.on('expunge', () => update('expunge'))
+    client.on('flags', () => update('flags'))
     const onImapClose = () => {
       try { res.end() } catch (e) {}
       teardown()
