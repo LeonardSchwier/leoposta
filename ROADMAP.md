@@ -455,7 +455,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
   - [ ] **S/MIME sign and encrypt.** OpenPGP is there; an S/MIME mail is only
     recognised.
   - [ ] **Snooze**: hide a message until a chosen time.
-  - [ ] **Export of the settings** (and import, so the export can be used).
+  - [x] **Export of the settings** (and import, so the export can be used).
 
 - **Taken over from plMail** (user-requested, 2026-12-25; chosen from a numbered
   comparison of plMail v0.6.0 with `docs/features.md` and the code). Each is open;

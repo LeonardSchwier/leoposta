@@ -7,7 +7,7 @@ How it protects you: [SECURITY.md](../SECURITY.md).
 ## Mail
 
 - IMAP and SMTP with any number of accounts; an account can be added by hand or
-  imported from GNOME Online Accounts. Server settings can be looked up from the address. TLS is required for every server except the
+  imported from GNOME Online Accounts. Server settings can be looked up from the address. The settings can be exported and imported, without passwords. TLS is required for every server except the
   local machine.
 - Folder tree with the usual special folders and your own; create, rename, delete,
   drag mail onto a folder. **Scheduled** (mail waiting to be sent) sits under Sent.
