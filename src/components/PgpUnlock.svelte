@@ -3,6 +3,7 @@
   import { getState } from '../store'
   import { pgpUnlock, pgpLock, reloadMessage } from '../lib/pgp'
   import GnupgConsent from './GnupgConsent.svelte'
+  import { ownerOf } from '../lib/mailRef'
 
   let { msg, onGone }: { msg: MailMessage, onGone?: (id: string) => void } = $props()
 
@@ -30,7 +31,7 @@
     busy = true
     error = ''
     try {
-      await pgpUnlock(passphrase)
+      await pgpUnlock(passphrase, ownerOf(msg.id))
       passphrase = ''
       await reloadMessage(msg.id, msg.folder || getState().activeFolder, onGone)
     } catch (err) {
@@ -44,7 +45,7 @@
     if (busy) return
     busy = true
     error = ''
-    try { await pgpLock() } catch (err) { error = err instanceof Error ? err.message : String(err) } finally { busy = false }
+    try { await pgpLock(ownerOf(msg.id)) } catch (err) { error = err instanceof Error ? err.message : String(err) } finally { busy = false }
   }
 </script>
 

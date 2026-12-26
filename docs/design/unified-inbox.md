@@ -13,7 +13,9 @@
   folders differ between accounts.
 - Search and drag onto a folder are not offered in this view.
 - The account switcher and the folder list follow the account of the opened
-  message. New Message is sent from that account.
+  message. Reply, Forward and "Move to…" on another row do not change them.
+- A message being written keeps the account it was opened in (send, draft,
+  signature, sender address, PGP).
 - An account that cannot be loaded (error, locked password) is named above the
   list. The others stay.
 
@@ -41,6 +43,6 @@ that limit.
 No timer and no connection is added. The view reloads when the existing refresh
 fires (the stream or interval of the account that was active when the view was
 opened), when the window gets the focus, and on a new-mail notice if
-notifications are on. With "Automatic" refresh, new mail of another account can
+notifications are on, and after reconnecting. With "Automatic" refresh, new mail of another account can
 therefore wait until the next of these events. With refresh off it reloads only
 when you open the view.

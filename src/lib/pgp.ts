@@ -91,8 +91,8 @@ export function foundNotes(results: FoundKey[]): string {
     : r.unreachable ? `${r.address}: the search is incomplete, a server did not answer` : `${r.address}: no key published`).join(' · ')
 }
 
-export async function pgpLookup(recipients: string[]): Promise<{ found: string[], missing: string[] }> {
-  const r = await apiFetch(`${API_BASE}/api/pgp/lookup`, { method: 'POST', body: JSON.stringify({ recipients }) })
+export async function pgpLookup(recipients: string[], account?: string | null): Promise<{ found: string[], missing: string[] }> {
+  const r = await apiFetch(`${API_BASE}/api/pgp/lookup`, { method: 'POST', headers: forAccount(account), body: JSON.stringify({ recipients }) })
   if (!r.ok) throw new Error(`Looking up PGP keys failed (${r.status})`)
   return r.json()
 }

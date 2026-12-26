@@ -36,7 +36,7 @@
   import Banner from './components/Banner.svelte'
   import { pwaUpdate, watchPwaUpdates, checkPwaUpdate } from './lib/pwaUpdate'
   import HeaderBar from './components/HeaderBar.svelte'
-  import { type Folder, type MailMessage, store, getState, setActiveAccount, setFolders, setActiveFolder, selectMessage, setMessages, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, toggleSelection, clearCompose, focusAccountOf, listScope, showAllInboxes, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
+  import { type Folder, type MailMessage, store, getState, setActiveAccount, setFolders, setActiveFolder, selectMessage, setMessages, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, toggleSelection, clearCompose, focusAccountOf, listScope, showAllInboxes, setComposeAccount, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
   import { startReply } from './lib/reply'
   import { startRefresh, stopRefresh } from './refresh'
   import { loadAccounts, rememberActiveAccount } from './lib/accountsBootstrap'
@@ -261,7 +261,10 @@
       accountsReachable = reachable
     }
     await drainOutbox()
-    if (offlineServing) {
+    if (getState().unified) {
+      setError(null)
+      loadMessages('INBOX', { background: true })
+    } else if (offlineServing) {
       offlineServing = false
       setError(null)
       loadMessages(getState().activeFolder)
@@ -326,8 +329,11 @@
         (email, offset) => MailAPI.messagesOf(email, 'INBOX', PAGE, offset))
       if (!current() || !getState().unified) return
       if (page === 'refresh' && epoch !== actionEpoch) return
-      inboxes = data.sources
+      if (page === 'next' && epoch !== actionEpoch) return await loadAllInboxes('next')
       const prev = getState().messages
+      const present = new Set(prev.map((m) => m.id))
+      inboxes = syncSources(data.sources, inboxShown, prev)
+        .map((s) => ({ ...s, messages: s.messages.filter((m) => present.has(m.id) || !actingOn.has(m.id)) }))
       const visible = visibleMessages(inboxes)
       const failed = inboxes.every((s) => s.error) && visible.length === 0
       setMessages(page === 'first' ? keepLoadedBodies(prev, visible) : mergeRefreshed(prev, visible), 'all inboxes')
@@ -648,6 +654,7 @@
 
   async function openDraft(id: string, folder: string) {
     selectMessage(null)
+    const owner = getState().accounts.find((a) => a.id === getState().activeAccountId)?.email ?? null
     try {
       const data = await MailAPI.message(id, folder)
       const attachments: OutboundAttachment[] = []
@@ -662,6 +669,7 @@
         })
       }
       clearCompose()
+      setComposeAccount(owner)
       setComposeTo(data.to || [])
       setComposeCc(data.cc || [])
       setComposeBcc(data.bcc || [])
@@ -779,11 +787,18 @@
     const ids = getState().selectedIds
     return ids.length > 1 && ids.includes(id) ? ids : [id]
   }
-  function requestMove(id: string) {
+  let otherFolders = $state<Folder[] | null>(null)
+  async function requestMove(id: string) {
     const ids = selectionWith(id)
     if (!sameOwner(ids)) { showToast('Select messages of one account to move them'); return }
-    focusAccountOf(ids[0])
-    moveFor = ids
+    const owner = ownerOf(ids[0])
+    const foreign = !!owner && owner !== getState().accounts.find((a) => a.id === getState().activeAccountId)?.email
+    try {
+      otherFolders = foreign ? (await NewMailAPI.foldersOf(owner)).folders ?? [] : null
+      moveFor = ids
+    } catch (e) {
+      showToast('Could not load the folders: ' + (e instanceof Error ? e.message : String(e)))
+    }
   }
   function toggleFlagOnSelected(flag: string, set: MessageAction, unset: MessageAction) {
     const ids = selectedIdsForAction()
@@ -1144,7 +1159,7 @@
 
   {#if moveFor}
     <MovePicker
-      folders={$store.folders}
+      folders={otherFolders ?? $store.folders}
       current={$store.activeFolder}
       onPick={(path) => { if (moveFor) actMany(moveFor, { moveTo: path }) }}
       onClose={() => { moveFor = null }}

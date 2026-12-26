@@ -19,6 +19,7 @@
   import { fileToAttachment, type OutboundAttachment, AttachmentTooLargeError } from '../lib/attachments'
   import RecipientAutocomplete from './RecipientAutocomplete.svelte'
   import { splitRecipients, recipientAddress } from '../lib/recipients'
+  import { ownerOf, rowId } from '../lib/mailRef'
   import { quoteOriginal, quoteOriginalHtml, threadHeaders, type ReplyMode } from '../lib/reply'
   import { decryptedQuote, hasQuoteNodes, removeQuoteNodes, QUOTE_ATTRIBUTE, type DecryptedQuote } from '../lib/decryptedQuote'
   import Icon from './Icon.svelte'
@@ -29,6 +30,8 @@
   let { onClose, onDraftSaved, onSent }: { onClose: () => void, onDraftSaved?: (folder: string, queued?: boolean) => void, onSent?: (info?: SentInfo) => void } = $props()
 
   const draft = getState().composeDraft
+  const account = draft?.account ?? getState().composeAccount ?? getState().accounts.find((a) => a.id === getState().activeAccountId)?.email ?? ''
+  const routed = (id: string) => (ownerOf(id) ? id : rowId(id, account))
 
   let toValue   = $state(getState().composeTo.join(', '))
   let ccValue   = $state(getState().composeCc.join(', '))
@@ -210,18 +213,17 @@
     if (!original) return null
     if (mode === 'reply' && original.bodyLoaded && !original.loadError) return original
     try {
-      const full = await MailAPI.message(original.id, original.folder || getState().activeFolder)
+      const full = await MailAPI.message(routed(original.id), original.folder || getState().activeFolder)
       if (full) fullOriginal = { ...original, ...full }
     } catch { }
     return fullOriginal
   }
 
   async function loadSignature(): Promise<Signature | null> {
-    const s = getState()
-    const account = s.accounts.find(a => a.id === s.activeAccountId)
-    if (account && account.signature) return account.signature
+    const own = getState().accounts.find((a) => a.email.toLowerCase() === account.toLowerCase())
+    if (own?.signature) return own.signature
     try {
-      const res = await apiFetch('/api/account')
+      const res = await apiFetch('/api/account', { headers: accountHeaders(account) })
       if (!res.ok) return null
       const raw = await res.json()
       if (!raw || raw.connected === false || !raw.signature) return null
@@ -301,7 +303,7 @@
   async function discard() {
     if (draft?.takenBack && draft.uid) {
       try {
-        await MailAPI.discardDraft(draft.uid, draft.account)
+        await MailAPI.discardDraft(draft.uid, account || undefined)
       } catch (err) {
         alert('The draft could not be removed from Drafts: ' + (err instanceof Error ? err.message : String(err)))
       }
@@ -314,7 +316,7 @@
     for (const att of orig.attachments ?? []) {
       if (!att.id) continue
       try {
-        const res = await MailAPI.attachment(orig.id, att.id, orig.folder || getState().activeFolder)
+        const res = await MailAPI.attachment(routed(orig.id), att.id, orig.folder || getState().activeFolder)
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const blob = await res.blob()
         const file = new File([blob], att.filename || 'attachment', { type: att.contentType || blob.type })
@@ -449,9 +451,7 @@
       recheckPgp()
     } catch (e) { searchNote = e instanceof Error ? e.message : String(e) } finally { searching = false }
   }
-  const accountEmail = $derived($store.accounts.find(a => a.id === $store.activeAccountId)?.email || '')
-
-  const senderAccount = $derived($store.accounts.find((a) => draft?.account ? a.email.toLowerCase() === draft.account.toLowerCase() : a.id === $store.activeAccountId))
+  const senderAccount = $derived($store.accounts.find((a) => a.email.toLowerCase() === account.toLowerCase()))
   const replyTo = getState().composeOriginalMessage
   let pickedFrom = $state<string | null>(draft?.from ?? null)
   const fromValue = $derived(pickedFrom ?? (replyTo ? replySender(senderAccount, replyTo) : ''))
@@ -462,7 +462,7 @@
   const sender = () => { const from = chosenSender(); return from ? { from } : {} }
 
   onMount(() => {
-    pgpStatus().then(s => { ownPgp = s }).catch(() => { })
+    pgpStatus(account).then(s => { ownPgp = s }).catch(() => { })
   })
 
   const pgpCheck = createDebouncer(300)
@@ -473,7 +473,7 @@
       .map(r => recipientAddress(r)).filter(a => /^[^\s@<>]+@[^\s@<>]+$/.test(a))
     if (!all.length) { pgpMissing = []; return }
     pgpCheck.run(() => {
-      pgpLookup(all).then(r => { pgpMissing = r.missing }).catch(() => { })
+      pgpLookup(all, account).then(r => { pgpMissing = r.missing }).catch(() => { })
     })
   }
   onDestroy(() => pgpCheck.cancel())
@@ -484,7 +484,7 @@
     pgpUnlocking = true
     pgpPassError = null
     try {
-      await pgpUnlock(pgpPassphrase)
+      await pgpUnlock(pgpPassphrase, account)
       pgpPassphrase = ''
       pgpAskPass = false
     } catch (err) {
@@ -526,11 +526,11 @@
     const usePgp = pgp.sign || pgp.encrypt
     if (usePgp) {
       try {
-        const status = await pgpStatus()
+        const status = await pgpStatus(account)
         ownPgp = status
-        const missing = pgp.encrypt ? (await pgpLookup([...to, ...cc, ...bcc].map(r => recipientAddress(r)))).missing : []
+        const missing = pgp.encrypt ? (await pgpLookup([...to, ...cc, ...bcc].map(r => recipientAddress(r)), account)).missing : []
         pgpMissing = missing
-        const problem = pgpSendProblem(pgp, status, missing, { scheduled: !!getState().composeScheduled, accountEmail })
+        const problem = pgpSendProblem(pgp, status, missing, { scheduled: !!getState().composeScheduled, accountEmail: account })
         if (problem === 'locked') {
           pgpAskPass = true
           sending = false
@@ -585,7 +585,7 @@
       try {
         res = await apiFetch('/api/send', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...(draft?.account ? accountHeaders(draft.account) : {}) },
+          headers: { 'Content-Type': 'application/json', ...accountHeaders(account) },
           body: JSON.stringify(message)
         })
       } catch (err) {
@@ -596,7 +596,7 @@
           ...content,
           ...sender(),
           scheduled: getState().composeScheduled,
-          ...(draft?.account ? { account: draft.account } : {}),
+          ...(account ? { account } : {}),
           createdAt: new Date().toISOString()
         }
         if (files.length) queued.attachments = files
@@ -613,7 +613,7 @@
       const data = await res.json().catch(() => ({ error: `${res.status} ${res.statusText}`.trim() }))
       if (res.ok && data.success) {
         if (draft?.uid) {
-          try { await MailAPI.discardDraft(draft.uid, draft.account) } catch (err) {
+          try { await MailAPI.discardDraft(draft.uid, account || undefined) } catch (err) {
             alert('The message was sent, but its draft could not be removed from Drafts: ' + (err instanceof Error ? err.message : String(err)))
           }
         }
@@ -677,7 +677,7 @@
     if (attachments.length) payload.attachments = outgoingAttachments()
     if (draft?.uid) payload.replaceUid = draft.uid
     try {
-      const data = await MailAPI.saveDraft(payload, draft?.account)
+      const data = await MailAPI.saveDraft(payload, account || undefined)
       await settleSource()
       if (data.queued === true) onDraftSaved?.(data.folder, true)
       else onDraftSaved?.(data.folder)
@@ -960,7 +960,7 @@
 
   {#if pgpAskPass}
     <form class="pgp-pass" onsubmit={unlockAndSend}>
-      <label for="compose-pgp-pass">Your PGP key for {accountEmail || 'this account'} is locked. Enter its passphrase to sign this message.</label>
+      <label for="compose-pgp-pass">Your PGP key for {account || 'this account'} is locked. Enter its passphrase to sign this message.</label>
       <div class="pgp-pass-row">
         <input id="compose-pgp-pass" type="password" autocomplete="off" {@attach focusOnMount} bind:value={pgpPassphrase} placeholder="Key passphrase" disabled={pgpUnlocking} />
         <button type="submit" class="btn-primary" disabled={pgpUnlocking || !pgpPassphrase}>{pgpUnlocking ? 'Unlocking…' : 'Unlock and send'}</button>
@@ -972,7 +972,7 @@
 
   <div class="compose-footer">
     <div class="footer-left">
-      <label class="pgp-toggle" title={ownPgp && !ownPgp.hasPrivateKey ? `Add your PGP key for ${accountEmail} in Settings → PGP to sign` : 'Sign with your PGP key (RFC 3156 PGP/MIME)'}>
+      <label class="pgp-toggle" title={ownPgp && !ownPgp.hasPrivateKey ? `Add your PGP key for ${account} in Settings → PGP to sign` : 'Sign with your PGP key (RFC 3156 PGP/MIME)'}>
         <input type="checkbox" bind:checked={pgpSign} /> Sign
       </label>
       <label class="pgp-toggle" title="Encrypt to the recipients' PGP keys (and to your own, for Sent)">

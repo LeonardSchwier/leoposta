@@ -36,7 +36,7 @@
   import PdfPreview from './PdfPreview.svelte'
   import { linkify } from '../lib/linkify'
 
-  import { sameOwner } from '../lib/mailRef'
+  import { ownerOf, sameOwner } from '../lib/mailRef'
   import { hasFlag as messageHasFlag, isSpecialFolder, type MessageAction } from '../lib/messageActions'
 
   let {
@@ -343,7 +343,7 @@
     unlockBusy = true
     unlockError = ''
     try {
-      await pgpUnlock(unlockPassphrase)
+      await pgpUnlock(unlockPassphrase, ownerOf(preview.messageId))
       unlockPassphrase = ''
       await decryptIntoPreview()
     } catch (err) {

@@ -138,6 +138,7 @@ export interface State {
   composeForward: boolean
   composeOriginalMessage: MailMessage | null
   composeDraft: ComposeDraft | null
+  composeAccount: string | null
   isLoading: boolean
   error: string | null
   refreshInterval: RefreshMode
@@ -167,6 +168,7 @@ const initialState: State = {
   composeForward: false,
   composeOriginalMessage: null,
   composeDraft: null,
+  composeAccount: null,
   isLoading: false,
   error: null,
   refreshInterval: 'instant',
@@ -344,6 +346,9 @@ export function bootstrapRefreshMode() {
 export function setComposeOriginalMessage(message: MailMessage | null) {
   store.update(s => ({ ...s, composeOriginalMessage: message }))
 }
+export function setComposeAccount(email: string | null) {
+  store.update(s => ({ ...s, composeAccount: email }))
+}
 export function setComposeDraft(draft: ComposeDraft | null) {
   store.update(s => ({ ...s, composeDraft: draft }))
 }
@@ -374,7 +379,8 @@ export function clearCompose() {
     composeReplyTo: null,
     composeForward: false,
     composeOriginalMessage: null,
-    composeDraft: null
+    composeDraft: null,
+    composeAccount: null
   }))
 }
 export function getState(): State {
