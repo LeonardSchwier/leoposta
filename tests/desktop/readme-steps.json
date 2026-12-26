@@ -92,7 +92,7 @@
  },
  {
   "name": "compose",
-  "js": "const type = (sel, value) => { const el = document.querySelector(sel); el.focus(); el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })) }; type('#compose-to', 'Max Muster <max@example.test>'); type('#compose-subject', 'Re: Lunch on Friday?'); type('#compose-body', 'Hi Max,\\n\\nFriday works for me. Shall we meet at 12:30 in front of the station?\\n\\nErika'); document.querySelectorAll('.message-list-container, .message-list-container *').forEach((el) => { if (el.scrollHeight > el.clientHeight) el.style.overflow = 'hidden' }); document.querySelector('#compose-subject').focus(); return true",
+  "js": "const type = (sel, value) => { const el = document.querySelector(sel); el.focus(); el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })) }; type('#compose-to', 'Max Muster <max@example.test>'); type('#compose-subject', 'Re: Lunch on Friday?'); type('#compose-body', 'Hi Max,\\n\\nFriday works for me. Shall we meet at 12:30 in front of the station?\\n\\nErika'); document.querySelector('#compose-subject').focus(); return true",
   "until": "document.querySelector('#compose-body').value.includes('Erika')",
   "shot": "compose-{theme}.png",
   "settle": 1.5
