@@ -49,7 +49,7 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 | `GET /api/accounts` | List accounts (passwords are never returned) |
 | `POST /api/accounts` | Add an account; `verify: true` tests IMAP and SMTP first |
 | `PUT /api/accounts/:email` | Change an account. `color` (also on `POST`) is `blue`, `green`, `orange`, `purple`, `red`, `teal`, `pink`, `brown` or empty for automatic; anything else is `400` |
-| `DELETE /api/accounts/:email` | Remove an account and its PGP key |
+| `DELETE /api/accounts/:email` | Remove an account with its PGP key and S/MIME certificates |
 | `POST /api/accounts/:email/check` | Signs in to IMAP and SMTP with the stored account, sends nothing. `{ "ok": true }`, or `{ "ok": false, "field": "imap"\|"smtp"\|"locked", "error": "…" }`. `404` for an unknown account, `429` after 20 checks a minute |
 | `GET /api/active-account`, `PUT /api/active-account` | Read or set the active account |
 | `GET /api/account`, `POST /api/account`, `DELETE /api/account` | Single-account form kept for older clients |
@@ -79,7 +79,7 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 
 | Route | What it does |
 |-------|--------------|
-| `POST /api/send` | Send now or, with a date, schedule; applies the undo-send delay; `from` picks a sender address of the account |
+| `POST /api/send` | Send now or, with a date, schedule; applies the undo-send delay; `from` picks a sender address of the account. `pgp` or `smime` (`{ sign, encrypt }`, not both) protects the mail; if that is not possible, nothing is sent |
 | `GET /api/scheduled`, `GET /api/scheduled/:id` | List or read scheduled mail |
 | `POST /api/scheduled/:id/send-now` | Send a scheduled mail at once |
 | `DELETE /api/scheduled/:id` | Cancel a scheduled mail |
@@ -140,6 +140,27 @@ When the mail server cannot be reached (connection refused, timeout, DNS failure
 | `GET /api/rules`, `PUT /api/rules` | Filter rules (validated; at most 200 rules) |
 | `GET /api/preferences`, `PUT /api/preferences` | Undo-send delay, privacy switches, date format, spell check, grammar check (`grammarCheck`, `grammarPort`), download behaviour, conversation view (`conversationView`) |
 | `POST /api/grammar/check` | Body `{ "text", "lang": "auto"\|"de"\|"en" }`. Only if the grammar switch is on. Sends the text (at most 20000 characters) to a LanguageTool server on `127.0.0.1` at the configured port (no other host, no redirects, 5 s timeout) and answers `{ matches: [{ offset, length, message, replacements, rule }] }`. `409` switch off, `413` too long, `503` no server running, `504` no answer in time, `502` bad answer |
+
+## S/MIME
+
+The `pgp` object of an S/MIME message has `kind: "smime"`. `verified` is `true` only when the
+signature, the certificate chain and the From address were checked, `false` for an invalid
+signature, and `null` with a `reason` (`untrusted`, `address`, `expired`, `usage`,
+`weak_algorithm`, `no_certificate`, `outside_encryption`, `several_signers`, `no_signer`,
+`too_many_certificates`, `unsupported`, `not_checked`) in every other case. `notChecked` lists
+what was not checked (`revocation`). `subject`, `issuer`, `notAfter`, `signerAddresses` and
+`authority` describe the certificate. A message that cannot be opened has `decrypted: false`
+and an `error` code. No route returns a private key.
+
+| Route | What it does |
+|-------|--------------|
+| `GET /api/smime/status` | Own certificates of the account, lock state |
+| `POST /api/smime/import` | Body `{ "file", "password", "passphrase" }`: a PKCS#12 file in base64 (at most 256 KB), its password, and the new passphrase for the stored key |
+| `POST /api/smime/unlock`, `POST /api/smime/lock` | Unlock the key for 15 minutes, or lock it now (5 wrong tries lock the route for a minute) |
+| `DELETE /api/smime/certificates/:fingerprint` | Remove an own certificate with its key |
+| `POST /api/smime/lookup` | Body `{ "recipients" }`. Answers `{ found, missing }`: who has a certificate that is valid now |
+| `GET /api/smime/recipients`, `DELETE /api/smime/recipients/:address/:fingerprint` | Certificates learned from verified signed mail |
+| `GET /api/smime/authorities`, `POST /api/smime/authorities`, `DELETE /api/smime/authorities/:fingerprint` | Root certificates you trust. `POST` with `{ "file" }` only describes the certificate; with `"confirm": true` it is trusted |
 
 ## OpenPGP
 

@@ -34,6 +34,7 @@ function explain(status: number, code: unknown): string {
   if (status === 404 || code === 'attachment_not_found' || code === 'message_not_found') {
     return 'This attachment is no longer on the server.'
   }
+  if (code === 'pgp_locked' || code === 'smime_locked') return 'Your private key is locked again. Open the message anew and enter its passphrase.'
   if (status === 401) return 'Not authorised to download this attachment.'
   return 'The attachment could not be downloaded.'
 }

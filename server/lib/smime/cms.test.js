@@ -1,0 +1,206 @@
+import { test, before } from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import { base64, decryptCms, encryptCms, openssl, pkcs12, root, signCms, temp } from '../../fixtures/smimePki.js'
+import { checkRecipients, encryptFor, openCms, readAuthority, signDetached, verifyDetached } from './cms.js'
+import { importPkcs12, openKey } from './pkcs12.js'
+
+const DATA = Buffer.from('Content-Type: text/plain\r\n\r\nGenuine text\r\n')
+const FROM = 'erika@example.test'
+const PASS = 'long enough ✓'
+const DAY = 86_400_000
+let ca, middle, erika, erikaEc, other
+
+const keyOf = (who) => crypto.createPrivateKey(fs.readFileSync(who.key))
+const own = (who, key = keyOf(who)) => ({ certificate: base64(who), key })
+const context = (more = {}) => ({ authorities: [base64(ca)], from: FROM, now: Date.now(), ...more })
+const verify = (signature, more = {}) => verifyDetached({ signature, data: DATA, ...context(more) })
+const code = (wanted) => (err) => err.code === wanted
+
+before(() => {
+  ca = root()
+  middle = ca.intermediate('Example Test Issuing CA')
+  erika = middle.issue({ email: FROM })
+  erikaEc = middle.issue({ email: FROM, key: 'ec' })
+  other = root('Somebody Else Root')
+})
+
+test('a signature is verified only with signature, chain and address', async () => {
+  for (const who of [erika, erikaEc]) {
+    const out = await verify(signCms(who, DATA))
+    assert.equal(out.verified, true, JSON.stringify(out))
+    assert.deepEqual(out.signer.addresses, [FROM])
+    assert.equal(out.authority, 'Example Test Root')
+    assert.equal(out.chain.length, 1)
+  }
+})
+
+test('the From address is compared without case', async () => {
+  assert.equal((await verify(signCms(erika, DATA), { from: 'Erika@Example.TEST' })).verified, true)
+})
+
+test('changed content is an invalid signature', async () => {
+  const signature = signCms(erika, DATA)
+  const out = await verifyDetached({ signature, data: Buffer.from(DATA.toString().replace('Genuine', 'Changed')), ...context() })
+  assert.equal(out.verified, false)
+  assert.equal(out.signer, undefined)
+})
+
+test('an unknown authority, a missing intermediate and another sender are not verified', async () => {
+  const signature = signCms(erika, DATA)
+  assert.deepEqual([(await verify(signature, { authorities: [] })).verified, (await verify(signature, { authorities: [] })).reason], [null, 'untrusted'])
+  assert.equal((await verify(signature, { authorities: [base64(other)] })).reason, 'untrusted')
+  assert.equal((await verify(signCms(erika, DATA, { certificates: [] }))).reason, 'untrusted')
+  for (const from of ['mallory@example.test', null, '']) {
+    const out = await verify(signature, { from })
+    assert.deepEqual([out.verified, out.reason], [null, 'address'])
+  }
+})
+
+test('a forged issuer with the right name but another key is not trusted', async () => {
+  const fake = root('Example Test Root').issue({ email: FROM })
+  assert.equal((await verify(signCms(fake, DATA, { certificates: [fake.issuer] }))).reason, 'untrusted')
+})
+
+test('an expired or not yet valid certificate is not verified', async () => {
+  const signature = signCms(erika, DATA)
+  assert.equal((await verify(signature, { now: Date.now() + 400 * DAY })).reason, 'expired')
+  assert.equal((await verify(signature, { now: Date.now() - 2 * DAY })).reason, 'expired')
+})
+
+test('an ordinary certificate cannot issue others, and the path length limit holds', async () => {
+  const below = erika.issue({ email: 'boss@example.test' })
+  assert.equal((await verify(signCms(below, DATA, { certificates: [erika, middle] }), { from: 'boss@example.test' })).reason, 'untrusted')
+  const limited = ca.intermediate('Limited CA', [], ['basicConstraints=critical,CA:TRUE,pathlen:0', 'keyUsage=critical,keyCertSign'])
+  assert.equal((await verify(signCms(limited.issue({ email: FROM }), DATA))).verified, true)
+  const tooDeep = limited.intermediate('Too Deep CA').issue({ email: FROM })
+  assert.equal((await verify(signCms(tooDeep, DATA))).reason, 'untrusted')
+})
+
+test('name constraints, wrong usages and weak algorithms are not verified', async () => {
+  const constrained = ca.intermediate('Constrained CA', ['nameConstraints=critical,permitted;email:company.test'])
+  assert.equal((await verify(signCms(constrained.issue({ email: 'erika@company.test' }), DATA), { from: 'erika@company.test' })).verified, true)
+  assert.equal((await verify(signCms(constrained.issue({ email: FROM }), DATA))).reason, 'untrusted')
+  assert.equal((await verify(signCms(constrained.issue({ email: ['erika@company.test', FROM] }), DATA))).reason, 'untrusted')
+  assert.equal((await verify(signCms(ca.issue({ email: FROM, extended: 'serverAuth' }), DATA))).reason, 'usage')
+  assert.equal((await verify(signCms(ca.issue({ email: FROM, usage: 'keyEncipherment' }), DATA))).reason, 'usage')
+  assert.equal((await verify(signCms(ca.issue({ email: FROM, digest: 'sha1' }), DATA))).reason, 'untrusted')
+  assert.equal((await verify(signCms(erika, DATA, { extra: ['-md', 'sha1'] }))).reason, 'weak_algorithm')
+})
+
+test('a signature that brings its own content does not vouch for the shown content', async () => {
+  const signature = signCms(erika, Buffer.from('something else'), { attached: true })
+  const out = await verify(signature)
+  assert.deepEqual([out.verified, out.reason], [false, 'content'])
+})
+
+test('a signature without signed attributes is refused', async () => {
+  const out = await verify(signCms(erika, DATA, { extra: ['-noattr'] }))
+  assert.deepEqual([out.verified, out.reason], [false, 'attributes'])
+})
+
+test('two signers and no signer are not verified', async () => {
+  const second = signCms(erika, DATA, { extra: ['-signer', erikaEc.cert, '-inkey', erikaEc.key] })
+  assert.equal((await verify(second)).reason, 'several_signers')
+  const none = openssl(['crl2pkcs7', '-nocrl', '-certfile', erika.cert, '-outform', 'DER'])
+  assert.equal((await verify(none)).verified, null)
+})
+
+test('an opaque signature gives its content', async () => {
+  const out = await openCms({ cms: signCms(erika, DATA, { attached: true }), own: [], ...context() })
+  assert.equal(out.type, 'signed')
+  assert.deepEqual(out.content, DATA)
+  assert.equal(out.status.verified, true)
+  const streamed = signCms(erika, DATA, { attached: true, extra: ['-stream'] })
+  assert.deepEqual((await openCms({ cms: streamed, own: [], ...context() })).content, DATA)
+})
+
+test('mail encrypted by OpenSSL is opened (RSA, RSA-OAEP, EC, AES-128, 3DES, several recipients)', async () => {
+  const cases = [
+    [[erika], ['-aes256']], [[erika], ['-aes128']], [[erika], ['-des3']], [[erikaEc], ['-aes256']], [[erikaEc, erika], ['-aes256']],
+    [[], ['-aes256', '-recip', erika.cert, '-keyopt', 'rsa_padding_mode:oaep', '-keyopt', 'rsa_oaep_md:sha256']],
+    [[erika], ['-aes256', '-stream']], [[erika], ['-aes256', '-keyid']]
+  ]
+  for (const [people, options] of cases) {
+    const cms = encryptCms(people, DATA, options)
+    const out = await openCms({ cms, own: [own(people[0] ?? erika)], ...context() })
+    assert.equal(out.type, 'enveloped')
+    assert.deepEqual(out.content, DATA, options.join(' '))
+  }
+})
+
+test('mail encrypted here is opened by OpenSSL, by every recipient', async () => {
+  const cms = await encryptFor({ data: DATA, certificates: [erika, erikaEc].map(base64) })
+  assert.equal(cms.includes(Buffer.from('Genuine')), false)
+  for (const who of [erika, erikaEc]) assert.deepEqual(decryptCms(who, cms), DATA)
+})
+
+test('a wrong, a missing and a locked certificate are told apart, damage gives one error', async () => {
+  const cms = encryptCms([erika], DATA)
+  await assert.rejects(openCms({ cms, own: [], ...context() }), code('smime_no_certificate'))
+  await assert.rejects(openCms({ cms, own: [own(erikaEc)], ...context() }), code('smime_wrong_certificate'))
+  await assert.rejects(openCms({ cms, own: [own(erika, null)], ...context() }), code('smime_locked'))
+  await assert.rejects(openCms({ cms, own: [own(erika, keyOf(middle.issue({ email: FROM })))], ...context() }), code('smime_decrypt_failed'))
+})
+
+test('a signature made here is accepted by OpenSSL and by Leoposta', async () => {
+  for (const who of [erika, erikaEc]) {
+    const signature = await signDetached({ data: DATA, certificate: base64(who), chain: [base64(middle), base64(ca)], key: keyOf(who), now: Date.now() })
+    const out = openssl(['cms', '-verify', '-binary', '-inform', 'DER', '-in', temp(signature), '-content', temp(DATA), '-CAfile', ca.cert, '-purpose', 'smimesign'])
+    assert.deepEqual(out, DATA)
+    assert.equal((await verify(signature)).verified, true)
+  }
+})
+
+test('a certificate file is imported with its chain, and the key is sealed again', async () => {
+  for (const password of ['simple', 'Schlüssel €', '']) {
+    const [found, ...rest] = await importPkcs12({ file: pkcs12(erika, password), password, passphrase: PASS })
+    assert.equal(rest.length, 0)
+    assert.deepEqual([found.addresses, found.canSign, found.canEncrypt, found.subject, found.issuer, found.chain.length], [[FROM], true, true, 'Erika Muster', 'Example Test Issuing CA', 2])
+    assert.ok(openKey(found.key, PASS).equals(keyOf(erika)))
+    assert.throws(() => openKey(found.key, 'wrong passphrase'), code('bad_passphrase'))
+    const sealed = openssl(['asn1parse', '-inform', 'DER', '-in', temp(Buffer.from(found.key, 'base64'))]).toString()
+    assert.match(sealed, /PBKDF2[\s\S]*INTEGER\s+:0927C0[\s\S]*hmacWithSHA256[\s\S]*aes-256-cbc/)
+  }
+  const ec = await importPkcs12({ file: pkcs12(erikaEc, 'pw'), password: 'pw', passphrase: PASS })
+  assert.equal(ec[0].canEncrypt, true)
+})
+
+test('bad certificate files give a clear reason', async () => {
+  const load = (file, password = 'pw') => importPkcs12({ file, password, passphrase: PASS })
+  await assert.rejects(load(pkcs12(erika, 'pw'), 'other'), code('smime_bad_password'))
+  await assert.rejects(load(Buffer.from('not a file')), code('smime_bad_file'))
+  await assert.rejects(load(Buffer.alloc(300 * 1024, 0x30)), code('smime_bad_file'))
+  await assert.rejects(load(pkcs12(erika, 'pw', ['-keypbe', 'PBE-SHA1-3DES', '-certpbe', 'PBE-SHA1-3DES', '-macalg', 'sha1'])), code('smime_old_file'))
+  await assert.rejects(load(pkcs12(erika, 'pw', ['-nokeys'])), code('smime_no_key'))
+  await assert.rejects(load(pkcs12(erika, 'pw', ['-nomac'])), code('smime_bad_file'))
+  await assert.rejects(load(pkcs12(ca.issue({ email: FROM, key: 'small' }), 'pw')), code('smime_key_type'))
+})
+
+test('a recipient certificate is used only while its chain holds', async () => {
+  const entries = [{ certificate: base64(erika), chain: [base64(middle)] }, { certificate: base64(erika), chain: [] }, { certificate: base64(middle), chain: [] }]
+  assert.deepEqual(await checkRecipients({ entries, authorities: [base64(ca)], now: Date.now() }), [true, false, false])
+  assert.deepEqual(await checkRecipients({ entries, authorities: [], now: Date.now() }), [false, false, false])
+  assert.deepEqual(await checkRecipients({ entries, authorities: [base64(ca)], now: Date.now() + 400 * DAY }), [false, false, false])
+})
+
+test('only a self-signed authority can be trusted', () => {
+  assert.equal(readAuthority({ file: ca.der }).subject, 'Example Test Root')
+  assert.equal(readAuthority({ file: ca.pem }).fingerprint.length, 64)
+  for (const file of [middle.der, erika.der, Buffer.from('x')]) assert.throws(() => readAuthority({ file }), code('smime_bad_authority'))
+})
+
+test('hostile ASN.1 is refused quickly', async () => {
+  const nested = Buffer.alloc(200_000)
+  for (let i = 0; i < nested.length; i += 2) nested.set([0x30, 0x80], i)
+  const many = Buffer.concat([Buffer.from([0x30, 0x84, 0x00, 0x98, 0x96, 0x80]), Buffer.alloc(10_000_000, Buffer.from([0x05, 0x00]))])
+  const cut = signCms(erika, DATA).subarray(0, 700)
+  const began = performance.now()
+  for (const bytes of [nested, many, cut, Buffer.from([0x30, 0x84, 0xff, 0xff, 0xff, 0xff]), Buffer.from([0x30]), crypto.randomBytes(5000)]) {
+    assert.equal((await verify(bytes)).verified, false)
+    await assert.rejects(openCms({ cms: bytes, own: [own(erika)], ...context() }))
+    await assert.rejects(importPkcs12({ file: bytes, password: 'pw', passphrase: PASS }), code('smime_bad_file'))
+  }
+  assert.ok(performance.now() - began < 5000)
+})

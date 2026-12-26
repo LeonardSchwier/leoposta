@@ -10,6 +10,7 @@
   import PgpCreateKey from './PgpCreateKey.svelte'
   import PgpOwnKeys from './PgpOwnKeys.svelte'
   import PgpRestore from './PgpRestore.svelte'
+  import SmimeSettings from './SmimeSettings.svelte'
   import Icon from './Icon.svelte'
   import { preferences, savePreferences, UNDO_SEND_CHOICES } from '../lib/preferences'
   import ConfirmDialog from './ConfirmDialog.svelte'
@@ -1155,6 +1156,7 @@
         {#if pgpState?.hasPrivateKey}<button class="btn-secondary" onclick={handlePgpDelete}>{(pgpState.keys?.length || 1) > 1 ? 'Remove all private keys' : 'Remove private key'}</button>{/if}
       </div>
       </div>
+      {#if accounts.length}<SmimeSettings accounts={accounts.map((a) => a.email)} />{/if}
       {/if}
     </div>
     {/key}

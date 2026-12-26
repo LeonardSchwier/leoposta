@@ -9,6 +9,7 @@
   import { linkify } from '../lib/linkify'
   import { senderCheck } from '../lib/authCheck'
   import { signatureVerdict } from '../lib/pgp'
+  import { imagesStayBlocked } from '../lib/smime'
   import { startReply } from '../lib/reply'
   import { downloadAttachment, fileSaver, type Saved } from '../lib/attachmentDownload'
   import { desktopSaveDeps } from '../lib/saveRequest'
@@ -28,6 +29,7 @@
   const segments = $derived(!message.bodyHtml && message.body ? linkify(message.body) : [])
   const check = $derived($preferences.authWarnings ? senderCheck(message) : { verified: '', warnings: [] as string[] })
   const signature = $derived(message.pgp?.signed ? signatureVerdict(message.pgp, message.fromAddress) : null)
+  const imagesLocked = $derived(imagesStayBlocked(message.pgp, !!signature?.trusted))
   const locked = $derived(!!message.pgp?.encrypted && !message.pgp.decrypted)
   const shown = $derived((message.attachments || []).filter((a) => !a.inline))
   const files = $derived(shown.filter((a) => !a.outside && !a.encrypted && a.id))
@@ -66,7 +68,7 @@
     <p class="thread-meta">This message is encrypted and cannot be decrypted here. Open it in {message.folder} to unlock it.</p>
   {:else if message.bodyHtml}
     {#if !allowRemote && html.includes('data-remote-src')}
-      <div class="remote-images-banner">Remote images blocked <button type="button" onclick={() => (allowRemote = true)}>Load images</button></div>
+      <div class="remote-images-banner">{#if imagesLocked}Remote images stay blocked: without a verified signature they could send the decrypted text to someone else.{:else}Remote images blocked <button type="button" onclick={() => (allowRemote = true)}>Load images</button>{/if}</div>
     {/if}
     {#if $preferences.safeView || rendered.trackers > 0}
       <p class="body-notes">

@@ -58,7 +58,7 @@ script out. This is the first place to look when reviewing a change to rendering
 | The desktop app receives its token from the shell at start; it is not in the built files | `src-tauri/` | `tests/desktop/run-desktop-smoke.sh` (WebKitGTK), `sign-in.spec.ts` |
 | The desktop shell exposes only a short list of commands to the page (`window_action`, `save_download`, `open_download`, `pick_folder`, `relaunch`, `set_spellcheck`, `notify`) | `window_capability()` in `lib.rs`, `src-tauri/build.rs` | a Rust test pins the list |
 | The whole API limits the request rate per client address (socket address, never `x-forwarded-for`): 20 requests a minute with a missing or wrong token, 3000 a minute with the right token; `GET /api/idle`, `GET /api/new-mail/stream` and `GET /api/offline/status` are not counted. Over the limit: `429`, `Retry-After`, JSON error | [`apiRateLimit.js`](server/lib/apiRateLimit.js) | `apiRateLimit.test.js`, `tests/e2e-real/rate-limit.spec.ts` |
-| Account and PGP-unlock routes limit attempts (5 wrong PGP passphrases lock the route for a minute) | [`throttle.js`](server/lib/throttle.js), `routes/pgp.js`, `routes/account.js` | `accounts.ratelimit.test.js`, `server.test.js` (`too_many_attempts`) |
+| Account, PGP-unlock and S/MIME-unlock routes limit attempts (5 wrong passphrases lock the route for a minute) | [`throttle.js`](server/lib/throttle.js), `routes/pgp.js`, `routes/account.js` | `accounts.ratelimit.test.js`, `server.test.js` (`too_many_attempts`), `smime.test.js` |
 | The set of routes is pinned, so a new route cannot appear unnoticed | [`routes.snapshot.json`](server/routes.snapshot.json) | `routes.snapshot.test.js` |
 
 ### OpenPGP
@@ -74,6 +74,23 @@ script out. This is the first place to look when reviewing a change to rendering
 | The PGP status is outside the area where mail HTML is drawn, and mail styles cannot use theme variables | `MessageView.svelte`, [`sanitizeHtml.ts`](src/lib/sanitizeHtml.ts) | `pgpMessageView.test.ts`, `sanitizeHtml.test.ts` |
 
 The headers of a mail (subject, date, recipients) are not signed.
+
+### S/MIME
+
+| Protection | Where | Proven by |
+|------------|-------|-----------|
+| "Signature verified" needs all of: a valid SHA-2 signature over the shown bytes, one signer, a certificate for mail that is valid today, a chain to a trusted root, and the one From address in the certificate. Every other result names its reason | [`cms.js`](server/lib/smime/cms.js), [`certificates.js`](server/lib/smime/certificates.js), `smimeVerdict` in [`smime.ts`](src/lib/smime.ts) | `cms.test.js` (against OpenSSL), `smime.test.js`, `smimeVerdict.test.ts` |
+| CMS, certificates and PKCS#12 files are parsed in a worker thread with limits for size, depth, node count, memory and time; a hostile file ends the worker, not the server. Only an error code comes back | [`jobs.js`](server/lib/smime/jobs.js) | `jobs.test.js`, `smime.test.js` |
+| Mail that cannot be signed or encrypted as asked is not sent. Each Bcc recipient gets an own ciphertext | [`send.js`](server/lib/smime/send.js) | `smime.test.js`, `smimeUi.test.ts` |
+| A certificate is learned only from a verified signature, and its chain is checked again before each use | [`read.js`](server/lib/smime/read.js) | `smime.test.js` |
+| A root certificate is trusted only after its fingerprint was confirmed | [`SmimeSettings.svelte`](src/components/SmimeSettings.svelte), [`routes/smime.js`](server/routes/smime.js) | `smimeUi.test.ts`, `smime.test.js` |
+| Decrypted S/MIME text without a verified signature cannot load remote images (S/MIME encryption with AES-CBC does not show changes, which the EFAIL attack uses) | `imagesStayBlocked` in `smime.ts` | `smimeUi.test.ts` |
+
+Not checked: whether a certificate was revoked (CRL, OCSP); Leoposta makes no network request
+for S/MIME. The built-in roots are the Mozilla list for web servers that ships with Node.js,
+not a list made for mail. The subject and the other headers are neither encrypted nor signed.
+An encrypted mail without a signature is labelled as such, because its text could have been
+changed on the way. More limits: [design](docs/design/smime.md).
 
 ### Calendar
 
@@ -91,6 +108,8 @@ The headers of a mail (subject, date, recipients) are not signed.
   (`mustStartTls` in [`imap.js`](server/lib/imap.js)).
 - PGP private keys stay passphrase-protected; the passphrase is never stored and is
   kept in memory for 15 minutes after unlock.
+- S/MIME private keys are stored encrypted with your passphrase (PKCS#8, PBKDF2 with
+  600,000 rounds, AES-256); the password of the imported file and the passphrase are not stored.
 - Drafts are stored on the mail server without encryption. Leoposta asks before it
   saves the text of a decrypted mail in one.
 - Mail and calendar data kept for offline use is **not encrypted by Leoposta**. Use

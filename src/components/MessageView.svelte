@@ -34,6 +34,7 @@
   import { attachmentPreviewKind } from '../lib/attachments'
   import { fetchDecryptedAttachment, fetchDecryptedInfo, type DecryptedInfo, type DecryptedPart } from '../lib/encryptedAttachment'
   import { pgpUnlock, signatureVerdict } from '../lib/pgp'
+  import { imagesStayBlocked } from '../lib/smime'
   import GnupgConsent from './GnupgConsent.svelte'
   import PgpUnlock from './PgpUnlock.svelte'
   import PdfPreview from './PdfPreview.svelte'
@@ -69,7 +70,9 @@
 
   const current = $derived($store.messages.find(m => m.id === $store.selectedMessageId))
   const currentHtml = $derived(current?.bodyHtml || '')
-  const allowRemote = $derived(!!current && imagesLoadedFor === current.id)
+  const signature = $derived(current?.pgp?.signed ? signatureVerdict(current.pgp, current.fromAddress) : null)
+  const imagesLocked = $derived(imagesStayBlocked(current?.pgp, !!signature?.trusted))
+  const allowRemote = $derived(!!current && imagesLoadedFor === current.id && !imagesLocked)
   const rendered = $derived(currentHtml
     ? sanitizeMail(currentHtml, { allowRemoteImages: allowRemote, trackingProtection: $preferences.trackingProtection })
     : { html: '', trackers: 0 })
@@ -85,7 +88,6 @@
   const plainSegments = $derived(current && !currentHtml && current.body ? linkify(current.body) : [])
   const smime = $derived((current?.attachments || []).some(a => /^application\/(x-)?pkcs7-mime$/i.test(a.contentType) || /\.p7m$/i.test(a.filename)))
   const files = $derived((current?.attachments || []).filter(a => !a.inline && !a.outside))
-  const signature = $derived(current?.pgp?.signed ? signatureVerdict(current.pgp, current.fromAddress) : null)
   const outsideFiles = $derived((current?.attachments || []).filter(a => a.outside))
 
   function formatFullDate(dateStr: string) {
@@ -522,7 +524,8 @@
           <div class="pgp-banner-row">
             <span class="pgp-ico">🔐</span>
             {#if msg.pgp.decrypted}
-              <span class="pgp-title">Encrypted message — <b>decrypted</b> below{#if msg.pgp.via === 'gnupg'}{' '}<span class="pgp-via">by GnuPG</span>{/if}</span>
+              <span class="pgp-title">Encrypted message — <b>decrypted</b> below{#if msg.pgp.via === 'gnupg'}{' '}<span class="pgp-via">by GnuPG</span>{/if}{#if msg.pgp.kind === 'smime'}{' '}<span class="pgp-via">with S/MIME</span>{/if}</span>
+              {#if msg.pgp.kind === 'smime' && !msg.pgp.signed}<span class="pgp-chip">not signed: the text may have been changed on the way</span>{/if}
             {:else}
               <span class="pgp-title">Encrypted message — <b>cannot decrypt</b></span>
             {/if}
@@ -542,7 +545,7 @@
         <div class="pgp-banner" class:pgp-banner-decrypted={signature.trusted} data-testid="pgp-signed">
           <div class="pgp-banner-row">
             <span class="pgp-ico">🔏</span>
-            <span class="pgp-title">Signed message</span>
+            <span class="pgp-title">Signed message{msg.pgp?.kind === 'smime' ? ' (S/MIME)' : ''}</span>
             {@render signatureChip()}
           </div>
         </div>
@@ -579,8 +582,12 @@
         {:else if msg.bodyHtml}
           {#if remoteBlocked}
             <div class="remote-images-banner">
-              Remote images blocked
-              <button type="button" onclick={() => (imagesLoadedFor = msg.id)}>Load images</button>
+              {#if imagesLocked}
+                Remote images stay blocked: without a verified signature they could send the decrypted text to someone else.
+              {:else}
+                Remote images blocked
+                <button type="button" onclick={() => (imagesLoadedFor = msg.id)}>Load images</button>
+              {/if}
             </div>
           {/if}
           {#if trackersBlocked > 0 || $preferences.safeView}
@@ -603,7 +610,7 @@
         {:else if msg.body}
           <div class="plain-body">{#each plainSegments as seg, i (i)}{#if seg.href}<a href={seg.href} target="_blank" rel="noopener noreferrer">{seg.text}</a>{:else}{seg.text}{/if}{/each}</div>
         {:else if smime}
-          <p class="empty-body">This message is S/MIME encrypted or signed in a form Leoposta cannot open. The protected part is attached below as {(msg.attachments || []).find(a => /p7m$/i.test(a.filename))?.filename || 'smime.p7m'}.</p>
+          <p class="empty-body">{msg.pgp?.kind === 'smime' ? 'This S/MIME message is not open' : 'This message is S/MIME encrypted or signed in a form Leoposta cannot open'}. The protected part is attached below as {(msg.attachments || []).find(a => /p7m$/i.test(a.filename))?.filename || 'smime.p7m'}.</p>
         {:else if !msg.pgp?.encrypted || msg.pgp?.decrypted}
           {#if !msg.bodyLoaded}
             <p class="loading-body" aria-busy="true">Loading…</p>

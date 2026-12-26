@@ -2,6 +2,7 @@
   import type { MailMessage } from '../store'
   import { getState } from '../store'
   import { pgpUnlock, pgpLock, reloadMessage } from '../lib/pgp'
+  import { cannotOpenText, smimeLock, smimeUnlock } from '../lib/smime'
   import GnupgConsent from './GnupgConsent.svelte'
   import { ownerOf } from '../lib/mailRef'
 
@@ -11,7 +12,8 @@
   let busy = $state(false)
   let error = $state('')
 
-  const locked = $derived(!!msg.pgp && !msg.pgp.decrypted && msg.pgp.error === 'pgp_locked')
+  const smime = $derived(msg.pgp?.kind === 'smime')
+  const locked = $derived(!!msg.pgp && !msg.pgp.decrypted && (msg.pgp.error === 'pgp_locked' || msg.pgp.error === 'smime_locked'))
   const noKey = $derived(!!msg.pgp && !msg.pgp.decrypted && msg.pgp.error === 'pgp_no_key')
   const wrongKey = $derived(!!msg.pgp && !msg.pgp.decrypted && msg.pgp.error === 'pgp_wrong_key')
   const gnupgAsk = $derived(!!msg.pgp && !msg.pgp.decrypted && msg.pgp.error === 'pgp_gnupg_available')
@@ -31,7 +33,7 @@
     busy = true
     error = ''
     try {
-      await pgpUnlock(passphrase, ownerOf(msg.id))
+      await (smime ? smimeUnlock : pgpUnlock)(passphrase, ownerOf(msg.id))
       passphrase = ''
       await reloadMessage(msg.id, msg.folder || getState().activeFolder, onGone)
     } catch (err) {
@@ -45,7 +47,7 @@
     if (busy) return
     busy = true
     error = ''
-    try { await pgpLock(ownerOf(msg.id)) } catch (err) { error = err instanceof Error ? err.message : String(err) } finally { busy = false }
+    try { await (smime ? smimeLock : pgpLock)(ownerOf(msg.id)) } catch (err) { error = err instanceof Error ? err.message : String(err) } finally { busy = false }
   }
 </script>
 
@@ -56,13 +58,15 @@
   </div>
 {:else if locked}
   <form class="pgp-unlock" onsubmit={unlock}>
-    <label for="pgp-pass-{msg.id}">Your private key is locked. Enter its passphrase to read this message.</label>
+    <label for="pgp-pass-{msg.id}">Your {smime ? 'S/MIME' : 'private'} key is locked. Enter its passphrase to read this message.</label>
     <div class="pgp-unlock-row">
       <input id="pgp-pass-{msg.id}" type="password" autocomplete="off" bind:value={passphrase} placeholder="Key passphrase" disabled={busy} />
       <button type="submit" disabled={busy || !passphrase}>{busy ? 'Unlocking…' : 'Unlock'}</button>
     </div>
     {#if error}<p class="pgp-unlock-err" role="alert">{error}</p>{/if}
   </form>
+{:else if smime && !msg.pgp?.decrypted}
+  <p class="pgp-help">{cannotOpenText(msg.pgp?.error)}</p>
 {:else if noKey}
   <p class="pgp-help">No OpenPGP private key is set up for this account. Add its private key in <b>Settings → PGP</b> to read this message.</p>
 {:else if gnupgAsk}
