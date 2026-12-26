@@ -31,6 +31,7 @@ import offlineRoutes from './routes/offline.js'
 import grammarRoutes from './routes/grammar.js'
 import snoozeRoutes, { snoozer } from './routes/snooze.js'
 import autoconfigRoutes from './routes/autoconfig.js'
+import subscriptionRoutes from './routes/subscriptions.js'
 import { offline } from './lib/offline/index.js'
 
 import { processPgp } from './lib/pgp.js'
@@ -91,6 +92,7 @@ app.use('/api', offlineRoutes)
 app.use('/api', grammarRoutes)
 app.use('/api', snoozeRoutes)
 app.use('/api', autoconfigRoutes)
+app.use('/api', subscriptionRoutes)
 
 const DIST_DIR = process.env.LEOPOSTA_DIST_DIR
   ? path.resolve(process.env.LEOPOSTA_DIST_DIR)

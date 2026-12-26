@@ -3,7 +3,9 @@
   import type { Meeting } from '../lib/meeting'
   import { exportCollection, exportFileName } from '../lib/davExport'
   import { onMount } from 'svelte'
-  import { CalendarAPI, DefaultsAPI } from '../api'
+  import { CalendarAPI, DefaultsAPI, SubscriptionAPI, type CalSubscription } from '../api'
+  import Subscriptions from './Subscriptions.svelte'
+  import SubscribedEvent from './SubscribedEvent.svelte'
   import { pickCollection } from '../lib/invitation'
   import { eventToICS } from '../lib/vcf'
   import { patchEventICS, masterStartInfo, masterStartLocalDate, weeklyStartMismatch, reminderOf, setReminder, type Reminder, hasOverride, dragRefusal, addOverride, removeOccurrence, addAttendees, parseAttendee } from '../lib/icsPatch'
@@ -36,12 +38,52 @@
     uid: string; summary: string; start: string; end?: string; allDay?: boolean
     location?: string; meeting?: Meeting; description?: string; attendees?: string[]
     calendar: string; href?: string; recurring?: boolean; rrule?: string; recurrenceId?: string
-    ics?: string; etag?: string
+    ics?: string; etag?: string; readOnly?: boolean
   }
   let calendars = $state<Cal[]>([])
   let configured = $state(true)
   let selectedCals = $state<string[]>([])
   let events = $state<Ev[]>([])
+  const HIDDEN_SUBS_KEY = 'leoposta:hiddenSubscriptions'
+  const SUB = 'subscription:'
+  let subscriptions = $state<CalSubscription[]>([])
+  let hiddenSubs = $state<string[]>(readHiddenSubs())
+  let subsError = $state('')
+  let listError = ''
+  let viewing = $state<Ev | null>(null)
+  let shownSubs = $derived(subscriptions.filter((s) => !hiddenSubs.includes(s.id)))
+
+  function readHiddenSubs(): string[] {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(HIDDEN_SUBS_KEY) ?? '[]')
+      return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : []
+    } catch (e) {
+      console.warn('[leoposta] hidden subscriptions:', e)
+      return []
+    }
+  }
+
+  function setHiddenSubs(ids: string[]) {
+    hiddenSubs = ids
+    localStorage.setItem(HIDDEN_SUBS_KEY, JSON.stringify(ids))
+  }
+
+  function toggleSub(id: string) {
+    setHiddenSubs(hiddenSubs.includes(id) ? hiddenSubs.filter((x) => x !== id) : [...hiddenSubs, id])
+    loadEvents()
+  }
+
+  async function loadSubscriptions() {
+    try {
+      subscriptions = await SubscriptionAPI.list()
+      subsError = ''
+    } catch (e) { subsError = e instanceof Error ? e.message : String(e) }
+  }
+
+  async function subscriptionsChanged() {
+    await loadSubscriptions()
+    await loadEvents()
+  }
   let viewDate = $state(new Date())
   type ViewMode = 'month' | 'week' | 'day' | 'agenda' | 'year'
   const VIEWS: [ViewMode, string][] = [['month', 'Month'], ['week', 'Week'], ['day', 'Day'], ['agenda', 'Agenda'], ['year', 'Year']]
@@ -122,7 +164,8 @@
   let offlineCopy = $state(false)
 
   async function loadCalendars() {
-    err = ''
+    err = listError = ''
+    const subscribed = loadSubscriptions()
     try {
       const [data, defaults] = await Promise.all([CalendarAPI.calendars(), DefaultsAPI.get().catch(() => ({ calendar: '' }))])
       configured = data.configured
@@ -130,7 +173,8 @@
       calendars = data.calendars || []
       defaultCal = defaults.calendar
       selectedCals = loadSelection(localStorage, STORAGE_KEY, calendars)
-    } catch (e) { err = e instanceof Error ? e.message : String(e); calendars = []; selectedCals = [] }
+    } catch (e) { err = listError = e instanceof Error ? e.message : String(e); calendars = []; selectedCals = [] }
+    await subscribed
     calendarsLoaded = true
     const wanted = pendingCreate
     pendingCreate = null
@@ -139,7 +183,7 @@
 
   async function reload() {
     await loadCalendars()
-    if (!err) await loadEvents()
+    if (!err || shownSubs.length) await loadEvents()
   }
 
   function toggleCal(uri: string) {
@@ -151,39 +195,47 @@
   function selectAll() {
     selectedCals = calendars.map(c => c.uri)
     saveSelection(localStorage, STORAGE_KEY, calendars, selectedCals)
+    setHiddenSubs([])
     loadEvents()
   }
   function selectNone() {
     selectedCals = []
     saveSelection(localStorage, STORAGE_KEY, calendars, selectedCals)
+    setHiddenSubs(subscriptions.map((s) => s.id))
     loadEvents()
   }
 
   let loadSeq = 0
   async function loadEvents() {
     const seq = ++loadSeq
-    if (!selectedCals.length) { events = []; partialErrors = []; return }
+    const sources = [...selectedCals, ...shownSubs.map((s) => SUB + s.id)]
+    if (!sources.length) { events = []; partialErrors = []; err = listError; return }
     const r = visibleRange()
     const s = fmtISODate(new Date(r.start.getFullYear(), r.start.getMonth(), r.start.getDate() - 1))
     const e = fmtISODate(new Date(r.end.getFullYear(), r.end.getMonth(), r.end.getDate() + 1))
     loading = true
     try {
-      const results = await Promise.allSettled(selectedCals.map(uri => CalendarAPI.events(uri, s, e)))
+      const results = await Promise.allSettled(sources.map(async (uri): Promise<{ events?: Omit<Ev, 'calendar'>[], offline?: boolean, warning?: string }> => {
+        if (!uri.startsWith(SUB)) return CalendarAPI.events(uri, s, e)
+        const answer = await SubscriptionAPI.events(uri.slice(SUB.length), s, e)
+        return { warning: answer.warning, events: (answer.events || []).map((ev) => ({ ...ev, readOnly: true })) }
+      }))
       if (seq !== loadSeq) return
       const errors: string[] = []
       const byKey = new Map<string, Ev>()
       results.forEach((res, i) => {
         if (res.status === 'rejected') { errors.push(String((res.reason && res.reason.message) || res.reason)); return }
+        if (res.value.warning) errors.push(res.value.warning)
         for (const ev of (res.value.events || [])) {
-          const full: Ev = { ...ev, calendar: ev.calendar || selectedCals[i] }
+          const full: Ev = { ...ev, calendar: ('calendar' in ev && typeof ev.calendar === 'string' && ev.calendar) || sources[i] }
           if (!byKey.has(evKey(full))) byKey.set(evKey(full), full)
         }
       })
       partialErrors = errors
       offlineCopy = results.some((res) => res.status === 'fulfilled' && res.value.offline === true)
       events = Array.from(byKey.values())
-      if (errors.length && errors.length === results.length) err = errors[0]
-      else err = ''
+      const allFailed = results.every((res) => res.status === 'rejected')
+      err = allFailed ? errors[0] : listError
     } finally { if (seq === loadSeq) loading = false }
   }
 
@@ -275,6 +327,7 @@
   }
 
   function openEdit(ev: Ev) {
+    if (ev.readOnly) { viewing = ev; return }
     editing = ev
     fSummary = ev.summary || ''
     fAllDay = isAllDay(ev)
@@ -466,7 +519,7 @@
 
   async function shiftEvent(ev: Ev, shift: Shift) {
     const times = shiftedTimes(ev, shift)
-    if (!times || busy || showEditor) return
+    if (ev.readOnly || !times || busy || showEditor) return
     const refused = ev.ics ? dragRefusal(ev.ics) : 'This event cannot be moved'
     if (refused || !ev.ics) { showToast(refused ?? 'This event cannot be moved', 5000); return }
     const single = !!(ev.recurring && ev.recurrenceId)
@@ -491,7 +544,7 @@
 
   function chipDown(e: PointerEvent, ev: Ev, from: string) {
     cellDrag = null
-    if (e.button !== 0 || e.pointerType !== 'mouse') return
+    if (ev.readOnly || e.button !== 0 || e.pointerType !== 'mouse') return
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
     cellDrag = { key: evKey(ev), from, x: e.clientX, y: e.clientY }
   }
@@ -584,15 +637,15 @@
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape' && cellDrag) { cellDrag = null; cellDragged = true } if (e.key === 'Escape' && showEditor && !e.defaultPrevented) { e.preventDefault(); closeEditor() } }} />
 
 <section class="calendar">
-  {#if !listHidden}
+  {#if !listHidden || (!configured && !subscriptions.length)}
   <aside class="cal-side">
     <div class="cal-side-head">
       <h2>Calendars</h2>
       <button class="add-evt" onclick={() => openCreate()} disabled={!calendars.length}>+ New event</button>
     </div>
     <div class="cal-actions">
-      <button class="cal-act" onclick={selectAll} disabled={!calendars.length}>All</button>
-      <button class="cal-act" onclick={selectNone} disabled={!selectedCals.length}>None</button>
+      <button class="cal-act" onclick={selectAll} disabled={!calendars.length && !subscriptions.length}>All</button>
+      <button class="cal-act" onclick={selectNone} disabled={!selectedCals.length && !shownSubs.length}>None</button>
     </div>
     <div class="cal-list">
       {#each calendars as cal (cal.uri)}
@@ -611,6 +664,7 @@
         </div>
       {/each}
       {#if calendars.length === 0 && configured && !err}<p class="empty">No calendars found on the server.</p>{/if}
+      <Subscriptions {subscriptions} hidden={hiddenSubs} loadError={subsError} ontoggle={toggleSub} onchange={subscriptionsChanged} {showToast} />
     </div>
     <div class="cal-import">
       <label class="import-btn" class:disabled={busy || !calendars.length}>
@@ -621,10 +675,10 @@
   </aside>
   {/if}
   <div class="cal-main">
-    {#if !configured}
+    {#if !configured && !subscriptions.length}
       <div class="not-configured" data-testid="dav-not-configured">
         <h3>Calendar is not set up</h3>
-        <p>This account has no CalDAV server. Add a CalDAV/CardDAV URL to the account in <b>Settings → Account</b> to see and edit your calendars here.</p>
+        <p>This account has no CalDAV server. Add a CalDAV/CardDAV URL to the account in <b>Settings → Account</b> to see and edit your calendars here. You can also subscribe to a public calendar in the list on the left.</p>
       </div>
     {:else}
     <header class="cal-top">
@@ -686,7 +740,7 @@
                     <button
                       class="year-ev"
                       title={ev.summary}
-                      onclick={(e) => { e.stopPropagation(); selectedKey = evKey(ev); if (!showEditor) openEdit(ev) }}
+                      onclick={(e) => { e.stopPropagation(); openFromView(ev) }}
                     >{ev.summary || '(untitled)'}</button>
                   {/each}
                   {#if dayEvents.length > 1}<button type="button" class="year-more" title={dayEvents.map((e) => e.summary).join(', ')} aria-label={`Show all events on ${cell.dateStr}`} onclick={(e) => { e.stopPropagation(); showDay(cell.date) }}>+{dayEvents.length - 1}</button>{/if}
@@ -706,14 +760,14 @@
             style:grid-row={`${bar.startDay} / span ${bar.endDay - bar.startDay + 1}`}
             style:--lane={bar.lane}
             style:--lanes={bar.lanes}
-            onclick={(e) => { e.stopPropagation(); selectedKey = evKey(bar.ev); if (!showEditor) openEdit(bar.ev) }}
+            onclick={(e) => { e.stopPropagation(); openFromView(bar.ev) }}
           >{bar.ev.summary || '(untitled)'}</button>
         {/each}
       </div>
     </div>
     {:else if viewMode === 'week' || viewMode === 'day'}
       {#key title()}
-        <TimeGrid days={viewMode === 'week' ? weekDays(viewDate) : [viewDate]} eventsFor={eventsForDay} keyOf={evKey} selected={selectedKey} onopen={openFromView} ondelete={(ev) => deleteEvent(ev)} oncreate={createOn} onshift={shiftEvent} />
+        <TimeGrid days={viewMode === 'week' ? weekDays(viewDate) : [viewDate]} eventsFor={eventsForDay} keyOf={evKey} selected={selectedKey} onopen={openFromView} ondelete={(ev) => deleteEvent(ev)} oncreate={createOn} onshift={shiftEvent} creatable={configured} />
       {/key}
     {:else if viewMode === 'agenda'}
       <Agenda {events} {loading} failed={!!err} from={viewDate} keyOf={evKey} onopen={openFromView} />
@@ -733,7 +787,7 @@
           onclick={() => { if (!cellDragged) createOn(cell.dateStr) }}
         >
           <div class="cell-head">
-            <button type="button" class="daynum" aria-label={`New event on ${cell.dateStr}`}
+            <button type="button" class="daynum" aria-label={`New event on ${cell.dateStr}`} disabled={!configured}
               onclick={(e) => { e.stopPropagation(); createOn(cell.dateStr) }}>{cell.date.getDate()}</button>
           </div>
           {#if dayEvents.length > 0}
@@ -747,7 +801,7 @@
                   onpointerdown={(e) => chipDown(e, ev, cell.dateStr)}
                   onpointerup={(e) => chipUp(e, ev)}
                   onpointercancel={() => { cellDrag = null }}
-                  oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); deleteEvent(ev) }}
+                  oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); if (!ev.readOnly) deleteEvent(ev) }}
                 >
                   {#if timeLabel(ev)}<span class="chip-time">{timeLabel(ev)}</span>{/if}{ev.summary || '(untitled)'}{#if ev.recurring}{' '}↻{/if}
                 </button>
@@ -761,6 +815,9 @@
     {/if}
     {/if}
   </div>
+  {#if viewing}
+    <SubscribedEvent event={viewing} calendar={subscriptions.find((s) => SUB + s.id === viewing?.calendar)?.name ?? ''} onclose={() => { viewing = null }} />
+  {/if}
   {#if showEditor}
     <div class="modal-back lp-backdrop" role="presentation" onmousedown={(e) => { pressedBackdrop = e.target === e.currentTarget }} onclick={(e) => { if (pressedBackdrop && e.target === e.currentTarget) closeEditor() }}>
       <div class="modal lp-dialog" role="dialog" aria-modal="true" aria-label={editing ? 'Edit event' : 'New event'} tabindex="-1" onkeydown={onEditorKey} bind:this={panel}>
@@ -939,6 +996,7 @@
   .cell.today { border-color: var(--color-accent); background: var(--color-selected); }
   .cell-head { display: flex; justify-content: flex-end; }
   .daynum { font: inherit; font-size: 11px; font-weight: 600; color: var(--color-text-secondary); padding: 2px 6px; border-radius: 5px; border: none; background: transparent; cursor: pointer; }
+  .daynum:disabled { cursor: default; }
   .cell.today .daynum { background: var(--color-accent); color: var(--color-on-accent); }
   .year { flex: 1; min-height: 0; overflow: auto; font-size: 11px; }
   .year-head, .year-body { display: grid; grid-template-columns: 28px repeat(12, minmax(66px, 1fr)); }

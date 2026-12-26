@@ -106,6 +106,9 @@ copy. Repeat the request with `&confirm=1` after the user agreed.
 | `PUT /api/calendar/event`, `DELETE /api/calendar/event` | Create, change or delete an event |
 | `POST /api/calendar/import` | Import an `.ics` file |
 | `GET /api/calendar/export?calendar=` | All entries of one calendar as one `.ics` |
+| `GET /api/calendar/subscriptions`, `POST /api/calendar/subscriptions` | List subscribed public calendars (`id`, `name`, `host`); subscribe with `{ url, name? }`. `400` for an address that is not public `https`/`webcal`, `422` when it cannot be read as a calendar, `409` for a duplicate or more than ten |
+| `PATCH /api/calendar/subscriptions/:id`, `DELETE /api/calendar/subscriptions/:id` | Rename (`{ name }`) or remove a subscription |
+| `GET /api/calendar/subscriptions/:id/events?start=&end=` | Its events in a range of at most 400 days, read-only; `warning` when the copy is old or events are left out |
 | `GET /api/contacts`, `GET /api/contacts/calendars` | Contacts and address books (`fresh=1` reads the book from the server, not the cache) |
 | `PUT /api/contact`, `DELETE /api/contact` | Create, change or delete a contact |
 | `POST /api/contacts/import` | Import a `.vcf` file |

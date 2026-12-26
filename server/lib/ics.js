@@ -386,7 +386,7 @@ function advance(rule, y, mo, d) {
 
 const MAX_ITERATIONS = 20000
 
-export function occurrenceStarts(ev, rangeEndMs) {
+export function occurrenceStarts(ev, rangeEndMs, until = Infinity) {
   if (!ev.rrule) return [ev.dtstart]
   const rule = parseRrule(ev.rrule)
   if (!['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(rule.freq)) return [ev.dtstart]
@@ -398,6 +398,7 @@ export function occurrenceStarts(ev, rangeEndMs) {
   let produced = 0
   let [py, pmo, pd] = rule.freq === 'MONTHLY' ? [start.y, start.mo, 1] : rule.freq === 'YEARLY' ? [start.y, 1, 1] : [start.y, start.mo, start.d]
   for (let guard = 0; guard < MAX_ITERATIONS; guard++) {
+    if (until !== Infinity && Date.now() > until) return out
     for (const cand of periodDates(rule, start, py, pmo, pd)) {
       const ms = toUtcMs(cand)
       if (ms < startMs) continue
@@ -413,7 +414,8 @@ export function occurrenceStarts(ev, rangeEndMs) {
   return out
 }
 
-export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infinity) {
+export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infinity, limit = null) {
+  const spent = () => limit !== null && (out.length >= limit.max || Date.now() > limit.until)
   const evs = parseEvents(ics)
   const masters = evs.filter(e => !e.recurrenceId)
   const overrides = evs.filter(e => e.recurrenceId)
@@ -463,19 +465,23 @@ export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infin
     })
   }
   for (const m of masters) {
+    if (spent()) break
     const recurring = !!m.rrule
     const own = overrides.filter(o => o.uid === m.uid)
     const overridden = new Set(own.map(o => toUtcMs(o.recurrenceId)))
-    for (const st of occurrenceStarts(m, rangeEndMs)) {
+    for (const st of occurrenceStarts(m, rangeEndMs, limit?.until)) {
+      if (spent()) break
       if (recurring && overridden.has(toUtcMs(st))) continue
       emit(m, st, recurring ? { recurring: true, rrule: m.rrule, recurrenceId: formatForClient(st) } : { recurring: false })
     }
     for (const o of own) {
+      if (spent()) break
       if (o.status === 'CANCELLED') continue
       emit(o, o.dtstart, { recurring: true, rrule: m.rrule, recurrenceId: formatForClient(o.recurrenceId) })
     }
   }
   for (const o of overrides) {
+    if (spent()) break
     if (masters.some(m => m.uid === o.uid) || o.status === 'CANCELLED') continue
     emit(o, o.dtstart, { recurring: true, recurrenceId: formatForClient(o.recurrenceId) })
   }
