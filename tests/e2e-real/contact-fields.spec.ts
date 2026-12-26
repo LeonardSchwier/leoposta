@@ -40,3 +40,29 @@ test('a contact keeps several addresses and numbers, a birthday and a photo on t
   expect(await card()).toContain('work@example.test')
   expect(await card()).toContain('222')
 })
+
+test('a photo on a version 4 card survives saving and a later edit', async ({ app, user }) => {
+  const dav = new Dav(user)
+  const book = await dav.mkaddressbook('people', 'People')
+  await dav.put(`${book}four.vcf`, ['BEGIN:VCARD', 'VERSION:4.0', 'UID:four', 'FN:Erika Four', 'EMAIL:four@example.test', 'END:VCARD', ''].join('\r\n'), 'text/vcard')
+  await app.locator('.sidebar').getByRole('button', { name: /Contacts/ }).click()
+  await app.getByRole('button', { name: 'Edit contact Erika Four' }).click()
+  const edit = app.getByRole('dialog', { name: 'Edit contact' })
+  const drawn = await app.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 100
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  await edit.getByLabel('Photo').setInputFiles({ name: 'face.png', mimeType: 'image/png', buffer: Buffer.from(drawn, 'base64') })
+  await expect(edit.getByRole('img', { name: 'Contact' })).toBeVisible()
+  await edit.getByRole('button', { name: 'Save changes' }).click()
+  const shown = app.locator('.contacts img.av')
+  await expect.poll(() => shown.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+  await app.getByRole('button', { name: 'Edit contact Erika Four' }).click()
+  await edit.getByLabel('Organization').fill('Alpha')
+  await edit.getByRole('button', { name: 'Save changes' }).click()
+  await expect.poll(async () => Object.values(await dav.list(book))[0]).toContain('ORG:Alpha')
+  await app.reload()
+  await app.locator('.sidebar').getByRole('button', { name: /Contacts/ }).click()
+  await expect.poll(() => shown.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+})

@@ -27,12 +27,23 @@ describe('several values, birthday and photo', () => {
     expect(cardExtras(v3)).toEqual({ birthday: '2001-05-06', photo: data })
     const v4 = contactToVCFObj({ name: 'E', uid: 'u', birthday: '2001-05-06', photo: data }, base.replace('VERSION:3.0', 'VERSION:4.0'))
     expect(v4).toContain('BDAY:20010506')
+    expect(v4.replace(/\r\n[ \t]/g, '')).toContain('PHOTO:data:image/jpeg\\;base64\\,QUJD')
     expect(cardExtras(v4).photo).toBe(data)
+    expect(contactToVCFObj({ name: 'E', uid: 'u' }, v4)).toBe(v4)
     const none = contactToVCFObj({ name: 'E', uid: 'u', birthday: '', photo: null }, v3)
     expect(cardExtras(none)).toEqual({ birthday: '', photo: '' })
   })
 
   it('never shows a picture from the network', () => {
     expect(cardExtras(base).photo).toBe('')
+  })
+})
+
+describe('two equal addresses', () => {
+  it('removes the row that was removed, not the first that reads the same', () => {
+    const two = ['BEGIN:VCARD', 'VERSION:3.0', 'UID:u', 'FN:E', 'EMAIL;TYPE=HOME:a@example.test', 'item1.EMAIL;TYPE=WORK:a@example.test', 'item1.X-ABLabel:Office', 'END:VCARD', ''].join('\r\n')
+    const out = contactToVCFObj({ name: 'E', uid: 'u', emails: [{ value: 'a@example.test', was: 'a@example.test', at: 1 }] }, two)
+    expect(out).not.toContain('TYPE=HOME')
+    expect(out).toContain('X-ABLabel:Office')
   })
 })

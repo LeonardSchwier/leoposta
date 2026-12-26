@@ -42,6 +42,7 @@
   let initialBirthday = ''
   let fPhoto = $state('')
   let photoChanged = false
+  let initialPhoto = ''
   let fOrg = $state('')
   let fNotes = $state('')
   let fWebsite = $state('')
@@ -95,7 +96,7 @@
 
   function rows(list: string[] | undefined, single: string | undefined): ValueRow[] {
     const values = list?.length ? list : single ? [single] : []
-    return values.length ? values.map((value) => ({ value, was: value })) : [{ value: '' }]
+    return values.length ? values.map((value, at) => ({ value, was: value, at })) : [{ value: '' }]
   }
 
   async function choosePhoto(e: Event) {
@@ -104,16 +105,17 @@
     input.value = ''
     if (!file) return
     try {
+      busy = true
       fPhoto = await contactPhoto(file)
       photoChanged = true
-    } catch { showToast('This picture cannot be read', 5000) }
+    } catch { showToast('This picture cannot be read', 5000) } finally { busy = false }
   }
 
   function openCreate() {
     editingUid = null
     editingContact = null
     fName = ''; fEmails = [{ value: '' }]; fPhones = [{ value: '' }]; fOrg = ''
-    fBirthday = initialBirthday = ''; fPhoto = ''; photoChanged = false
+    fBirthday = initialBirthday = ''; fPhoto = initialPhoto = ''; photoChanged = false
     fNotes = ''; fWebsite = ''
     fStreet = ''; fCity = ''; fRegion = ''; fZip = ''
     fBookUri = pickCollection(books, defaultBook, currentBook?.uri)
@@ -129,7 +131,7 @@
     fPhones = rows(c.phones, c.phone)
     const extras = cardExtras(c.vcf ?? '')
     fBirthday = initialBirthday = extras.birthday
-    fPhoto = extras.photo
+    fPhoto = initialPhoto = extras.photo
     photoChanged = false
     fOrg = c.org || c.organization || ''
     fName = c.name || c.displayName || ''
@@ -343,7 +345,7 @@
         <div class="photo-row">
           {#if fPhoto}<img class="photo" src={fPhoto} alt="Contact" />{/if}
           <label><span>Photo</span><input type="file" accept="image/*" onchange={choosePhoto} /></label>
-          {#if fPhoto}<button type="button" class="add-row" onclick={() => { fPhoto = ''; photoChanged = true }}>Remove photo</button>{/if}
+          {#if fPhoto}<button type="button" class="add-row" onclick={() => { fPhoto = ''; photoChanged = initialPhoto !== '' }}>Remove photo</button>{/if}
         </div>
         <label><span>Organization</span><input type="text" bind:value={fOrg} /></label>
         <label><span>Notes</span><textarea bind:value={fNotes} rows="2" placeholder="Notes about this contact"></textarea></label>

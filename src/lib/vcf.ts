@@ -85,7 +85,7 @@ export interface ContactInput {
   photo?: string | null
 }
 
-export interface ValueRow { value: string, was?: string }
+export interface ValueRow { value: string, was?: string, at?: number }
 
 export function contactToVCF(name: string, email: string, phone: string, org: string, uid?: string): string {
   return contactToVCFObj({ name, email, phone, org, uid })
@@ -191,12 +191,16 @@ export function contactToVCFObj(c: ContactInput, base?: string): string {
     const prefix = prop === 'EMAIL' ? /^mailto:/i : /^tel:/i
     const free = new Set(rows.filter((r) => r.was !== undefined))
     const gone: number[] = []
+    let ordinal = -1
     kept.forEach((line, i) => {
       if (propName(line) !== prop) return
       const { head, value } = splitLine(line)
       const current = value.trim().replace(prefix, '')
       if (!current) return
-      const row = [...free].find((r) => r.was === current)
+      ordinal++
+      const same = [...free].filter((r) => r.was === current)
+      const taken = rows.some((r) => r.was === current && r.at !== undefined)
+      const row = same.find((r) => r.at === ordinal) ?? (taken ? undefined : same[0])
       if (!row) { gone.push(i); return }
       free.delete(row)
       const next = row.value.trim()
@@ -224,7 +228,7 @@ export function contactToVCFObj(c: ContactInput, base?: string): string {
   if (c.photo !== undefined) {
     for (let i = 0; i < kept.length; i++) if (propName(kept[i]) === 'PHOTO') kept[i] = ''
     const data = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(c.photo ?? '')
-    if (data) added.push(v4 ? `PHOTO:${c.photo}` : `PHOTO;ENCODING=b;TYPE=${data[1].toUpperCase()}:${data[2]}`)
+    if (data) added.push(v4 ? `PHOTO:data:image/${data[1]};base64,${data[2]}` : `PHOTO;ENCODING=b;TYPE=${data[1].toUpperCase()}:${data[2]}`)
   }
 
   const email = (c.email || '').trim()
@@ -253,7 +257,8 @@ export function contactToVCFObj(c: ContactInput, base?: string): string {
     },
     hasAddress ? `ADR;TYPE=HOME:;;${street};${locality};${region};${postalCode};${country}` : '')
 
-  const lines = ['BEGIN:VCARD', `VERSION:${version}`, `UID:${id}`, ...kept.filter(Boolean), ...added, 'END:VCARD']
+  const safePhoto = (line: string) => (propName(line) === 'PHOTO' ? line.replace(/(:data:[^,\\]*?)\\?(;base64)\\?,/i, '$1\\$2\\,').replace(/\\\\;/g, '\\;') : line)
+  const lines = ['BEGIN:VCARD', `VERSION:${version}`, `UID:${id}`, ...kept.filter(Boolean), ...added, 'END:VCARD'].map(safePhoto)
   return lines.map(foldOctets).join('\r\n') + '\r\n'
 }
 
@@ -281,7 +286,8 @@ export function cardExtras(vcf: string): { birthday: string, photo: string } {
   if (picture) {
     const { head, value } = splitLine(picture)
     const type = /TYPE=(?:image\/)?(jpe?g|png|gif)/i.exec(head)?.[1].toLowerCase() ?? 'jpeg'
-    if (/^data:image\/(?:jpeg|png|gif);base64,/i.test(value)) photo = value.trim()
+    const plain = value.trim().replace(/\\([,;])/g, '$1')
+    if (/^data:image\/(?:jpeg|png|gif);base64,/i.test(plain)) photo = plain
     else if (/ENCODING=(?:b|BASE64)\b/i.test(head)) photo = `data:image/${type === 'jpg' ? 'jpeg' : type};base64,${value.replace(/\s/g, '')}`
   }
   return { birthday: born ? `${born[1]}-${born[2]}-${born[3]}` : '', photo }
