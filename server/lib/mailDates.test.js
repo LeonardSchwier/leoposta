@@ -67,3 +67,41 @@ test('reading dates stays linear on hostile text', () => {
     assert.ok(r.ok, `${JSON.stringify(unit)}: ${describeTiming(r)}`)
   }
 })
+
+test('the German word "am" after a time is not a.m.', () => {
+  assert.deepEqual(spans('12.01.2027 um 14:00 am Bahnhof'), [['20270112T140000', '']])
+  assert.deepEqual(spans('12.01.2027 um 12:30 am Marktplatz'), [['20270112T123000', '']])
+  assert.deepEqual(spans('12.01.2027, 12:30 am neuen Markt'), [['20270112T123000', '']])
+  assert.deepEqual(spans('12.01.2027 um 12:30 am\nMarktplatz'), [['20270112T123000', '']])
+  assert.deepEqual(spans('12.01.2027 5 am Lager'), [])
+  for (const text of ['January 12 at 12:30 am', 'January 12 at 12:30am sharp', 'January 12, 12:30 AM', 'January 12 at 12:30 a.m. in Rome']) {
+    assert.equal(spans(text).length, 1, text)
+  }
+  assert.deepEqual(spans('January 12 at 5 am on the pier'), [['20270112T050000', '']])
+})
+
+test('a time zone is converted or the date is skipped', () => {
+  for (const [text, start] of [
+    ['14:00 (UTC+2)', '20270112T120000Z'],
+    ['14:00 UTC+02:00', '20270112T120000Z'],
+    ['14:00 (GMT-5)', '20270112T190000Z'],
+    ['14:00 GMT+5:30', '20270112T083000Z'],
+    ['14:00 Uhr (CET)', '20270112T130000Z'],
+    ['14:00Z', '20270112T140000Z'],
+    ['14:00 (Raum 3)', '20270112T140000']
+  ]) assert.deepEqual(spans(`12.01.2027 ${text}`), [[start, '']], text)
+  for (const zone of ['EET', '(EST)', '[PST]', 'AEST', 'MSK', '(PT)', 'Eastern Time', 'London time', '+0200', '+02:00', '(UTC+99)']) {
+    assert.deepEqual(spans(`12.01.2027 14:00 ${zone}`), [], zone)
+  }
+})
+
+test('quoted and forwarded text without ">" is not read', () => {
+  for (const text of [
+    'Danke!\n\nVon: Max Beispiel\nGesendet: Montag\nAn: Erika\nTreffen am 12.01.2027 um 14:00',
+    'Thanks\n*From:* Max\n*Sent:* Monday\nMeet on 12.01.2027 14:00',
+    'Ok\n________________________________\nTreffen 12.01.2027 14:00',
+    'Ok\nOn Mon, Max wrote:\nMeet 12.01.2027 14:00',
+    'Ok\nAm Montag schrieb Max:\n12.01.2027 14:00'
+  ]) assert.deepEqual(spans(text), [], text)
+  assert.equal(spans('Von: Montag an gilt:\nTreffen 12.01.2027 14:00').length, 1)
+})

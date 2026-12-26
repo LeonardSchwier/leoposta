@@ -45,6 +45,7 @@ export async function messageView({ head, source, flags, acct, folder, uid }) {
   let references = []
   let replyTo = []
   let unsubscribe = null
+  let bulk = false
   let auth = null
   let invitation = null
 
@@ -53,6 +54,7 @@ export async function messageView({ head, source, flags, acct, folder, uid }) {
       const parsed = await parseMessageSource(source)
       if (parsed.messageId) messageId = parsed.messageId
       unsubscribe = listUnsubscribe(parsed.headerLines)
+      bulk = (parsed.headerLines || []).some((h) => h.key === 'list-unsubscribe')
       auth = authResults(parsed.headerLines)
       if (typeof parsed.inReplyTo === 'string') inReplyTo = parsed.inReplyTo
       if (parsed.references) references = [].concat(parsed.references)
@@ -82,7 +84,7 @@ export async function messageView({ head, source, flags, acct, folder, uid }) {
   const finalAttachments = bound ? mergePgpAttachments(attachments, pgpAttachments) : attachments
   const events = invitation ? [] : findMailEvents({
     html: finalHtml, text: finalBody, subject: head.subject, messageDate: head.date,
-    messageId: messageId || `${folder}/${uid}`, sender: head.fromAddress, bulk: !!unsubscribe
+    messageId: messageId || `${folder}/${uid}`, sender: head.fromAddress, bulk
   })
   return {
     id: head.id || String(uid),

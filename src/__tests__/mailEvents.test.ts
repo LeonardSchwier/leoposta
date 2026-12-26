@@ -28,10 +28,12 @@ describe('FoundEvents', () => {
   let target: HTMLDivElement
   let component: Record<string, never>
   let puts: Record<string, unknown>[]
+  let accounts: (string | null)[]
 
   function stub(opts: { configured?: boolean, status?: number } = {}): void {
     setFetch(async (input: string, init?: RequestInit) => {
       const url = String(input)
+      accounts.push(new Headers(init?.headers).get('x-account'))
       if (url.includes('/calendar/calendars')) return jsonResponse(200, opts.configured === false ? { configured: false, calendars: [] } : { calendars: [{ href: '/cal/', displayname: 'Work' }] })
       if (url.includes('/defaults')) return jsonResponse(200, { calendar: '', addressBook: '' })
       puts.push(JSON.parse(String(init?.body)))
@@ -40,8 +42,8 @@ describe('FoundEvents', () => {
     })
   }
 
-  async function start(): Promise<void> {
-    component = mountWith(FoundEvents, target, { events: [event] })
+  async function start(account = ''): Promise<void> {
+    component = mountWith(FoundEvents, target, { events: [event], account })
     await tick()
   }
   const button = () => target.querySelector('button')
@@ -49,6 +51,7 @@ describe('FoundEvents', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     puts = []
+    accounts = []
     target = document.createElement('div')
     document.body.append(target)
   })
@@ -69,6 +72,14 @@ describe('FoundEvents', () => {
     expect(puts).toEqual([{ calendar: '/cal/', ics: 'BEGIN:VCALENDAR', uid: 'u1', create: true }])
     expect(target.querySelector('[role="status"]')?.textContent).toBe('Saved in Work.')
     expect(button()).toBeNull()
+  })
+
+  it('uses the account that owns the message for every request', async () => {
+    stub()
+    await start('second@example.test')
+    button()!.click()
+    await tick()
+    expect(accounts).toEqual(['second@example.test', 'second@example.test', 'second@example.test'])
   })
 
   it('says so when the event is already there', async () => {

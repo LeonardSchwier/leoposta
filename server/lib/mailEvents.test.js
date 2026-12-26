@@ -101,3 +101,32 @@ test('a message view carries the events, none beside an invitation', async () =>
   assert.ok(invited.invitation)
   assert.deepEqual(invited.events, [])
 })
+
+test('HTML quotes are not read, also when the plain text does not mark them', () => {
+  const quoted = 'Am 12.01.2027 um 14:00.'
+  for (const html of [
+    `<p>Danke</p><div class="gmail_quote gmail_quote_container"><div>${quoted}</div></div>`,
+    `<p>Danke</p><blockquote type="cite"><p>${quoted}</p></blockquote>`,
+    `<p>Danke</p><div id="divRplyFwdMsg">Max</div><div>${quoted}</div>`,
+    `<p>Danke</p><div class="moz-forward-container">${quoted}</div>`
+  ]) assert.deepEqual(find({ html, text: `Danke\n${quoted}` }), [], html)
+  const own = find({ html: `<style>p{}</style><p>Passt 13.01.2027 um 9:00?</p><blockquote>${quoted}</blockquote>`, text: quoted })
+  assert.deepEqual(own.map((e) => e.start), ['20270113T090000'])
+})
+
+test('a message with any List-Unsubscribe header is bulk mail', async () => {
+  const head = { id: '1', from: 'Shop', fromAddress: 'shop@shop.test', to: [], cc: [], bcc: [], subject: 'Termin', date: SENT, messageId: '<m@example.test>' }
+  for (const value of ['<http://news.example.test/leave>', 'https://news.example.test/leave']) {
+    const source = Buffer.from(['List-Unsubscribe: ' + value, 'Content-Type: text/plain', '', 'Am 12.01.2027 um 14:00.'].join('\r\n'))
+    assert.deepEqual((await messageView({ head, source, flags: [], acct: { email: 'erika@example.test' }, folder: 'INBOX', uid: 1 })).events, [], value)
+  }
+})
+
+test('start and end are never of different forms', () => {
+  for (const [departureTime, arrivalTime] of [['2027-01-12T09:00', '2027-01-12T11:00+01:00'], ['2027-01-12T09:00Z', '2027-01-12T11:00']]) {
+    const [event] = find({ html: ld({ ...flight, reservationFor: { ...flight.reservationFor, departureTime, arrivalTime } }) })
+    assert.equal(event.end, '')
+    const [, start, end] = /DTSTART:(\S+)\r\nDTEND:(\S+)\r\n/.exec(event.ics)
+    assert.equal(start.endsWith('Z'), end.endsWith('Z'), event.ics)
+  }
+})

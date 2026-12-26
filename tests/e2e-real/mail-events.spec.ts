@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures'
+import { test, expect, Mailbox, uniqueUser, accountBody, TOKEN } from './fixtures'
 import { Dav } from './dav'
 import { appendRaw, openMessage, rawMessage } from './helpers-reading'
 import { unique } from './helpers-sending'
@@ -78,4 +78,25 @@ test('nothing is offered in Junk or for a sender that failed authentication', as
   await openRow(app, spam)
   await expect(app.locator('.message-view .message-content')).toContainText('Your table is booked.')
   await expect(found(app)).toHaveCount(0)
+})
+
+test('in All Inboxes the event goes into the calendar of the account that has the mail', async ({ app, user, request, baseURL }) => {
+  const second = new Mailbox(uniqueUser('second'))
+  await second.with(async () => {})
+  const own = new Dav(user)
+  const ownCal = await own.mkcalendar('personal', 'Personal')
+  const other = new Dav(second.email)
+  const otherCal = await other.mkcalendar('theirs', 'Theirs')
+  const subject = unique('Second booking')
+  await appendRaw(second, 'INBOX', [booking(second.email, subject, 'Roma')])
+  const added = await request.post(`${baseURL}/api/accounts`, { headers: { 'x-leoposta-token': TOKEN }, data: accountBody(second.email) })
+  expect(added.status(), await added.text()).toBe(200)
+  await app.reload()
+
+  await app.locator('.sidebar .folder-item', { hasText: 'All Inboxes' }).click()
+  await openRow(app, subject)
+  await found(app).getByRole('button', { name: 'Add Table at Roma to Calendar' }).click()
+  await expect(found(app).getByRole('status')).toHaveText('Saved in Theirs.')
+  expect(await stored(other, otherCal)).toHaveLength(1)
+  expect(await stored(own, ownCal)).toHaveLength(0)
 })

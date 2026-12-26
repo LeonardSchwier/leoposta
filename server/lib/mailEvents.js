@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { bookingsInHtml } from './mailMarkup.js'
+import { bookingsInHtml, ownTextOfHtml } from './mailMarkup.js'
 import { datesInText } from './mailDates.js'
 import { escapeText } from './ics.js'
 import { fold } from './invitation.js'
@@ -52,7 +52,7 @@ export function findMailEvents({ html, text, subject, messageDate, messageId, se
   let found = bookingsInHtml(html).map((b) => ({ ...b, kind: 'booking', context: '' }))
   if (!found.length && !bulk) {
     const title = subjectTitle(subject) || 'Appointment'
-    found = datesInText(`${subjectTitle(subject)}\n${text || ''}`, messageDate).map((d) => ({ ...d, kind: 'date', title, location: '', allDay: false, reference: '' }))
+    found = datesInText(`${subjectTitle(subject)}\n${ownTextOfHtml(html) ?? (text || '')}`, messageDate).map((d) => ({ ...d, kind: 'date', title, location: '', allDay: false, reference: '' }))
   }
   const sent = new Date(messageDate)
   const stamp = (Number.isNaN(sent.getTime()) ? new Date(0) : sent).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')

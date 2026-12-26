@@ -23,7 +23,10 @@ const FILLERS = new Set([',', 'um', 'at', 'ab', 'von', 'from', 'den', '|', '-', 
 const MAX_FILLERS = 5
 const RANGE = new Set(['-', '–', '—', 'bis', 'to', 'until', 'till', 'und', 'and'])
 const ZONE_OFFSETS = new Map([['utc', 0], ['gmt', 0], ['cet', 1], ['mez', 1], ['cest', 2], ['mesz', 2]])
-const FOREIGN_ZONES = new Set(['est', 'edt', 'et', 'pst', 'pdt', 'pt', 'cst', 'cdt', 'mst', 'mdt', 'bst', 'ist', 'jst'])
+const SHORT_ZONES = new Set(['ET', 'PT', 'CT', 'MT', 'MSK'])
+const REGIONS = new Set(['Eastern', 'Pacific', 'Central', 'Mountain'])
+const GERMAN_TIME = new Set(['um', 'gegen', 'ab'])
+const AFTER_AM = new Set(['on', 'at', 'and', 'to', 'until', 'till', 'sharp', ...ZONE_OFFSETS.keys()])
 
 const isDigit = (c) => c >= '0' && c <= '9'
 const isLetter = (c) => c.toLowerCase() !== c.toUpperCase()
@@ -118,16 +121,26 @@ function dateAt(tokens, i) {
   return isoDate(tokens, i) || numericDate(tokens, i) || dayMonth(tokens, i) || monthDay(tokens, i)
 }
 
-function meridiemAt(tokens, i) {
+function englishAm(tokens, i, german) {
+  const tok = tokens[i]
+  if (tok.glued || tok.t === 'AM') return true
+  if (german) return false
+  const next = tokens[i + 1]
+  if (!next || AFTER_AM.has(word(next))) return true
+  return !isLetter(next.t[0]) && !isDigit(next.t[0])
+}
+
+function meridiemAt(tokens, i, hour, german) {
   const w = word(tokens[i])
-  if (w === 'am' || w === 'pm') return { meridiem: w, next: i + 1 }
+  if (w === 'am') return hour >= 1 && hour <= 12 && englishAm(tokens, i, german) ? { meridiem: w, next: i + 1 } : null
+  if (w === 'pm') return { meridiem: w, next: i + 1 }
   if ((w === 'a' || w === 'p') && glued(tokens[i + 1], '.') && word(tokens[i + 2]) === 'm') {
     return { meridiem: `${w}m`, next: glued(tokens[i + 3], '.') ? i + 4 : i + 3 }
   }
   return null
 }
 
-function clockAt(tokens, i) {
+function clockAt(tokens, i, german) {
   const hour = number(tokens[i], 1, 2)
   if (hour === null) return null
   let minute = 0
@@ -139,7 +152,7 @@ function clockAt(tokens, i) {
     marked = separator === ':'
     next += 2
   }
-  const meridiem = meridiemAt(tokens, next)
+  const meridiem = meridiemAt(tokens, next, hour, german)
   if (meridiem) return { hour, minute, meridiem: meridiem.meridiem, marked: true, next: meridiem.next }
   if (word(tokens[next]) === 'uhr' || (word(tokens[next]) === 'h' && tokens[next].glued)) return { hour, minute, meridiem: '', marked: true, next: next + 1 }
   return { hour, minute, meridiem: '', marked, next }
@@ -152,28 +165,55 @@ function hour24(clock) {
   return (clock.hour % 12) + (clock.meridiem === 'pm' ? 12 : 0)
 }
 
+const signAt = (tok) => (tok?.t === '+' ? 1 : tok?.t === '-' ? -1 : 0)
+const digitsAfter = (tok) => !!tok && tok.glued && isDigit(tok.t[0])
+
+function shiftAt(tokens, i) {
+  const raw = tokens[i].t
+  if (raw.length === 4) return Number(raw.slice(0, 2)) + Number(raw.slice(2)) / 60
+  const minutes = glued(tokens[i + 1], ':') && digitsAfter(tokens[i + 2]) ? number(tokens[i + 2], 2, 2) : 0
+  if (raw.length > 2 || minutes === null || minutes > 59) return null
+  return Number(raw) + minutes / 60
+}
+
+function otherZone(tokens, i) {
+  const t = tokens[i].t
+  if (t.length >= 2 && t.length <= 5 && isLetter(t[0]) && t === t.toUpperCase()) return SHORT_ZONES.has(t) || (t.length > 2 && t.endsWith('T'))
+  if (t[0] === t[0].toLowerCase()) return false
+  return REGIONS.has(t) || word(tokens[i + 1]) === 'time'
+}
+
 function zoneAt(tokens, i) {
-  const w = word(tokens[i])
-  if (FOREIGN_ZONES.has(w) && tokens[i].t === tokens[i].t.toUpperCase()) return { foreign: true }
-  if (!ZONE_OFFSETS.has(w)) return { offset: null }
-  if (tokens[i + 1]?.glued && (tokens[i + 1].t === '+' || tokens[i + 1].t === '-')) return { foreign: true }
-  return { offset: ZONE_OFFSETS.get(w) }
+  const bracket = tokens[i]?.t === '(' || tokens[i]?.t === '['
+  const j = bracket ? i + 1 : i
+  const tok = tokens[j]
+  if (!tok) return { offset: null }
+  if (signAt(tok) && digitsAfter(tokens[j + 1]) && (tok.t === '+' || tokens[j + 1].t.length === 4)) return { foreign: true }
+  if (tok.t === 'Z' && tok.glued) return { offset: 0 }
+  const base = ZONE_OFFSETS.get(word(tok))
+  if (base === undefined) return otherZone(tokens, j) ? { foreign: true } : { offset: null }
+  const sign = signAt(tokens[j + 1])
+  if (!sign || !digitsAfter(tokens[j + 2])) return { offset: base }
+  const shift = shiftAt(tokens, j + 2)
+  return base === 0 && shift !== null && shift <= 14 ? { offset: sign * shift } : { foreign: true }
 }
 
 function timeAt(tokens, i) {
   let j = i
   let lines = 0
+  let german = false
   for (let skipped = 0; skipped <= MAX_FILLERS && tokens[j]; skipped++, j++) {
     if (tokens[j].t === '\n') {
       if (++lines > 1) return null
     } else if (!FILLERS.has(word(tokens[j]))) break
+    else german ||= GERMAN_TIME.has(word(tokens[j]))
   }
-  const from = clockAt(tokens, j)
+  const from = clockAt(tokens, j, german)
   if (!from) return null
   let to = null
   let next = from.next
   if (RANGE.has(word(tokens[next]))) {
-    const second = clockAt(tokens, next + 1)
+    const second = clockAt(tokens, next + 1, german)
     if (second?.marked) {
       to = second
       next = second.next
@@ -225,12 +265,28 @@ function eventOf(day, time, sent) {
   return { start: stampOf(start, { utc: zoned }), end: end === null ? '' : stampOf(end, { utc: zoned }) }
 }
 
+const bare = (line) => {
+  let at = 0
+  const trimmed = line.trim()
+  while (trimmed[at] === '*') at++
+  return trimmed.slice(at).toLowerCase()
+}
+
+function quoteStarts(lines, i) {
+  const trimmed = lines[i].trim()
+  if (trimmed === '--' || trimmed.startsWith('-----')) return true
+  if (trimmed.length >= 8 && trimmed.split('_').join('') === '') return true
+  const lower = bare(lines[i])
+  if (lower.endsWith(':') && ((lower.startsWith('on ') && lower.includes(' wrote')) || (lower.startsWith('am ') && lower.includes(' schrieb')))) return true
+  if (!lower.startsWith('von:') && !lower.startsWith('from:')) return false
+  return lines.slice(i + 1, i + 5).some((l) => ['gesendet:', 'sent:', 'datum:', 'date:'].some((h) => bare(l).startsWith(h)))
+}
+
 function ownWords(text) {
+  const lines = String(text || '').slice(0, MAX_TEXT).split('\n')
   const out = []
-  for (const line of String(text || '').slice(0, MAX_TEXT).split('\n')) {
-    const trimmed = line.trim()
-    if (trimmed === '--' || trimmed.startsWith('-----')) break
-    out.push(trimmed.startsWith('>') ? '' : line)
+  for (let i = 0; i < lines.length && !quoteStarts(lines, i); i++) {
+    out.push(lines[i].trim().startsWith('>') ? '' : lines[i])
   }
   return out.join('\n')
 }

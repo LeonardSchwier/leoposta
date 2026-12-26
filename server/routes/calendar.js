@@ -106,7 +106,7 @@ router.put('/calendar/event', async (req, res) => {
     if (!parsed.length) return res.status(400).json({ error: 'ics has no VEVENT with a DTSTART' })
     const uid = req.body.uid || parsed[0].uid
     if (!uid) return res.status(400).json({ error: 'the event needs a UID' })
-    req.offlineQueue = (store) => queueSave(store, { kind: 'calendar', collection: calendar, uid, href, data: ics })
+    req.offlineQueue = (store) => queueSave(store, { kind: 'calendar', collection: calendar, uid, href, data: ics, create: req.body.create === true })
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath
     const match = typeof req.body.etag === 'string' ? decodeXmlText(req.body.etag).replace(/^W\//, '').replace(/["\r\n]/g, '') : ''
     const create = req.body.create === true

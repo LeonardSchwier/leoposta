@@ -11,6 +11,11 @@ const MAX_OPEN = 512
 const CHUNK = 8192
 const MAX_VALUE = 500
 const MAX_BOOKINGS = 5
+const MAX_OWN_TEXT = 40_000
+const QUOTE_CLASSES = new Set(['gmail_quote', 'gmail_quote_container', 'moz-cite-prefix', 'moz-forward-container', 'yahoo_quoted', 'protonmail_quote'])
+const QUOTE_MARKS = ['blockquote', 'gmail_quote', 'moz-cite-prefix', 'moz-forward-container', 'yahoo_quoted', 'protonmail_quote', 'divrplyfwdmsg', 'appendonsend', 'outlookmessageheader']
+const BLOCK = new Set(['address', 'article', 'blockquote', 'br', 'div', 'dd', 'dt', 'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'ol', 'p', 'pre', 'section', 'table', 'tr', 'ul'])
+const HIDDEN = new Set(['script', 'style', 'title'])
 const VALUE_ATTRIBUTE = { meta: 'content', time: 'datetime', a: 'href', link: 'href', img: 'src', data: 'value' }
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'])
 
@@ -31,6 +36,14 @@ function addProp(item, names, value) {
   }
 }
 
+const classesOf = (attributes) => String(attributes.class || '').slice(0, MAX_VALUE).split(' ')
+const isQuote = (name, attributes) => name === 'blockquote' || classesOf(attributes).some((c) => QUOTE_CLASSES.has(c))
+
+function cutsOff(attributes) {
+  const id = String(attributes.id || '').slice(-32)
+  return id.endsWith('divRplyFwdMsg') || id.endsWith('appendonsend') || classesOf(attributes).includes('OutlookMessageHeader')
+}
+
 function scan(html) {
   const scripts = []
   const items = []
@@ -39,9 +52,20 @@ function scan(html) {
   const texts = new Set()
   let script = null
   let total = 0
+  let own = ''
+  let quoted = 0
+  let hidden = 0
+  let cut = false
+  const write = (value) => {
+    if (!quoted && !hidden && !cut && own.length < MAX_OWN_TEXT) own += value.slice(0, MAX_OWN_TEXT - own.length)
+  }
 
   function openTag(name, attributes) {
-    const frame = { name, scope: false, text: null }
+    const frame = { name, scope: false, text: null, quote: isQuote(name, attributes), hidden: HIDDEN.has(name) }
+    if (BLOCK.has(name)) write('\n')
+    cut ||= cutsOff(attributes)
+    if (frame.quote) quoted++
+    if (frame.hidden) hidden++
     const props = attributes.itemprop ? attributes.itemprop.slice(0, MAX_VALUE).split(' ').filter(Boolean).slice(0, 5) : []
     const parent = scopes[scopes.length - 1]
     if (attributes.itemscope !== undefined && total < MAX_ITEMS && scopes.length < MAX_DEPTH) {
@@ -62,6 +86,9 @@ function scan(html) {
   }
 
   function closeFrame(frame) {
+    if (frame.quote) quoted--
+    if (frame.hidden) hidden--
+    if (BLOCK.has(frame.name) && !VOID.has(frame.name)) write('\n')
     if (frame.scope) scopes.pop()
     if (frame.text) {
       texts.delete(frame.text)
@@ -93,6 +120,7 @@ function scan(html) {
         if (script.length <= MAX_JSON) script += text
         return
       }
+      write(text)
       for (const t of texts) if (t.parts.length < MAX_VALUE) t.parts += text.slice(0, MAX_VALUE - t.parts.length)
     },
     onclosetag(name) {
@@ -108,7 +136,13 @@ function scan(html) {
   const source = html.slice(0, MAX_HTML)
   for (let at = 0; at < source.length && !overflow; at += CHUNK) parser.write(source.slice(at, at + CHUNK))
   parser.end()
-  return { scripts, items }
+  return { scripts, items, own: overflow ? '' : own }
+}
+
+export function ownTextOfHtml(html) {
+  if (typeof html !== 'string' || !html) return null
+  const lower = html.slice(0, MAX_HTML).toLowerCase()
+  return QUOTE_MARKS.some((mark) => lower.includes(mark)) ? scan(html).own : null
 }
 
 const clean = (value) => {
@@ -169,7 +203,7 @@ function span(startValue, endValue, { keepLastDay = false } = {}) {
   const start = isoTime(startValue)
   if (!start) return null
   const end = isoTime(endValue)
-  const usable = end && end.allDay === start.allDay && end.ms > start.ms
+  const usable = end && end.allDay === start.allDay && end.utc === start.utc && end.ms > start.ms
   const last = usable && keepLastDay && start.allDay ? end.ms + 86_400_000 : usable ? end.ms : null
   return {
     start: stampOf(start.ms, start),

@@ -8,7 +8,7 @@
   import { formatWhen, pickCollection } from '../lib/invitation'
   import type { FoundEvent } from '../lib/mailEvents'
 
-  let { events }: { events: FoundEvent[] } = $props()
+  let { events, account = '' }: { events: FoundEvent[], account?: string } = $props()
 
   let calendar = $state('')
   let calendarName = $state('')
@@ -22,8 +22,8 @@
   onMount(async () => {
     try {
       const [cals, defaults] = await Promise.all([
-        CalendarAPI.calendars(),
-        DefaultsAPI.get().catch(() => ({ calendar: '', addressBook: '' }))
+        CalendarAPI.calendars(account),
+        DefaultsAPI.get(account).catch(() => ({ calendar: '', addressBook: '' }))
       ])
       if (gone || !cals.configured) return
       calendar = pickCollection(cals.calendars, defaults.calendar)
@@ -40,7 +40,7 @@
     busy = event.uid
     delete notes[event.uid]
     try {
-      const saved = await CalendarAPI.createEvent(calendar, event.ics, event.uid)
+      const saved = await CalendarAPI.createEvent(calendar, event.ics, event.uid, account)
       if (gone) return
       remindersChanged.update((n) => n + 1)
       const where = calendarName ? `Saved in ${calendarName}.` : 'Saved in your calendar.'
