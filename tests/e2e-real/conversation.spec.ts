@@ -1,0 +1,38 @@
+import { test, expect } from './fixtures'
+import { openRow } from './helpers-actions'
+
+test.use({ prefs: { conversationView: true } })
+
+test('the whole conversation is shown, with the own reply from Sent, and each part can be read', async ({ app, mailbox, user }) => {
+  const hour = 3_600_000
+  const at = (n: number) => new Date(Date.now() - n * hour)
+  await mailbox.createFolder('Sent')
+  await mailbox.seed('INBOX', [
+    { subject: 'Trip plan', from: 'Erika Muster <erika@example.test>', text: 'First proposal', messageId: '<trip-1@example.test>', date: at(3), flags: ['\\Seen'] },
+    { subject: 'Re: Trip plan', from: 'Erika Muster <erika@example.test>', text: 'Latest answer', messageId: '<trip-3@example.test>', inReplyTo: '<trip-2@example.test>', references: '<trip-1@example.test> <trip-2@example.test>', date: at(1) },
+    { subject: 'Trip plan', from: 'Max Muster <max@example.test>', text: 'Unrelated, same subject', messageId: '<else@example.test>', date: at(1.5), flags: ['\\Seen'] }
+  ])
+  await mailbox.seed('Sent', [
+    { subject: 'Re: Trip plan', from: user, to: 'erika@example.test', text: 'My own reply', messageId: '<trip-2@example.test>', inReplyTo: '<trip-1@example.test>', references: '<trip-1@example.test>', date: at(2), flags: ['\\Seen'] }
+  ])
+  await app.reload()
+  await openRow(app, 'Re: Trip plan')
+
+  const view = app.locator('.message-view')
+  const items = view.getByTestId('conversation-item')
+  await expect(items).toHaveCount(2)
+  await expect(items.nth(0)).toContainText('Erika Muster')
+  await expect(items.nth(1)).toContainText('Sent')
+  await expect(view).not.toContainText('First proposal')
+  await expect(view).toContainText('Latest answer')
+
+  await items.nth(1).getByRole('button', { expanded: false }).click()
+  await expect(items.nth(1)).toContainText('My own reply')
+  await items.nth(0).getByRole('button', { expanded: false }).click()
+  await expect(items.nth(0)).toContainText('First proposal')
+
+  await items.nth(0).getByRole('button', { name: 'Reply', exact: true }).click()
+  const compose = app.locator('.modal.compose')
+  await expect(compose.locator('#compose-to')).toHaveValue('Erika Muster <erika@example.test>')
+  await expect(compose.locator('#compose-subject')).toHaveValue('Re: Trip plan')
+})

@@ -16,6 +16,8 @@ How it protects you: [SECURITY.md](../SECURITY.md).
   several messages; the list follows the selection.
 - Reading pane with cleaned HTML, inline images (`cid:`), attachments (save with a
   dialog, image and PDF preview), all headers, the chain of servers a message passed.
+- Conversation view (off by default): the reading pane shows the whole conversation of the opened message,
+  your replies from Sent included, matched by Message-ID and References. Needs the mail server.
 - Reply, Reply all, Forward with threading headers and the original quoted with its
   formatting; Compose with rich text, Cc/Bcc, signature, drafts, recipient
   autocomplete from your contacts.

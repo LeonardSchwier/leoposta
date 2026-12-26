@@ -155,6 +155,8 @@ export const AccountAPI = {
 
 const enc = encodeURIComponent
 
+export type ThreadEntry = MailMessage & { current: boolean }
+
 export const MailAPI = {
   status: () => api<{ damagedFiles?: DamagedFile[], lockedPasswords?: string[] }>('/status'),
   account: () => api<Partial<MailAccount>>('/account'),
@@ -162,6 +164,8 @@ export const MailAPI = {
     api<MessageListResponse>(`/messages?folder=${enc(folder)}&limit=${limit}${offset ? `&offset=${offset}` : ''}`),
   message: (id: string, folder: string) => api<MailMessage>(`/message/${enc(id)}?folder=${enc(folder)}`),
   folders: () => api<{ folders?: Folder[] }>('/folders'),
+  thread: (id: string, folder: string, signal?: AbortSignal) =>
+    api<{ messages: ThreadEntry[], truncated: boolean, failed: string[] }>(`/message/${enc(id)}/thread?folder=${enc(folder)}`, { signal }),
   offlineSync: (): Promise<{ started: boolean }> => api('/offline/sync', { method: 'POST', body: '{}' }),
   search: (query: string, folder = 'INBOX') => api<MessageListResponse>(`/search?q=${enc(query)}&folder=${enc(folder)}`),
   contactMail: (addresses: string[]) => api<{ messages?: MailMessage[], total?: number, failed?: string[] }>(`/contact-mail?${addresses.map((a) => `address=${enc(a)}`).join('&')}`),
@@ -206,8 +210,8 @@ export const MailAPI = {
   cancelScheduled: (id: string) => api<{ success?: boolean }>(`/scheduled/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   sendScheduledNow: (id: string): Promise<{ success: boolean, rejected?: string[] }> =>
     api(`/scheduled/${encodeURIComponent(id)}/send-now`, { method: 'POST' }),
-  preferences: (): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }> => api('/preferences'),
-  setPreferences: (patch: { undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }> =>
+  preferences: (): Promise<{ conversationView?: boolean, undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }> => api('/preferences'),
+  setPreferences: (patch: { conversationView?: boolean, undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }): Promise<{ conversationView?: boolean, undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }> =>
     api('/preferences', { method: 'PUT', body: JSON.stringify(patch) }),
   checkGrammar: (text: string, lang: 'auto' | 'de' | 'en'): Promise<{ matches: { offset: number, length: number, message: string, replacements: string[], rule: string }[] }> =>
     api('/grammar/check', { method: 'POST', body: JSON.stringify({ text, lang }) }),

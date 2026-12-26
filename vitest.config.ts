@@ -29,6 +29,7 @@ const domTests = [
   'src/__tests__/composeDecryptedReply.test.ts',
   'src/__tests__/composePgp.test.ts',
   'src/__tests__/contactsEditor.test.ts',
+  'src/__tests__/conversationView.test.ts',
   'src/__tests__/contextMenuKeyboard.test.ts',
   'src/__tests__/contextMenuIcons.test.ts',
   'src/__tests__/damagedFilesNotice.test.ts',
