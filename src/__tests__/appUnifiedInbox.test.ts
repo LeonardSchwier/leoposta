@@ -45,6 +45,12 @@ describe('All Inboxes', () => {
     expect(app.target.textContent).toContain(`Could not load ${B}: refused`)
   })
 
+  it('keeps every row when All Inboxes is chosen again', async () => {
+    await openAll()
+    await app.click(app.sidebar('All Inboxes'))
+    expect(app.all('.message-row')).toHaveLength(2)
+  })
+
   it('leaves for one inbox again', async () => {
     await openAll()
     await app.click(app.sidebar('Inbox'))

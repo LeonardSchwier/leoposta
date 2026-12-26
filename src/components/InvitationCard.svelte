@@ -5,6 +5,7 @@
   import ConfirmDialog from './ConfirmDialog.svelte'
   import JoinMeeting from './JoinMeeting.svelte'
   import { CalendarAPI, DefaultsAPI, InvitationAPI, type InvitationResult } from '../api'
+  import { ownerOf } from '../lib/mailRef'
   import { preferences } from '../lib/preferences'
   import { localeFor } from '../lib/dateFormat'
   import { invitationView, conflictText, pickCollection, formatWhen, type Invitation, type StoredCopy, type Partstat } from '../lib/invitation'
@@ -41,8 +42,8 @@
   onMount(async () => {
     try {
       const [cals, defaults] = await Promise.all([
-        CalendarAPI.calendars(),
-        DefaultsAPI.get().catch(() => ({ calendar: '', addressBook: '' }))
+        CalendarAPI.calendars(ownerOf(messageId) || undefined),
+        DefaultsAPI.get(ownerOf(messageId) || undefined).catch(() => ({ calendar: '', addressBook: '' }))
       ])
       if (gone) return
       calendar = cals.configured ? pickCollection(cals.calendars, defaults.calendar) : ''

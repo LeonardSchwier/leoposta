@@ -322,6 +322,7 @@
 
   async function loadAllInboxes(page: InboxPage) {
     const load = listLoads.begin({ foreground: page === 'first' })
+    if (page === 'first') inboxShown = new Set()
     const current = load.current
     const epoch = actionEpoch
     try {
