@@ -207,6 +207,11 @@ export const MailAPI = {
   },
 }
 
+export const RulesAPI = {
+  get: () => api<{ rules: unknown[] }>('/rules'),
+  save: (rules: unknown[]) => api<{ success?: boolean }>('/rules', { method: 'PUT', body: JSON.stringify({ rules }) }),
+}
+
 export interface NewMailSettings { enabled: boolean, folders: Record<string, string[]> }
 
 export const NewMailAPI = {

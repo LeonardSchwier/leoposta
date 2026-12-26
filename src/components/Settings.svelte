@@ -24,6 +24,8 @@
   import CollectionDefaults from './CollectionDefaults.svelte'
   import NotificationSettings from './NotificationSettings.svelte'
   import ServerLookup from './ServerLookup.svelte'
+  import SettingsTransfer from './SettingsTransfer.svelte'
+  import type { FileAccount } from '../lib/settingsFile'
   import { withoutLookup, type Servers } from '../lib/lookedUpServers'
   import { spellAttrs } from '../lib/spell'
   import { offlineStatus, connectOfflineStatus, accountLines, storageLines, bytesLabel, CHANGE_LABEL, scopeOf, scopeHint, withFolder, isInbox, SCOPE_LABELS, type OfflineScopeKind } from '../lib/offlineStatus'
@@ -64,6 +66,34 @@
     login = s.username === email.trim() ? { email: '', name: '' } : { email: email.trim(), name: s.username }
   }
 
+  let fromFile = $state<{ email: string, servers: string[] } | null>(null)
+  let smtpLogin = $state('')
+  let transfers = $state(0)
+  const fileShown = $derived(!!fromFile && fromFile.email === email.trim())
+  const foreignServers = $derived.by(() => {
+    const domain = domainOf(email)
+    return fileShown ? (fromFile?.servers ?? []).filter((h) => h !== domain && !h.endsWith(`.${domain}`)) : []
+  })
+
+  const hostOf = (url: string) => { try { return new URL(url).hostname } catch { return '' } }
+
+  function imported() {
+    resetForm()
+    transfers++
+  }
+
+  function setUpFromFile(a: FileAccount) {
+    selectPage('accounts')
+    resetForm()
+    email = a.email; accountName = a.name
+    setServers({ imapHost: a.imapHost, imapPort: String(a.imapPort), imapTls: a.imapTls, smtpHost: a.smtpHost, smtpPort: String(a.smtpPort), smtpTls: a.smtpTls })
+    davUrl = a.davUrl; davUser = a.davUser
+    if (a.imapUser && a.imapUser !== a.email) login = { email: a.email, name: a.imapUser }
+    if (a.smtpUser && a.smtpUser !== (a.imapUser || a.email)) smtpLogin = a.smtpUser
+    useSignature(a.signature ?? undefined)
+    fromFile = { email: a.email, servers: [...new Set([a.imapHost, a.smtpHost, hostOf(a.davUrl)].filter(Boolean))] }
+  }
+
   function dropForeignServers() {
     if (editingId || !lookedUp || domainOf(email) === lookedUp.domain) return
     setServers(withoutLookup(servers(), lookedUp.filled, lookedUp.before))
@@ -82,6 +112,8 @@
     password = ''; editingId = null; error = ''
     login = { email: '', name: '' }
     lookedUp = null
+    fromFile = null
+    smtpLogin = ''
     useSignature()
     syncPgpAccount()
   }
@@ -90,6 +122,8 @@
     editingId = a.id
     syncPgpAccount()
     lookedUp = null
+    fromFile = null
+    smtpLogin = ''
     email = a.email
     accountName = a.name
     imapHost = a.imapHost; imapPort = String(a.imapPort); imapTls = a.imapTls
@@ -457,7 +491,7 @@
     error = ''
 
     const payload = accountSavePayload({
-      editing: !!editingId, name: accountName, email, loginName: loginShown ? login.name : '',
+      editing: !!editingId, name: accountName, email, loginName: loginShown ? login.name : '', smtpLoginName: fileShown ? smtpLogin : '',
       imapHost, imapPort, imapTls, smtpHost, smtpPort, smtpTls,
       davUrl, davUser, davPass, davPlainOk: plainDav, password,
       signature: { enabled: sigEnabled, text: sigText, position: sigPosition }
@@ -661,7 +695,8 @@
          </div>
        </div>
 
-       <NotificationSettings />
+       {#key transfers}<NotificationSettings />{/key}
+       <SettingsTransfer onSetUp={setUpFromFile} onImported={imported} />
 
        {#if desktopShell}
          <div class="form-section">
@@ -852,6 +887,16 @@
          <label for="acct-email">Email Address</label>
           <input id="acct-email" type="email" bind:value={email} placeholder="you@example.com" disabled={!!editingId} oninput={dropForeignServers} />
        </div>
+       {#if !editingId && fileShown}
+         <p class="hint" role="status">Filled in from a settings file. Your password goes to {fromFile?.servers.join(', ')}. Check them, then enter the password.</p>
+         {#if foreignServers.length}<p class="hint from-file-warning" role="alert">Outside your mail domain: {foreignServers.join(', ')}. Continue only if you know these servers.</p>{/if}
+         {#if smtpLogin}
+           <div class="form-group">
+             <label for="acct-smtp-login">SMTP user name</label>
+             <input id="acct-smtp-login" type="text" bind:value={smtpLogin} autocomplete="off" />
+           </div>
+         {/if}
+       {/if}
        {#if !editingId}<ServerLookup {email} onFound={useServers} onBusy={(b) => { lookingUp = b }} />{/if}
        {#if !editingId && loginShown}
          <div class="form-group">
@@ -1202,6 +1247,8 @@
     opacity: 0.5;
     cursor: not-allowed;
   }
+
+  .from-file-warning { color: var(--color-warn); font-weight: 600; }
 
   .pgp-status {
     font-size: 13px;

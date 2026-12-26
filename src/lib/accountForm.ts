@@ -5,6 +5,7 @@ export interface AccountFormValues {
   name: string
   email: string
   loginName?: string
+  smtpLoginName?: string
   imapHost: string
   imapPort: string
   imapTls: boolean
@@ -35,7 +36,7 @@ export function accountSavePayload(v: AccountFormValues): Record<string, unknown
     signature: v.signature
   }
   const login = v.loginName?.trim() || v.email.trim()
-  if (!v.editing) { payload.imapUser = login; payload.smtpUser = login }
+  if (!v.editing) { payload.imapUser = login; payload.smtpUser = v.smtpLoginName?.trim() || login }
   if (v.davPlainOk) payload.davPlainOk = v.davPlainOk
   if (v.davPass) payload.davPass = v.davPass
   if (v.password) { payload.imapPass = v.password; payload.smtpPass = v.password }
