@@ -19,6 +19,8 @@ How it protects you: [SECURITY.md](../SECURITY.md).
 - Reply, Reply all, Forward with threading headers and the original quoted with its
   formatting; Compose with rich text, Cc/Bcc, signature, drafts, recipient
   autocomplete from your contacts.
+- Several sender addresses per account, each with its own name, and a catch-all
+  domain; a reply goes out from the address the mail was sent to.
 - Format with the bar above the text: bold, italic, underline, lists, links,
   text size and colour, and **Remove formatting**.
 - Paste formatted text into new mail or replies to keep emphasis, links, lists
@@ -46,20 +48,28 @@ simplified view. Remote images are blocked until you allow them. Details and tes
 ## OpenPGP
 
 Sign and encrypt with your own keys or, after you agree, with the keys of GnuPG.
+A key can be created or imported per account, and saved as a backup file.
 Several own keys per account, a passphrase unlock that lasts 15 minutes, encrypted
-attachments, public keys of others with lookup. The header of a mail names who signed
+attachments, public keys of others with lookup. On request (off by default) a
+missing key is searched at the mail domain and on keys.openpgp.org. The header of a mail names who signed
 it and warns when that is not the sender. Content that is not covered by the signature
 or the encryption is shown apart. An answer to a decrypted mail has Encrypt on.
 
 ## Calendar and contacts (CalDAV and CardDAV)
 
-- Calendar with month, week and year views; events that span several days;
+- Calendar with month, week, day, agenda and year views; week and day have an
+  hourly grid, and a click on an hour starts an event; events can be dragged and
+  resized with the mouse; events that span several days;
   repeating events (daily, weekly, monthly, yearly); several calendars.
 - Invitations in mail show a card: Accept, Maybe, Decline (the reply is sent for you)
   and Add to calendar.
+- Subscribe to a public calendar by its address (`.ics`, `webcal:`), read-only, up to
+  ten; fetched again when you open the calendar and the copy is older than an hour.
 - A Join button for Teams, Zoom, Google Meet, Webex, Jitsi and Nextcloud Talk in the event and on the invitation card.
 - **All mail** with a contact, from all folders, from the contact list.
+- Contacts have several addresses and numbers, a birthday and a photo.
 - **Find duplicates** in an address book, with a preview before the merge.
+- Change or delete one date of a repeating event, or the whole series.
 - Event reminders, stored in the event. While Leoposta is open they show as a
   card and, with permission, as a system notification.
 - Contacts with several address books; you choose the default calendar and address book.
@@ -79,6 +89,9 @@ account in the background (status: `GET /api/offline/status`). With the mail ser
 
 - Web app that installs as a PWA, and a Tauri desktop app with a GNOME look
   (header bar, window controls, light and dark follow the system).
+- Account health (Preferences > Account Health): per account, what does not work (mail
+  sign-in, sending, copying mail, calendars and contacts, changes that were not sent),
+  what it means and a button that repairs it.
 - Preferences: General (date and time format, writing, sending, inbox sync), Accounts,
   Privacy & Safety, Rules. Dialogs close with the X in their header or with Esc.
 - Update banner in the desktop app when a new version was installed: Restart or Later.

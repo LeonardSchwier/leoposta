@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { senderProblem } from '../lib/sender.js'
 import rateLimit from 'express-rate-limit'
 import {
   state, getAccount, getActiveAccount,
@@ -54,6 +55,26 @@ function badDavUrl(body) {
   return 'CalDAV/CardDAV URL must start with https:// (or http://)'
 }
 
+const checkLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 20,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'too_many_requests' }
+})
+
+router.post('/accounts/:email/check', checkLimit, async (req, res) => {
+  const acct = getAccount(req.params.email)
+  if (!acct) return res.status(404).json({ error: 'account not found' })
+  if (isMailLocked(acct)) return res.json({ ok: false, field: 'locked', error: 'the password is locked' })
+  try {
+    await verifyAccount(acct)
+    res.json({ ok: true })
+  } catch (err) {
+    res.json({ ok: false, field: err.field || null, error: err.message })
+  }
+})
+
 async function verifyOr400(res, candidate) {
   try {
     await verifyAccount(candidate)
@@ -71,6 +92,8 @@ router.post('/accounts', accountWriteLimit, async (req, res) => {
     if (getAccount(email)) return res.status(409).json({ error: 'account already exists' })
     const davErr = badDavUrl(req.body)
     if (davErr) return res.status(400).json({ error: davErr, field: 'dav' })
+    const senderErr = senderProblem(req.body)
+    if (senderErr) return res.status(400).json({ error: senderErr })
     if (req.body.verify === true && !await verifyOr400(res, accountPayloadFrom(req.body))) return
     if (getAccount(email)) return res.status(409).json({ error: 'account already exists' })
     const acct = addAccount(req.body)
@@ -89,6 +112,8 @@ router.put('/accounts/:email', accountWriteLimit, async (req, res) => {
     const body = req.body || {}
     const davErr = badDavUrl(body)
     if (davErr) return res.status(400).json({ error: davErr, field: 'dav' })
+    const senderErr = senderProblem(body)
+    if (senderErr) return res.status(400).json({ error: senderErr })
     if (body.verify === true && !await verifyOr400(res, mergeAccount(existing, body))) return
     const merged = updateAccount(req.params.email, body)
     dropPool(req.params.email)

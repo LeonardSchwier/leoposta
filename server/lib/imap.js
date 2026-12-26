@@ -194,8 +194,8 @@ function describeError(e) {
   if (e.authenticationFailed || /AUTHENTICATIONFAILED|Authentication failed|Invalid credentials|535/i.test(`${e.responseText || ''} ${e.response || ''} ${e.message || ''}`)) {
     return 'wrong user name or password'
   }
-  if (e.code === 'ECONNREFUSED') return 'connection refused'
-  if (e.code === 'ENOTFOUND' || e.code === 'EAI_AGAIN') return 'host not found'
+  if (e.code === 'ECONNREFUSED' || /ECONNREFUSED/.test(String(e.message))) return 'connection refused'
+  if (e.code === 'ENOTFOUND' || e.code === 'EAI_AGAIN' || /ENOTFOUND|EAI_AGAIN/.test(String(e.message))) return 'host not found'
   if (e.code === 'ETIMEDOUT' || /timeout/i.test(String(e.message))) return 'timed out'
   if (/certificate|SSL|TLS|wrong version number/i.test(String(e.message))) return `TLS problem (${e.message})`
   return e.message || String(e)

@@ -2,7 +2,7 @@ import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   safeRegexTest, resetSafeRegexForTests,
-  MAX_PATTERN_LENGTH, MAX_INPUT_LENGTH, SLOW_MEMO_TTL_MS, WINDOW_MS
+  REGEX_BUDGET_MS, REGEX_RETRY_MS, MAX_PATTERN_LENGTH, MAX_INPUT_LENGTH, SLOW_MEMO_TTL_MS, WINDOW_MS
 } from './safeRegex.js'
 
 beforeEach(() => resetSafeRegexForTests())
@@ -31,6 +31,22 @@ test('safeRegexTest: a catastrophic pattern is cut off instead of blocking the e
   const started = Date.now()
   assert.equal(safeRegexTest('(a+)+$', evil()), false)
   assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`)
+})
+
+test('safeRegexTest: one interrupted run on a busy machine does not switch the rule off', (t) => {
+  const warn = t.mock.method(console, 'warn', () => {})
+  let calls = 0
+  const budgets = []
+  resetSafeRegexForTests({ runner: (real, ms) => {
+    budgets.push(ms)
+    calls += 1
+    if (calls === 1) throw Object.assign(new Error('timed out'), { code: 'ERR_SCRIPT_EXECUTION_TIMEOUT' })
+    return real()
+  } })
+  assert.equal(safeRegexTest('^a+$', 'aaa'), true)
+  assert.equal(safeRegexTest('^a+$', 'aaa'), true)
+  assert.equal(warn.mock.callCount(), 0)
+  assert.deepEqual(budgets.slice(0, 2), [REGEX_BUDGET_MS, REGEX_RETRY_MS])
 })
 
 test('safeRegexTest: a message that ran out of budget is skipped on repeat, other mail is not', (t) => {

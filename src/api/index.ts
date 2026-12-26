@@ -4,6 +4,7 @@ import { accountHeaders } from '../lib/accountHeader'
 import type { Invitation, StoredCopy, Partstat } from '../lib/invitation'
 import { contactsFirst } from '../lib/addressBooks'
 import type { MailMessage, MailAccount, Folder } from '../store'
+import type { HealthCheck } from '../lib/health'
 import type { OutboundAttachment } from '../lib/attachments'
 
 export const API_BASE = import.meta.env.VITE_API_URL || ''
@@ -68,6 +69,7 @@ export interface ScheduledListItem {
   attachmentCount: number
 }
 export interface ScheduledFull {
+  from?: { name?: string, address?: string }
   inReplyTo?: string
   references?: string
   html?: string
@@ -141,6 +143,7 @@ export interface ServerSettings {
 export const AccountAPI = {
   lookup: (email: string) => api<{ settings: ServerSettings | null }>('/autoconfig', { method: 'POST', body: JSON.stringify({ email }) }),
   list: () => api<MailAccount[]>('/accounts'),
+  check: (email: string) => api<HealthCheck>(`/accounts/${encodeURIComponent(email)}/check`, { method: 'POST' }),
   add: (data: SavePayload) => api<MailAccount>('/accounts', { method: 'POST', body: JSON.stringify(data) }),
   update: (email: string, data: SavePayload) =>
     api<MailAccount>(`/accounts/${encodeURIComponent(email)}`, { method: 'PUT', body: JSON.stringify(data) }),
@@ -165,8 +168,8 @@ export const MailAPI = {
   send: (data: SavePayload) => api<{ success?: boolean, rejected?: string[] }>('/send', { method: 'POST', body: JSON.stringify(data) }),
   saveDraft: (data: SavePayload, account?: string): Promise<{ success: boolean, folder: string, uid?: number, replaced?: boolean, queued?: boolean }> =>
     api('/drafts', { ...asAccount(account), method: 'POST', body: JSON.stringify(data) }),
-  discardDraft: (uid: string): Promise<{ success: boolean, discarded: boolean }> =>
-    api(`/drafts/${enc(uid)}`, { method: 'DELETE' }),
+  discardDraft: (uid: string, account?: string): Promise<{ success: boolean, discarded: boolean }> =>
+    api(`/drafts/${enc(uid)}`, { ...asAccount(account), method: 'DELETE' }),
   delete: (id: string, folder: string): Promise<{ success: boolean, trashed: boolean, folder: string, uid?: number }> =>
     api(`/message/${enc(id)}?folder=${enc(folder)}`, { method: 'DELETE' }),
   move: (id: string, from: string, to: string): Promise<{ success: boolean, folder: string, uid?: number }> => api(`/message/${enc(id)}/move`, {
@@ -199,8 +202,8 @@ export const MailAPI = {
   decryptedAttachmentInfo: (id: string, attachmentId: string, folder: string) =>
     apiFetch(`${API_BASE}${decryptedAttachmentPath(id, attachmentId, folder, { info: true })}`),
   scheduled: () => api<{ messages?: ScheduledListItem[] }>('/scheduled'),
-  scheduledMessage: (id: string) => api<ScheduledFull>(`/scheduled/${encodeURIComponent(id)}`),
-  cancelScheduled: (id: string) => api<{ success?: boolean }>(`/scheduled/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  scheduledMessage: (id: string, account?: string) => api<ScheduledFull>(`/scheduled/${encodeURIComponent(id)}`, asAccount(account)),
+  cancelScheduled: (id: string, account?: string) => api<{ success?: boolean }>(`/scheduled/${encodeURIComponent(id)}`, { ...asAccount(account), method: 'DELETE' }),
   sendScheduledNow: (id: string): Promise<{ success: boolean, rejected?: string[] }> =>
     api(`/scheduled/${encodeURIComponent(id)}/send-now`, { method: 'POST' }),
   preferences: (): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }> => api('/preferences'),
@@ -252,13 +255,25 @@ export const CalendarAPI = {
   })),
   events: (calendar: string, start: string, end: string, email?: string, background = false) =>
     api<{ events?: ApiEvent[], offline?: boolean, failed?: boolean }>(`/calendar/events?calendar=${encodeURIComponent(calendar)}&start=${start}&end=${end}${background ? '&background=1' : ''}`, asAccount(email)),
-  saveEvent: (calendar: string, ics: string, uid?: string, href?: string) =>
-    api<QueuedResult>('/calendar/event', { method: 'PUT', body: JSON.stringify({ calendar, ics, uid, href }) }),
+  saveEvent: (calendar: string, ics: string, uid?: string, href?: string, etag?: string) =>
+    api<QueuedResult>('/calendar/event', { method: 'PUT', body: JSON.stringify({ calendar, ics, uid, href, etag }) }),
   deleteEvent: (calendar: string, uid: string, href?: string) =>
     api<QueuedResult>(`/calendar/event?calendar=${encodeURIComponent(calendar)}&uid=${encodeURIComponent(uid)}${href ? `&href=${encodeURIComponent(href)}` : ''}`, { method: 'DELETE' }),
   importICS: (calendar: string, ics: string): Promise<{ imported: number, total: number, failed?: { uid: string, error: string }[] }> =>
     api('/calendar/import', { method: 'POST', body: JSON.stringify({ calendar, ics }) }),
   exportICS: (calendar: string) => apiFetch(`${API_BASE}/api/calendar/export?calendar=${encodeURIComponent(calendar)}`),
+}
+
+export interface CalSubscription { id: string, name: string, host: string }
+
+const subscriptionPath = (id: string) => `/calendar/subscriptions/${encodeURIComponent(id)}`
+
+export const SubscriptionAPI = {
+  list: (): Promise<CalSubscription[]> => api<{ subscriptions?: CalSubscription[] }>('/calendar/subscriptions').then((r) => r.subscriptions || []),
+  add: (url: string, name: string): Promise<{ subscription: CalSubscription }> => api('/calendar/subscriptions', { method: 'POST', body: JSON.stringify({ url, name }) }),
+  rename: (id: string, name: string): Promise<{ subscription: CalSubscription }> => api(subscriptionPath(id), { method: 'PATCH', body: JSON.stringify({ name }) }),
+  remove: (id: string): Promise<{ success: boolean }> => api(subscriptionPath(id), { method: 'DELETE' }),
+  events: (id: string, start: string, end: string): Promise<{ events?: ApiEvent[], warning?: string }> => api(`${subscriptionPath(id)}/events?start=${start}&end=${end}`),
 }
 
 export interface InvitationState { invitation: Invitation, stored: StoredCopy | null, calendar: boolean }

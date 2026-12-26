@@ -33,12 +33,13 @@ fn split_ext(name: &str) -> (&str, &str) {
     }
 }
 
-fn private_options() -> OpenOptions {
+fn private_options(name: &str) -> OpenOptions {
     let mut options = OpenOptions::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o644);
+        let key_file = name.to_ascii_lowercase().ends_with(".asc");
+        options.mode(if key_file { 0o600 } else { 0o644 });
     }
     options
 }
@@ -51,10 +52,10 @@ pub fn save_into(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
         let candidate = if n == 0 { name.clone() } else { format!("{stem} ({n}){ext}") };
         let path = dir.join(&candidate);
         let part = dir.join(format!(".{candidate}.part"));
-        match private_options().write(true).create_new(true).open(&path) {
+        match private_options(&name).write(true).create_new(true).open(&path) {
             Ok(placeholder) => {
                 drop(placeholder);
-                let written = private_options()
+                let written = private_options(&name)
                     .write(true)
                     .create(true)
                     .truncate(true)
@@ -225,6 +226,16 @@ mod tests {
         let mode = fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o111, 0, "mode is {mode:o}");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_key_file_is_readable_by_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("keyfile");
+        let saved = save_into(&dir, "private-key-ABC.asc", b"x").unwrap();
+        assert_eq!(fs::metadata(&saved).unwrap().permissions().mode() & 0o077, 0);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

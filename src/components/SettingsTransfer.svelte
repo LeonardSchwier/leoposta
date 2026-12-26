@@ -96,7 +96,7 @@
     if (parts.accounts) {
       for (const a of known) {
         await step(`Account ${a.email}`, async () => {
-          await AccountAPI.update(a.email, { ...(a.name ? { name: a.name } : {}), ...(a.signature ? { signature: a.signature } : {}) })
+          await AccountAPI.update(a.email, { ...(a.name ? { name: a.name } : {}), ...(a.signature ? { signature: a.signature } : {}), ...(a.aliases.length ? { aliases: a.aliases } : {}), ...(a.catchAll ? { catchAll: a.catchAll } : {}) })
           if (a.calendar || a.addressBook) await DefaultsAPI.set({ ...(a.calendar ? { calendar: a.calendar } : {}), ...(a.addressBook ? { addressBook: a.addressBook } : {}) }, a.email)
         })
       }
@@ -166,7 +166,7 @@
         </ul>
       {/if}
       {#if data.notifications}<label class="part"><input type="checkbox" bind:checked={parts.notifications} />Notifications: {data.notifications.enabled ? 'on' : 'off'}</label>{/if}
-      {#if known.length}<label class="part"><input type="checkbox" bind:checked={parts.accounts} />Name, signature and defaults of {known.map((a) => a.email).join(', ')}</label>{/if}
+      {#if known.length}<label class="part"><input type="checkbox" bind:checked={parts.accounts} />Name, signature, sender addresses and defaults of {known.map((a) => a.email).join(', ')}</label>{/if}
       {#if missing.length}<p class="hint">Not set up here: {missing.map((a) => a.email).join(', ')}. You can set them up after the import.</p>{/if}
       <div class="actions">
         <button type="button" class="act" aria-disabled={busy} onclick={close}>Cancel</button>

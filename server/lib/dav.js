@@ -194,11 +194,13 @@ export function joinDavPath(basePath, sub) {
   return s ? base + '/' + s : base
 }
 
+const cleanEtag = (raw) => decodeXmlText(raw.trim()).replace(/^W\//, '').replace(/"/g, '')
+
 export function extractDataBlocks(xml, dataTag) {
   const results = []
   const respRe = /<(\w+:)?response[^>]*>([\s\S]*?)<\/\1response>/gi
   const dataRe = new RegExp(`<((?:\\w+:)?${dataTag})[^>]*>([\\s\\S]*?)<\\/\\1>`, 'i')
-  const etagRe = /<(\w+:)?etag[^>]*>([\s\S]*?)<\/\1etag>/i
+  const etagRe = /<((?:\w+:)?(?:get)?etag)[^>]*>([\s\S]*?)<\/\1>/i
   const hrefRe = /<(\w+:)?href[^>]*>([\s\S]*?)<\/\1href>/i
   let m
   while ((m = respRe.exec(xml)) !== null) {
@@ -208,7 +210,7 @@ export function extractDataBlocks(xml, dataTag) {
     const etagM = inner.match(etagRe)
     const href = hrefM ? hrefM[2].trim() : ''
     const body = dataM ? dataM[2].trim() : ''
-    if (href && body) results.push({ href, body, etag: (etagM ? etagM[2].trim().replace(/"/g, '') : '') })
+    if (href && body) results.push({ href, body, etag: etagM ? cleanEtag(etagM[2]) : '' })
   }
   return results
 }
@@ -276,10 +278,10 @@ export function extractResponseSet(xml) {
     const inner = innerOf(m)
     const hrefM = inner.match(tagRe('href'))
     const nameM = inner.match(tagRe('displayname'))
-    const etagM = inner.match(tagRe('etag'))
+    const etagM = inner.match(tagRe('getetag')) || inner.match(tagRe('etag'))
     const href = hrefM ? innerOf(hrefM) : ''
     const displayname = nameM ? decodeXmlText(innerOf(nameM)).trim() : ''
-    const etag = etagM ? innerOf(etagM).replace(/"/g, '') : ''
+    const etag = etagM ? cleanEtag(innerOf(etagM)) : ''
     const resourcetype = []
     const rtM = inner.match(RT_RE)
     if (rtM) {
@@ -300,8 +302,6 @@ export function isCalendarResource(entry) {
 
 const NAMED_ENTITIES = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }
 const ENTITY = /&(?:#[xX]([0-9a-fA-F]+)|#(\d+)|(lt|gt|quot|apos|amp));/g
-const CDATA = /<!\[CDATA\[([\s\S]*?)\]\]>/
-
 function fromCode(code) {
   const valid = code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
   return valid ? String.fromCodePoint(code) : '\ufffd'
@@ -312,5 +312,14 @@ function decodeEntities(s) {
 }
 
 export function decodeXmlText(s) {
-  return String(s || '').split(CDATA).map((part, i) => (i % 2 ? part : decodeEntities(part))).join('')
+  const text = String(s || '')
+  let out = ''
+  let at = 0
+  for (;;) {
+    const open = text.indexOf('<![CDATA[', at)
+    const close = open < 0 ? -1 : text.indexOf(']]>', open + 9)
+    if (close < 0) return out + decodeEntities(text.slice(at))
+    out += decodeEntities(text.slice(at, open)) + text.slice(open + 9, close)
+    at = close + 3
+  }
 }

@@ -45,12 +45,13 @@ async function waitFor(cond, ms = 600) {
 }
 const settle = (ms = 50) => pause(ms)
 
-async function withIdleServer(fake, fn) {
+async function withIdleServer(fake, fn, options = {}) {
   const app = express()
   app.use('/api', createIdleRouter({
     createClient: () => fake.client,
     resolve: () => ({ email: 'a@example.com' }),
-    heartbeatMs: 20
+    heartbeatMs: 20,
+    ...options
   }))
   const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
   const port = server.address().port
@@ -213,4 +214,26 @@ test('idle: new mail, expunges and flag changes (ImapFlow exists/expunge/flags e
     assert.match(chunks.join(''), /event: ready\n/, 'the browser is told when IDLE is watching')
     req.destroy()
   })
+})
+
+test('idle: a burst of mailbox events becomes one update at once and one after the quiet time', async () => {
+  const fake = makeFakeClient()
+  await withIdleServer(fake, async (port) => {
+    let text = ''
+    const req = http.get({ host: '127.0.0.1', port, path: '/api/idle' }, (res) => {
+      res.on('data', (d) => { text += d })
+      res.on('error', () => {})
+    })
+    req.on('error', () => {})
+    fake.connectD.resolve()
+    fake.lockD.resolve(fake.lock)
+    assert.ok(await waitFor(() => fake.calls.idle === 1))
+    const updates = () => text.split('event: mailbox-update').length - 1
+    for (let i = 0; i < 20; i++) fake.client.emit('flags')
+    assert.ok(await waitFor(() => updates() === 1))
+    assert.ok(await waitFor(() => updates() === 2))
+    await settle(400)
+    assert.equal(updates(), 2)
+    req.destroy()
+  }, { quietMs: 200 })
 })

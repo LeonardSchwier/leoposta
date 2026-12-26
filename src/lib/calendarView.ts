@@ -136,3 +136,46 @@ export function yearBars<T extends CalEventLike>(events: T[], year: number): Yea
   close()
   return out
 }
+
+export interface TimedBlock<T> { ev: T, top: number, height: number, lane: number, lanes: number }
+
+export const MIN_BLOCK_MINUTES = 30
+
+export function timedBlocks<T extends CalEventLike>(events: T[], dateStr: string): TimedBlock<T>[] {
+  const spans = events.flatMap((ev) => {
+    const r = isAllDay(ev) ? null : eventRange(ev)
+    if (!r || !eventOnDay(ev, dateStr)) return []
+    const minutes = (d: Date) => d.getHours() * 60 + d.getMinutes()
+    const from = fmtISODate(r.start) < dateStr ? 0 : minutes(r.start)
+    const to = fmtISODate(r.end) > dateStr ? 1440 : Math.max(from, minutes(r.end))
+    const top = Math.min(from, 1440 - MIN_BLOCK_MINUTES)
+    return [{ ev, top, height: Math.max(to - top, MIN_BLOCK_MINUTES) }]
+  }).sort((a, b) => a.top - b.top || b.height - a.height)
+  const out: TimedBlock<T>[] = []
+  let clusterStart = 0
+  let clusterEnd = 0
+  let laneEnds: number[] = []
+  const close = () => { for (let i = clusterStart; i < out.length; i++) out[i].lanes = laneEnds.length }
+  for (const s of spans) {
+    if (s.top >= clusterEnd) { close(); clusterStart = out.length; laneEnds = [] }
+    let lane = laneEnds.findIndex((end) => end <= s.top)
+    if (lane < 0) lane = laneEnds.length
+    laneEnds[lane] = s.top + s.height
+    clusterEnd = Math.max(clusterEnd, s.top + s.height)
+    out.push({ ...s, lane, lanes: 1 })
+  }
+  close()
+  return out
+}
+
+export const AGENDA_DAYS = 30
+
+export function agendaDays<T extends CalEventLike>(events: T[], from: Date): { date: Date, dateStr: string, events: T[] }[] {
+  return Array.from({ length: AGENDA_DAYS }, (_, i) => {
+    const date = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i)
+    const dateStr = fmtISODate(date)
+    const onDay = events.filter((ev) => eventOnDay(ev, dateStr))
+      .sort((a, b) => Number(isAllDay(b)) - Number(isAllDay(a)) || (eventRange(a)?.start.getTime() ?? 0) - (eventRange(b)?.start.getTime() ?? 0))
+    return { date, dateStr, events: onDay }
+  }).filter((d) => d.events.length > 0)
+}

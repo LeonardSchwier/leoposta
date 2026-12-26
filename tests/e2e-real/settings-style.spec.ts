@@ -73,11 +73,11 @@ test('Preferences: every field, label, checkbox, hint and section heading of the
   expect({ fontSize: rule.fontSize, color: rule.color, gap: rule.gap }).toEqual({ fontSize: account.label['font-size'], color: account.label.color, gap: account.label.gap })
 })
 
-test('Preferences has a sidebar with General, Accounts, Privacy & Safety and Rules; each page shows only its own cards', async ({ app }) => {
+test('Preferences has a sidebar with one tab per page; each page shows only its own cards', async ({ app }) => {
   await openPreferences(app)
   const dialog = app.getByRole('dialog', { name: 'Preferences' })
   const tabs = dialog.getByRole('tablist', { name: 'Preferences pages' }).getByRole('tab')
-  await expect(tabs).toHaveText(['General', 'Accounts', 'Privacy & Safety', 'Offline', 'Rules'])
+  await expect(tabs).toHaveText(['General', 'Accounts', 'Privacy & Safety', 'Offline', 'Rules', 'Account Health'])
   await expect(dialog.getByRole('tab', { name: 'Accounts', exact: true })).toHaveAttribute('aria-selected', 'true')
   const cards = async () => (await dialog.locator('.modal-body h3').allTextContents()).map((t) => t.trim())
 
@@ -98,7 +98,7 @@ test('Preferences has a sidebar with General, Accounts, Privacy & Safety and Rul
 test('every settings page has exactly one way to close it: the X; Escape works too', async ({ app }) => {
   await openPreferences(app)
   const dialog = app.getByRole('dialog', { name: 'Preferences' })
-  for (const name of ['General', 'Accounts', 'Privacy & Safety', 'Offline', 'Rules']) {
+  for (const name of ['General', 'Accounts', 'Privacy & Safety', 'Offline', 'Rules', 'Account Health']) {
     await dialog.getByRole('tab', { name, exact: true }).click()
     await expect(dialog.getByRole('button', { name: 'Close preferences' })).toHaveCount(1)
     await expect(dialog.getByRole('button', { name: /^(Close|Done)$/ })).toHaveCount(0)

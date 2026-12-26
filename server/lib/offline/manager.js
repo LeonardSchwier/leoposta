@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { openStore } from './store.js'
+import { checkStore } from './check.js'
 import { syncAccount, DEFAULT_MAX_BYTES } from './sync.js'
 import { flushOutbox } from './outbox.js'
 import { hasFreeSpace } from './diskSpace.js'
@@ -17,7 +18,9 @@ const isDamaged = (e) => e?.code === 'ERR_SQLITE_ERROR' && [11, 26].includes(e.e
 const emptyUsage = () => ({ mail: 0, index: 0, dav: 0, total: 0, estimate: 0, tooLarge: 0, folders: [] })
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
-export function createManager({ dataDir, accounts, makeClient, dav = realDav, hasRoom = null, maxBytes = DEFAULT_MAX_BYTES, intervalMs = 5 * 60 * 1000 }) {
+const CHECK_MS = 24 * 60 * 60 * 1000
+
+export function createManager({ dataDir, accounts, makeClient, dav = realDav, hasRoom = null, maxBytes = DEFAULT_MAX_BYTES, intervalMs = 5 * 60 * 1000, now = Date.now, check = checkStore }) {
   const root = path.join(dataDir, 'offline')
   const runs = new Map()
   const info = new Map()
@@ -25,6 +28,9 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
   let stopped = false
   let started = false
   const cancelled = new Set()
+  const checkedAt = new Map()
+  const checking = new Map()
+  const lastChanges = new Map()
   const pausedFile = path.join(root, 'paused.json')
   const loadPaused = () => {
     const list = readJsonFile(pausedFile, { fallback: [], isValid: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string') })
@@ -71,6 +77,26 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     return info.get(k)
   }
 
+  function recheckIfDamaged(acct, err) {
+    if (isDamaged(err)) checkedAt.delete(keyOf(acct.email))
+  }
+
+  async function openForRun(acct, dir) {
+    const k = keyOf(acct.email)
+    const age = now() - checkedAt.get(k)
+    if (!(age >= 0 && age < CHECK_MS)) {
+      const done = Promise.resolve(check(dir))
+      checking.set(k, done)
+      try {
+        await done
+      } finally {
+        checking.delete(k)
+      }
+      checkedAt.set(k, now())
+    }
+    return openStore(dir, { check: false })
+  }
+
   async function run(acct) {
     const e = entry(acct)
     if (isPaused(acct)) return runPaused(acct, e)
@@ -81,8 +107,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     let store
     let client
     try {
-      store = openStore(dirOf(acct))
-      store.repair()
+      store = await openForRun(acct, dirOf(acct))
       client = makeClient(acct)
       await client.connect()
       await flushOutbox({ client, store, acct, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
@@ -94,12 +119,23 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       e.lastRun = new Date().toISOString()
       if (paused.has(keyOf(acct.email))) e.paused = 'user'
     } catch (err) {
+      recheckIfDamaged(acct, err)
       e.state = 'error'
       e.error = String((err && err.message) || err).slice(0, 300)
     } finally {
       if (client && typeof client.logout === 'function') await Promise.resolve(client.logout()).catch(() => {})
       if (store && !stopped && !cancelled.has(keyOf(acct.email))) await runDav(acct, store, e, paused.has(keyOf(acct.email)))
-      if (store) { e.usage = store.usage(maxBytes); store.close() }
+      if (store) {
+        try {
+          e.usage = store.usage(maxBytes)
+        } catch (err) {
+          recheckIfDamaged(acct, err)
+          e.state = 'error'
+          e.error = String((err && err.message) || err).slice(0, 300)
+        } finally {
+          store.close()
+        }
+      }
       emit()
     }
   }
@@ -131,7 +167,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     let store
     let client
     try {
-      store = openStore(dir)
+      store = await openForRun(acct, dir)
       if (store.outboxCounts().pending > 0) {
         client = makeClient(acct)
         await client.connect()
@@ -139,6 +175,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       }
       e.state = 'idle'
     } catch (err) {
+      recheckIfDamaged(acct, err)
       e.state = 'error'
       e.error = String((err && err.message) || err).slice(0, 300)
     } finally {
@@ -158,6 +195,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       const r = await syncDav({ acct, store, dav, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) || paused.has(keyOf(acct.email)) })
       e.dav = { state: 'idle', calendars: r.calendars, events: r.events, books: r.books, contacts: r.contacts, failed: r.failed, error: '' }
     } catch (err) {
+      recheckIfDamaged(acct, err)
       e.dav = { ...e.dav, state: 'error', error: String((err && err.message) || err).slice(0, 300) }
     }
   }
@@ -167,12 +205,16 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     let dir
     try { dir = dirOf(acct) } catch { return none }
     if (!fs.existsSync(path.join(dir, 'store.sqlite'))) return none
+    const k = keyOf(acct.email)
+    if (checking.has(k)) return lastChanges.get(k) || none
     const read = (options) => {
       let store
       try {
         store = openStore(dir, options)
         const c = store.outboxCounts()
-        return { ...c, failedList: store.failedOps().map((o) => ({ kind: o.kind, folder: o.folder, uid: o.uid, error: o.error })) }
+        const changes = { ...c, failedList: store.failedOps().map((o) => ({ kind: o.kind, folder: o.folder, uid: o.uid, error: o.error })) }
+        lastChanges.set(k, changes)
+        return changes
       } finally {
         store?.close()
       }
@@ -181,6 +223,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       return read({ check: false })
     } catch (e) {
       if (!isDamaged(e)) throw e
+      checkedAt.delete(keyOf(acct.email))
       return read()
     }
   }
@@ -244,6 +287,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       let dir
       try { dir = dirOf(acct) } catch { return undefined }
       if (!fs.existsSync(path.join(dir, 'store.sqlite'))) return undefined
+      await checking.get(keyOf(acct.email))?.catch(() => {})
       const use = async (options) => {
         let store
         try {
@@ -261,6 +305,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
         return await use({ check: false })
       } catch (e) {
         if (!isDamaged(e)) throw e
+      checkedAt.delete(keyOf(acct.email))
         return use()
       }
     },
@@ -286,6 +331,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       if (runs.has(k)) await runs.get(k).catch(() => {})
       cancelled.delete(k)
       info.delete(k)
+      checkedAt.delete(k)
       if (paused.delete(k)) savePaused()
       loadScopes()
       if (scopes.delete(k)) saveScopes()

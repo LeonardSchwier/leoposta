@@ -50,6 +50,7 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 | `POST /api/accounts` | Add an account; `verify: true` tests IMAP and SMTP first |
 | `PUT /api/accounts/:email` | Change an account |
 | `DELETE /api/accounts/:email` | Remove an account and its PGP key |
+| `POST /api/accounts/:email/check` | Signs in to IMAP and SMTP with the stored account, sends nothing. `{ "ok": true }`, or `{ "ok": false, "field": "imap"\|"smtp"\|"locked", "error": "…" }`. `404` for an unknown account, `429` after 20 checks a minute |
 | `GET /api/active-account`, `PUT /api/active-account` | Read or set the active account |
 | `GET /api/account`, `POST /api/account`, `DELETE /api/account` | Single-account form kept for older clients |
 | `GET /api/goa/accounts`, `POST /api/goa/import` | List and import GNOME Online Accounts entries |
@@ -77,7 +78,7 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 
 | Route | What it does |
 |-------|--------------|
-| `POST /api/send` | Send now or, with a date, schedule; applies the undo-send delay |
+| `POST /api/send` | Send now or, with a date, schedule; applies the undo-send delay; `from` picks a sender address of the account |
 | `GET /api/scheduled`, `GET /api/scheduled/:id` | List or read scheduled mail |
 | `POST /api/scheduled/:id/send-now` | Send a scheduled mail at once |
 | `DELETE /api/scheduled/:id` | Cancel a scheduled mail |
@@ -105,6 +106,9 @@ copy. Repeat the request with `&confirm=1` after the user agreed.
 | `PUT /api/calendar/event`, `DELETE /api/calendar/event` | Create, change or delete an event |
 | `POST /api/calendar/import` | Import an `.ics` file |
 | `GET /api/calendar/export?calendar=` | All entries of one calendar as one `.ics` |
+| `GET /api/calendar/subscriptions`, `POST /api/calendar/subscriptions` | List subscribed public calendars (`id`, `name`, `host`); subscribe with `{ url, name? }`. `400` for an address that is not public `https`/`webcal`, `422` when it cannot be read as a calendar, `409` for a duplicate or more than ten |
+| `PATCH /api/calendar/subscriptions/:id`, `DELETE /api/calendar/subscriptions/:id` | Rename (`{ name }`) or remove a subscription |
+| `GET /api/calendar/subscriptions/:id/events?start=&end=` | Its events in a range of at most 400 days, read-only; `warning` when the copy is old or events are left out |
 | `GET /api/contacts`, `GET /api/contacts/calendars` | Contacts and address books (`fresh=1` reads the book from the server, not the cache) |
 | `PUT /api/contact`, `DELETE /api/contact` | Create, change or delete a contact |
 | `POST /api/contacts/import` | Import a `.vcf` file |
@@ -143,8 +147,11 @@ HTML part was left out). Unprotected attachments have `outside: true`.
 |-------|--------------|
 | `GET /api/pgp/status` | Own keys of the account, lock state |
 | `PUT /api/pgp`, `DELETE /api/pgp` | Import or remove the account's own key |
+| `POST /api/pgp/generate` | Create a passphrase-protected key for an account that has none |
+| `GET /api/pgp/keys/:fingerprint/export?part=public\|private` | Own key as a file; a private key only when it has a passphrase |
 | `PUT /api/pgp/keys/:fingerprint/default`, `DELETE /api/pgp/keys/:fingerprint` | Choose or remove one of several own keys |
 | `POST /api/pgp/unlock`, `POST /api/pgp/lock` | Unlock the key for 15 minutes, or lock it now (5 wrong tries lock the route for a minute) |
 | `GET /api/pgp/publics`, `DELETE /api/pgp/publics`, `DELETE /api/pgp/publics/:fingerprint` | Public keys of other people |
 | `POST /api/pgp/lookup` | Look up a public key for an address |
+| `POST /api/pgp/find` | Search online (Web Key Directory, keys.openpgp.org) and import; only with the preference on |
 | `GET /api/pgp/gnupg`, `PUT /api/pgp/gnupg` | Use the keys of the user's GnuPG, after consent |

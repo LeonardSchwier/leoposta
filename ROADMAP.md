@@ -466,35 +466,36 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
       `docs/design/encrypted-passwords.md`): AES-256-GCM with a key from the
       environment, the system keyring or a key file; existing files are
       encrypted at the next start.
-    - [ ] **Find recipients' OpenPGP keys online**: Web Key Directory (a lookup at
+    - [x] **Find recipients' OpenPGP keys online**: Web Key Directory (a lookup at
       the recipient's own domain) and key servers. Today `POST /api/pgp/lookup`
       searches only the local keyring. The lookup tells that server whom you write
       to, so it needs a switch.
-    - [ ] **Create an OpenPGP key in the app.** Today a key can only be imported.
+    - [x] **Create an OpenPGP key in the app**, with a backup file.
     - [ ] **Publish your OpenPGP key and recover it**: upload to keys.openpgp.org,
       Web Key Directory for your own domain, and a recovery phrase for the private
       key. After "Create an OpenPGP key in the app".
   - Accounts
-    - [ ] **Several sender addresses per account** (aliases), each with its own
+    - [x] **Several sender addresses per account** (aliases), each with its own
       sender name, and catch-all domains: a reply goes out from the address the
       mail was sent to.
     - [x] **Server settings filled in by provider** when an account is added.
-    - [ ] **Account health page**: what is broken (sign-in refused, mail or calendar
-      sync stopped, changes not sent), what it means and a button that repairs it.
-      Builds on Preferences > Offline.
+    - [x] **Account health page**: Preferences > Account Health names what is broken
+      (sign-in refused, mail or calendar sync stopped, changes not sent), what it
+      means and a button that repairs it (design `docs/design/account-health.md`).
     - [ ] **Colour per account**, shown in the message list. With "Unified inbox".
   - Calendar and tasks
     - [x] **Event reminders**: set in the event editor, stored in the event (VALARM),
       shown as a notification (design `docs/design/event-reminders.md`).
-    - [ ] **Change or delete one occurrence** of a repeating event. Today every
+    - [x] **Change or delete one occurrence** of a repeating event. Today every
       change and delete applies to the whole series.
-    - [ ] **Day view, agenda view and an hourly grid** for day and week.
+    - [x] **Day view, agenda view and an hourly grid** for day and week (design
+    `docs/design/day-agenda-view.md`).
     - [ ] **Drag and resize events** with the mouse. After the hourly grid.
     - [x] **Join button for online meetings** (Teams, Zoom, Google Meet, Webex,
       Jitsi, Nextcloud Talk) in the event and on the invitation card.
-    - [ ] **Subscribe to a public calendar** by its address (`.ics`, `webcal:`),
+    - [x] **Subscribe to a public calendar** by its address (`.ics`, `webcal:`),
       read-only. The server fetches a user-supplied address: refuse private and
-      loopback targets.
+      loopback targets (`docs/design/calendar-subscribe.md`).
     - [x] **Export of calendars (`.ics`) and contacts (`.vcf`)**: one file per
       calendar or address book.
     - [ ] **Tasks** with two-way CalDAV sync (VTODO): lists, due date, steps,
@@ -503,7 +504,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
       in the text. Offer them for adding, never add them unasked; ignore Junk and
       senders that fail authentication.
   - Contacts
-    - [ ] **More contact fields**: several e-mail addresses and phone numbers,
+    - [x] **More contact fields**: several e-mail addresses and phone numbers,
       birthday, photo. Today the editor shows one address and one number.
     - [x] **Add a sender or recipient to the contacts** from an open message.
     - [x] **Find and merge duplicate contacts**, with a preview before the merge

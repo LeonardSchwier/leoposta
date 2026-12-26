@@ -241,6 +241,40 @@ export async function savePgp(acct, { privateAsc, publicAsc, passphrase }) {
   return pgpState(acct)
 }
 
+export const MIN_NEW_PASSPHRASE = 8
+
+export class PgpKeyError extends Error {
+  constructor(message, status = 400) { super(message); this.status = status }
+}
+
+const generating = new Set()
+
+export async function generatePgp(acct, passphrase) {
+  if (!acct) throw new PgpKeyError('No account configured')
+  if (typeof passphrase !== 'string' || passphrase.length < MIN_NEW_PASSPHRASE || passphrase.length > 200) {
+    throw new PgpKeyError(`Use a passphrase of ${MIN_NEW_PASSPHRASE} to 200 characters`)
+  }
+  const file = keyFileFor(acct)
+  if (hasOwnKey(acct) || generating.has(file)) throw new PgpKeyError('This account already has a private key', 409)
+  generating.add(file)
+  try {
+    const name = String(acct.name || '').replace(/[<>()\r\n]+/g, ' ').trim()
+    const { privateKey } = await openpgp.generateKey({ type: 'ecc', userIDs: [{ name: name || undefined, email: acct.email }], passphrase, format: 'armored' })
+    if (hasOwnKey(acct)) throw new PgpKeyError('This account already has a private key', 409)
+    return await savePgp(acct, { privateAsc: privateKey, passphrase })
+  } finally {
+    generating.delete(file)
+  }
+}
+
+export async function exportOwnKey(acct, fingerprint, part) {
+  const key = (await readOwnKeys(acct)).find((k) => sameFp(k, fingerprint))
+  if (!key) throw new PgpKeyError('Key not found', 404)
+  if (part === 'public') return key.toPublic().armor()
+  if (key.isDecrypted()) throw new PgpKeyError('This key has no passphrase and is not written to a file', 409)
+  return key.armor()
+}
+
 function writePublicKeys(keys) {
   if (!keys.length) { try { fs.unlinkSync(PGP_PUBLIC_FILE) } catch {} ; return }
   writeFileAtomic(PGP_PUBLIC_FILE, keys.map(k => k.armor().trim()).join('\n\n') + '\n', { mode: 0o600 })

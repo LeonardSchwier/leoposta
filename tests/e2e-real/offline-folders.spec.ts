@@ -69,3 +69,34 @@ test('folders created, renamed and deleted with the mail server stopped appear i
   await expect(folderButton(app, 'Fresh')).toBeVisible()
   await expect(folderButton(app, 'Old')).toHaveCount(0)
 })
+
+test('after a folder is renamed and its old name is used again, the renamed folder still shows its own mail text offline', async ({ app, request, baseURL, user, mailbox }) => {
+  test.setTimeout(150_000)
+  const base = baseURL!
+  await mailbox.createFolder('Old')
+  await mailbox.seed('Old', [{ subject: 'First mail', text: 'First text' }])
+  await request.post(`${base}/api/offline/sync`, { headers: H, data: { email: user } })
+  await copied(request, base, user, 1)
+  await app.reload()
+  await rightClick(folderButton(app, 'Old'))
+  await withPrompt(app, 'Renamed', async () => {
+    await app.locator('.context-menu').getByText('Rename').click()
+  })
+  await expect(folderButton(app, 'Renamed')).toBeVisible()
+
+  await mailbox.createFolder('Old')
+  await mailbox.seed('Old', [{ subject: 'Second mail', text: 'Second text' }])
+  await request.post(`${base}/api/offline/sync`, { headers: H, data: { email: user } })
+  await copied(request, base, user, 2)
+
+  imap('stop-imap')
+  try {
+    await app.reload()
+    await folderButton(app, 'Renamed').click()
+    await expectList(app, ['First mail'])
+    await app.locator('.message-row', { hasText: 'First mail' }).click()
+    await expect(app.locator('.message-content')).toContainText('First text')
+  } finally {
+    imap('start-imap')
+  }
+})

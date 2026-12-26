@@ -5,7 +5,8 @@
   import { onMount, tick } from 'svelte'
   import { ContactsAPI, DefaultsAPI, type ApiContact } from '../api'
   import { pickCollection } from '../lib/invitation'
-  import { contactToVCFObj } from '../lib/vcf'
+  import { contactToVCFObj, cardExtras, type ValueRow } from '../lib/vcf'
+  import { contactPhoto } from '../lib/contactPhoto'
   import { QUEUED_NOTE } from '../lib/messageActions'
   import Dialog from './Dialog.svelte'
   import MergeContacts from './MergeContacts.svelte'
@@ -35,8 +36,13 @@
   let showEditor = $state(false)
   let editingUid = $state<string | null>(null)
   let fName = $state('')
-  let fEmail = $state('')
-  let fPhone = $state('')
+  let fEmails = $state<ValueRow[]>([{ value: '' }])
+  let fPhones = $state<ValueRow[]>([{ value: '' }])
+  let fBirthday = $state('')
+  let initialBirthday = ''
+  let fPhoto = $state('')
+  let photoChanged = false
+  let initialPhoto = ''
   let fOrg = $state('')
   let fNotes = $state('')
   let fWebsite = $state('')
@@ -88,10 +94,28 @@
     }
   }
 
+  function rows(list: string[] | undefined, single: string | undefined): ValueRow[] {
+    const values = list?.length ? list : single ? [single] : []
+    return values.length ? values.map((value, at) => ({ value, was: value, at })) : [{ value: '' }]
+  }
+
+  async function choosePhoto(e: Event) {
+    const input = e.target as HTMLInputElement
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file) return
+    try {
+      busy = true
+      fPhoto = await contactPhoto(file)
+      photoChanged = true
+    } catch { showToast('This picture cannot be read', 5000) } finally { busy = false }
+  }
+
   function openCreate() {
     editingUid = null
     editingContact = null
-    fName = ''; fEmail = ''; fPhone = ''; fOrg = ''
+    fName = ''; fEmails = [{ value: '' }]; fPhones = [{ value: '' }]; fOrg = ''
+    fBirthday = initialBirthday = ''; fPhoto = initialPhoto = ''; photoChanged = false
     fNotes = ''; fWebsite = ''
     fStreet = ''; fCity = ''; fRegion = ''; fZip = ''
     fBookUri = pickCollection(books, defaultBook, currentBook?.uri)
@@ -103,8 +127,12 @@
     editingUid = c.uid
     editingContact = c
     fBookUri = c.bookUri || currentBook?.uri || ''
-    fEmail = (c.emails && c.emails[0]) || c.email || ''
-    fPhone = (c.phones && c.phones[0]) || c.phone || ''
+    fEmails = rows(c.emails, c.email)
+    fPhones = rows(c.phones, c.phone)
+    const extras = cardExtras(c.vcf ?? '')
+    fBirthday = initialBirthday = extras.birthday
+    fPhoto = initialPhoto = extras.photo
+    photoChanged = false
     fOrg = c.org || c.organization || ''
     fName = c.name || c.displayName || ''
     fNotes = c.notes || ''
@@ -119,7 +147,7 @@
   async function saveContact(e: SubmitEvent) {
     e.preventDefault()
     if (busy) return
-    if (!fName.trim() && !fEmail.trim() && !fPhone.trim()) { showToast('Add a name, email, or phone'); return }
+    if (!fName.trim() && ![...fEmails, ...fPhones].some((r) => r.value.trim())) { showToast('Add a name, email, or phone'); return }
     const targetUri = editingUid ? (currentBook?.uri || fBookUri) : (fBookUri || currentBook?.uri || books[0]?.uri || '')
     if (!targetUri) { showToast('No address book available'); return }
     try {
@@ -127,7 +155,10 @@
       const orig = editingUid ? editingContact : null
       const uid = editingUid || ('leoposta-' + crypto.randomUUID())
       const vcf = contactToVCFObj({
-        name: fName, email: fEmail, phone: fPhone, org: fOrg,
+        name: fName, org: fOrg,
+        emails: $state.snapshot(fEmails), phones: $state.snapshot(fPhones),
+        birthday: fBirthday === initialBirthday ? undefined : fBirthday,
+        photo: photoChanged ? fPhoto || null : undefined,
         notes: fNotes, website: fWebsite,
         addressComponents: { street: fStreet, locality: fCity, region: fRegion, postalCode: fZip, country: orig?.adr?.country || '' },
         uid,
@@ -251,9 +282,10 @@
       {:else}
         {#each contacts as c (c.uid)}
           {@const name = c.name || c.displayName || (c.emails && c.emails[0]) || '(unnamed)'}
+          {@const photo = c.vcf ? cardExtras(c.vcf).photo : ''}
           <div class="row" class:sel={selectedUid === c.uid}>
             <button type="button" class="row-open" onclick={() => openEdit(c)} aria-label={`Edit contact ${name}`}>
-            <span class="av" class:unknown={!(c.emails || c.email)}>{initial(name) || '?'}</span>
+            {#if photo}<img class="av" src={photo} alt="" />{:else}<span class="av" class:unknown={!(c.emails || c.email)}>{initial(name) || '?'}</span>{/if}
             <div class="meta">
               <div class="nm">{name}</div>
               <div class="d1">{(c.emails && c.emails[0]) || c.email || ''}</div>
@@ -295,8 +327,26 @@
           </select>
         </label>
         <label><span>Name</span><input type="text" bind:value={fName} {@attach focusName} placeholder="Jane Appleseed" /></label>
-        <label><span>Email</span><input type="email" bind:value={fEmail} placeholder="jane@example.com" /></label>
-        <label><span>Phone</span><input type="tel" bind:value={fPhone} placeholder="+1 555 0100" /></label>
+        {#each fEmails as row, i (i)}
+          <div class="value-row">
+            <label><span>{i ? `Email ${i + 1}` : 'Email'}</span><input type="email" bind:value={row.value} placeholder="jane@example.com" /></label>
+            {#if fEmails.length > 1}<button type="button" class="ghost-small" aria-label={`Remove address ${i + 1}`} onclick={() => fEmails.splice(i, 1)}><Icon name="close" /></button>{/if}
+          </div>
+        {/each}
+        <button type="button" class="add-row" onclick={() => fEmails.push({ value: '' })}>Add email</button>
+        {#each fPhones as row, i (i)}
+          <div class="value-row">
+            <label><span>{i ? `Phone ${i + 1}` : 'Phone'}</span><input type="tel" bind:value={row.value} placeholder="+1 555 0100" /></label>
+            {#if fPhones.length > 1}<button type="button" class="ghost-small" aria-label={`Remove number ${i + 1}`} onclick={() => fPhones.splice(i, 1)}><Icon name="close" /></button>{/if}
+          </div>
+        {/each}
+        <button type="button" class="add-row" onclick={() => fPhones.push({ value: '' })}>Add phone</button>
+        <label><span>Birthday</span><input type="date" bind:value={fBirthday} /></label>
+        <div class="photo-row">
+          {#if fPhoto}<img class="photo" src={fPhoto} alt="Contact" />{/if}
+          <label><span>Photo</span><input type="file" accept="image/*" onchange={choosePhoto} /></label>
+          {#if fPhoto}<button type="button" class="add-row" onclick={() => { fPhoto = ''; photoChanged = initialPhoto !== '' }}>Remove photo</button>{/if}
+        </div>
         <label><span>Organization</span><input type="text" bind:value={fOrg} /></label>
         <label><span>Notes</span><textarea bind:value={fNotes} rows="2" placeholder="Notes about this contact"></textarea></label>
         <label><span>Website</span><input type="url" bind:value={fWebsite} placeholder="https://example.com" /></label>
@@ -351,7 +401,7 @@
   .row:hover { background: var(--color-hover); }
   .row.sel { background: var(--color-selected); }
   .row-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0; border: none; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-  .av { width: 38px; height: 38px; border-radius: 50%; background: var(--color-accent); color: var(--color-on-accent); display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; flex: 0 0 auto; }
+  .av { object-fit: cover; width: 38px; height: 38px; border-radius: 50%; background: var(--color-accent); color: var(--color-on-accent); display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; flex: 0 0 auto; }
   .av.unknown { background: var(--color-border); color: var(--color-text-secondary); }
   .meta { flex: 1; min-width: 0; }
   .nm { font-size: 14px; font-weight: 500; color: var(--color-text); }
@@ -360,6 +410,12 @@
   .del { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; background: transparent; border: none; color: var(--color-text); cursor: pointer; padding: 0; border-radius: var(--radius-sm); opacity: 0.7; }
   .del:hover { opacity: 1; background: var(--color-hover); }
 
+  .value-row { display: flex; align-items: flex-end; gap: 6px; }
+  .value-row label, .photo-row label { flex: 1; min-width: 0; }
+  .ghost-small { margin-bottom: 10px; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--color-text); border-radius: 6px; cursor: pointer; }
+  .add-row { margin: -4px 0 10px; padding: 0; border: none; background: transparent; color: var(--color-accent); font: inherit; font-size: 12px; cursor: pointer; }
+  .photo-row { display: flex; align-items: center; gap: 10px; }
+  .photo { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; }
   .editor h4 { font-size: 15px; font-weight: 700; margin: 0 0 12px; }
   .editor label { display: block; margin-bottom: 10px; font-size: 12px; color: var(--color-text-secondary); font-weight: 600; }
   .editor input, .editor textarea, .editor select { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 6px; font-size: 13px; background: var(--color-bg); color: var(--color-text); font-family: inherit; }

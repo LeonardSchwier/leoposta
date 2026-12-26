@@ -1,5 +1,5 @@
 import { splitRecipients } from './recipients'
-import type { ScheduledFull } from '../api'
+import { MailAPI, type ScheduledFull } from '../api'
 import type { OutboundAttachment } from './attachments'
 import {
   clearCompose, setComposeScheduled, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject,
@@ -17,9 +17,10 @@ export interface UnsentMessage {
   references?: string
   attachments?: OutboundAttachment[]
   scheduled?: string | null
+  from?: string
 }
 
-export function openInCompose(m: UnsentMessage, source: { outboxId?: number, scheduledId?: string, account?: string }): void {
+export function openInCompose(m: UnsentMessage, source: { outboxId?: number, scheduledId?: string, account?: string, uid?: string, takenBack?: boolean }): void {
   clearCompose()
   setComposeTo(m.to)
   setComposeCc(m.cc ?? [])
@@ -31,6 +32,7 @@ export function openInCompose(m: UnsentMessage, source: { outboxId?: number, sch
     attachments: m.attachments ?? [],
     ...(m.bodyHtml ? { bodyHtml: m.bodyHtml } : {}),
     ...(m.inReplyTo ? { inReplyTo: m.inReplyTo, references: m.references } : {}),
+    ...(m.from ? { from: m.from } : {}),
     ...source
   })
   setComposing(true)
@@ -47,6 +49,7 @@ type StoredScheduled = ScheduledFull & { scheduled?: string | null, status?: str
 export function scheduledForEdit(full: StoredScheduled): UnsentMessage {
   return {
     scheduled: full.undo || full.status === 'failed' ? null : full.scheduled,
+    ...(typeof full.from?.address === 'string' ? { from: full.from.address } : {}),
     to: recipientList(full.to),
     cc: recipientList(full.cc),
     bcc: recipientList(full.bcc),
@@ -57,4 +60,23 @@ export function scheduledForEdit(full: StoredScheduled): UnsentMessage {
     references: full.references,
     attachments: Array.isArray(full.attachments) ? full.attachments : []
   }
+}
+
+export async function takeBack(id: string, full: StoredScheduled & { accountId?: string | null }): Promise<string> {
+  const account = full.accountId || undefined
+  await MailAPI.cancelScheduled(id, account)
+  const m = scheduledForEdit(full)
+  let uid: number | undefined
+  let notice = ''
+  try {
+    const { scheduled, ...kept } = m
+    const saved = await MailAPI.saveDraft(scheduled ? { ...kept, scheduled } : kept, account)
+    uid = saved.uid
+    if (saved.queued) notice = 'The mail server cannot be reached. A copy will appear in Drafts later: delete it there if you discard or send this message.'
+    else if (!uid) notice = 'A copy is in Drafts: delete it there if you discard or send this message.'
+  } catch (e) {
+    notice = `The message is open, but no copy could be saved to Drafts: ${e instanceof Error ? e.message : String(e)}`
+  }
+  openInCompose(m, { ...(account ? { account } : {}), ...(uid ? { uid: String(uid), takenBack: true } : {}) })
+  return notice
 }

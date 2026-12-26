@@ -79,7 +79,13 @@ export interface ContactInput {
   website?: string
   addressComponents?: { street?: string; locality?: string; region?: string; postalCode?: string; country?: string }
   uid?: string
+  emails?: ValueRow[]
+  phones?: ValueRow[]
+  birthday?: string
+  photo?: string | null
 }
+
+export interface ValueRow { value: string, was?: string, at?: number }
 
 export function contactToVCF(name: string, email: string, phone: string, org: string, uid?: string): string {
   return contactToVCFObj({ name, email, phone, org, uid })
@@ -181,12 +187,56 @@ export function contactToVCFObj(c: ContactInput, base?: string): string {
   if (nAt < 0) added.push(`N:${structuredName(name)}`)
   else if (renamed) kept[nAt] = `${splitLine(kept[nAt]).head}:${structuredName(name, splitLine(kept[nAt]).value)}`
 
+  function putRows(prop: 'EMAIL' | 'TEL', rows: ValueRow[], fresh: (value: string) => string): void {
+    const prefix = prop === 'EMAIL' ? /^mailto:/i : /^tel:/i
+    const free = new Set(rows.filter((r) => r.was !== undefined))
+    const gone: number[] = []
+    let ordinal = -1
+    kept.forEach((line, i) => {
+      if (propName(line) !== prop) return
+      const { head, value } = splitLine(line)
+      const current = value.trim().replace(prefix, '')
+      if (!current) return
+      ordinal++
+      const same = [...free].filter((r) => r.was === current)
+      const taken = rows.some((r) => r.was === current && r.at !== undefined)
+      const row = same.find((r) => r.at === ordinal) ?? (taken ? undefined : same[0])
+      if (!row) { gone.push(i); return }
+      free.delete(row)
+      const next = row.value.trim()
+      if (!next) gone.push(i)
+      else if (next !== current) kept[i] = `${head}:${prefix.test(value.trim()) ? `${prop === 'TEL' ? 'tel:' : 'mailto:'}${next}` : next}`
+    })
+    for (const i of gone) {
+      const group = /^([\w-]+)\./.exec(kept[i])?.[1]
+      kept[i] = ''
+      if (group) kept.forEach((line, k) => { if (line.startsWith(`${group}.X-AB`)) kept[k] = '' })
+    }
+    for (const row of rows) if (row.was === undefined && row.value.trim()) added.push(fresh(row.value.trim()))
+  }
+
+  const newEmail = (email: string) => (v4 ? `EMAIL:${email}` : `EMAIL;TYPE=INTERNET:${email}`)
+  const newPhone = (phone: string) => (v4 ? `TEL;TYPE=cell:${phone}` : `TEL;TYPE=CELL:${phone}`)
+  if (c.emails) putRows('EMAIL', c.emails, newEmail)
+  if (c.phones) putRows('TEL', c.phones, newPhone)
+  if (c.birthday !== undefined) {
+    const at = kept.findIndex((line) => propName(line) === 'BDAY')
+    const fresh = c.birthday ? `BDAY:${v4 ? c.birthday.replace(/-/g, '') : c.birthday}` : ''
+    if (at >= 0) kept[at] = fresh
+    else if (fresh) added.push(fresh)
+  }
+  if (c.photo !== undefined) {
+    for (let i = 0; i < kept.length; i++) if (propName(kept[i]) === 'PHOTO') kept[i] = ''
+    const data = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(c.photo ?? '')
+    if (data) added.push(v4 ? `PHOTO:data:image/${data[1]};base64,${data[2]}` : `PHOTO;ENCODING=b;TYPE=${data[1].toUpperCase()}:${data[2]}`)
+  }
+
   const email = (c.email || '').trim()
-  put(shown('EMAIL'), (v) => v.trim().replace(/^mailto:/i, '') === email, () => email,
-    email && (v4 ? `EMAIL:${email}` : `EMAIL;TYPE=INTERNET:${email}`))
+  if (!c.emails) put(shown('EMAIL'), (v) => v.trim().replace(/^mailto:/i, '') === email, () => email,
+    email && newEmail(email))
   const phone = (c.phone || '').trim()
-  put(shown('TEL'), (v) => v.trim().replace(/^tel:/i, '') === phone, (v) => (/^tel:/i.test(v.trim()) ? `tel:${phone}` : phone),
-    phone && (v4 ? `TEL;TYPE=cell:${phone}` : `TEL;TYPE=CELL:${phone}`))
+  if (!c.phones) put(shown('TEL'), (v) => v.trim().replace(/^tel:/i, '') === phone, (v) => (/^tel:/i.test(v.trim()) ? `tel:${phone}` : phone),
+    phone && newPhone(phone))
   const org = (c.org || '').trim()
   put(shown('ORG', true), (v) => unescVcf(components(v)[0]).trim() === org, (v) => [escVcf(org), ...components(v).slice(1)].join(';'),
     org && `ORG:${escVcf(org)}`)
@@ -224,4 +274,20 @@ export function parseICSBlocks(ics: string): string[] {
     } else if (cur) cur.push(line)
   }
   return blocks
+}
+
+export function cardExtras(vcf: string): { birthday: string, photo: string } {
+  const lines = vcf.replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '').split('\n')
+  const find = (name: string) => lines.find((line) => propName(line) === name)
+  const born = /^(\d{4})-?(\d{2})-?(\d{2})/.exec(find('BDAY') ? splitLine(find('BDAY')!).value.trim() : '')
+  const picture = find('PHOTO')
+  let photo = ''
+  if (picture) {
+    const { head, value } = splitLine(picture)
+    const type = /TYPE=(?:image\/)?(jpe?g|png|gif)/i.exec(head)?.[1].toLowerCase() ?? 'jpeg'
+    const plain = value.trim().replace(/\\([,;])/g, '$1')
+    if (/^data:image\/(?:jpeg|png|gif);base64,/i.test(plain)) photo = plain
+    else if (/ENCODING=(?:b|BASE64)\b/i.test(head)) photo = `data:image/${type === 'jpg' ? 'jpeg' : type};base64,${value.replace(/\s/g, '')}`
+  }
+  return { birthday: born ? `${born[1]}-${born[2]}-${born[3]}` : '', photo }
 }

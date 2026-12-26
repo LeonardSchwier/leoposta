@@ -76,6 +76,21 @@ export async function pgpRemovePublicKey(fingerprint: string): Promise<void> {
   if (!r.ok && r.status !== 404) throw new Error(`Removing the key failed (${r.status})`)
 }
 
+export interface FoundKey { address: string, found: boolean, unreachable: boolean, source?: string, fingerprint?: string }
+
+export async function pgpFindOnline(recipients: string[]): Promise<FoundKey[]> {
+  const r = await apiFetch(`${API_BASE}/api/pgp/find`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipients: recipients.slice(0, 20) }) })
+  const d: { results?: FoundKey[], error?: string } | null = await r.json().catch(() => null)
+  if (!r.ok || !d?.results) throw new Error(d?.error || `The key search failed (${r.status})`)
+  return d.results
+}
+
+export function foundNotes(results: FoundKey[]): string {
+  return results.map((r) => r.found
+    ? `${r.address}: key ${(r.fingerprint ?? '').slice(-16)} from ${r.source}`
+    : r.unreachable ? `${r.address}: the search is incomplete, a server did not answer` : `${r.address}: no key published`).join(' · ')
+}
+
 export async function pgpLookup(recipients: string[]): Promise<{ found: string[], missing: string[] }> {
   const r = await apiFetch(`${API_BASE}/api/pgp/lookup`, { method: 'POST', body: JSON.stringify({ recipients }) })
   if (!r.ok) throw new Error(`Looking up PGP keys failed (${r.status})`)
@@ -115,6 +130,17 @@ export async function pgpRemoveOwnKey(fingerprint: string, account?: string | nu
   const r = await apiFetch(`${API_BASE}/api/pgp/keys/${encodeURIComponent(fingerprint)}`, { method: 'DELETE', headers: forAccount(account) })
   if (!r.ok && r.status !== 404) throw new Error(`Removing the key failed (${r.status})`)
 }
+
+export async function pgpCreateKey(passphrase: string, account?: string | null): Promise<void> {
+  const r = await apiFetch(`${API_BASE}/api/pgp/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...forAccount(account) }, body: JSON.stringify({ passphrase }) })
+  if (!r.ok) {
+    const d: { error?: string } | null = await r.json().catch(() => null)
+    throw new Error(d?.error || `Creating the key failed (${r.status})`)
+  }
+}
+
+export const pgpKeyFile = (fingerprint: string, part: 'private' | 'public', account?: string | null): Promise<Response> =>
+  apiFetch(`${API_BASE}/api/pgp/keys/${encodeURIComponent(fingerprint)}/export?part=${part}`, { headers: forAccount(account) })
 
 export async function pgpSetDefaultKey(fingerprint: string, account?: string | null): Promise<void> {
   const r = await apiFetch(`${API_BASE}/api/pgp/keys/${encodeURIComponent(fingerprint)}/default`, { method: 'PUT', headers: forAccount(account) })

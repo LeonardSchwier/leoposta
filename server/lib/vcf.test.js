@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseVcf, MAX_CARD_BYTES, MAX_CARDS_PER_IMPORT } from './vcf.js'
+import { parseVcf, MAX_CARD_BYTES, MAX_CARDS_PER_IMPORT, storablePhoto } from './vcf.js'
 
 const GOOD_SINGLE =
   'BEGIN:VCARD\r\n' +
@@ -117,4 +117,13 @@ test('parseVcf: a card without END does not swallow the next one', () => {
   assert.deepEqual(cards.map((c) => c.uid), ['good'])
   assert.equal(errors.length, 1)
   assert.match(errors[0], /unterminated/)
+})
+
+test('an embedded photo of a version 4 card is stored so that the server keeps its data', () => {
+  const plain = 'BEGIN:VCARD\r\nPHOTO:data:image/jpeg;base64,QUJD\r\nEND:VCARD\r\n'
+  const stored = storablePhoto(plain)
+  assert.match(stored, /PHOTO:data:image\/jpeg\\;base64\\,QUJD/)
+  assert.equal(storablePhoto(stored), stored)
+  const v3 = 'PHOTO;ENCODING=b;TYPE=JPEG:QUJD\r\nNOTE:data:x;base64,y\r\n'
+  assert.equal(storablePhoto(v3), v3)
 })

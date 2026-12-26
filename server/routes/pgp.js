@@ -3,11 +3,12 @@ import { resolveAccount } from '../lib/state.js'
 import { createAttemptLimiter } from '../lib/throttle.js'
 import {
   pgpState, savePgp, deletePgp, deleteOwnKey, setDefaultOwnKey, unlockFromPassphrase, pgpLock, hasOwnKey,
-  listPublicKeys, deletePublicKeys
+  listPublicKeys, deletePublicKeys, generatePgp, exportOwnKey
 } from '../lib/pgp.js'
 import { lookupRecipientKeys } from '../lib/pgpSend.js'
 import { secretKeys, gnupgEnabledByEnv } from '../lib/gnupg.js'
 import { getSetting, setSetting } from '../lib/state.js'
+import { findKeyOnline } from '../lib/keyLookup.js'
 
 const router = Router()
 
@@ -43,6 +44,24 @@ router.put('/pgp', async (req, res) => {
     res.json({ success: true, state: await savePgp(resolveAccount(req), { privateAsc, publicAsc, passphrase }) })
   } catch (err) {
     res.status(400).json({ error: err.message })
+  }
+})
+
+router.post('/pgp/generate', async (req, res) => {
+  try {
+    res.json({ success: true, state: await generatePgp(resolveAccount(req), req.body && req.body.passphrase) })
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message })
+  }
+})
+
+router.get('/pgp/keys/:fingerprint/export', async (req, res) => {
+  try {
+    const part = req.query.part === 'private' ? 'private' : 'public'
+    const armored = await exportOwnKey(resolveAccount(req), req.params.fingerprint, part)
+    res.type('application/pgp-keys').set('Cache-Control', 'no-store').attachment(`${part}-key.asc`).send(armored)
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message })
   }
 })
 
@@ -91,6 +110,28 @@ router.post('/pgp/lookup', async (req, res) => {
   if (!Array.isArray(list) || list.length > 500) return res.status(400).json({ error: 'recipients must be a list' })
   const { found, missing } = await lookupRecipientKeys(list.map(String))
   res.json({ found, missing })
+})
+
+router.post('/pgp/find', async (req, res) => {
+  if (getSetting('keyLookup') !== true) return res.status(409).json({ error: 'Online key search is switched off in Preferences' })
+  const list = req.body && req.body.recipients
+  if (!Array.isArray(list) || !list.length || list.length > 20 || !list.every((a) => typeof a === 'string' && a.length <= 254)) {
+    return res.status(400).json({ error: 'recipients must be a list of 1 to 20 addresses' })
+  }
+  try {
+    const results = []
+    const until = Date.now() + 60_000
+    for (const address of list) {
+      if (Date.now() > until) { results.push({ address, found: false, unreachable: true }); continue }
+      const { key, source, unreachable } = await findKeyOnline(address)
+      if (key) await savePgp(null, { publicAsc: key.armor() })
+      results.push({ address, found: !!key, unreachable, ...(key ? { source, fingerprint: key.getFingerprint().toUpperCase() } : {}) })
+    }
+    res.json({ results })
+  } catch (err) {
+    console.error('[pgp] key lookup failed:', err && err.message)
+    res.status(500).json({ error: 'The key search failed' })
+  }
 })
 
 export default router

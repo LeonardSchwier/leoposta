@@ -7,6 +7,7 @@
   import type { MailAccount } from '../store'
   import type { RefreshMode } from '../refresh'
   import { pgpUnlock, pgpLock, pgpStatus, pgpPublicKeys, pgpRemovePublicKey, gnupgState, setGnupg, type PgpStatus, type PgpPublicKey, type GnupgState } from '../lib/pgp'
+  import PgpCreateKey from './PgpCreateKey.svelte'
   import PgpOwnKeys from './PgpOwnKeys.svelte'
   import Icon from './Icon.svelte'
   import { preferences, savePreferences, UNDO_SEND_CHOICES } from '../lib/preferences'
@@ -21,6 +22,7 @@
   import { DATE_LOCALES } from '../lib/dateFormat'
   import { tauriInvoke, pickFolder } from '../lib/shell'
   import { folderLabel } from '../lib/saveRequest'
+  import { parseAliases, aliasText } from '../lib/sender'
   import CollectionDefaults from './CollectionDefaults.svelte'
   import NotificationSettings from './NotificationSettings.svelte'
   import ServerLookup from './ServerLookup.svelte'
@@ -28,6 +30,8 @@
   import type { FileAccount } from '../lib/settingsFile'
   import { withoutLookup, type Servers } from '../lib/lookedUpServers'
   import { spellAttrs } from '../lib/spell'
+  import HealthPage from './HealthPage.svelte'
+  import type { HealthCheck } from '../lib/health'
   import { offlineStatus, connectOfflineStatus, accountLines, storageLines, bytesLabel, CHANGE_LABEL, scopeOf, scopeHint, withFolder, isInbox, SCOPE_LABELS, type OfflineScopeKind } from '../lib/offlineStatus'
 
   let { onClose, initialPage = 'accounts' }: { onClose: () => void, initialPage?: 'accounts' | 'general' | 'privacy' | 'rules' | 'offline' } = $props()
@@ -91,6 +95,7 @@
     if (a.imapUser && a.imapUser !== a.email) login = { email: a.email, name: a.imapUser }
     if (a.smtpUser && a.smtpUser !== (a.imapUser || a.email)) smtpLogin = a.smtpUser
     useSignature(a.signature ?? undefined)
+    aliasLines = aliasText(a.aliases); catchAll = a.catchAll || ''
     fromFile = { email: a.email, servers: [...new Set([a.imapHost, a.smtpHost, hostOf(a.davUrl)].filter(Boolean))] }
   }
 
@@ -102,6 +107,8 @@
   let isLoading = $state(false)
   let error = $state('')
   let editingId = $state<string | null>(null)
+  let aliasLines = $state('')
+  let catchAll = $state('')
   let syncedPgpAccount: string | null | undefined
 
   function resetForm() {
@@ -115,6 +122,7 @@
     fromFile = null
     smtpLogin = ''
     useSignature()
+    aliasLines = ''; catchAll = ''
     syncPgpAccount()
   }
 
@@ -131,6 +139,7 @@
     davUrl = a.davUrl || ''; davUser = a.davUser || ''; davPass = ''
     password = ''
     useSignature(a.signature)
+    aliasLines = aliasText(a.aliases); catchAll = a.catchAll || ''
     error = ''
   }
 
@@ -169,7 +178,7 @@
     }
   }
 
-  async function onPrivacyChange(name: 'trackingProtection' | 'linkProtection' | 'authWarnings' | 'safeView', e: Event) {
+  async function onPrivacyChange(name: 'trackingProtection' | 'linkProtection' | 'authWarnings' | 'safeView' | 'keyLookup', e: Event) {
     const box = e.currentTarget as HTMLInputElement
     const on = box.checked
     privacyError = ''
@@ -257,11 +266,13 @@
     { id: 'privacy', label: 'Privacy & Safety', icon: 'secure' },
     { id: 'offline', label: 'Offline', icon: 'offline' },
     { id: 'rules', label: 'Rules', icon: 'rules' },
+    { id: 'health', label: 'Account Health', icon: 'warning' },
   ] as const
-  let page = $state<'accounts' | 'general' | 'privacy' | 'rules' | 'offline'>(untrack(() => initialPage))
+  let page = $state<'accounts' | 'general' | 'privacy' | 'rules' | 'offline' | 'health'>(untrack(() => initialPage))
 
   connectOfflineStatus()
 
+  let healthChecks = $state<Record<string, HealthCheck | undefined>>({})
   let offlineBusy = $state('')
   let offlineError = $state('')
   async function syncNow(email: string) {
@@ -494,9 +505,11 @@
       editing: !!editingId, name: accountName, email, loginName: loginShown ? login.name : '', smtpLoginName: fileShown ? smtpLogin : '',
       imapHost, imapPort, imapTls, smtpHost, smtpPort, smtpTls,
       davUrl, davUser, davPass, davPlainOk: plainDav, password,
-      signature: { enabled: sigEnabled, text: sigText, position: sigPosition }
+      signature: { enabled: sigEnabled, text: sigText, position: sigPosition },
+      aliases: parseAliases(aliasLines), catchAll
     })
 
+    healthChecks = {}
     const op = editingId ? AccountAPI.update(email, payload) : AccountAPI.add(payload)
 
     op
@@ -719,6 +732,9 @@
          </div>
        {/if}
 
+       {:else if page === 'health'}
+        <HealthPage bind:checks={healthChecks} {accounts} onEdit={(a) => { selectPage('accounts'); startEdit(a) }} onShowChanges={() => selectPage('offline')} />
+
        {:else if page === 'offline'}
         {#if !$offlineStatus || !$offlineStatus.accounts.length}
           <div class="form-section"><p class="hint">No account is set up, so there is nothing to copy.</p></div>
@@ -821,6 +837,13 @@
              Authentication warnings
            </label>
            <p class="hint">Mark senders your mail server verified (SPF, DKIM, DMARC) and warn when the check failed or the name shows another address.</p>
+         </div>
+         <div class="form-group checkbox">
+           <label>
+             <input type="checkbox" checked={$preferences.keyLookup} onchange={(e) => onPrivacyChange('keyLookup', e)} />
+             Search for OpenPGP keys online
+           </label>
+           <p class="hint">Adds "Search online" in Compose when a recipient's key is missing. The mail domain of that address and keys.openpgp.org then learn whom you want to write to.</p>
          </div>
          {#if privacyError}<p class="pgp-err" role="alert">{privacyError}</p>{/if}
        </div>
@@ -974,6 +997,19 @@
        {#if editingAccountEmail}{#key editingAccountEmail}<CollectionDefaults email={editingAccountEmail} />{/key}{/if}
       
       <div class="form-section">
+        <h3>Sender addresses</h3>
+        <div class="form-group">
+          <label for="aliases">Other addresses, one per line</label>
+          <textarea id="aliases" rows="3" bind:value={aliasLines} placeholder="Name &lt;alias@example.com&gt;" spellcheck="false"></textarea>
+        </div>
+        <div class="form-group">
+          <label for="catch-all">Catch-all domain</label>
+          <input id="catch-all" type="text" bind:value={catchAll} placeholder="example.com" autocomplete="off" spellcheck="false" />
+          <p class="hint">Every address of this domain reaches you. A reply goes out from the address the mail was sent to.</p>
+        </div>
+      </div>
+
+      <div class="form-section">
         <h3>Signature</h3>
         <div class="form-group checkbox">
           <label>
@@ -1041,6 +1077,7 @@
         </div>
       {:else if pgpState}
         <p class="hint" data-testid="pgp-state">No private key for this account yet.</p>
+        {#if pgpAccount}{#key pgpAccount}<PgpCreateKey account={pgpAccount} onCreated={async () => { pgpErr = ''; pgpMsg = 'PGP key created. Save a backup: without it and the passphrase your encrypted mail cannot be read.'; await refreshPgpState() }} />{/key}{/if}
       {/if}
       {#if gnupg?.available}
         <div class="pgp-gnupg" data-testid="pgp-gnupg">

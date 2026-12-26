@@ -22,8 +22,9 @@
   import { quoteOriginal, quoteOriginalHtml, threadHeaders, type ReplyMode } from '../lib/reply'
   import { decryptedQuote, hasQuoteNodes, removeQuoteNodes, QUOTE_ATTRIBUTE, type DecryptedQuote } from '../lib/decryptedQuote'
   import Icon from './Icon.svelte'
+  import { isOwnSender, replySender, senderOptions } from '../lib/sender'
   import type { MailMessage } from '../store'
-  import { pgpStatus, pgpLookup, pgpUnlock, pgpSendProblem, type PgpStatus } from '../lib/pgp'
+  import { pgpStatus, pgpLookup, pgpFindOnline, foundNotes, pgpUnlock, pgpSendProblem, type PgpStatus } from '../lib/pgp'
 
   let { onClose, onDraftSaved, onSent }: { onClose: () => void, onDraftSaved?: (folder: string, queued?: boolean) => void, onSent?: (info?: SentInfo) => void } = $props()
 
@@ -286,15 +287,30 @@
   }
 
   function snapshot(): string {
-    return JSON.stringify([toValue, ccValue, bccValue, subjectInput, bodyInput, bodyHtml, attachments.map(a => a.filename + ':' + a.content.length)])
+    return JSON.stringify([toValue, ccValue, bccValue, subjectInput, bodyInput, bodyHtml, attachments.map(a => a.filename + ':' + a.content.length), pickedFrom])
   }
   let pristine = ''
   let confirmClose = $state(false)
   function requestClose() {
-    if (savingDraft || sending) return
-    const onlyCopy = draft && !draft.uid && !draft.scheduledId && draft.outboxId === undefined
+    if (savingDraft || sending || discarding) return
+    const onlyCopy = draft && (draft.takenBack || (!draft.uid && !draft.scheduledId && draft.outboxId === undefined))
     if (!onlyCopy && snapshot() === pristine) { onClose(); return }
     confirmClose = true
+  }
+
+  let discarding = $state(false)
+  async function discard() {
+    if (discarding) return
+    if (draft?.takenBack && draft.uid) {
+      discarding = true
+      try {
+        await MailAPI.discardDraft(draft.uid, draft.account)
+      } catch (err) {
+        alert('The draft could not be removed from Drafts: ' + (err instanceof Error ? err.message : String(err)))
+      }
+      onSent?.()
+    }
+    onClose()
   }
 
   async function attachForwarded(orig: MailMessage) {
@@ -424,7 +440,29 @@
   let pgpPassError = $state<string | null>(null)
   let pgpUnlocking = $state(false)
   let pgpMissing = $state<string[]>([])
+  let searching = $state(false)
+  let searchNote = $state('')
+
+  async function findKeys() {
+    if (searching) return
+    searching = true
+    searchNote = ''
+    try {
+      searchNote = foundNotes(await pgpFindOnline(pgpMissing))
+      recheckPgp()
+    } catch (e) { searchNote = e instanceof Error ? e.message : String(e) } finally { searching = false }
+  }
   const accountEmail = $derived($store.accounts.find(a => a.id === $store.activeAccountId)?.email || '')
+
+  const senderAccount = $derived($store.accounts.find((a) => draft?.account ? a.email.toLowerCase() === draft.account.toLowerCase() : a.id === $store.activeAccountId))
+  const replyTo = getState().composeOriginalMessage
+  let pickedFrom = $state<string | null>(draft?.from ?? null)
+  const fromValue = $derived(pickedFrom ?? (replyTo ? replySender(senderAccount, replyTo) : ''))
+  const suggested = $derived(draft?.from ?? (replyTo ? replySender(senderAccount, replyTo) : ''))
+  const senders = $derived([...new Set([...senderOptions(senderAccount, suggested), ...senderOptions(senderAccount, fromValue)])])
+  const lostSender = $derived(senderAccount && draft?.from && !isOwnSender(senderAccount, draft.from) ? draft.from : '')
+  const chosenSender = () => senders.find((s) => s.toLowerCase() === fromValue.toLowerCase() && s.toLowerCase() !== senderAccount?.email.toLowerCase())
+  const sender = () => { const from = chosenSender(); return from ? { from } : {} }
 
   onMount(() => {
     pgpStatus().then(s => { ownPgp = s }).catch(() => { })
@@ -464,7 +502,7 @@
   const handleSend = () => send(false)
 
   async function send(plainAllowed: boolean) {
-    if (sending || savingDraft) return
+    if (sending || savingDraft || discarding) return
     const to   = parseRecipients(toValue)
     const cc   = parseRecipients(ccValue)
     const bcc  = parseRecipients(bccValue)
@@ -485,6 +523,7 @@
     }
 
     sending = true
+    const owner = draft?.account || accountEmail
     sendError = null
 
     const pgp = { sign: pgpSign, encrypt: pgpEncrypt }
@@ -513,6 +552,12 @@
       }
     }
 
+    if (usePgp && chosenSender()) {
+      sendError = 'Signing and encryption work with the account address only. Choose it as the sender, or turn off Sign/Encrypt.'
+      sending = false
+      return
+    }
+
     const content = messageBody()
     if (!pgp.encrypt && !plainAllowed && holdsDecrypted(content.body)) {
       unprotected = 'send'
@@ -526,6 +571,7 @@
       bcc,
       subject: subjectInput,
       ...content,
+      ...sender(),
       scheduled: getState().composeScheduled
     }
     if (files.length) message.attachments = files
@@ -552,6 +598,7 @@
           to, cc, bcc,
           subject: subjectInput,
           ...content,
+          ...sender(),
           scheduled: getState().composeScheduled,
           ...(draft?.account ? { account: draft.account } : {}),
           createdAt: new Date().toISOString()
@@ -570,7 +617,7 @@
       const data = await res.json().catch(() => ({ error: `${res.status} ${res.statusText}`.trim() }))
       if (res.ok && data.success) {
         if (draft?.uid) {
-          try { await MailAPI.discardDraft(draft.uid) } catch (err) {
+          try { await MailAPI.discardDraft(draft.uid, draft.account) } catch (err) {
             alert('The message was sent, but its draft could not be removed from Drafts: ' + (err instanceof Error ? err.message : String(err)))
           }
         }
@@ -580,7 +627,7 @@
         await settleSource()
         const rejected = Array.isArray(data.rejected) ? data.rejected.filter((r: unknown) => typeof r === 'string') : []
         if (typeof data.scheduledId === 'string' && typeof message.undoDelay === 'number') {
-          onSent?.({ undo: { id: data.scheduledId, seconds: message.undoDelay, subject: subjectInput } })
+          onSent?.({ undo: { id: data.scheduledId, seconds: message.undoDelay, subject: subjectInput, ...(owner ? { account: owner } : {}) } })
         } else if (data.queued === true) onSent?.({ queued: true })
         else onSent?.(rejected.length ? { rejected } : undefined)
         done()
@@ -616,7 +663,7 @@
   const handleSaveDraft = () => saveDraft(false)
 
   async function saveDraft(plainAllowed: boolean) {
-    if (savingDraft || sending) return
+    if (savingDraft || sending || discarding) return
     const content = messageBody()
     if (!plainAllowed && holdsDecrypted(content.body)) {
       unprotected = 'draft'
@@ -628,7 +675,8 @@
       cc: parseRecipients(ccValue),
       bcc: parseRecipients(bccValue),
       subject: subjectInput,
-      ...content
+      ...content,
+      ...sender()
     }
     if (attachments.length) payload.attachments = outgoingAttachments()
     if (draft?.uid) payload.replaceUid = draft.uid
@@ -767,6 +815,19 @@
   </div>
 
   <div class="compose-body">
+    {#if lostSender}
+      <p class="sender-gone" role="status">{lostSender} is no longer a sender address of this account. The account address is used.</p>
+    {/if}
+    {#if senders.length > 1}
+      <div class="field-row">
+        <label class="field-label" for="compose-from">From</label>
+        <div class="field-control">
+          <select id="compose-from" value={chosenSender() ?? senderAccount?.email} onchange={(e) => { pickedFrom = e.currentTarget.value }}>
+            {#each senders as address (address)}<option value={address}>{address}</option>{/each}
+          </select>
+        </div>
+      </div>
+    {/if}
     <div class="field-row">
       <label class="field-label" for="compose-to">To</label>
       <div class="field-control">
@@ -895,7 +956,7 @@
       <p id="confirm-close-title">Save this message as a draft before closing?</p>
       <div class="confirm-actions">
         <button type="button" class="btn-secondary" onclick={() => { confirmClose = false }}>Keep Editing</button>
-        <button type="button" class="btn-secondary danger" onclick={() => { confirmClose = false; onClose() }}>Discard</button>
+        <button type="button" class="btn-secondary danger" onclick={() => { confirmClose = false; void discard() }}>Discard</button>
         <button type="button" class="btn-primary" onclick={() => { confirmClose = false; void handleSaveDraft() }}>Save Draft</button>
       </div>
     </div>
@@ -953,19 +1014,24 @@
         </span>
       {/if}
     </div>
+    {#if pgpEncrypt && searchNote}
+      <p class="pgp-found" role="status">{searchNote}</p>
+    {/if}
     {#if pgpEncrypt && pgpMissing.length}
-      <p class="pgp-missing" data-testid="pgp-missing">No PGP key for: {pgpMissing.join(', ')}</p>
+      <p class="pgp-missing" data-testid="pgp-missing">No PGP key for: {pgpMissing.join(', ')}
+        {#if $preferences.keyLookup}<button type="button" class="text-btn" disabled={searching} onclick={findKeys}>{searching ? 'Searching…' : 'Search online'}</button>{/if}
+      </p>
     {/if}
     {#if sendError}
       <p class="send-error" role="alert">{sendError}</p>
     {/if}
     <div class="footer-right">
-      <button type="button" class="btn-secondary" onclick={handleSaveDraft} disabled={savingDraft || sending}>Save Draft</button>
+      <button type="button" class="btn-secondary" onclick={handleSaveDraft} disabled={savingDraft || sending || discarding}>Save Draft</button>
       <button
         type="button"
         class="btn-primary"
         onclick={handleSend}
-        disabled={sending || savingDraft}
+        disabled={sending || savingDraft || discarding}
       >
         {#if sending}Sending…{:else}Send{/if}
       </button>
@@ -994,6 +1060,8 @@
 </div>
 
 <style>
+  .sender-gone { margin: 0; padding: 4px 16px; font-size: 12px; color: var(--color-text-secondary); }
+  .pgp-found { margin: 0; padding: 4px 16px; font-size: 12px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
   .pgp-toggle { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--color-text); cursor: pointer; white-space: nowrap; }
   .pgp-missing { margin: 0; font-size: 12px; color: var(--color-star); }
   .pgp-pass { padding: 10px 20px; border-top: 1px solid var(--color-border); background: var(--color-surface); display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }

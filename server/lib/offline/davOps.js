@@ -15,8 +15,11 @@ const uidOf = (data) => (UID_LINE.exec(data) || [])[0]?.replace(/^UID[^:]*:/, ''
 
 export function queuePut(store, { kind, collection, href, uid, data, etag }) {
   store.transaction(() => {
-    store.upsertObjects(kind, collection, [{ href, etag: etag || '', uid: uid || uidOf(data), data }])
-    store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: etag || '' } })
+    const earlier = store.pending().filter((op) => op.kind === 'dav-put' && op.payload.href === href)
+    for (const op of earlier) store.completeOp(op.id)
+    const base = earlier.length ? earlier[0].payload.etag : etag || ''
+    store.upsertObjects(kind, collection, [{ href, etag: base, uid: uid || uidOf(data), data }])
+    store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: base } })
   })
 }
 

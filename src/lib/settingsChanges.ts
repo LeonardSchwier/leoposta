@@ -5,7 +5,7 @@ export interface Change { name: string, label: string, from: string, to: string,
 const LABELS: Record<string, string> = {
   undoSendSeconds: 'Undo send, seconds', trackingProtection: 'Tracking protection', linkProtection: 'Ask before opening links',
   authWarnings: 'Sender check warnings', safeView: 'Simplified view', downloadAsk: 'Ask where to save attachments',
-  dateLocale: 'Date format', spellcheck: 'Spell check', spellLang: 'Spelling language', grammarCheck: 'Grammar check',
+  dateLocale: 'Date format', spellcheck: 'Spell check', spellLang: 'Spelling language', grammarCheck: 'Grammar check', keyLookup: 'Online key search',
   grammarPort: 'Grammar server port', refreshInterval: 'Inbox auto-refresh',
 }
 const PROTECTIONS = new Set(['trackingProtection', 'linkProtection', 'authWarnings', 'safeView', 'downloadAsk'])
@@ -14,6 +14,7 @@ const show = (v: unknown) => (v === true ? 'on' : v === false ? 'off' : String(v
 
 function warningFor(name: string, value: unknown): string {
   if (PROTECTIONS.has(name) && value === false) return 'Switches off a protection'
+  if (name === 'keyLookup' && value === true) return 'Addresses you search keys for are sent to their mail domain and keys.openpgp.org'
   if (name === 'grammarCheck' && value === true) return 'Text you write is sent to the grammar server on this computer'
   return ''
 }

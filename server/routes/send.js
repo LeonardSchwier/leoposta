@@ -13,6 +13,7 @@ import { assertMailText, MailInputError } from '../lib/mailBuild.js'
 import { pgpOptions, buildPgpMail, PgpSendError } from '../lib/pgpSend.js'
 import { queueSend, shouldQueueSend } from '../lib/offline/sendOps.js'
 import { afterFailedAttempt, newMessageId } from '../lib/sendRetry.js'
+import { senderOf } from '../lib/sender.js'
 
 const router = Router()
 
@@ -27,10 +28,10 @@ export function outboundAttachments(list) {
 
 const list = (v) => (Array.isArray(v) ? v.join(', ') : v) || undefined
 
-export function buildMessageData(acct, { to, cc, bcc, subject, body, bodyHtml, attachments, inReplyTo, references } = {}) {
+export function buildMessageData(acct, { from, to, cc, bcc, subject, body, bodyHtml, attachments, inReplyTo, references } = {}) {
   assertMailText({ body, bodyHtml, attachments })
   const messageData = {
-    from: { name: acct.name || acct.email, address: acct.email },
+    from: senderOf(acct, from),
     to: list(to),
     cc: list(cc),
     bcc: list(bcc),
@@ -82,6 +83,9 @@ router.post('/send', express.json({ limit: '35mb' }), async (req, res) => {
     }
     if (pgp && (scheduled || hasUndo)) {
       return res.status(400).json({ error: 'Signed or encrypted mail cannot be scheduled yet. Send it now, or turn off Sign/Encrypt.', code: 'pgp_not_schedulable' })
+    }
+    if (pgp && messageData.from.address !== acct.email) {
+      return res.status(400).json({ error: 'Signing and encryption work with the account address only. Choose it as the sender, or turn off Sign/Encrypt.', code: 'pgp_alias' })
     }
     if (pgp) return res.json(await sendPgp(acct, messageData, pgp))
 
