@@ -495,6 +495,9 @@
     pgpErr = ''; pgpMsg = ''
     try { await setGnupg(enabled); pgpMsg = enabled ? 'GnuPG keys are used for mail Leoposta cannot open' : 'GnuPG keys are not used'; await refreshGnupg() } catch (e) { pgpErr = e instanceof Error ? e.message : String(e); box.checked = !enabled }
   }
+  const opener = document.activeElement as HTMLElement | null
+  onMount(() => () => { if (opener?.isConnected && opener !== document.body) opener.focus() })
+
   onMount(() => {
     loadAccounts().catch(() => {})
     loadGoaAccounts().catch(() => {})
