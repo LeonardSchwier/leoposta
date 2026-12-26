@@ -124,8 +124,10 @@ update it as each item lands.
     SVG icon set in SF style, dmg build, comparison with Mail.app. The shell
     payload accepts only the GNOME accent names, so a macOS accent from the
     shell falls back to `blue` until that lands.
-  - [ ] Popovers; per-pane header bars and adaptive layout; preferences as
-    sidebar + cards; README screenshots (fictional data).
+  - [x] Phase 2, packages 4 and 5b: popovers, a header bar per pane, adaptive
+    layout (folder pane as overlay, one pane at a time on narrow windows).
+    Preferences as sidebar + cards is done (see its own item).
+  - [ ] README screenshots (fictional data).
 - [x] **Privacy & Safety** (after FairEmail's features of the same names,
   each switchable) — spec `docs/design/privacy-safety.md`.
   - [x] Tracking protection (pixels never load, tracking parameters removed
@@ -560,7 +562,8 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     unused. (e) `src/styles/macos.css` moved to `data-theme`; it sets fixed
     system fonts and reads no shell font property, so it needed no `--ds-*`
     change. (f) The Docker-based `npm run screenshots` was
-    not run. (g) Delete dead code and update `ARCHITECTURE.md`.
+    not run. (g) Done: the unused re-exports in `src/lib/shell.ts` are removed and
+    `ARCHITECTURE.md` describes the shell integration.
 - [x] Public GitHub repo + `MIT LICENSE` + leotheca-style README —
   `LICENSE` (MIT) added in review C2; README rewritten in review C3.
 - [x] E2E tests (Playwright) — `AGENTS.md:142`.

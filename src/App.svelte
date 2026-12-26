@@ -4,7 +4,10 @@
   import { toastController } from './lib/toastTimer'
   import ScheduledMail from './components/ScheduledMail.svelte'
   import GnupgConsent from './components/GnupgConsent.svelte'
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
+  import { layout, startLayout } from './lib/layout'
+  import PaneTitle from './components/PaneTitle.svelte'
+  import Icon from './components/Icon.svelte'
   import { watchReminders, keepReminderCards, remindersChanged } from './lib/reminders'
   import { loadReminderSources } from './lib/loadReminders'
   import ReminderBanner from './components/ReminderBanner.svelte'
@@ -73,6 +76,36 @@
   let online = $state(typeof navigator === 'undefined' ? true : navigator.onLine)
   let draining = $state(false)
   let showPalette = $state(false)
+
+  const stopLayout = startLayout(window)
+  let sidebarOpen = $state(false)
+  const collapsed = $derived($layout !== 'wide')
+  const drawer = $derived(collapsed && sidebarOpen)
+  const narrow = $derived($layout === 'narrow')
+  let drawerOpener: HTMLElement | null = null
+
+  async function openSidebar() {
+    drawerOpener = document.activeElement as HTMLElement | null
+    sidebarOpen = true
+    await tick()
+    const current = document.querySelector<HTMLElement>('.sidebar .folder-item.active, .sidebar .folder-row.active .folder-open')
+    ;(current ?? document.querySelector<HTMLElement>('.sidebar .folder-item'))?.focus()
+  }
+
+  function closeSidebar() {
+    if (!sidebarOpen) return
+    sidebarOpen = false
+    primaryMenuOpen = false
+    void tick().then(() => {
+      const at = document.activeElement
+      if (drawerOpener?.isConnected && (!at || at === document.body || at.closest('.sidebar'))) drawerOpener.focus()
+    })
+  }
+
+  async function toggleMainMenu() {
+    if (collapsed && !sidebarOpen) await openSidebar()
+    primaryMenuOpen = !primaryMenuOpen
+  }
 
   const SPLIT_MIN = 280
   const SPLIT_MAX_FRAC = 0.8
@@ -488,6 +521,7 @@
     const account = getState().accounts.find((a) => a.email === email)
     if (!account) return
     showSettings = false
+    closeSidebar()
     if (account.id !== getState().activeAccountId) setActiveAccount(account.id)
     handleFolderSelect(folder)
   }
@@ -829,7 +863,7 @@
   function isTyping(e: KeyboardEvent): boolean {
     const t = e.target as HTMLElement
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return true
-    if (getState().isComposing || showSettings || showShortcuts || showAbout || showOutbox || showScheduled) return true
+    if (getState().isComposing || showSettings || showShortcuts || showAbout || showOutbox || showScheduled || drawer) return true
     if (modalOpen()) return true
     return false
   }
@@ -840,6 +874,11 @@
     if (e.key === 'Escape' && showPalette) {
       e.preventDefault()
       showPalette = false
+      return
+    }
+    if (e.key === 'Escape' && drawer && !modalOpen()) {
+      e.preventDefault()
+      closeSidebar()
       return
     }
     if (global === 'palette') {
@@ -859,7 +898,7 @@
     }
     if (global === 'menu') {
       e.preventDefault()
-      primaryMenuOpen = !primaryMenuOpen
+      void toggleMainMenu()
       return
     }
     const isN = key === 'n'
@@ -949,6 +988,8 @@
   let stopRememberingAccount: () => void = () => {}
   let accountsLoaded = $state(false)
   let accountsReachable = $state(true)
+  const firstRun = $derived(accountsLoaded && accountsReachable && $store.accounts.length === 0)
+  const mailShown = $derived(!firstRun && appMode === 'mail')
   function onActiveAccountChange(current: string | null) {
     const key = activeAccountKey()
     if (!accountsLoaded) { prevAccountId = current; return }
@@ -1012,6 +1053,7 @@
     window.addEventListener('keydown', handleKeydown)
     if (!tauriInvoke(window)) watchPwaUpdates()
     const stopInboxes = store.subscribe(followAllInboxes)
+    const stopDrawer = layout.subscribe(() => { sidebarOpen = false })
     const stopBodies = store.subscribe(followRemovedSelection)
     const stopAccountWatch = store.subscribe((s) => { onActiveAccountChange(s.activeAccountId); syncRefresh(); syncReminders(s.accounts.map((a) => a.email).join()) })
     const stopSpell = syncShellSpellcheck(preferences)
@@ -1033,7 +1075,7 @@
     connectOfflineStatus()
     window.addEventListener('focus', connectOfflineStatus)
     document.addEventListener('visibilitychange', onVisible)
-    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopInboxes(); window.removeEventListener('focus', refreshAllInboxes); stopBodies(); stopAccountWatch(); stopSpell(); stopNewMail(); newMail.apply(false); stopReminders(); stopCards(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', recheckLocked); window.removeEventListener('focus', syncNewMail); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopInboxes(); window.removeEventListener('focus', refreshAllInboxes); stopBodies(); stopAccountWatch(); stopSpell(); stopNewMail(); newMail.apply(false); stopReminders(); stopCards(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', recheckLocked); window.removeEventListener('focus', syncNewMail); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible); stopDrawer(); stopLayout() }
   })
 
   let reminderAccounts = ''
@@ -1063,13 +1105,31 @@
   }
 </script>
 
-<div class="app" style:--sidebar-w={sidebarWidth}>
+{#snippet showSidebar()}
+  {#if collapsed}
+    <button type="button" class="pane-btn" aria-label="Show sidebar" title="Show sidebar" aria-expanded={drawer} onclick={openSidebar}>
+      <Icon name={narrow ? 'back' : 'sidebar'} />
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet listStart()}
+  {@render showSidebar()}
+  {#if collapsed}
+    <button type="button" class="pane-btn" aria-label="New Message" title="New Message" onclick={openCompose}>
+      <Icon name="compose" />
+    </button>
+  {/if}
+{/snippet}
+
+<div class="app" data-layout={$layout} class:sidebar-open={drawer} style:--sidebar-w={sidebarWidth}>
         <Sidebar
-        onFolderSelect={handleFolderSelect}
-        onCompose={openCompose}
-        onSettings={() => showSettings = true}
-        onShortcuts={() => showShortcuts = true}
-        onAbout={() => showAbout = true}
+        onFolderSelect={(folder: string, kind?: 'view' | 'folder') => { closeSidebar(); handleFolderSelect(folder, kind) }}
+        onCompose={() => { closeSidebar(); openCompose() }}
+        onSettings={() => { closeSidebar(); showSettings = true }}
+        onShortcuts={() => { closeSidebar(); showShortcuts = true }}
+        onAbout={() => { closeSidebar(); showAbout = true }}
+        onClose={drawer ? closeSidebar : undefined}
         bind:menuOpen={primaryMenuOpen}
         onNewFolder={handleNewFolder}
         onNewSubFolder={handleNewSubFolder}
@@ -1079,6 +1139,7 @@
         folders={$store.folders}
         activeView={activeView}
       />
+      {#if drawer}<div class="sidebar-scrim lp-backdrop" role="presentation" onclick={closeSidebar}></div>{/if}
       <div
         class="split-handle sidebar-handle"
         role="separator"
@@ -1087,21 +1148,20 @@
         onpointerdown={startSidebarDrag}
       ></div>
   
-  <main class="main">
-    <HeaderBar controlsEnd label="Content header bar" class="main-headerbar">
-      {#snippet title()}
-        <span class="headerbar-title" data-testid="main-title">{mainTitle}</span>
-        {#if mainSubtitle}<span class="headerbar-subtitle numeric">{mainSubtitle}</span>{/if}
-        {#if offlineLine}<span class="headerbar-subtitle numeric" data-testid="offline-line" role="status">{offlineLine}</span>{/if}
-      {/snippet}
-    </HeaderBar>
+  <main class="main" inert={drawer}>
+    {#if !mailShown}
+      <HeaderBar controlsStart={collapsed} controlsEnd label="Content header bar" class="main-headerbar">
+        {#snippet start()}{@render showSidebar()}{/snippet}
+        {#snippet title()}<PaneTitle title={mainTitle} status={offlineLine} />{/snippet}
+      </HeaderBar>
+    {/if}
     <DamagedFilesNotice />
     {#if updateReady}
       <Banner testId="update-ready" title={restartProblem || 'Leoposta has been updated. Restart to use the new version.'} warning={!!restartProblem} actionLabel="Restart" onAction={restartIntoUpdate} secondaryLabel="Later" onSecondary={putOffUpdate} />
     {:else if $pwaUpdate}
       <Banner testId="update-ready" title="A new version of Leoposta is ready." actionLabel="Reload" onAction={() => { void $pwaUpdate?.() }} secondaryLabel="Later" onSecondary={() => pwaUpdate.set(null)} />
     {/if}
-    {#if accountsLoaded && accountsReachable && $store.accounts.length === 0}
+    {#if firstRun}
       <div class="first-run" data-testid="first-run">
         <StatusPage icon="inbox" title="Welcome to Leoposta" description="No mail account is set up yet. Add your IMAP/SMTP account to read and send mail; calendar and contacts use the optional CalDAV/CardDAV address of the same account.">
           <button class="first-run-btn" onclick={() => showSettings = true}>Set up an account</button>
@@ -1132,6 +1192,11 @@
           isLoading={$store.isLoading}
           error={$store.error}
           notice={$store.unified ? inboxNote : offlineNote}
+          subtitle={mainSubtitle}
+          statusLine={offlineLine}
+          headerStart={listStart}
+          controlsStart={collapsed}
+          controlsEnd={narrow && !$store.selectedMessageId}
         />
         <div
           class="split-handle"
@@ -1152,8 +1217,9 @@
             onProblem={(m) => showToast(m, 9000)}
             onSaved={(file) => showActionToast(`Saved “${file.name}” to ${folderLabel(file.folder)}`, { label: 'Open', run: () => { openDownload(file.id).catch((e: unknown) => showToast(e instanceof Error ? e.message : String(e), 9000)) } })}
           />
-        {:else}
+        {:else if !narrow}
           <div class="reading-empty">
+            <HeaderBar controlsEnd label="Message header bar" class="reading-headerbar" />
             <StatusPage class="no-message" compact icon="unread" title="No Message Selected" />
           </div>
         {/if}
@@ -1220,20 +1286,6 @@
     overflow: hidden;
   }
   
-  .headerbar-title {
-    font-weight: 700;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 100%;
-  }
-  .headerbar-subtitle {
-    font-size: 0.83em;
-    color: var(--color-text-secondary);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
   .main {
     flex: 1;
     display: flex;
@@ -1263,10 +1315,6 @@
     opacity: 0.55;
   }
 
-  @media (max-width: 768px) {
-    .sidebar-handle { display: none; }
-  }
-
   .first-run {
     flex: 1;
     display: flex;
@@ -1290,15 +1338,50 @@
     flex: 1;
     min-width: 0;
     display: flex;
+    flex-direction: column;
     background: var(--color-bg);
   }
 
-  @media (max-width: 640px) {
-    .reading-empty { display: none; }
-    .content > .split-handle { display: none; }
-    .content :global(.message-list-container) { width: 100%; min-width: 0; }
-    .content.has-selection :global(.message-list-container) { display: none; }
+  .pane-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    border: none;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
   }
+  .pane-btn:hover { background: var(--color-hover); }
+
+  .app:not([data-layout="wide"]) .sidebar-handle { display: none; }
+  .app:not([data-layout="wide"]) :global(.sidebar) { display: none; }
+  .app.sidebar-open :global(.sidebar) {
+    display: flex;
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 150;
+    width: min(280px, 85vw);
+    box-shadow: var(--shadow-lg);
+    animation: drawer-in var(--motion-dialog) var(--ease-out);
+  }
+  .app[data-layout="narrow"].sidebar-open :global(.sidebar) { width: 100%; }
+  .sidebar-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 140;
+    background: rgb(0 0 6 / 0.25);
+  }
+
+  .app[data-layout="medium"] .content :global(.message-list-container) { min-width: 240px; max-width: 55%; }
+  .app[data-layout="narrow"] .content > .split-handle { display: none; }
+  .app[data-layout="narrow"] .content :global(.message-list-container) { width: 100%; min-width: 0; }
+  .app[data-layout="narrow"] .content.has-selection :global(.message-list-container) { display: none; }
 
   .queue-badge {
     position: fixed;

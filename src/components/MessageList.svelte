@@ -6,7 +6,9 @@
   import Icon from './Icon.svelte'
   import StatusPage from './StatusPage.svelte'
   import Banner from './Banner.svelte'
-  import { onMount, tick } from 'svelte'
+  import HeaderBar from './HeaderBar.svelte'
+  import PaneTitle from './PaneTitle.svelte'
+  import { onMount, tick, type Snippet } from 'svelte'
   import type { MenuItem } from '../lib/menuItem'
   import { computeVirtualRange, scrollToReveal } from '../lib/virtualList'
   import { hasFlag, isSpecialFolder, type MessageAction } from '../lib/messageActions'
@@ -16,7 +18,7 @@
   import { ownerOf, sameOwner } from '../lib/mailRef'
   import { accountColor } from '../lib/accountColor'
 
-  let { onCompose, onSelectMessage, onAction, onBulkAction, onMoveRequest, onSearch, onLoadMore, hasMore = false, loadingMore = false, searchQuery = '', isLoading = false, error = null, notice = null }: {
+  let { onCompose, onSelectMessage, onAction, onBulkAction, onMoveRequest, onSearch, onLoadMore, hasMore = false, loadingMore = false, searchQuery = '', isLoading = false, error = null, notice = null, subtitle = '', statusLine = null, headerStart = undefined, controlsStart = false, controlsEnd = false }: {
     onCompose?: () => void
     onSelectMessage?: (id: string, extend?: boolean, toggle?: boolean) => void
     onAction?: (id: string, action: MessageAction) => void
@@ -30,6 +32,11 @@
     isLoading?: boolean
     error?: string | null
     notice?: string | null
+    subtitle?: string
+    statusLine?: string | null
+    headerStart?: Snippet
+    controlsStart?: boolean
+    controlsEnd?: boolean
   } = $props()
 
   const ROW_HEIGHT = 80
@@ -194,7 +201,7 @@
   const folderTitle = $derived.by(() => {
     if ($store.unified) return 'All Inboxes'
     const id = $store.activeFolder
-    if (id.toUpperCase() === 'INBOX') return 'Inbox'
+    if (id === 'INBOX') return 'Inbox'
     return $store.folders.find((f) => f.id === id)?.name || id
   })
   function rowTabIndex(id: string): 0 | -1 {
@@ -205,11 +212,14 @@
 </script>
 
 <div class="message-list-container">
-  <div class="list-header">
-    <h2 class="folder-title">
-      {searchQuery ? `“${searchQuery}”` : folderTitle}
-    </h2>
-    {#if !$store.unified}
+  <HeaderBar {controlsStart} {controlsEnd} label="Content header bar" class="main-headerbar list-headerbar">
+    {#snippet start()}{@render headerStart?.()}{/snippet}
+    {#snippet title()}
+      <PaneTitle folder title={searchQuery ? `“${searchQuery}”` : folderTitle} {subtitle} status={statusLine} />
+    {/snippet}
+  </HeaderBar>
+  {#if !$store.unified}
+    <div class="list-header">
       <div class="search-box">
         <input
           type="text"
@@ -221,8 +231,8 @@
           data-search-input
         />
       </div>
-    {/if}
-  </div>
+    </div>
+  {/if}
   
   {#if notice}<Banner title={notice} />{/if}
 
@@ -342,16 +352,8 @@
     background: var(--color-surface);
   }
   
-  .folder-title {
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--color-text);
-    white-space: nowrap;
-  }
-  
   .search-box {
     flex: 1;
-    max-width: 260px;
   }
   
   .search-input {
@@ -596,9 +598,6 @@
     @media (max-width: 768px) {
     .message-row {
       padding: 6px 10px 6px 4px;
-    }
-    .search-box {
-      max-width: 120px;
     }
   }
 </style>

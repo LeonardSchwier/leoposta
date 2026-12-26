@@ -9,10 +9,10 @@ gate (`skills/verification.md`).
 | 1 | Sidebar rows, message-list rows, symbolic icons instead of emoji | §4.3, §4.4, §10 | done (#29) |
 | 2 | Preferences dialog + primary menu (Preferences, Keyboard Shortcuts, About) | §3.6, §3.4 | done (#30) |
 | 3 | Toasts with Undo, banners, status pages (empty states) | §3.5, §3.7 | this PR |
-| 4 | Popovers and menus, context-menu restyle | §3.4 | open |
+| 4 | Popovers and menus, context-menu restyle | §3.4 | done |
 | 5a | Reading-pane toolbar: icons only with tooltips, More menu, Show Headers | §4.2 | this PR |
-| 5b | Per-pane header bars, adaptive layout | §4.2, §4.5, §4.6 | open |
-| 7 | Preferences as a sidebar-and-cards page (structure like an admin console, GNOME rows) | §3.6 | open |
+| 5b | Per-pane header bars, adaptive layout | §4.2, §4.5, §4.6 | done |
+| 7 | Preferences as a sidebar-and-cards page (structure like an admin console, GNOME rows) | §3.6 | done |
 | 8 | README screenshots of the new look (fictional data only) | — | open |
 | 6 | macOS skin and window chrome | §6–§9 | token layer done (`macos.css`); chrome, Rust shell, icons, layout need a Mac |
 
