@@ -150,4 +150,5 @@ HTML part was left out). Unprotected attachments have `outside: true`.
 | `POST /api/pgp/unlock`, `POST /api/pgp/lock` | Unlock the key for 15 minutes, or lock it now (5 wrong tries lock the route for a minute) |
 | `GET /api/pgp/publics`, `DELETE /api/pgp/publics`, `DELETE /api/pgp/publics/:fingerprint` | Public keys of other people |
 | `POST /api/pgp/lookup` | Look up a public key for an address |
+| `POST /api/pgp/find` | Search online (Web Key Directory, keys.openpgp.org) and import; only with the preference on |
 | `GET /api/pgp/gnupg`, `PUT /api/pgp/gnupg` | Use the keys of the user's GnuPG, after consent |

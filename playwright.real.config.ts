@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
-import { STATE_DIR, stackId, dataDir, autoconfigPort } from './tests/e2e-real/stateDir'
+import { STATE_DIR, stackId, dataDir, autoconfigPort, keyLookupPort } from './tests/e2e-real/stateDir'
 
 export const E2E_TOKEN = 'e2e-real-token'
 const SID = stackId()
@@ -21,6 +21,7 @@ function server(port: number, dist: string, data: string) {
       LEOPOSTA_NEW_MAIL_INTERVAL_MS: '1000',
       LEOPOSTA_SNOOZE_INTERVAL_MS: '1000',
       LEOPOSTA_AUTOCONFIG_URL: `http://127.0.0.1:${autoconfigPort()}/v1.1/`,
+      LEOPOSTA_KEY_LOOKUP_URL: `http://127.0.0.1:${keyLookupPort()}`,
       GNUPGHOME: `${process.cwd()}/${data}/gnupg`
     },
     url: `http://127.0.0.1:${port}/api/health`,

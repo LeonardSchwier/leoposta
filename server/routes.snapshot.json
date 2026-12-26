@@ -74,6 +74,7 @@
   "POST /offline/pause",
   "POST /offline/scope",
   "POST /offline/sync",
+  "POST /pgp/find",
   "POST /pgp/generate",
   "POST /pgp/lock",
   "POST /pgp/lookup",

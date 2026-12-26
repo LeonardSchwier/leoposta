@@ -50,7 +50,8 @@ simplified view. Remote images are blocked until you allow them. Details and tes
 Sign and encrypt with your own keys or, after you agree, with the keys of GnuPG.
 A key can be created or imported per account, and saved as a backup file.
 Several own keys per account, a passphrase unlock that lasts 15 minutes, encrypted
-attachments, public keys of others with lookup. The header of a mail names who signed
+attachments, public keys of others with lookup. On request (off by default) a
+missing key is searched at the mail domain and on keys.openpgp.org. The header of a mail names who signed
 it and warns when that is not the sender. Content that is not covered by the signature
 or the encryption is shown apart. An answer to a decrypted mail has Encrypt on.
 

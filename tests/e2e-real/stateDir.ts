@@ -12,6 +12,10 @@ export function dataDir(project: string): string {
   return `${STATE_DIR}/${project === 'desktop' ? 'data-desktop' : 'data-pwa'}`
 }
 
+export function keyLookupPort(): number {
+  return 3209 + 10 * stackId()
+}
+
 export function autoconfigPort(): number {
   return 3208 + 10 * stackId()
 }

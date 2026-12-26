@@ -466,7 +466,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
       `docs/design/encrypted-passwords.md`): AES-256-GCM with a key from the
       environment, the system keyring or a key file; existing files are
       encrypted at the next start.
-    - [ ] **Find recipients' OpenPGP keys online**: Web Key Directory (a lookup at
+    - [x] **Find recipients' OpenPGP keys online**: Web Key Directory (a lookup at
       the recipient's own domain) and key servers. Today `POST /api/pgp/lookup`
       searches only the local keyring. The lookup tells that server whom you write
       to, so it needs a switch.
