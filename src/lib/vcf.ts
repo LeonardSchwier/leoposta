@@ -257,8 +257,7 @@ export function contactToVCFObj(c: ContactInput, base?: string): string {
     },
     hasAddress ? `ADR;TYPE=HOME:;;${street};${locality};${region};${postalCode};${country}` : '')
 
-  const safePhoto = (line: string) => (propName(line) === 'PHOTO' ? line.replace(/(:data:[^,\\]*?)\\?(;base64)\\?,/i, '$1\\$2\\,').replace(/\\\\;/g, '\\;') : line)
-  const lines = ['BEGIN:VCARD', `VERSION:${version}`, `UID:${id}`, ...kept.filter(Boolean), ...added, 'END:VCARD'].map(safePhoto)
+  const lines = ['BEGIN:VCARD', `VERSION:${version}`, `UID:${id}`, ...kept.filter(Boolean), ...added, 'END:VCARD']
   return lines.map(foldOctets).join('\r\n') + '\r\n'
 }
 

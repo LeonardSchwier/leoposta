@@ -4,7 +4,7 @@ import {
   davRequest, resolveDavBase, extractResponseSet, extractAddressData, joinDavPath, multigetWithRetry,
   isDavConfigured, davErrorResponse, sameHref, DavNotConfiguredError, decodeXmlText, hrefPath
 } from '../lib/dav.js'
-import { parseVcf, parseCard, MAX_CARDS_PER_IMPORT } from '../lib/vcf.js'
+import { parseVcf, parseCard, storablePhoto, MAX_CARDS_PER_IMPORT } from '../lib/vcf.js'
 import { TTL_LONG } from '../lib/davcache.js'
 import { trimEndChar } from '../lib/trim.js'
 import { importBody } from '../lib/importBody.js'
@@ -157,7 +157,7 @@ router.put('/contact', async (req, res) => {
     if (errors.length) return res.status(400).json({ error: errors[0], errors })
     if (cards.length !== 1) return res.status(400).json({ error: 'PUT /contact accepts exactly one card' })
     const basePath = (await resolveDavBase(acct, 'cards')).basePath
-    const card = cards[0]
+    const card = { ...cards[0], raw: storablePhoto(cards[0].raw) }
     req.offlineQueue = (store) => queueSave(store, { kind: 'card', collection: book, uid: card.uid, href, data: card.raw })
     const r = await davRequest('PUT', cardPath(basePath, book, card.uid, href), card.raw, 'text/vcard; charset=utf-8', acct)
     invalidateAccountDavCache(acct.id)
@@ -218,7 +218,7 @@ router.post('/contacts/import', importBody, async (req, res) => {
     const failed = []
     for (const card of cards) {
       try {
-        await davRequest('PUT', cardPath(basePath, book, card.uid), card.raw, 'text/vcard; charset=utf-8', acct)
+        await davRequest('PUT', cardPath(basePath, book, card.uid), storablePhoto(card.raw), 'text/vcard; charset=utf-8', acct)
         imported++
       } catch (e) {
         if (davErrorResponse(e, acct).code === 'dav_unreachable') throw e
