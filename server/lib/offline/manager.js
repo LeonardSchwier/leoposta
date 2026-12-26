@@ -17,7 +17,9 @@ const isDamaged = (e) => e?.code === 'ERR_SQLITE_ERROR' && [11, 26].includes(e.e
 const emptyUsage = () => ({ mail: 0, index: 0, dav: 0, total: 0, estimate: 0, tooLarge: 0, folders: [] })
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
-export function createManager({ dataDir, accounts, makeClient, dav = realDav, hasRoom = null, maxBytes = DEFAULT_MAX_BYTES, intervalMs = 5 * 60 * 1000 }) {
+const CHECK_MS = 24 * 60 * 60 * 1000
+
+export function createManager({ dataDir, accounts, makeClient, dav = realDav, hasRoom = null, maxBytes = DEFAULT_MAX_BYTES, intervalMs = 5 * 60 * 1000, now = Date.now }) {
   const root = path.join(dataDir, 'offline')
   const runs = new Map()
   const info = new Map()
@@ -25,6 +27,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
   let stopped = false
   let started = false
   const cancelled = new Set()
+  const checkedAt = new Map()
   const pausedFile = path.join(root, 'paused.json')
   const loadPaused = () => {
     const list = readJsonFile(pausedFile, { fallback: [], isValid: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string') })
@@ -71,6 +74,17 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     return info.get(k)
   }
 
+  function openForRun(acct, dir) {
+    const k = keyOf(acct.email)
+    const due = !(now() - checkedAt.get(k) < CHECK_MS)
+    const store = openStore(dir, { check: due })
+    if (due) {
+      store.repair()
+      checkedAt.set(k, now())
+    }
+    return store
+  }
+
   async function run(acct) {
     const e = entry(acct)
     if (isPaused(acct)) return runPaused(acct, e)
@@ -81,8 +95,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     let store
     let client
     try {
-      store = openStore(dirOf(acct))
-      store.repair()
+      store = openForRun(acct, dirOf(acct))
       client = makeClient(acct)
       await client.connect()
       await flushOutbox({ client, store, acct, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
@@ -94,6 +107,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       e.lastRun = new Date().toISOString()
       if (paused.has(keyOf(acct.email))) e.paused = 'user'
     } catch (err) {
+      checkedAt.delete(keyOf(acct.email))
       e.state = 'error'
       e.error = String((err && err.message) || err).slice(0, 300)
     } finally {
@@ -131,7 +145,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     let store
     let client
     try {
-      store = openStore(dir)
+      store = openForRun(acct, dir)
       if (store.outboxCounts().pending > 0) {
         client = makeClient(acct)
         await client.connect()
@@ -139,6 +153,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       }
       e.state = 'idle'
     } catch (err) {
+      checkedAt.delete(keyOf(acct.email))
       e.state = 'error'
       e.error = String((err && err.message) || err).slice(0, 300)
     } finally {
@@ -286,6 +301,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       if (runs.has(k)) await runs.get(k).catch(() => {})
       cancelled.delete(k)
       info.delete(k)
+      checkedAt.delete(k)
       if (paused.delete(k)) savePaused()
       loadScopes()
       if (scopes.delete(k)) saveScopes()

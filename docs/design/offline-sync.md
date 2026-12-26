@@ -148,10 +148,12 @@ one transaction; the UI shows it immediately.
   free-space floor (default 2 GB) the copy pauses and says so.
 - A message larger than a limit (default 100 MB) is stored without its body
   until opened online.
-- Crash safety: temp file + rename, one transaction per batch; on start the
-  engine repairs: rows without a file are re-queued, files without rows are
+- Crash safety: temp file + rename, one transaction per batch. On start, once
+  a day and after a failed run (not on every sync: on a large mailbox that is
+  most of the CPU the backend uses) the engine checks and repairs: rows without a file are re-queued, files without rows are
   removed. A database that fails its integrity check is moved aside and
   rebuilt from the server (the outbox is exported first and re-read).
+  Body sizes are kept in the database, so progress does not read every file.
 - Everything is bounded: batch sizes, memory, the number of parallel
   operations, the FTS text per message.
 - All parsers keep the existing guarantees (linear time, size limits).
