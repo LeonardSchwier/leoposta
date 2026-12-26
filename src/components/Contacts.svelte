@@ -8,6 +8,7 @@
   import { contactToVCFObj } from '../lib/vcf'
   import { QUEUED_NOTE } from '../lib/messageActions'
   import Dialog from './Dialog.svelte'
+  import MergeContacts from './MergeContacts.svelte'
   import { focusOnMount } from './attach'
 
   let { showToast } = $props()
@@ -43,6 +44,7 @@
 
   let defaultBook = $state('')
   let offlineCopy = $state(false)
+  let merging = $state(false)
 
   async function loadBooks() {
     try {
@@ -215,6 +217,7 @@
         <input type="file" accept=".vcf,text/vcard" onchange={importVcf} disabled={busy || !currentBook} />
       </label>
       <button type="button" class="export-btn" onclick={exportVcf} disabled={busy || !currentBook}>Export .vcf</button>
+      <button type="button" class="export-btn" onclick={() => { merging = true }} disabled={busy || !currentBook || offlineCopy}>Find duplicates</button>
     </div>
   </aside>
 
@@ -261,6 +264,10 @@
     </div>
     {/if}
   </div>
+
+  {#if merging && currentBook}
+    <MergeContacts book={currentBook.uri} onClose={() => { merging = false }} onChanged={() => loadContacts(q)} />
+  {/if}
 
   {#if showEditor}
     <Dialog label={editingUid ? 'Edit contact' : 'New contact'} showTitle={false} onClose={() => showEditor = false}>

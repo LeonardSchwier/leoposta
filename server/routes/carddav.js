@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { resolveAccount, state, invalidateAccountDavCache } from '../lib/state.js'
 import {
   davRequest, resolveDavBase, extractResponseSet, extractAddressData, joinDavPath, multigetWithRetry,
-  isDavConfigured, davErrorResponse, sameHref, DavNotConfiguredError, decodeXmlText
+  isDavConfigured, davErrorResponse, sameHref, DavNotConfiguredError, decodeXmlText, hrefPath
 } from '../lib/dav.js'
 import { parseVcf, parseCard, MAX_CARDS_PER_IMPORT } from '../lib/vcf.js'
 import { TTL_LONG } from '../lib/davcache.js'
@@ -122,7 +122,8 @@ router.get('/contacts', async (req, res) => {
     const cacheKey = `contacts|${acct.id}|${book}`
     const cached = state.davCache.peek(cacheKey)
     let contacts
-    if (cached && !cached.stale) contacts = cached.value
+    if (req.query.fresh === '1') contacts = await fetchBookContacts(acct, book)
+    else if (cached && !cached.stale) contacts = cached.value
     else if (cached) {
       contacts = cached.value
       loadBookContacts(acct, book, cacheKey).catch((err) => console.error('[carddav] background refresh failed:', err && err.message))
@@ -138,7 +139,7 @@ router.get('/contacts', async (req, res) => {
         c.phones.some(p => p.includes(lq)))
     }
     filtered = [...filtered].sort((a, b) => a.name.localeCompare(b.name))
-    res.json({ contacts: filtered, total: contacts.length })
+    res.json({ contacts: filtered.map((c) => ({ ...c, href: hrefPath(decodeXmlText(c.href)) })), total: contacts.length })
   } catch (err) {
     const { book, q } = req.query
     if (typeof book === 'string' && await davFromCopy(res, err, acct, (store) => copyContacts(store, { book, q }))) return

@@ -104,7 +104,7 @@ copy. Repeat the request with `&confirm=1` after the user agreed.
 | `PUT /api/calendar/event`, `DELETE /api/calendar/event` | Create, change or delete an event |
 | `POST /api/calendar/import` | Import an `.ics` file |
 | `GET /api/calendar/export?calendar=` | All entries of one calendar as one `.ics` |
-| `GET /api/contacts`, `GET /api/contacts/calendars` | Contacts and address books |
+| `GET /api/contacts`, `GET /api/contacts/calendars` | Contacts and address books (`fresh=1` reads the book from the server, not the cache) |
 | `PUT /api/contact`, `DELETE /api/contact` | Create, change or delete a contact |
 | `POST /api/contacts/import` | Import a `.vcf` file |
 | `GET /api/contacts/export?book=` | All cards of one address book as one `.vcf` |

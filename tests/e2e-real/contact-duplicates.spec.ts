@@ -1,0 +1,45 @@
+import { test, expect } from './fixtures'
+import { Dav } from './dav'
+
+const card = (uid: string, lines: string[]) => ['BEGIN:VCARD', 'VERSION:3.0', `UID:${uid}`, ...lines, 'END:VCARD', ''].join('\r\n')
+
+test('duplicates are previewed and merged on the server; a name alone is not ticked', async ({ app, user }) => {
+  const dav = new Dav(user)
+  const book = await dav.mkaddressbook('people', 'People')
+  const put = (uid: string, lines: string[]) => dav.put(`${book}${uid}.vcf`, card(uid, lines), 'text/vcard')
+  await put('one', ['FN:Erika Muster', 'N:Muster;Erika;;;', 'EMAIL:erika@example.test', 'TEL:111', 'NOTE:from one'])
+  await put('two', ['FN:Erika M.', 'N:M.;Erika;;;', 'EMAIL:erika@example.test', 'EMAIL:work@example.test'])
+  await put('three', ['FN:Max Beispiel', 'N:Beispiel;Max;;;', 'EMAIL:max@example.test'])
+  await put('four', ['FN:Max Beispiel', 'N:Beispiel;Max;;;', 'EMAIL:other.max@example.test'])
+  await app.locator('.sidebar').getByRole('button', { name: /Contacts/ }).click()
+  await expect(app.locator('.contacts .row')).toHaveCount(4)
+  await app.getByRole('button', { name: 'Find duplicates' }).click()
+  const dialog = app.getByRole('dialog', { name: 'Duplicate Contacts' })
+  await expect(dialog.getByRole('checkbox')).toHaveCount(2)
+  await expect(dialog.getByRole('checkbox', { name: 'Merge 2 cards', exact: true })).toBeChecked()
+  await expect(dialog.getByRole('checkbox', { name: 'Merge 2 cards with the same name' })).not.toBeChecked()
+  await dialog.getByRole('button', { name: 'Merge ticked' }).click()
+  await expect(dialog.getByRole('status')).toHaveText('Merged. 1 duplicate card deleted.')
+  await dialog.getByRole('button', { name: 'Close' }).last().click()
+  await expect(app.locator('.contacts .row')).toHaveCount(3)
+  const cards = Object.values(await dav.list(book)).map((c) => c.replace(/\r?\n[ \t]/g, ''))
+  expect(cards).toHaveLength(3)
+  const merged = cards.find((c) => c.includes('work@example.test'))!
+  for (const text of ['EMAIL:erika@example.test', 'TEL:111', 'from one']) expect(merged).toContain(text)
+})
+
+test('a card changed after the preview stops the merge and nothing is deleted', async ({ app, user }) => {
+  const dav = new Dav(user)
+  const book = await dav.mkaddressbook('people', 'People')
+  const put = (uid: string, lines: string[]) => dav.put(`${book}${uid}.vcf`, card(uid, lines), 'text/vcard')
+  await put('one', ['FN:Erika Muster', 'EMAIL:erika@example.test'])
+  await put('two', ['FN:Erika Muster', 'EMAIL:erika@example.test'])
+  await app.locator('.sidebar').getByRole('button', { name: /Contacts/ }).click()
+  await app.getByRole('button', { name: 'Find duplicates' }).click()
+  const dialog = app.getByRole('dialog', { name: 'Duplicate Contacts' })
+  await expect(dialog.getByRole('checkbox')).toBeChecked()
+  await put('two', ['FN:Erika Muster', 'EMAIL:erika@example.test', 'TEL:999'])
+  await dialog.getByRole('button', { name: 'Merge ticked' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('changed meanwhile')
+  expect(Object.values(await dav.list(book))).toHaveLength(2)
+})

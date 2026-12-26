@@ -297,8 +297,8 @@ export const ContactsAPI = {
     addressBooks: contactsFirst<{ uri: string, name: string }>((r.addressBooks || r.calendars || []).map(toCal)),
     offline: r.offline === true
   })),
-  contacts: (book: string, q?: string) =>
-    api<{ contacts?: ApiContact[], offline?: boolean }>(`/contacts?book=${encodeURIComponent(book)}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
+  contacts: (book: string, q?: string, fresh = false) =>
+    api<{ contacts?: ApiContact[], offline?: boolean }>(`/contacts?book=${encodeURIComponent(book)}${q ? `&q=${encodeURIComponent(q)}` : ''}${fresh ? '&fresh=1' : ''}`),
   saveContact: (book: string, vcf: string, href?: string) =>
     api<QueuedResult>('/contact', { method: 'PUT', body: JSON.stringify({ book, vcf, href }) }),
   deleteContact: (book: string, uid: string, href?: string) =>
