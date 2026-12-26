@@ -33,6 +33,19 @@ test('safeRegexTest: a catastrophic pattern is cut off instead of blocking the e
   assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`)
 })
 
+test('safeRegexTest: one interrupted run on a busy machine does not switch the rule off', (t) => {
+  const warn = t.mock.method(console, 'warn', () => {})
+  let calls = 0
+  resetSafeRegexForTests({ runner: (real) => {
+    calls += 1
+    if (calls === 1) throw Object.assign(new Error('timed out'), { code: 'ERR_SCRIPT_EXECUTION_TIMEOUT' })
+    return real()
+  } })
+  assert.equal(safeRegexTest('^a+$', 'aaa'), true)
+  assert.equal(safeRegexTest('^a+$', 'aaa'), true)
+  assert.equal(warn.mock.callCount(), 0)
+})
+
 test('safeRegexTest: a message that ran out of budget is skipped on repeat, other mail is not', (t) => {
   const warn = t.mock.method(console, 'warn', () => {})
   assert.equal(safeRegexTest('(a+)+$', evil()), false)
