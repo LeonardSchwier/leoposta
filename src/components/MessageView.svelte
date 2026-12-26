@@ -7,6 +7,8 @@
   import type { IconName } from '../lib/icons'
   import ContextMenu from './ContextMenu.svelte'
   import HeadersDialog from './HeadersDialog.svelte'
+  import AddContactDialog from './AddContactDialog.svelte'
+  import { peopleOf, type Person } from '../lib/messagePeople'
   import Banner from './Banner.svelte'
   import InvitationCard from './InvitationCard.svelte'
   import { unsubscribeFor, type Unsubscribe } from '../lib/unsubscribe'
@@ -141,6 +143,7 @@
 
   let moreAt = $state<{ x: number, y: number } | null>(null)
   let headersFor = $state<{ id: string, folder: string, subject: string } | null>(null)
+  let contactFrom = $state<Person[] | null>(null)
   function openMore(e: MouseEvent, msg: { id: string }) {
     e.stopPropagation()
     if (moreAt) { moreAt = null; return }
@@ -157,6 +160,7 @@
       seen ? { label: 'Mark as Unread', accel: 'U', action: () => act('unread') } : { label: 'Mark as Read', accel: 'U', action: () => act('read') },
       { label: 'Move to…', accel: 'V', action: () => onMoveRequest?.(msg.id) },
       { divider: true, label: '' },
+      ...(peopleOf(msg).length ? [{ label: 'Add to Contacts…', action: () => { contactFrom = peopleOf(msg) } }] : []),
       { label: 'Show Headers', action: () => { headersFor = { id: msg.id, folder: $store.activeFolder, subject: msg.subject || '' } } },
     ]
   })
@@ -625,6 +629,10 @@
 
 {#if linkToOpen}
   <LinkDialog link={linkToOpen} onOpen={openWeb} onCopy={(url) => navigator.clipboard.writeText(url)} onClose={() => { linkToOpen = null }} />
+{/if}
+
+{#if contactFrom}
+  <AddContactDialog people={contactFrom} onClose={() => { contactFrom = null }} />
 {/if}
 
 {#if headersFor}

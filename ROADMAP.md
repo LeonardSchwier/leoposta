@@ -505,7 +505,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
   - Contacts
     - [ ] **More contact fields**: several e-mail addresses and phone numbers,
       birthday, photo. Today the editor shows one address and one number.
-    - [ ] **Add a sender or recipient to the contacts** from an open message.
+    - [x] **Add a sender or recipient to the contacts** from an open message.
     - [ ] **Find and merge duplicate contacts**, with a preview before the merge.
     - [ ] **All mail with a contact**, listed on the contact, across folders.
   - App

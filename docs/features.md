@@ -55,6 +55,7 @@ or the encryption is shown apart. An answer to a decrypted mail has Encrypt on.
 - Invitations in mail show a card: Accept, Maybe, Decline (the reply is sent for you)
   and Add to calendar.
 - Contacts with several address books; you choose the default calendar and address book.
+- "Add to Contacts…" in the More menu of a message adds its sender or a recipient.
 - Import of `.ics` and `.vcf` files.
 - Export a calendar as one `.ics` or an address book as one `.vcf`. The export
   needs the server; it does not use the offline copy.
