@@ -7,22 +7,30 @@ function known(store, kind, collection) {
   return typeof collection === 'string' && collection.startsWith('/') && store.collections(kind).some((c) => c.href === collection)
 }
 
-const etagAt = (store, kind, collection, href) => store.objectEtags(kind, collection).get(href) || ''
+export const CHANGED = 'It was changed elsewhere meanwhile. Open it again.'
 
 const queuedAt = (store, href) => store.pending().some((op) => op.kind === 'dav-put' && op.payload.href === href)
 
-export function queueSave(store, { kind, collection, uid, href, data, create }) {
+const extOf = (kind) => (kind === 'card' ? '.vcf' : '.ics')
+
+const ALREADY = { calendar: 'This event is already in your calendar.', task: 'This task already exists.', card: 'This contact already exists.' }
+
+export function queueSave(store, { kind, collection, uid, href, data, create, seen }) {
   if (!known(store, kind, collection)) return null
-  const target = typeof href === 'string' && href.startsWith('/') ? href : hrefIn(collection, uid, kind === 'calendar' ? '.ics' : '.vcf')
-  if (create && (store.objectEtags(kind, collection).has(target) || queuedAt(store, target))) return { conflict: 'This event is already in your calendar.' }
-  queuePut(store, { kind, collection, href: target, uid, data, etag: create ? '' : etagAt(store, kind, collection, target), create })
+  const target = typeof href === 'string' && href.startsWith('/') ? href : hrefIn(collection, uid, extOf(kind))
+  const stored = store.objectEtags(kind, collection).get(target)
+  if (create && (stored !== undefined || queuedAt(store, target))) return { conflict: ALREADY[kind] }
+  if (!create && seen !== undefined && stored && stored !== seen) return { conflict: CHANGED }
+  queuePut(store, { kind, collection, href: target, uid, data, etag: create ? '' : stored ?? seen ?? '', create })
   return { success: true, uid, etag: '', queued: true }
 }
 
-export function queueRemove(store, { kind, collection, uid, href }) {
+export function queueRemove(store, { kind, collection, uid, href, seen }) {
   if (!known(store, kind, collection)) return null
-  const target = typeof href === 'string' && href.startsWith('/') ? href : hrefIn(collection, uid, kind === 'calendar' ? '.ics' : '.vcf')
-  if (!store.objectEtags(kind, collection).has(target)) return null
-  queueDelete(store, { kind, collection, href: target, etag: etagAt(store, kind, collection, target) })
+  const target = typeof href === 'string' && href.startsWith('/') ? href : hrefIn(collection, uid, extOf(kind))
+  const stored = store.objectEtags(kind, collection).get(target)
+  if (stored === undefined) return null
+  if (seen !== undefined && stored && stored !== seen) return { conflict: CHANGED }
+  queueDelete(store, { kind, collection, href: target, etag: stored })
   return { success: true, queued: true }
 }

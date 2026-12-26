@@ -154,3 +154,14 @@ test('a second offline change to one object replaces the first and keeps what th
   assert.equal(ops[0].payload.etag, 'e1')
   assert.match(ops[0].payload.data, /Second/)
 })
+
+test('deleting what still waits to be sent drops the waiting change, and keeps the etag it started from', () => {
+  const store = openStore(fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-davdel-')))
+  queuePut(store, { kind: 'task', collection: '/c/', href: '/c/new.ics', uid: 'n', data: 'UID:n', create: true })
+  queueDelete(store, { kind: 'task', collection: '/c/', href: '/c/new.ics', etag: '' })
+  assert.deepEqual(store.pending(), [])
+  queuePut(store, { kind: 'task', collection: '/c/', href: '/c/a.ics', uid: 'a', data: 'UID:a', etag: 'e1' })
+  queueDelete(store, { kind: 'task', collection: '/c/', href: '/c/a.ics', etag: 'e1' })
+  assert.deepEqual(store.pending().map((o) => [o.kind, o.payload.etag]), [['dav-delete', 'e1']])
+  store.close()
+})

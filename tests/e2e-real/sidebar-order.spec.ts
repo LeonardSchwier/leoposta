@@ -12,7 +12,7 @@ test('Scheduled sits in the Mailboxes list below Sent, opens its panel, and is n
     }
     return out
   })
-  expect(sections['Apps']).toEqual(['Calendar', 'Contacts'])
+  expect(sections['Apps']).toEqual(['Calendar', 'Contacts', 'Tasks'])
   expect(sections['Mailboxes']).toEqual(['Inbox', 'Sent', 'Scheduled', 'Drafts', 'Archive', 'Junk', 'Trash'])
 
   const scheduled = app.locator('.sidebar').getByRole('button', { name: /^Scheduled/ })

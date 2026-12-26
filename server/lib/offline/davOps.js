@@ -5,6 +5,7 @@ import { realDav } from '../davCollections.js'
 const KINDS = {
   calendar: { type: 'text/calendar; charset=utf-8', ext: '.ics' },
   card: { type: 'text/vcard; charset=utf-8', ext: '.vcf' },
+  task: { type: 'text/calendar; charset=utf-8', ext: '.ics' },
 }
 const UID_LINE = /^UID([^:\r\n]*):.*$/m
 const DAV_OPS = new Set(['dav-put', 'dav-delete'])
@@ -25,8 +26,12 @@ export function queuePut(store, { kind, collection, href, uid, data, etag, creat
 
 export function queueDelete(store, { kind, collection, href, etag }) {
   store.transaction(() => {
+    const earlier = kind === 'task' ? store.pending().filter((op) => op.kind === 'dav-put' && op.payload.href === href) : []
+    for (const op of earlier) store.completeOp(op.id)
     store.removeObjects(kind, [href])
-    store.enqueue({ kind: 'dav-delete', folder: collection, uid: 0, payload: { type: kind, href, etag: etag || '' } })
+    if (earlier[0]?.payload.create) return
+    const base = earlier.length ? earlier[0].payload.etag : etag
+    store.enqueue({ kind: 'dav-delete', folder: collection, uid: 0, payload: { type: kind, href, etag: base || '' } })
   })
 }
 

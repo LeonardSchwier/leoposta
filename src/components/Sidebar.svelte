@@ -118,7 +118,7 @@
     }
   }
   
-  const appView = $derived(activeViewProp === 'calendar' || activeViewProp === 'contacts')
+  const appView = $derived(activeViewProp === 'calendar' || activeViewProp === 'contacts' || activeViewProp === 'tasks')
   const activeFolder = $derived(appView || $store.unified ? '' : $store.activeFolder)
   function unseenOf(path: string): number {
     const f = (apiFolders || []).find((x) => x.id === path)
@@ -138,6 +138,7 @@
   const appItems: { id: string, name: string, icon: IconName }[] = [
     { id: 'calendar', name: 'Calendar', icon: 'calendar' },
     { id: 'contacts', name: 'Contacts', icon: 'contacts' },
+    { id: 'tasks', name: 'Tasks', icon: 'tasks' },
   ]
   const activeId = $derived((activeViewProp as string) || '')
   function isAppActive(id: string) { return activeId === id }

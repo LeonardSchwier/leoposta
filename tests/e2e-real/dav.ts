@@ -26,13 +26,13 @@ export class Dav {
     await this.ok('PROPFIND', this.base, undefined, { Depth: '0' })
   }
 
-  async mkcalendar(slug: string, name: string): Promise<string> {
+  async mkcalendar(slug: string, name: string, component: 'VEVENT' | 'VTODO' = 'VEVENT'): Promise<string> {
     await this.init()
     const path = `${this.base}${slug}/`
     await this.ok('MKCALENDAR', path, `<?xml version="1.0" encoding="utf-8"?>
 <c:mkcalendar xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:set><d:prop>
 <d:displayname>${name}</d:displayname>
-<c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>
+<c:supported-calendar-component-set><c:comp name="${component}"/></c:supported-calendar-component-set>
 </d:prop></d:set></c:mkcalendar>`, { 'Content-Type': 'application/xml' })
     return path
   }
@@ -50,6 +50,11 @@ export class Dav {
 
   async put(path: string, body: string, type: 'text/calendar' | 'text/vcard') {
     await this.ok('PUT', path, body, { 'Content-Type': `${type}; charset=utf-8` })
+  }
+
+  async collections(): Promise<string[]> {
+    const r = await this.ok('PROPFIND', this.base, `<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>`, { Depth: '1', 'Content-Type': 'application/xml' })
+    return [...r.text.matchAll(/<(?:\w+:)?href>([^<]+)<\/(?:\w+:)?href>/g)].map(m => m[1]).filter(h => h.replace(/\/$/, '') !== this.base.replace(/\/$/, ''))
   }
 
   async list(collection: string): Promise<Record<string, string>> {

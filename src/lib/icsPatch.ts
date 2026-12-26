@@ -18,11 +18,11 @@ import { recipientAddress } from './recipients'
 
 const DAY = 86_400_000
 
-function escText(v: string): string {
+export function escText(v: string): string {
   return (v || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,')
 }
 
-function fold(line: string): string {
+export function fold(line: string): string {
   const enc = new TextEncoder()
   const out: string[] = []
   let cur = ''
@@ -37,7 +37,7 @@ function fold(line: string): string {
   return out.join('\r\n ')
 }
 
-function splitProp(line: string): { name: string, params: string, value: string } {
+export function splitProp(line: string): { name: string, params: string, value: string } {
   let inQuote = false
   for (let i = 0; i < line.length; i++) {
     const ch = line[i]
@@ -106,7 +106,7 @@ export function addAttendees(ics: string, attendees: string[]): string {
   return ics.replace(/^END:VEVENT/m, () => [...lines, 'END:VEVENT'].join('\r\n'))
 }
 
-function unfold(ics: string): string[] {
+export function unfold(ics: string): string[] {
   return ics.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n[ \t]/g, '').split('\n')
 }
 
@@ -416,9 +416,9 @@ function hasVTimezone(lines: string[], tz: string): boolean {
 
 export type Reminder = number | '' | 'keep'
 
-interface AlarmBlock { begin: number, end: number, offset: number | null, shown: boolean }
+export interface AlarmBlock { begin: number, end: number, offset: number | null, shown: boolean }
 
-function alarmsIn(lines: string[], block: { begin: number, end: number }): AlarmBlock[] {
+export function alarmsIn(lines: string[], block: { begin: number, end: number }): AlarmBlock[] {
   const out: AlarmBlock[] = []
   for (let i = block.begin + 1; i < block.end; i++) {
     if (!/^BEGIN:VALARM$/i.test(lines[i].trim())) continue
@@ -447,7 +447,7 @@ export function reminderOf(ics: string, uid: string, recurrenceId?: string): Rem
   return alarms.length === 1 && alarms[0].offset !== null ? alarms[0].offset : 'keep'
 }
 
-function duration(seconds: number): string {
+export function duration(seconds: number): string {
   const size = Math.abs(seconds)
   const days = Math.floor(size / 86400)
   const hours = Math.floor(size % 86400 / 3600)
@@ -491,7 +491,7 @@ function occurrenceOf(ics: string, uid: string, recurrenceId: string): Occurrenc
   return { lines, master, body, params: first.params, value, start }
 }
 
-const join = (lines: string[]) => lines.filter((l) => l.trim() !== '').map(fold).join('\r\n') + '\r\n'
+export const join = (lines: string[]) => lines.filter((l) => l.trim() !== '').map(fold).join('\r\n') + '\r\n'
 
 export function addOverride(ics: string, uid: string, recurrenceId: string): string | null {
   const found = occurrenceOf(ics, uid, recurrenceId)

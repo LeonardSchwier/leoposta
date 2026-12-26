@@ -81,6 +81,10 @@ or the encryption is shown apart. An answer to a decrypted mail has Encrypt on.
 - Change or delete one date of a repeating event, or the whole series.
 - Event reminders, stored in the event. While Leoposta is open they show as a
   card and, with permission, as a system notification.
+- Tasks, synchronised both ways over CalDAV (`VTODO`): several lists (and new ones),
+  due date and time, steps (subtasks), daily to yearly repeats, reminders and notes.
+  Properties that other apps wrote are kept, and a task changed elsewhere is never
+  overwritten. Works offline for existing lists.
 - Contacts with several address books; you choose the default calendar and address book.
 - "Add to Contacts…" in the More menu of a message adds its sender or a recipient.
 - Import of `.ics` and `.vcf` files.

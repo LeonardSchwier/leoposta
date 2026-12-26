@@ -175,7 +175,7 @@ function parseDuration(v) {
 
 const MAX_ALARMS = 5
 
-function readAlarm({ ACTION, TRIGGER }) {
+export function readAlarm({ ACTION, TRIGGER }) {
   if (!TRIGGER || !/^(DISPLAY|AUDIO)$/i.test(ACTION?.value.trim() || '')) return null
   const value = TRIGGER.value.trim()
   const offset = parseDuration(value)

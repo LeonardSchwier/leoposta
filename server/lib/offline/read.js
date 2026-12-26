@@ -1,3 +1,4 @@
+import { readTasks } from '../todos.js'
 import fs from 'node:fs'
 import { messageView, headOfEntry } from '../messageView.js'
 import { toFolderEntry } from '../folders.js'
@@ -92,6 +93,17 @@ export function copyCalendars(store) {
     calendars: list.map((c) => ({ href: c.href, displayname: c.name || lastName(c.href), etag: NO_ETAG, resourcetype: ['collection', 'calendar'] })),
     offline: true,
   }
+}
+
+export function copyTaskLists(store) {
+  const list = store.collections('task')
+  if (!list.length) return null
+  return { configured: true, lists: list.map((c) => ({ href: c.href, name: c.name || lastName(c.href) })), offline: true }
+}
+
+export function copyTasks(store, { list }) {
+  if (!store.collections('task').some((c) => c.href === list)) return null
+  return { ...readTasks(store.davObjects('task', list).map((o) => ({ href: o.href, etag: o.etag, ics: o.data }))), offline: true }
 }
 
 export function copyBooks(store) {
