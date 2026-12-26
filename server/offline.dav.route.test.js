@@ -121,8 +121,9 @@ test('offline, create never replaces an event that is in the copy or already que
   const calendar = '/dav/cal/work/'
   const ics = NEW_ICS.replace('UID:new-1', 'UID:mail-9')
   const create = (uid, data) => send('PUT', '/api/calendar/event', { calendar, ics: data, uid, create: true })
+  peek((s) => s.upsertObjects('calendar', calendar, [{ href: '/dav/cal/work/kept.ics', etag: 'k1', uid: 'kept', data: ICS.replace('UID:a', 'UID:kept') }]))
   const before = peek((s) => s.pending().length)
-  const stored = await create('a', ICS)
+  const stored = await create('kept', ICS.replace('UID:a', 'UID:kept'))
   assert.equal(stored.status, 409)
   assert.equal((await stored.json()).error, 'This event is already in your calendar.')
   assert.equal(peek((s) => s.pending().length), before)
