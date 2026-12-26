@@ -89,7 +89,7 @@ test('a task from another app keeps its own properties, is completed, and a chan
 })
 
 test.describe('a conflict', () => {
-  test.use({ allowApiErrors: [/api\/tasks\/item.*409/, /status of 409/] })
+  test.use({ allowApiErrors: [[/api\/tasks\/item.*409/, /status of 409/], { scope: 'test' }] })
 
   test('a task changed elsewhere since it was read is left as it is', async ({ app, user }) => {
     const dav = new Dav(user)
