@@ -1042,7 +1042,7 @@
         </div>
       {:else if pgpState}
         <p class="hint" data-testid="pgp-state">No private key for this account yet.</p>
-        {#if pgpAccount}<PgpCreateKey account={pgpAccount} onCreated={async () => { pgpErr = ''; pgpMsg = 'PGP key created. Save a backup: without it and the passphrase your encrypted mail cannot be read.'; await refreshPgpState() }} />{/if}
+        {#if pgpAccount}{#key pgpAccount}<PgpCreateKey account={pgpAccount} onCreated={async () => { pgpErr = ''; pgpMsg = 'PGP key created. Save a backup: without it and the passphrase your encrypted mail cannot be read.'; await refreshPgpState() }} />{/key}{/if}
       {/if}
       {#if gnupg?.available}
         <div class="pgp-gnupg" data-testid="pgp-gnupg">

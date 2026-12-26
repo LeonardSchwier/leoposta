@@ -247,15 +247,24 @@ export class PgpKeyError extends Error {
   constructor(message, status = 400) { super(message); this.status = status }
 }
 
+const generating = new Set()
+
 export async function generatePgp(acct, passphrase) {
   if (!acct) throw new PgpKeyError('No account configured')
   if (typeof passphrase !== 'string' || passphrase.length < MIN_NEW_PASSPHRASE || passphrase.length > 200) {
     throw new PgpKeyError(`Use a passphrase of ${MIN_NEW_PASSPHRASE} to 200 characters`)
   }
-  if (hasOwnKey(acct)) throw new PgpKeyError('This account already has a private key', 409)
-  const { privateKey } = await openpgp.generateKey({ type: 'ecc', userIDs: [{ name: acct.name || undefined, email: acct.email }], passphrase, format: 'armored' })
-  if (hasOwnKey(acct)) throw new PgpKeyError('This account already has a private key', 409)
-  return savePgp(acct, { privateAsc: privateKey, passphrase })
+  const file = keyFileFor(acct)
+  if (hasOwnKey(acct) || generating.has(file)) throw new PgpKeyError('This account already has a private key', 409)
+  generating.add(file)
+  try {
+    const name = String(acct.name || '').replace(/[<>()\r\n]+/g, ' ').trim()
+    const { privateKey } = await openpgp.generateKey({ type: 'ecc', userIDs: [{ name: name || undefined, email: acct.email }], passphrase, format: 'armored' })
+    if (hasOwnKey(acct)) throw new PgpKeyError('This account already has a private key', 409)
+    return await savePgp(acct, { privateAsc: privateKey, passphrase })
+  } finally {
+    generating.delete(file)
+  }
 }
 
 export async function exportOwnKey(acct, fingerprint, part) {

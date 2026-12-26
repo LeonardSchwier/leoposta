@@ -36,6 +36,12 @@ test('a short passphrase creates nothing', async () => {
   assert.equal((await (await api('/pgp/status')).json()).hasPrivateKey, false)
 })
 
+test('two creations at once leave one key', async () => {
+  const codes = (await Promise.all([create(PASS), create(PASS)])).map((r) => r.status).sort()
+  assert.deepEqual(codes, [200, 409])
+  assert.equal((await api('/pgp', { method: 'DELETE' })).status, 200)
+})
+
 test('a created key is protected, unlocked, named after the account and only once', async () => {
   const res = await create(PASS)
   assert.equal(res.status, 200)
