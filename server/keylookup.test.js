@@ -37,6 +37,19 @@ test('only the asked address of a downloaded key is kept', async () => {
   assert.equal(await keyFor('eve@example.test', Buffer.from(publicKey)), null)
 })
 
+test('a busy server is not "no key", and the direct directory is only used without a subdomain', async () => {
+  const asked = []
+  const busy = await findKeyOnline('bob@example.test', { override: '', fetcher: async (url) => { asked.push(new URL(url).host); return { status: url.includes('keys.openpgp.org') ? 429 : 404, body: Buffer.alloc(0) } } })
+  assert.deepEqual([busy.unreachable, asked], [true, ['openpgpkey.example.test', 'keys.openpgp.org']])
+  asked.length = 0
+  await findKeyOnline('bob@example.test', { override: '', fetcher: async (url) => {
+    asked.push(new URL(url).host)
+    if (url.startsWith('https://openpgpkey.')) throw Object.assign(new Error('no such host'), { code: 'ENOTFOUND' })
+    return { status: 404, body: Buffer.alloc(0) }
+  } })
+  assert.deepEqual(asked, ['openpgpkey.example.test', 'example.test', 'keys.openpgp.org'])
+})
+
 test('no answer at all is told apart from no key', async () => {
   const down = await findKeyOnline('bob@example.test', { override: '', fetcher: async () => { throw new Error('offline') } })
   assert.deepEqual([down.key, down.unreachable], [null, true])

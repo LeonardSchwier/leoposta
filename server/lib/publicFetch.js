@@ -24,17 +24,16 @@ export function publicLookup(resolve = dns.lookup) {
   })
 }
 
-export function fetchPublic(url, { maxBytes = 200_000, timeoutMs = 8000, redirects = 2 } = {}) {
+export function fetchPublic(url, { maxBytes = 200_000, timeoutMs = 8000, redirects = 2, deadline = AbortSignal.timeout(timeoutMs) } = {}) {
   const target = new URL(url)
   if (target.protocol !== 'https:' || target.port || target.username || target.password || net.isIP(target.hostname.replace(/^\[|\]$/g, ''))) {
     return Promise.reject(new Error('Only https addresses of public hosts are fetched'))
   }
   return new Promise((resolve, reject) => {
-    const signal = AbortSignal.timeout(timeoutMs)
-    const req = https.get(target, { lookup: publicLookup(), signal, agent: false }, (res) => {
+    const req = https.get(target, { lookup: publicLookup(), signal: deadline, agent: false }, (res) => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects > 0) {
         res.resume()
-        resolve(Promise.resolve().then(() => fetchPublic(new URL(res.headers.location, target).href, { maxBytes, timeoutMs, redirects: redirects - 1 })))
+        resolve(Promise.resolve().then(() => fetchPublic(new URL(res.headers.location, target).href, { maxBytes, redirects: redirects - 1, deadline })))
         return
       }
       if (res.statusCode !== 200) {

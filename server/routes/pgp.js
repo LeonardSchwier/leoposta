@@ -102,7 +102,9 @@ router.post('/pgp/find', async (req, res) => {
   }
   try {
     const results = []
+    const until = Date.now() + 60_000
     for (const address of list) {
+      if (Date.now() > until) { results.push({ address, found: false, unreachable: true }); continue }
       const { key, source, unreachable } = await findKeyOnline(address)
       if (key) await savePgp(null, { publicAsc: key.armor() })
       results.push({ address, found: !!key, unreachable, ...(key ? { source, fingerprint: key.getFingerprint().toUpperCase() } : {}) })

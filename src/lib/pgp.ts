@@ -88,7 +88,7 @@ export async function pgpFindOnline(recipients: string[]): Promise<FoundKey[]> {
 export function foundNotes(results: FoundKey[]): string {
   return results.map((r) => r.found
     ? `${r.address}: key ${(r.fingerprint ?? '').slice(-16)} from ${r.source}`
-    : r.unreachable ? `${r.address}: no server could be reached` : `${r.address}: no key published`).join(' · ')
+    : r.unreachable ? `${r.address}: the search is incomplete, a server did not answer` : `${r.address}: no key published`).join(' · ')
 }
 
 export async function pgpLookup(recipients: string[]): Promise<{ found: string[], missing: string[] }> {
