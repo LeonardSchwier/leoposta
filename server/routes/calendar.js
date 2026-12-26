@@ -24,6 +24,7 @@ function davAccount(req) {
 function fail(res, err, acct, what) {
   const r = davErrorResponse(err, acct, 'CalDAV')
   if (r.status >= 500) console.error(`CalDAV ${what} error:`, err && err.message)
+  if (res.req.query.background === '1') return res.json({ failed: true })
   res.status(r.status).json({ error: r.error, code: r.code })
 }
 

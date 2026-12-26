@@ -47,6 +47,9 @@ test('without a copy an unreachable CalDAV or CardDAV server is the error it was
   const cal = await get('/api/calendar/calendars')
   assert.equal(cal.status, 502)
   assert.equal(cal.body.code, 'dav_unreachable')
+  const quiet = await get('/api/calendar/calendars?background=1')
+  assert.equal(quiet.status, 200)
+  assert.deepEqual(quiet.body, { failed: true })
   assert.equal((await get('/api/contacts?book=%2Fdav%2Fcard%2Fmain%2F')).status, 502)
 })
 

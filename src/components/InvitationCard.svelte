@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { remindersChanged } from '../lib/reminders'
   import { onMount, onDestroy } from 'svelte'
   import Icon from './Icon.svelte'
   import ConfirmDialog from './ConfirmDialog.svelte'
@@ -82,8 +83,8 @@
     else go(false)
   }
 
-  const add = () => ask(false, false, (ok) => run(() => InvitationAPI.add(messageId, folder, calendar, ok), () => { info = calendarName ? `Saved in ${calendarName}.` : 'Saved in your calendar.' }))
-  const remove = () => ask(true, false, (ok) => run(() => InvitationAPI.remove(messageId, folder, calendar, ok), () => { info = 'Removed from your calendar.' }))
+  const add = () => ask(false, false, (ok) => run(() => InvitationAPI.add(messageId, folder, calendar, ok), () => { remindersChanged.update((n) => n + 1); info = calendarName ? `Saved in ${calendarName}.` : 'Saved in your calendar.' }))
+  const remove = () => ask(true, false, (ok) => run(() => InvitationAPI.remove(messageId, folder, calendar, ok), () => { remindersChanged.update((n) => n + 1); info = 'Removed from your calendar.' }))
   const reply = (p: Partstat) => ask(p === 'DECLINED', true, (ok) => run(() => InvitationAPI.reply(messageId, folder, hasCalendar || checkFailed ? calendar : '', p, ok), (r) => {
     sent = p
     const unsaved = checkFailed && !calendar
