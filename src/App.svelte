@@ -539,6 +539,18 @@
     loadFolders()
   }
 
+  function messageSnoozed(id: string, until: string, moved: boolean, folder: string) {
+    if (moved && getState().activeFolder === folder) deleteMessages([id])
+    showToast(`Snoozed until ${until}`)
+    loadFolders()
+  }
+
+  function messageWoken(id: string) {
+    deleteMessages([id])
+    showToast('Moved back')
+    loadFolders()
+  }
+
   async function openDraft(id: string, folder: string) {
     selectMessage(null)
     try {
@@ -990,6 +1002,9 @@
             onEditDraft={isDraftsFolder($store.activeFolder) ? (id) => openDraft(id, $store.activeFolder) : undefined}
             onReply={handleReplyKeyboard}
             onGone={messageGone}
+            onSnoozed={messageSnoozed}
+            onWoken={messageWoken}
+            onProblem={(m) => showToast(m, 9000)}
             onSaved={(file) => showActionToast(`Saved “${file.name}” to ${folderLabel(file.folder)}`, { label: 'Open', run: () => { openDownload(file.id).catch((e: unknown) => showToast(e instanceof Error ? e.message : String(e), 9000)) } })}
           />
         {:else}

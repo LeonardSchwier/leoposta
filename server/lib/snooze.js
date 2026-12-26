@@ -1,0 +1,119 @@
+import { randomUUID } from 'node:crypto'
+import { findSpecialUsePath, ensureSpecialUsePath, moveChecked, requireMessage, MailActionError } from './removal.js'
+
+export const SNOOZED = 'Snoozed'
+const KEEP_MS = 30 * 86_400_000
+const RETRY_MS = 5 * 60_000
+export const MAX_REFUSALS = 5
+
+export class SnoozeError extends Error {}
+
+const snoozedPath = (client) => findSpecialUsePath(client, '\\Snoozed', SNOOZED)
+
+async function inFolder(client, folder, fn) {
+  const lock = await client.getMailboxLock(folder)
+  try {
+    return await fn(lock.path || folder)
+  } finally {
+    lock.release()
+  }
+}
+
+export async function snoozeMessage(client, { folder, uid, until, account, book }) {
+  const target = await ensureSpecialUsePath(client, '\\Snoozed', SNOOZED)
+  return inFolder(client, folder, async (path) => {
+    await requireMessage(client, uid)
+    const found = await client.fetchOne(String(uid), { uid: true, envelope: true }, { uid: true })
+    const messageId = found?.envelope?.messageId
+    if (!messageId) throw new SnoozeError('This message has no Message-ID, so it cannot be snoozed.')
+    const inSnoozed = path === target
+    const current = book.waiting().find((r) => r.messageId === messageId)
+    if (inSnoozed && current) {
+      book.update(current.id, { until })
+      return { record: { ...current, until }, moved: false }
+    }
+    const record = { id: randomUUID(), accountId: account.id, accountEmail: account.email, messageId, subject: found.envelope.subject || '', folder: inSnoozed ? 'INBOX' : path, until }
+    book.remember(record)
+    if (!inSnoozed) await moveChecked(client, uid, target)
+    return { record, moved: !inSnoozed }
+  })
+}
+
+export async function wakeRecord(client, record) {
+  const source = await snoozedPath(client)
+  if (source === null) return 'gone'
+  const paths = new Set((await client.list()).map((m) => m.path))
+  const target = paths.has(record.folder) ? record.folder : 'INBOX'
+  return inFolder(client, source, async () => {
+    const candidates = await client.search({ header: { 'message-id': record.messageId } }, { uid: true })
+    if (!candidates) throw new MailActionError('The server refused to search the Snoozed folder')
+    for (const uid of candidates) {
+      const found = await client.fetchOne(String(uid), { uid: true, envelope: true }, { uid: true })
+      if (found?.envelope?.messageId !== record.messageId) continue
+      if ((await client.messageFlagsRemove(String(uid), ['\\Seen'], { uid: true })) === false) {
+        throw new MailActionError('The server refused to mark the message unread')
+      }
+      await moveChecked(client, uid, target)
+      return 'woken'
+    }
+    return 'gone'
+  })
+}
+
+export const matchesAccount = (record, account) => record.accountId === account.id
+  || (!!record.accountEmail && record.accountEmail.toLowerCase() === String(account.email).toLowerCase())
+
+export function createSnoozer({ records, replace, accounts, isLocked, run, isRefusal = (err) => err instanceof MailActionError, log = console.error }) {
+  const busy = new Set()
+  const retryAt = new Map()
+
+  const update = (id, patch) => replace(records().map((r) => (r.id === id ? { ...r, ...patch } : r)))
+  const remove = (id) => replace(records().filter((r) => r.id !== id))
+
+  async function wake(id, now, { onlyDue = false } = {}) {
+    const record = records().find((r) => r.id === id && r.wokenAt === undefined)
+    if (!record) return 'gone'
+    if (busy.has(id)) return 'busy'
+    const account = accounts().find((a) => matchesAccount(record, a))
+    if (!account) return 'no-account'
+    if (isLocked(account)) return 'locked'
+    busy.add(id)
+    try {
+      return await run(account, async (client) => {
+        const current = records().find((r) => r.id === id && r.wokenAt === undefined)
+        if (!current || (onlyDue && current.until > now)) return 'later'
+        const outcome = await wakeRecord(client, current)
+        if (outcome === 'woken') update(id, { wokenAt: now })
+        else remove(id)
+        return outcome
+      })
+    } catch (err) {
+      log(`[snooze] waking a message failed: ${err?.message}`)
+      if (isRefusal(err)) update(id, { refusals: (record.refusals || 0) + 1 })
+      throw err
+    } finally {
+      busy.delete(id)
+    }
+  }
+
+  async function wakeAccount(account, due, now) {
+    for (const record of due) {
+      try {
+        await wake(record.id, now, { onlyDue: true })
+      } catch {
+        retryAt.set(account, now + RETRY_MS)
+        return
+      }
+    }
+  }
+
+  async function tick(now = Date.now()) {
+    const spent = (r) => (r.wokenAt !== undefined ? now - r.wokenAt > KEEP_MS : now - r.until > KEEP_MS && !accounts().some((a) => matchesAccount(r, a)))
+    if (records().some(spent)) replace(records().filter((r) => !spent(r)))
+    const due = records().filter((r) => r.wokenAt === undefined && r.until <= now && !(r.refusals >= MAX_REFUSALS))
+    const byAccount = Map.groupBy(due, (r) => r.accountId)
+    await Promise.all([...byAccount].filter(([account]) => !(retryAt.get(account) > now)).map(([account, list]) => wakeAccount(account, list, now)))
+  }
+
+  return { tick, wake, update }
+}

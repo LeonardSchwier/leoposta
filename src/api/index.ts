@@ -170,6 +170,11 @@ export const MailAPI = {
   }),
   moveToSpecial: (id: string, from: string, specialUse: '\\Archive' | '\\Junk' | '\\Trash' | '\\Inbox'): Promise<{ success: boolean, folder: string, uid?: number }> =>
     api(`/message/${enc(id)}/move`, { method: 'POST', body: JSON.stringify({ from, toSpecialUse: specialUse }) }),
+  snooze: (id: string, folder: string, until: string): Promise<{ success: boolean, moved: boolean }> =>
+    api(`/message/${enc(id)}/snooze`, { method: 'POST', body: JSON.stringify({ folder, until }) }),
+  snoozedMessage: (id: string, folder: string): Promise<{ snoozed: { id: string, until: number } | null }> =>
+    api(`/message/${enc(id)}/snooze?folder=${enc(folder)}`),
+  wake: (recordId: string): Promise<{ success: boolean }> => api(`/snoozed/${enc(recordId)}/wake`, { method: 'POST' }),
   rawHeaders: (id: string, folder: string): Promise<{ headers: string, truncated: boolean }> =>
     api(`/message/${enc(id)}/headers?folder=${enc(folder)}`),
   setFlags: (id: string, folder: string, add: string[], remove: string[]) =>

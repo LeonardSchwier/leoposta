@@ -224,3 +224,16 @@ test('runRules: a stored rule without a condition or with an empty value is skip
   const { done } = await run(c, rules, { 'me@example.test': { uidValidity: '7', lastUid: 1 } })
   assert.deepEqual(done, [{ uid: 2, flagged: true }])
 })
+
+test('a woken message is left alone by the rules', async () => {
+  const moved = []
+  const client = {
+    mailbox: { uidValidity: 1, exists: 2 },
+    capabilities: new Set(['MOVE']),
+    async *fetch() { for (const uid of [5, 6]) yield { uid, envelope: { messageId: `<${uid}@example.test>`, subject: 'Invoice' } } },
+    async messageMove(uid) { moved.push(uid); return {} },
+  }
+  const rules = [{ enabled: true, conditions: [{ field: 'subject', operator: 'contains', value: 'Invoice' }], action: { type: 'move', value: 'Work' } }]
+  await runRulesOnNewMail(client, { key: 'k', rules, cursors: { k: { uidValidity: '1', lastUid: 4 } }, save: () => {}, skip: (id) => id === '<5@example.test>' })
+  assert.deepEqual(moved, [6])
+})

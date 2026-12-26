@@ -86,7 +86,7 @@ async function act(client, uid, action) {
   return null
 }
 
-export async function runRulesOnNewMail(client, { key, rules, cursors, save }) {
+export async function runRulesOnNewMail(client, { key, rules, cursors, save, skip = () => false }) {
   const mailbox = client.mailbox || {}
   const uidValidity = String(mailbox.uidValidity ?? '')
   const exists = mailbox.exists || 0
@@ -113,7 +113,7 @@ export async function runRulesOnNewMail(client, { key, rules, cursors, save }) {
 
   const done = []
   for (const m of fresh.sort((a, b) => a.uid - b.uid)) {
-    if (enabled.length > 0) {
+    if (enabled.length > 0 && !skip(m.envelope?.messageId)) {
       let body = ''
       if (needBody && m.source) {
         try { body = (await parseMessageSource(m.source)).text || '' } catch { body = '' }

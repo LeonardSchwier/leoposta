@@ -19,6 +19,7 @@ function server(port: number, dist: string, data: string) {
       LEOPOSTA_GOA: 'off',
       LEOPOSTA_KEYRING: 'off',
       LEOPOSTA_NEW_MAIL_INTERVAL_MS: '1000',
+      LEOPOSTA_SNOOZE_INTERVAL_MS: '1000',
       LEOPOSTA_AUTOCONFIG_URL: `http://127.0.0.1:${autoconfigPort()}/v1.1/`,
       GNUPGHOME: `${process.cwd()}/${data}/gnupg`
     },
