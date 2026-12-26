@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
 
 describe('MailAPI.idle() URL', () => {
+  beforeAll(async () => { await import('../api/index') }, 30_000)
   afterEach(() => { vi.unstubAllGlobals(); vi.resetModules() })
 
   async function idleUrl(token: string, account: string | null) {
