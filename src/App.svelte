@@ -23,6 +23,7 @@
   import AboutDialog from './components/AboutDialog.svelte'
   import Calendar from './components/Calendar.svelte'
   import Contacts from './components/Contacts.svelte'
+  import Tasks from './components/Tasks.svelte'
   import Toast, { type ToastAction } from './components/Toast.svelte'
   import type { SentInfo } from './lib/sentInfo'
   import { loadPreferences, preferences } from './lib/preferences'
@@ -58,7 +59,7 @@
   import { appendPage, createListLoads, keepOlderPages, mergeRefreshed } from './lib/listSync'
 
   let activeView = $state('')
-  let appMode = $state<'mail' | 'calendar' | 'contacts'>('mail')
+  let appMode = $state<'mail' | 'calendar' | 'contacts' | 'tasks'>('mail')
   let showSettings = $state(false)
   let settingsPage = $state<'accounts' | 'offline'>('accounts')
   let showShortcuts = $state(false)
@@ -112,6 +113,7 @@
   const mainTitle = $derived.by(() => {
     if (appMode === 'calendar') return 'Calendar'
     if (appMode === 'contacts') return 'Contacts'
+    if (appMode === 'tasks') return 'Tasks'
     if (searchQuery) return 'Search'
     if ($store.unified) return 'All Inboxes'
     const id = $store.activeFolder
@@ -133,7 +135,7 @@
     const map: Record<string, string> = {
       inbox: 'Inbox', sent: 'Sent', drafts: 'Drafts',
       trash: 'Trash', archive: 'Archive',
-      calendar: 'Calendar', contacts: 'Contacts',
+      calendar: 'Calendar', contacts: 'Contacts', tasks: 'Tasks',
     }
     return map[view] || view
   }
@@ -148,6 +150,7 @@
       { id: 'about', label: 'About Leoposta', icon: 'about', run: () => { showAbout = true } },
       { id: 'calendar', label: 'Go to Calendar', icon: 'calendar', run: () => handleFolderSelect('calendar', 'view') },
       { id: 'contacts', label: 'Go to Contacts', icon: 'contacts', run: () => handleFolderSelect('contacts', 'view') },
+      { id: 'tasks', label: 'Go to Tasks', icon: 'tasks', run: () => handleFolderSelect('tasks', 'view') },
     ]
     if (s.accounts.length > 1) cmds.push({ id: 'view:all', label: 'Go to All Inboxes', icon: 'inbox', run: () => handleFolderSelect('all', 'view') })
     const views = ['inbox', 'sent', 'drafts', 'trash', 'archive']
@@ -565,6 +568,7 @@
     activeView = view
     if (view === 'calendar') { setAppMode('calendar'); return }
     if (view === 'contacts') { setAppMode('contacts'); return }
+    if (view === 'tasks') { setAppMode('tasks'); return }
     setAppMode('mail')
     const folders = getState().folders
     const mapping: Record<string, string> = {
@@ -1053,7 +1057,7 @@
     startRefresh(mode, refreshNow)
   }
 
-  function setAppMode(mode: 'mail' | 'calendar' | 'contacts') {
+  function setAppMode(mode: 'mail' | 'calendar' | 'contacts' | 'tasks') {
     appMode = mode
     syncRefresh()
   }
@@ -1108,6 +1112,8 @@
       {#key $store.activeAccountId}<Calendar showToast={showToast} />{/key}
     {:else if appMode === 'contacts'}
       {#key $store.activeAccountId}<Contacts showToast={showToast} onOpenMail={openElsewhere} />{/key}
+    {:else if appMode === 'tasks'}
+      {#key $store.activeAccountId}<Tasks showToast={showToast} />{/key}
     {:else}
       <div class="content" class:has-selection={!!$store.selectedMessageId} style:--list-w={listWidth}>
         <MessageList

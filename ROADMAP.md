@@ -471,9 +471,9 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
       searches only the local keyring. The lookup tells that server whom you write
       to, so it needs a switch.
     - [x] **Create an OpenPGP key in the app**, with a backup file.
-    - [ ] **Publish your OpenPGP key and recover it**: upload to keys.openpgp.org,
-      Web Key Directory for your own domain, and a recovery phrase for the private
-      key. After "Create an OpenPGP key in the app".
+    - [x] **Publish your OpenPGP key and recover it** (design
+      `docs/design/key-publish.md`): upload to keys.openpgp.org, Web Key Directory
+      files for your own domain, and a recovery phrase for the private key.
   - Accounts
     - [x] **Several sender addresses per account** (aliases), each with its own
       sender name, and catch-all domains: a reply goes out from the address the
@@ -499,8 +499,8 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
       loopback targets (`docs/design/calendar-subscribe.md`).
     - [x] **Export of calendars (`.ics`) and contacts (`.vcf`)**: one file per
       calendar or address book.
-    - [ ] **Tasks** with two-way CalDAV sync (VTODO): lists, due date, steps,
-      repeats, reminders.
+    - [x] **Tasks** with two-way CalDAV sync (VTODO): lists, due date, steps,
+      repeats, reminders (design `docs/design/tasks.md`).
     - [x] **Events found in mail**: bookings with machine-readable markup, and dates
       in the text. Offer them for adding, never add them unasked; ignore Junk and
       senders that fail authentication.

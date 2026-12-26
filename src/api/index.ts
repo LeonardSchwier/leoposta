@@ -278,6 +278,40 @@ export const CalendarAPI = {
   exportICS: (calendar: string) => apiFetch(`${API_BASE}/api/calendar/export?calendar=${encodeURIComponent(calendar)}`),
 }
 
+export interface ApiTask {
+  uid: string
+  href: string
+  etag: string
+  ics: string
+  summary: string
+  notes: string
+  due: string
+  start: string
+  done: boolean
+  completed: string
+  created: string
+  parent: string
+  rrule: string
+  next?: string | null
+  nextCount?: number
+  alarms: EventAlarm[]
+}
+
+export interface TaskListEntry { href: string, name: string }
+
+export const TasksAPI = {
+  lists: (email?: string, background = false) =>
+    api<{ configured?: boolean, lists?: TaskListEntry[], offline?: boolean, failed?: boolean }>(`/tasks/lists${background ? '?background=1' : ''}`, asAccount(email)),
+  createList: (name: string, email?: string) =>
+    api<{ success: boolean, list: TaskListEntry }>('/tasks/lists', { ...asAccount(email), method: 'POST', body: JSON.stringify({ name }) }),
+  tasks: (list: string, email?: string, background = false) =>
+    api<{ tasks?: ApiTask[], skipped?: number, offline?: boolean, failed?: boolean }>(`/tasks?list=${encodeURIComponent(list)}${background ? '&background=1' : ''}`, asAccount(email)),
+  save: (item: { list: string, ics: string, uid: string, href?: string, etag?: string, create?: boolean }, email?: string) =>
+    api<QueuedResult>('/tasks/item', { ...asAccount(email), method: 'PUT', body: JSON.stringify(item) }),
+  remove: (list: string, task: { uid: string, href: string, etag: string }, email?: string, parent?: string) =>
+    api<QueuedResult>(`/tasks/item?list=${encodeURIComponent(list)}&uid=${encodeURIComponent(task.uid)}&href=${encodeURIComponent(task.href)}&etag=${encodeURIComponent(task.etag)}${parent ? `&parent=${encodeURIComponent(parent)}` : ''}`, { ...asAccount(email), method: 'DELETE' }),
+}
+
 export interface CalSubscription { id: string, name: string, host: string }
 
 const subscriptionPath = (id: string) => `/calendar/subscriptions/${encodeURIComponent(id)}`

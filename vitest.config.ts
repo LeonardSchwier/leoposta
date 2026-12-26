@@ -54,6 +54,7 @@ const domTests = [
   'src/__tests__/pdfRender.test.ts',
   'src/__tests__/pgpKeysUi.test.ts',
   'src/__tests__/pgpMessageView.test.ts',
+  'src/__tests__/pgpPublishUi.test.ts',
   'src/__tests__/recipientAutocomplete.test.ts',
   'src/__tests__/refreshController.test.ts',
   'src/__tests__/refreshStore.test.ts',
@@ -72,6 +73,7 @@ const domTests = [
   'src/__tests__/toast.test.ts',
   'src/__tests__/unsubscribe.test.ts',
   'src/__tests__/unsubscribeGuard.test.ts',
+  'src/__tests__/tasksView.test.ts',
   'src/__tests__/undoSend.test.ts',
   'src/__tests__/windowDrag.test.ts'
 ]

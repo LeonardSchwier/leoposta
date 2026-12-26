@@ -42,6 +42,7 @@ export const ICONS = {
   contacts: 'adwaita/x-office-address-book-symbolic',
   scheduled: 'adwaita/document-open-recent-symbolic',
   schedule: 'adwaita/alarm-symbolic',
+  tasks: 'adwaita/checkbox-checked-symbolic',
   download: 'adwaita/document-save-symbolic',
   preview: 'adwaita/view-reveal-symbolic',
   'file-image': 'adwaita/image-x-generic-symbolic',

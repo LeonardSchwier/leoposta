@@ -12,7 +12,7 @@ import { findKeyOnline } from '../lib/keyLookup.js'
 
 const router = Router()
 
-const unlockLimiter = createAttemptLimiter({ max: 5, windowMs: 60_000 })
+export const unlockLimiter = createAttemptLimiter({ max: 5, windowMs: 60_000 })
 
 router.get('/pgp/status', async (req, res) => res.json(await pgpState(resolveAccount(req))))
 

@@ -3,7 +3,7 @@ import { serverValueMs } from './icsPatch'
 import { every, stopEvery } from './debounce'
 import type { ApiEvent, EventAlarm } from '../api'
 
-export interface ReminderEvent extends ApiEvent { calendar: string }
+export interface ReminderEvent extends ApiEvent { calendar: string, dueValue?: string }
 
 export interface Reminder {
   key: string
@@ -12,6 +12,8 @@ export interface Reminder {
   startMs: number
   allDay: boolean
 }
+
+export const TASK_SOURCE = 'tasks:'
 
 export interface ReminderSource { email: string, calendar: string, events: ReminderEvent[] | null }
 
@@ -72,14 +74,16 @@ export function dueAt(sources: ReminderSource[], now: number): { reminder: Remin
       const startMs = serverValueMs(event.start)
       if (startMs === null) continue
       const endMs = (event.end ? serverValueMs(event.end) : null) ?? startMs
-      if (now > Math.max(endMs, startMs + GRACE_MS)) continue
+      const isTask = event.dueValue !== undefined
+      if (!isTask && now > Math.max(endMs, startMs + GRACE_MS)) continue
+      const shownMs = (isTask ? serverValueMs(event.dueValue ?? '') : null) ?? startMs
       for (const alarm of event.alarms ?? []) {
         const at = triggerMs(alarm, startMs, endMs, !!event.allDay)
         if (at === null || at > now || now - at > MISSED_MS) continue
         const key = [event.uid, event.start, at].join('|')
         if (seen.has(key)) continue
         seen.add(key)
-        out.push({ reminder: { key, uid: event.uid, title: (event.summary || '(no title)').slice(0, 200), startMs, allDay: !!event.allDay }, triggerMs: at })
+        out.push({ reminder: { key, uid: event.uid, title: (event.summary || '(no title)').slice(0, 200), startMs: shownMs, allDay: !!event.allDay }, triggerMs: at })
       }
     }
   }
@@ -120,7 +124,7 @@ export function announce(fresh: Reminder[], notify: WatchDeps['notify']) {
 export function mergeSources(before: ReminderSource[], next: ReminderSource[]): ReminderSource[] {
   return next.flatMap((source) => {
     if (source.events) return [source]
-    return before.filter((old) => old.email === source.email && (!source.calendar || old.calendar === source.calendar))
+    return before.filter((old) => old.email === source.email && (!source.calendar || (source.calendar === TASK_SOURCE ? old.calendar.startsWith(TASK_SOURCE) : old.calendar === source.calendar)))
   })
 }
 
