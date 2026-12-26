@@ -19,6 +19,8 @@ How it protects you: [SECURITY.md](../SECURITY.md).
 - Reply, Reply all, Forward with threading headers and the original quoted with its
   formatting; Compose with rich text, Cc/Bcc, signature, drafts, recipient
   autocomplete from your contacts.
+- Format with the bar above the text: bold, italic, underline, lists, links,
+  text size and colour, and **Remove formatting**.
 - Paste formatted text into new mail or replies to keep emphasis, links, lists
   and tables. Pasted images and external styles are removed. For Markdown,
   choose **Format Markdown** to render it or **Paste as text** to keep the

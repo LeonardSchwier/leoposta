@@ -33,6 +33,7 @@ test('a chosen time wakes the message by itself, and a past time is refused', as
   await app.locator('.message-view').getByRole('button', { name: 'Snooze' }).click()
   await app.getByRole('menuitem', { name: 'Pick date and time…' }).click()
   const dialog = app.getByRole('dialog', { name: 'Snooze Until' })
+  await expect(dialog.getByLabel('Date and time')).toBeFocused()
   await dialog.getByLabel('Date and time').fill(local(new Date(Date.now() - 3_600_000)))
   await dialog.getByRole('button', { name: 'Snooze' }).click()
   await expect(dialog.getByRole('alert')).toHaveText('Choose a time in the future.')

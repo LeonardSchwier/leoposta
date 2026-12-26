@@ -27,6 +27,8 @@ export function plainHtml(text: string): string {
 
 const QUOTE_STYLE = 'margin:0 0 0 .8ex;border-left:2px solid #ccc;padding-left:1ex'
 
+const SIZES = new Set(['small', 'large', 'x-large'])
+
 const properties = ['font-weight', 'font-style', 'text-decoration-line', 'color', 'background-color', 'text-align']
 
 export function cleanBody(html: string): string {
@@ -72,6 +74,7 @@ export function cleanBody(html: string): string {
       const value = css.getPropertyValue(prop)
       if (value && value !== 'transparent' && !/var\(|url\(|expression|\\/i.test(value)) safe.setProperty(prop, value)
     }
+    if (SIZES.has(css.fontSize)) safe.fontSize = css.fontSize
     if (css.textDecoration.includes('underline')) safe.textDecorationLine = 'underline'
     if (css.textDecoration.includes('line-through')) safe.textDecorationLine = 'line-through'
     if (safe.cssText) node.setAttribute('style', safe.cssText)
