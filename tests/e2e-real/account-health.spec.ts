@@ -42,6 +42,8 @@ test('Account Health resumes a paused account', async ({ app, request, baseURL, 
 
 test('Account Health reports stopped mail copying and Sync Now repairs it', async ({ app, request, baseURL, user }) => {
   test.setTimeout(150_000)
+  expect((await request.post(`${baseURL}/api/offline/sync`, { headers: H, data: { email: user } })).status()).toBe(202)
+  await expect.poll(async () => (await offlineStatus(request, baseURL!, user)).state, { timeout: 60_000 }).toBe('idle')
   imap('stop-imap')
   try {
     expect((await request.post(`${baseURL}/api/offline/sync`, { headers: H, data: { email: user } })).status()).toBe(202)
