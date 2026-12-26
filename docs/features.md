@@ -58,6 +58,7 @@ or the encryption is shown apart. An answer to a decrypted mail has Encrypt on.
 - Invitations in mail show a card: Accept, Maybe, Decline (the reply is sent for you)
   and Add to calendar.
 - A Join button for Teams, Zoom, Google Meet, Webex, Jitsi and Nextcloud Talk in the event and on the invitation card.
+- **Find duplicates** in an address book, with a preview before the merge.
 - Contacts with several address books; you choose the default calendar and address book.
 - "Add to Contacts…" in the More menu of a message adds its sender or a recipient.
 - Import of `.ics` and `.vcf` files.
