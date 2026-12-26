@@ -131,3 +131,18 @@ test('BYDAY with BYMONTHDAY intersects (Friday the 13th); a WEEKLY series is unc
   assert.deepEqual(days(expandForRange(series('FREQ=MONTHLY;BYDAY=FR;BYMONTHDAY=13'), boundToMs('2026-01-01'), boundToMs('2027-12-31', true))), ['20260213', '20260313', '20261113', '20270813'])
   assert.deepEqual(days(expandForRange(series('FREQ=WEEKLY;BYDAY=MO,WE;COUNT=4', 'DTSTART:20260105T090000Z'), ...Y2026)), ['20260105', '20260107', '20260112', '20260114'])
 })
+
+test('display alarms of an event reach the client, others do not', () => {
+  const alarm = (action, trigger) => ['BEGIN:VALARM', `ACTION:${action}`, `TRIGGER${trigger}`, 'DESCRIPTION:not the event text', 'END:VALARM']
+  const ics = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:a', 'DTSTART:20300506T100000Z', 'DESCRIPTION:real',
+    ...alarm('DISPLAY', ':-PT15M'), ...alarm('AUDIO', ';RELATED=END:PT0S'), ...alarm('DISPLAY', ';VALUE=DATE-TIME:20300505T080000Z'), ...alarm('EMAIL', ':-PT1H'), ...alarm('DISPLAY', ':soon'),
+    'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
+  const [ev] = expandForRange(ics)
+  assert.deepEqual(ev.alarms, [{ offset: -900, fromEnd: false }, { offset: 0, fromEnd: true }, { at: '20300505T080000Z' }])
+  assert.equal(ev.description, 'real')
+})
+
+test('a cancelled event does not remind', () => {
+  const ics = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:a', 'DTSTART:20300506T100000Z', 'STATUS:CANCELLED', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT5M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
+  assert.equal(expandForRange(ics)[0].alarms, undefined)
+})

@@ -6,9 +6,12 @@
   import { CalendarAPI, DefaultsAPI } from '../api'
   import { pickCollection } from '../lib/invitation'
   import { eventToICS } from '../lib/vcf'
-  import { patchEventICS, masterStartInfo, masterStartLocalDate, weeklyStartMismatch, hasOverride, addAttendees, parseAttendee } from '../lib/icsPatch'
+  import { patchEventICS, masterStartInfo, masterStartLocalDate, weeklyStartMismatch, reminderOf, setReminder, type Reminder, hasOverride, addAttendees, parseAttendee } from '../lib/icsPatch'
   import { splitRecipients } from '../lib/recipients'
   import { focusOnMount } from './attach'
+  import { askNotificationPermission } from '../lib/newMailNotify'
+  import { remindersChanged, forgetReminders } from '../lib/reminders'
+  import { reminderChoices, reminderFor } from '../lib/reminderChoices'
   import {
     defaultRepeat, parseRRule, buildRRule, repeatProblem, weekdayOf, weekdayName, WEEKDAYS,
     type Repeat, type Freq, type RuleContext, type Weekday
@@ -55,6 +58,8 @@
   let fEndTime = $state('')
   let fLocation = $state('')
   let fDescription = $state('')
+  let fReminder = $state<Reminder>('')
+  let initialReminder = $state<Reminder>('')
   let fAllDay = $state(false)
   let fAttendees = $state('')
   let fTargetCal = $state<string>('')
@@ -217,6 +222,7 @@
     fEndTime = '10:00'
     fLocation = ''
     fDescription = ''
+    fReminder = initialReminder = ''
     fAllDay = false
     fAttendees = ''
     fTargetCal = pickCollection(calendars, defaultCal, firstSel?.uri)
@@ -268,6 +274,7 @@
     }
     fLocation = ev.location || ''
     fDescription = ev.description || ''
+    fReminder = initialReminder = ev.ics ? reminderOf(ev.ics, ev.uid, ev.recurrenceId) : ''
     fAttendees = ev.attendees?.join(', ') || ''
     fTargetCal = ev.calendar
     onlyThis = !!(ev.recurrenceId && ev.ics && hasOverride(ev.ics, ev.uid, ev.recurrenceId))
@@ -383,7 +390,7 @@
       const newRule = rrule === undefined ? (orig?.recurring ? orig.rrule : undefined) : (rrule ?? undefined)
       const zoned = !patched && !fAllDay && !!newRule
       const wall = (date: string, time: string) => `${date.replace(/-/g, '')}T${(time || '00:00').replace(':', '')}00`
-      const ics = patched ?? addAttendees(eventToICS({
+      const written = patched ?? addAttendees(eventToICS({
         summary: fSummary,
         start: zoned ? wall(fStart, fTime || '09:00') : times.start,
         end: zoned ? wall(fEnd || fStart, fEndTime || fTime || '10:00') : times.end,
@@ -391,6 +398,8 @@
         rrule: newRule,
         tzid: zoned ? browserZone() : undefined
       }, uid), attendees)
+      const ics = fReminder === 'keep' || (patched && fReminder === initialReminder) ? written : setReminder(written, uid, fReminder, onlyThis ? orig?.recurrenceId : undefined)
+      if (fReminder !== '' && fReminder !== initialReminder) void askNotificationPermission().catch((e: unknown) => console.warn('[leoposta] notification permission:', e))
       const off = rrule ? weeklyStartMismatch(ics, uid) : null
       if (off) {
         const day = weekdayName(off as Weekday)
@@ -403,6 +412,7 @@
       tickCalendar(targetUri)
       if (own === session) dismiss()
       saving = false
+      remindersChanged.update((n) => n + 1)
       await loadEvents()
       showToast(saved?.queued === true ? QUEUED_NOTE : orig ? 'Event updated' : 'Event created')
     } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally {
@@ -423,6 +433,8 @@
       if (own === session) dismiss()
       if (own !== null) saving = false
       await loadEvents()
+      forgetReminders(ev.uid)
+      remindersChanged.update((n) => n + 1)
       showToast(removed?.queued === true ? QUEUED_NOTE : 'Event deleted')
     } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false; if (own !== null) saving = false }
   }
@@ -443,7 +455,7 @@
       try {
         busy = true
         const r = await CalendarAPI.importICS(target, String(reader.result || ''))
-        if (r.imported) tickCalendar(target)
+        if (r.imported) { tickCalendar(target); remindersChanged.update((n) => n + 1) }
         await loadEvents()
         const failed = r.failed?.length ? `, ${r.failed.length} rejected` : ''
         showToast(`Imported ${r.imported} of ${r.total} event(s)${failed}`, failed ? 6000 : 3000)
@@ -694,7 +706,7 @@
           <input type="text" bind:value={fSummary} placeholder="Event title" {@attach focusOnMount} onkeydown={onTitleKey} />
         </label>
         <label class="chk">
-          <input type="checkbox" bind:checked={fAllDay} /> <span>All-day</span>
+          <input type="checkbox" bind:checked={fAllDay} onchange={() => { fReminder = reminderFor(fAllDay, fReminder) }} /> <span>All-day</span>
         </label>
         <div class="row">
           <label><span>Start</span><input type="date" bind:value={fStart} onchange={onStartChange} /></label>
@@ -767,6 +779,12 @@
           <RecipientAutocomplete bind:value={fAttendees} placeholder="alice@example.com, bob@example.com" />
         </label>
         <label><span>Description</span><textarea bind:value={fDescription} rows="3"></textarea></label>
+        <label>
+          <span>Reminder</span>
+          <select bind:value={fReminder}>
+            {#each reminderChoices(fAllDay, initialReminder) as choice (choice.value)}<option value={choice.value}>{choice.label}</option>{/each}
+          </select>
+        </label>
         <div class="actions">
           {#if editing}<button class="danger" disabled={busy} onclick={() => { if (editing) deleteEvent(editing) }}>Delete</button>{/if}
           <span class="spacer"></span>

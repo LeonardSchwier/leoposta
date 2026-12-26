@@ -68,7 +68,7 @@ function formatTime(t: TimeVal): string {
   return `${date}T${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}${t.kind === 'utc' ? 'Z' : ''}`
 }
 
-function serverValueMs(v: string): number | null {
+export function serverValueMs(v: string): number | null {
   const t = parseTime(v, '')
   if (!t) return null
   if (t.kind === 'date') { const d = new Date(t.ms); return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).getTime() }
@@ -408,4 +408,56 @@ function hasVTimezone(lines: string[], tz: string): boolean {
     else if (inTz) { const p = splitProp(t); if (p.name === 'TZID' && p.value.trim().replace(/^\//, '') === tz) return true }
   }
   return false
+}
+
+export type Reminder = number | '' | 'keep'
+
+interface AlarmBlock { begin: number, end: number, offset: number | null, shown: boolean }
+
+function alarmsIn(lines: string[], block: { begin: number, end: number }): AlarmBlock[] {
+  const out: AlarmBlock[] = []
+  for (let i = block.begin + 1; i < block.end; i++) {
+    if (!/^BEGIN:VALARM$/i.test(lines[i].trim())) continue
+    let end = i + 1
+    while (end < block.end && !/^END:VALARM$/i.test(lines[end].trim())) end++
+    const props = lines.slice(i + 1, end).map(splitProp)
+    const action = props.find((p) => p.name === 'ACTION')?.value.trim().toUpperCase()
+    const trigger = props.find((p) => p.name === 'TRIGGER')
+    const m = trigger && !/RELATED=END/i.test(trigger.params) && /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(trigger.value.trim())
+    const offset = m ? (m[1] === '-' ? -1 : 1) * ((Number(m[2] ?? 0) * 7 + Number(m[3] ?? 0)) * 86400 + Number(m[4] ?? 0) * 3600 + Number(m[5] ?? 0) * 60 + Number(m[6] ?? 0)) || 0 : null
+    out.push({ begin: i, end, offset, shown: action === 'DISPLAY' || action === 'AUDIO' })
+    i = end
+  }
+  return out
+}
+
+function reminderBlock(lines: string[], uid: string, recurrenceId?: string) {
+  return (recurrenceId ? findOverride(lines, uid, recurrenceId) : null) ?? findMaster(lines, uid)
+}
+
+export function reminderOf(ics: string, uid: string, recurrenceId?: string): Reminder {
+  const lines = unfold(ics)
+  const block = reminderBlock(lines, uid, recurrenceId)
+  const alarms = block ? alarmsIn(lines, block).filter((a) => a.shown) : []
+  if (!alarms.length) return ''
+  return alarms.length === 1 && alarms[0].offset !== null ? alarms[0].offset : 'keep'
+}
+
+function duration(seconds: number): string {
+  const size = Math.abs(seconds)
+  const days = Math.floor(size / 86400)
+  const hours = Math.floor(size % 86400 / 3600)
+  const minutes = Math.floor(size % 3600 / 60)
+  const time = hours || minutes ? `T${hours ? `${hours}H` : ''}${minutes ? `${minutes}M` : ''}` : ''
+  return `${seconds < 0 ? '-' : ''}P${days ? `${days}D` : ''}${time || (days ? '' : 'T0M')}`
+}
+
+export function setReminder(ics: string, uid: string, offset: number | '', recurrenceId?: string): string {
+  const lines = unfold(ics)
+  const block = reminderBlock(lines, uid, recurrenceId)
+  if (!block) return ics
+  const added = offset === '' ? [] : ['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Reminder', `TRIGGER:${duration(offset)}`, 'END:VALARM']
+  lines.splice(block.end, 0, ...added)
+  for (const alarm of alarmsIn(lines, { begin: block.begin, end: block.end }).filter((a) => a.shown).reverse()) lines.splice(alarm.begin, alarm.end - alarm.begin + 1)
+  return lines.filter((l) => l.trim() !== '').map(fold).join('\r\n') + '\r\n'
 }

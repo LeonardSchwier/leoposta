@@ -106,7 +106,11 @@ export interface ApiContact {
   href?: string
   vcf?: string
 }
+export interface EventAlarm { offset?: number, fromEnd?: boolean, at?: string }
+
 export interface ApiEvent {
+  alarms?: EventAlarm[]
+  recurrenceId?: string
   uid: string
   summary: string
   start: string
@@ -120,7 +124,6 @@ export interface ApiEvent {
   href?: string
   recurring?: boolean
   rrule?: string
-  recurrenceId?: string
   ics?: string
 }
 export type SavePayload = Record<string, unknown>
@@ -245,8 +248,8 @@ export const CalendarAPI = {
     calendars: (r.calendars || []).map(toCal),
     offline: r.offline === true
   })),
-  events: (calendar: string, start: string, end: string) =>
-    api<{ events?: ApiEvent[], offline?: boolean }>(`/calendar/events?calendar=${encodeURIComponent(calendar)}&start=${start}&end=${end}`),
+  events: (calendar: string, start: string, end: string, email?: string) =>
+    api<{ events?: ApiEvent[], offline?: boolean }>(`/calendar/events?calendar=${encodeURIComponent(calendar)}&start=${start}&end=${end}`, asAccount(email)),
   saveEvent: (calendar: string, ics: string, uid?: string, href?: string) =>
     api<QueuedResult>('/calendar/event', { method: 'PUT', body: JSON.stringify({ calendar, ics, uid, href }) }),
   deleteEvent: (calendar: string, uid: string, href?: string) =>

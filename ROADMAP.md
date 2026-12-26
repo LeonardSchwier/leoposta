@@ -484,8 +484,8 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
       Builds on Preferences > Offline.
     - [ ] **Colour per account**, shown in the message list. With "Unified inbox".
   - Calendar and tasks
-    - [ ] **Event reminders**: set in the event editor, stored in the event (VALARM),
-      shown as a notification. Shares its delivery with "Notification for new mail".
+    - [x] **Event reminders**: set in the event editor, stored in the event (VALARM),
+      shown as a notification (design `docs/design/event-reminders.md`).
     - [ ] **Change or delete one occurrence** of a repeating event. Today every
       change and delete applies to the whole series.
     - [ ] **Day view, agenda view and an hourly grid** for day and week.

@@ -5,6 +5,9 @@
   import ScheduledMail from './components/ScheduledMail.svelte'
   import GnupgConsent from './components/GnupgConsent.svelte'
   import { onMount } from 'svelte'
+  import { watchReminders, keepReminderCards, remindersChanged } from './lib/reminders'
+  import { loadReminderSources } from './lib/loadReminders'
+  import ReminderBanner from './components/ReminderBanner.svelte'
   import './app.css'
   import Sidebar from './components/Sidebar.svelte'
   import MessageList from './components/MessageList.svelte'
@@ -883,9 +886,14 @@
     window.addEventListener('keydown', handleKeydown)
     if (!tauriInvoke(window)) watchPwaUpdates()
     const stopBodies = store.subscribe(followRemovedSelection)
-    const stopAccountWatch = store.subscribe((s) => { onActiveAccountChange(s.activeAccountId); syncRefresh() })
+    const stopAccountWatch = store.subscribe((s) => { onActiveAccountChange(s.activeAccountId); syncRefresh(); syncReminders(s.accounts.map((a) => a.email).join()) })
     const stopSpell = syncShellSpellcheck(preferences)
     const stopNewMail = newMailSwitch.subscribe((enabled) => newMail.apply(enabled))
+    const stopCards = keepReminderCards()
+    const stopReminders = watchReminders({
+      load: (from, to) => loadReminderSources(getState().accounts.map((a) => a.email), from, to),
+      notify: (title, tag) => showNotification({ title, body: 'Reminder', tag }, () => {})
+    })
     window.addEventListener('focus', checkForUpdate)
     window.addEventListener('focus', recheckLocked)
     window.addEventListener('focus', syncNewMail)
@@ -897,8 +905,15 @@
     connectOfflineStatus()
     window.addEventListener('focus', connectOfflineStatus)
     document.addEventListener('visibilitychange', onVisible)
-    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopBodies(); stopAccountWatch(); stopSpell(); stopNewMail(); newMail.apply(false); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', recheckLocked); window.removeEventListener('focus', syncNewMail); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopBodies(); stopAccountWatch(); stopSpell(); stopNewMail(); newMail.apply(false); stopReminders(); stopCards(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', recheckLocked); window.removeEventListener('focus', syncNewMail); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible) }
   })
+
+  let reminderAccounts = ''
+  function syncReminders(emails: string) {
+    if (emails === reminderAccounts) return
+    reminderAccounts = emails
+    remindersChanged.update((n) => n + 1)
+  }
 
   let prevRefreshKey = ''
   function syncRefresh() {
@@ -1052,6 +1067,7 @@
   {/if}
 
   <Toast message={toast} action={toastAction} secondary={toastSecondary} progressMs={toastProgressMs} onDismiss={dismissToast} />
+  <ReminderBanner />
 
   {#if showScheduled}
     <ScheduledMail onClose={() => showScheduled = false} />
