@@ -127,7 +127,16 @@ export type SavePayload = Record<string, unknown>
 interface RawCollections { configured?: boolean, calendars?: CollectionEntry[], addressBooks?: CollectionEntry[], offline?: boolean }
 interface CollectionEntry { href?: string, uri?: string, displayname?: string, name?: string }
 
+export interface ServerSettings {
+  imap: { host: string, port: number, tls: boolean }
+  smtp: { host: string, port: number, tls: boolean }
+  username: string
+  source: 'database' | 'dns' | 'mx'
+  elsewhere: string[]
+}
+
 export const AccountAPI = {
+  lookup: (email: string) => api<{ settings: ServerSettings | null }>('/autoconfig', { method: 'POST', body: JSON.stringify({ email }) }),
   list: () => api<MailAccount[]>('/accounts'),
   add: (data: SavePayload) => api<MailAccount>('/accounts', { method: 'POST', body: JSON.stringify(data) }),
   update: (email: string, data: SavePayload) =>

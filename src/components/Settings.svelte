@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
-  import { apiFetch, AccountAPI, GoaAPI, OfflineAPI, setActiveAccountEmail, type GoaAccount } from '../api'
+  import { apiFetch, AccountAPI, GoaAPI, OfflineAPI, setActiveAccountEmail, type GoaAccount, type ServerSettings } from '../api'
   import {
     store, getState, setAccounts, setActiveAccount, setRefreshInterval
   } from '../store'
@@ -23,6 +23,8 @@
   import { folderLabel } from '../lib/saveRequest'
   import CollectionDefaults from './CollectionDefaults.svelte'
   import NotificationSettings from './NotificationSettings.svelte'
+  import ServerLookup from './ServerLookup.svelte'
+  import { withoutLookup, type Servers } from '../lib/lookedUpServers'
   import { spellAttrs } from '../lib/spell'
   import { offlineStatus, connectOfflineStatus, accountLines, storageLines, bytesLabel, CHANGE_LABEL, scopeOf, scopeHint, withFolder, isInbox, SCOPE_LABELS, type OfflineScopeKind } from '../lib/offlineStatus'
 
@@ -41,6 +43,32 @@
   let davUser = $state('')
   let davPass = $state('')
   let password = $state('')
+  let login = $state({ email: '', name: '' })
+  const loginShown = $derived(!!login.email && login.email === email.trim())
+
+  let lookingUp = $state(false)
+  let lookedUp: { domain: string, before: Servers, filled: Servers } | null = null
+
+  const domainOf = (address: string) => address.trim().split('@')[1]?.toLowerCase() ?? ''
+  const servers = (): Servers => ({ imapHost, imapPort, imapTls, smtpHost, smtpPort, smtpTls })
+
+  function setServers(s: Servers) {
+    imapHost = s.imapHost; imapPort = s.imapPort; imapTls = s.imapTls
+    smtpHost = s.smtpHost; smtpPort = s.smtpPort; smtpTls = s.smtpTls
+  }
+
+  function useServers(s: ServerSettings) {
+    const filled = { imapHost: s.imap.host, imapPort: String(s.imap.port), imapTls: s.imap.tls, smtpHost: s.smtp.host, smtpPort: String(s.smtp.port), smtpTls: s.smtp.tls }
+    lookedUp = { domain: domainOf(email), before: lookedUp?.before ?? servers(), filled }
+    setServers(filled)
+    login = s.username === email.trim() ? { email: '', name: '' } : { email: email.trim(), name: s.username }
+  }
+
+  function dropForeignServers() {
+    if (editingId || !lookedUp || domainOf(email) === lookedUp.domain) return
+    setServers(withoutLookup(servers(), lookedUp.filled, lookedUp.before))
+    lookedUp = null
+  }
   let isLoading = $state(false)
   let error = $state('')
   let editingId = $state<string | null>(null)
@@ -52,6 +80,8 @@
     smtpHost = 'smtp.example.com'; smtpPort = '465'; smtpTls = true
     davUrl = ''; davUser = ''; davPass = ''
     password = ''; editingId = null; error = ''
+    login = { email: '', name: '' }
+    lookedUp = null
     useSignature()
     syncPgpAccount()
   }
@@ -59,6 +89,7 @@
   function startEdit(a: MailAccount) {
     editingId = a.id
     syncPgpAccount()
+    lookedUp = null
     email = a.email
     accountName = a.name
     imapHost = a.imapHost; imapPort = String(a.imapPort); imapTls = a.imapTls
@@ -426,7 +457,7 @@
     error = ''
 
     const payload = accountSavePayload({
-      editing: !!editingId, name: accountName, email,
+      editing: !!editingId, name: accountName, email, loginName: loginShown ? login.name : '',
       imapHost, imapPort, imapTls, smtpHost, smtpPort, smtpTls,
       davUrl, davUser, davPass, davPlainOk: plainDav, password,
       signature: { enabled: sigEnabled, text: sigText, position: sigPosition }
@@ -819,8 +850,15 @@
        </div>
        <div class="form-group">
          <label for="acct-email">Email Address</label>
-          <input id="acct-email" type="email" bind:value={email} placeholder="you@example.com" disabled={!!editingId} />
+          <input id="acct-email" type="email" bind:value={email} placeholder="you@example.com" disabled={!!editingId} oninput={dropForeignServers} />
        </div>
+       {#if !editingId}<ServerLookup {email} onFound={useServers} onBusy={(b) => { lookingUp = b }} />{/if}
+       {#if !editingId && loginShown}
+         <div class="form-group">
+           <label for="acct-login">User name</label>
+           <input id="acct-login" type="text" bind:value={login.name} autocomplete="off" />
+         </div>
+       {/if}
        <div class="form-group">
          <label for="acct-pass">Password</label>
          <input id="acct-pass" type="password" bind:value={password} placeholder={editingId ? 'leave blank to keep the current password' : '••••••••'} />
@@ -1006,7 +1044,7 @@
       <div class="modal-footer">
         {#if error}<div class="footer-error" role="alert">{error}</div>{/if}
         <div class="footer-right">
-          <button class="btn-primary" onclick={handleSave} disabled={isLoading}>
+          <button class="btn-primary" onclick={handleSave} disabled={isLoading || lookingUp}>
             {#if isLoading}Saving...{:else}{editingId ? 'Update' : 'Add Account'}{/if}
           </button>
         </div>

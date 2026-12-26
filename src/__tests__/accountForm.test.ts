@@ -36,3 +36,12 @@ describe('accountSavePayload', () => {
     expect([add.imapUser, add.smtpUser]).toEqual(['me@example.test', 'me@example.test'])
   })
 })
+
+describe('login name from the settings lookup', () => {
+  const values = { editing: false, name: '', email: 'erika@own.test', imapHost: 'a', imapPort: '993', imapTls: true, smtpHost: 'b', smtpPort: '465', smtpTls: true, davUrl: '', davUser: '', davPass: '', password: 'x', signature: { enabled: false, text: '', position: 'standard' as const } }
+
+  it('is used for both servers, and the address without one', () => {
+    expect(accountSavePayload({ ...values, loginName: ' erika ' })).toMatchObject({ imapUser: 'erika', smtpUser: 'erika' })
+    expect(accountSavePayload({ ...values, loginName: '' })).toMatchObject({ imapUser: 'erika@own.test', smtpUser: 'erika@own.test' })
+  })
+})

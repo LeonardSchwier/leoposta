@@ -50,6 +50,7 @@
   "POST /account",
   "POST /accounts",
   "POST /api/session",
+  "POST /autoconfig",
   "POST /calendar/import",
   "POST /contacts/import",
   "POST /drafts",
