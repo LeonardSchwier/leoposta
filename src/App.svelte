@@ -322,7 +322,11 @@
 
   async function loadAllInboxes(page: InboxPage) {
     const load = listLoads.begin({ foreground: page === 'first' })
-    if (page === 'first') inboxShown = new Set()
+    if (page === 'first') {
+      inboxShown = new Set()
+      inboxes = []
+      inboxMore = false
+    }
     const current = load.current
     const epoch = actionEpoch
     try {
@@ -333,7 +337,7 @@
       if (page === 'next' && epoch !== actionEpoch) return await loadAllInboxes('next')
       const prev = getState().messages
       const present = new Set(prev.map((m) => m.id))
-      inboxes = syncSources(data.sources, inboxShown, prev)
+      inboxes = syncSources(data.sources, inboxShown, prev, true)
         .map((s) => ({ ...s, messages: s.messages.filter((m) => present.has(m.id) || !actingOn.has(m.id)) }))
       const visible = visibleMessages(inboxes)
       const failed = inboxes.every((s) => s.error) && visible.length === 0

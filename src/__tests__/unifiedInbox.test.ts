@@ -40,6 +40,16 @@ describe('the unified inbox', () => {
     expect(synced[0].total).toBe(3)
   })
 
+  it('keeps what the server says now for rows already shown, and still drops removed ones', async () => {
+    const { sources } = await loadInboxes(accounts, [], 'first', paged)
+    const shown = visibleMessages(sources)
+    const current = shown.slice(1).map((m) => ({ ...m, flags: [] as string[] }))
+    const fresh = sources.map((s) => ({ ...s, messages: s.messages.map((m) => ({ ...m, flags: ['\\Seen'] })) }))
+    const synced = syncSources(fresh, new Set(ids(shown)), current, true)
+    expect(ids(synced[0].messages)).toEqual([`3~${A}`])
+    expect(synced[0].messages[0].flags).toEqual(['\\Seen'])
+  })
+
   it('gives each account its chosen colour or one by position', () => {
     const list = [{ email: A }, { email: B, color: 'pink' }]
     expect([accountColor(list, A), accountColor(list, B)]).toEqual(['var(--account-blue)', 'var(--account-pink)'])

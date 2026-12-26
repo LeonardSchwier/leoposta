@@ -1,5 +1,6 @@
 import { queuePut, queueDelete } from './davOps.js'
 import { trimEndChar } from '../trim.js'
+import { sameHref } from '../dav.js'
 
 const hrefIn = (collection, uid, ext) => `${trimEndChar(String(collection), '/')}/${encodeURIComponent(uid)}${ext}`
 
@@ -9,12 +10,17 @@ function known(store, kind, collection) {
 
 const etagAt = (store, kind, collection, href) => store.objectEtags(kind, collection).get(href) || ''
 
-const queuedAt = (store, href) => store.pending().some((op) => op.kind === 'dav-put' && op.payload.href === href)
+const queuedAt = (store, href) => {
+  const ops = store.pending().filter((op) => (op.kind === 'dav-put' || op.kind === 'dav-delete') && sameHref(op.payload.href, href))
+  return ops.length > 0 && ops[ops.length - 1].kind === 'dav-put'
+}
+
+const copied = (store, kind, collection, href) => [...store.objectEtags(kind, collection).keys()].some((known) => sameHref(known, href))
 
 export function queueSave(store, { kind, collection, uid, href, data, create }) {
   if (!known(store, kind, collection)) return null
   const target = typeof href === 'string' && href.startsWith('/') ? href : hrefIn(collection, uid, kind === 'calendar' ? '.ics' : '.vcf')
-  if (create && (store.objectEtags(kind, collection).has(target) || queuedAt(store, target))) return { conflict: 'This event is already in your calendar.' }
+  if (create && (copied(store, kind, collection, target) || queuedAt(store, target))) return { conflict: 'This event is already in your calendar.' }
   queuePut(store, { kind, collection, href: target, uid, data, etag: create ? '' : etagAt(store, kind, collection, target), create })
   return { success: true, uid, etag: '', queued: true }
 }
