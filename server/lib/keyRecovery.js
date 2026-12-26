@@ -4,8 +4,17 @@ import { zbase32 } from './keyLookup.js'
 import { PgpKeyError, ownKey, savePgp, checkNewPassphrase } from './pgp.js'
 
 const PHRASE_BYTES = 20
-export const MAX_RECOVERY_FILE = 100_000
+export const MAX_RECOVERY_FILE = 900_000
 const MAX_OPENED_BYTES = 1_000_000
+
+const WRITTEN_AS = { aeadProtect: false, s2kType: openpgp.enums.s2k.iterated, preferredCompressionAlgorithm: openpgp.enums.compression.uncompressed }
+
+function isAsWritten({ packets }) {
+  const [session, data] = packets
+  return packets.length === 2 &&
+    session instanceof openpgp.SymEncryptedSessionKeyPacket && session.version === 4 && session.s2k?.type === 'iterated' &&
+    data instanceof openpgp.SymEncryptedIntegrityProtectedDataPacket && data.version === 1
+}
 
 const grouped = (text) => (text.match(/.{1,4}/g) || []).join('-')
 const canonical = (phrase) => grouped(String(phrase || '').slice(0, 200).toLowerCase().replace(/[\s-]/g, ''))
@@ -20,7 +29,8 @@ export async function createRecovery(acct, fingerprint, passphrase) {
     throw new PgpKeyError('Wrong passphrase for this private key')
   }
   const phrase = grouped(zbase32(crypto.randomBytes(PHRASE_BYTES)))
-  const file = await openpgp.encrypt({ message: await openpgp.createMessage({ text: open.armor() }), passwords: [phrase], format: 'armored' })
+  const file = await openpgp.encrypt({ message: await openpgp.createMessage({ text: open.armor() }), passwords: [phrase], format: 'armored', config: WRITTEN_AS })
+  if (file.length > MAX_RECOVERY_FILE) throw new PgpKeyError('This key is too large for a recovery file. Save a backup instead.', 409)
   return { phrase, file }
 }
 
@@ -32,6 +42,7 @@ async function openRecovery(file, phrase) {
   } catch {
     throw new PgpKeyError('This is not a recovery file')
   }
+  if (!isAsWritten(message)) throw new PgpKeyError('This is not a recovery file')
   try {
     const { data } = await openpgp.decrypt({ message, passwords: [canonical(phrase)], config: { maxDecompressedMessageSize: MAX_OPENED_BYTES } })
     return await openpgp.readPrivateKey({ armoredKey: data })

@@ -24,17 +24,18 @@
   async function restore() {
     if (busy) return
     if (!picked || !phrase.trim()) { error = 'Choose the recovery file and enter the phrase'; return }
-    if (picked.size > 100_000) { error = 'This is not a recovery file'; return }
+    if (picked.size > 900_000) { error = 'This is not a recovery file'; return }
     if (passphrase.length < MIN) { error = `Use a passphrase of at least ${MIN} characters`; return }
     if (passphrase !== repeat) { error = 'The two passphrases differ'; return }
     busy = true
     error = ''
+    const target = account
     try {
       const data = { file: await picked.text(), phrase, passphrase }
-      let result = await restoreKey(data, account)
+      let result = await restoreKey(data, target)
       if (!result.restored) {
-        if (!confirm(`This account already has the key ${result.exists.slice(-16)}. Replace it with the one from the recovery file? Its passphrase becomes the new one.`)) return
-        result = await restoreKey({ ...data, replace: true }, account)
+        if (!confirm(`This account already has the key ${result.exists.slice(-16)}. Replace it with the one from the recovery file? Its passphrase becomes the new one. Subkeys, names and addresses added to the stored key since the file was made are lost.`)) return
+        result = await restoreKey({ ...data, replace: true }, target)
       }
       close()
       onRestored()

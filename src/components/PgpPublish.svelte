@@ -34,7 +34,7 @@
   onMount(() => { void act(async () => { entries = await wkdList(ownKey.fingerprint, account) }) })
 
   function upload() {
-    if (!confirm(`Upload the public key ${short} to keys.openpgp.org?\n\nThis becomes public: the public key, its fingerprint and its user IDs (${ids}). The server shows an address only after you confirm it by mail. An upload cannot be fully undone. Your private key is not sent.`)) return
+    if (!confirm(`Upload the public key ${short} to keys.openpgp.org?\n\nThis becomes public: the public key, its fingerprint and its user IDs (${ids}). Everything in the public key is sent, including comments, a photo if it has one, and certifications that others made. The server shows an address only after you confirm it by mail. An upload cannot be fully undone. Your private key is not sent.`)) return
     void act(async () => { uploaded = await uploadKey(ownKey.fingerprint, account) })
   }
 

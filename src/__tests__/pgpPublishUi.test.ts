@@ -10,7 +10,7 @@ const FP = 'CEB32A4FA4E74B90AAAAAAAAAAAAAAAAAAAAAAAA'
 const key: PgpOwnKey = { fingerprint: FP, keyIds: ['CEB32A4FA4E74B90'], userIds: [{ name: 'Erika Muster', email: 'erika@example.test' }], hasPassphrase: true, unlocked: true, isDefault: true }
 const PHRASE = 'ybnd-rfg8-ejkm-cpqx-ot1u-wisz-a345-h769'
 
-interface Call { url: string, method: string, body: Record<string, unknown> | undefined }
+interface Call { url: string, method: string, body: Record<string, unknown> | undefined, account: string | undefined }
 let calls: Call[] = []
 let exists = false
 
@@ -20,7 +20,7 @@ beforeEach(() => {
   globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const url = String(input)
     const body = init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined
-    calls.push({ url, method: init.method || 'GET', body })
+    calls.push({ url, method: init.method || 'GET', body, account: (init.headers as Record<string, string> | undefined)?.['x-account'] })
     if (url.endsWith('/wkd')) return jsonResponse(200, { entries: [{ address: 'erika@example.test', name: 'abc', advanced: 'https://openpgpkey.example.test/.well-known/openpgpkey/example.test/hu/abc', direct: 'https://example.test/.well-known/openpgpkey/hu/abc', advancedPolicy: 'https://openpgpkey.example.test/.well-known/openpgpkey/example.test/policy', directPolicy: 'https://example.test/.well-known/openpgpkey/policy' }] })
     if (url.endsWith('/publish')) return jsonResponse(200, { token: 'tok', status: { 'erika@example.test': 'unpublished' } })
     if (url.endsWith('/publish/verify')) return jsonResponse(200, { status: { 'erika@example.test': 'pending' } })
@@ -57,6 +57,7 @@ describe('publishing a key', () => {
     button(target, /^Upload public key/).click()
     expect(ask.mock.calls[0][0]).toContain('erika@example.test')
     expect(ask.mock.calls[0][0]).toContain('cannot be fully undone')
+    for (const part of ['Everything in the public key is sent', 'comments', 'photo', 'certifications']) expect(ask.mock.calls[0][0]).toContain(part)
     expect(posts()).toEqual([])
 
     ask.mockReturnValue(true)
@@ -103,6 +104,7 @@ describe('the recovery file', () => {
     type(target, 'Repeat the passphrase for the restored key', 'neue Passphrase')
     button(target, /^Restore key/).click()
     await vi.waitFor(() => expect(ask).toHaveBeenCalled())
+    expect(ask.mock.calls[0][0]).toContain('added to the stored key since the file was made are lost')
     expect(posts()).toHaveLength(1)
     expect(restored).not.toHaveBeenCalled()
 
@@ -111,6 +113,25 @@ describe('the recovery file', () => {
     button(target, /^Restore key/).click()
     await vi.waitFor(() => expect(restored).toHaveBeenCalled())
     expect(posts().at(-1)?.body?.replace).toBe(true)
+    unmount(c)
+  })
+
+  it('restores into the account it was started for, also when another is chosen meanwhile', async () => {
+    exists = true
+    const props = { account: 'erika@example.test', onRestored: vi.fn() }
+    vi.spyOn(window, 'confirm').mockImplementation(() => { props.account = 'third@example.test'; return true })
+    const { c, target } = mountIt(PgpRestore, props)
+    button(target, /^Restore from a recovery file/).click()
+    flushSync()
+    const picker = target.querySelector('input[type="file"]') as HTMLInputElement
+    Object.defineProperty(picker, 'files', { value: [{ size: 200_000, text: async () => { props.account = 'other@example.test'; return 'encrypted file' } }] })
+    picker.dispatchEvent(new Event('change', { bubbles: true }))
+    type(target, 'Recovery phrase', PHRASE)
+    type(target, 'Passphrase for the restored key', 'neue Passphrase')
+    type(target, 'Repeat the passphrase for the restored key', 'neue Passphrase')
+    button(target, /^Restore key/).click()
+    await vi.waitFor(() => expect(props.onRestored).toHaveBeenCalled())
+    expect(posts().map((p) => p.account)).toEqual(['erika@example.test', 'erika@example.test'])
     unmount(c)
   })
 })

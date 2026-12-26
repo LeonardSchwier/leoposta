@@ -4,7 +4,7 @@ All actions are in Preferences, Accounts, PGP, on an own key.
 
 ## keys.openpgp.org
 
-- "Publish…" opens a panel. "Upload public key" asks for confirmation and names what becomes public: the public key, its fingerprint and the user IDs in it, and that an upload cannot be fully undone.
+- "Publish…" opens a panel. "Upload public key" asks for confirmation and names what becomes public: the public key, its fingerprint and the user IDs in it, that everything in the public key is sent (comments, a photo, certifications of others), and that an upload cannot be fully undone.
 - The server builds the upload from the public part of the stored key (`toPublic()`). The private key is not read into the request.
 - The upload goes to the VKS API (`POST /vks/v1/upload`). The answer names the state of each address. For an address that is not published, "Send confirmation mail" asks for confirmation and calls `POST /vks/v1/request-verify`.
 - Both server routes need `confirm: true` in the body.
@@ -27,9 +27,11 @@ Nothing is sent. The files become public when the owner copies them to the web s
 - The recovery file is a standard OpenPGP message: the armored private key, encrypted with the phrase (with its hyphens) by `openpgp.encrypt`, so another OpenPGP program can open it too (not tested with GnuPG).
 - The key inside has no passphrase of its own, so a forgotten passphrase can be recovered too. The phrase and the file together give the private key. The panel says so.
 - To create the file, the passphrase of the key is needed. A key stored without a passphrase gets no recovery file, as it gets no backup file.
+- A file is at most 900 kB. A key too large for that gets no recovery file, so that every file made can be restored.
+- Restore accepts only the message the app writes (one password packet with iterated S2K, then integrity protected data), and checks this before any key derivation.
 - The phrase is shown once. It is not stored, not logged, not part of the settings export or the offline copy.
-- Restore needs the file, the phrase and a new passphrase. The key is stored only with that new passphrase.
-- If the account already has the same key, restore changes nothing until the owner confirms the replacement. A different key is added next to the existing keys and does not become the default.
+- Restore needs the file, the phrase and a new passphrase. The key is stored only with that new passphrase. Restore leaves the key unlocked, as import does.
+- If the account already has the same key, restore changes nothing until the owner confirms the replacement. The replacement does not merge: subkeys and user IDs added since the file was made are lost, and the question says so. A different key is added next to the existing keys and does not become the default.
 - The passphrase check shares the limit of the unlock route (5 wrong tries, then one minute).
 
 ## Not done

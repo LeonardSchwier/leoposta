@@ -198,3 +198,46 @@ test('without the test override only keys.openpgp.org is asked, and no redirect 
     ['https://keys.openpgp.org/vks/v1/request-verify', 'POST', 0]
   ])
 })
+
+async function keyWithNames(count) {
+  const userIDs = [{ email: 'erika@example.test' }, ...Array.from({ length: count }, (_, i) => ({ name: `${i} ${'x'.repeat(4000)}` }))]
+  return (await openpgp.generateKey({ userIDs, passphrase: PASS, format: 'armored' })).privateKey
+}
+
+test('every recovery file that is made is accepted by restore', async () => {
+  const { savePgp } = await import('./lib/pgp.js')
+  const { createRecovery, restoreRecovery } = await import('./lib/keyRecovery.js')
+  const { state } = await import('./lib/state.js')
+  const acct = state.accounts[0]
+  for (const names of [40, 220]) {
+    await api('/pgp', { method: 'DELETE' })
+    const { fingerprint } = await savePgp(acct, { privateAsc: await keyWithNames(names), passphrase: PASS })
+    const made = await createRecovery(acct, fingerprint, PASS).catch((err) => err)
+    if (names === 220) {
+      assert.equal(made.status, 409)
+      assert.match(made.message, /too large/)
+      continue
+    }
+    assert.ok(made.file.length > 100_000)
+    const asks = await (await post('/pgp/restore', { file: made.file, phrase: made.phrase, passphrase: NEW_PASS })).json()
+    assert.deepEqual(asks, { restored: false, exists: fingerprint })
+    assert.equal((await restoreRecovery(acct, { file: made.file, phrase: made.phrase, passphrase: NEW_PASS, replace: true })).restored, true)
+  }
+})
+
+test('restore opens only the kind of message the app writes', async () => {
+  const phrase = 'ybnd-rfg8-ejkm-cpqx-ot1u-wisz-a345-h769'
+  const { privateKey } = await openpgp.generateKey({ userIDs: [{ email: 'erika@example.test' }], format: 'armored' })
+  const message = await openpgp.createMessage({ text: privateKey })
+  const others = [
+    { passwords: [phrase], config: { s2kType: openpgp.enums.s2k.argon2 } },
+    { passwords: [phrase, 'second password'] },
+    { passwords: [phrase], config: { aeadProtect: true } }
+  ]
+  for (const options of others) {
+    const file = await openpgp.encrypt({ message, ...options })
+    const res = await post('/pgp/restore', { file, phrase, passphrase: NEW_PASS })
+    assert.equal(res.status, 400)
+    assert.deepEqual(await res.json(), { error: 'This is not a recovery file' })
+  }
+})
