@@ -1,3 +1,4 @@
+import { findMeeting } from './meetingLink.js'
 export function unfoldLines(text) {
   return String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n[ \t]/g, '').split('\n')
 }
@@ -176,7 +177,7 @@ export function parseEvents(ics) {
   const lines = unfoldLines(ics)
   const out = []
   for (const b of blocks(lines, 'VEVENT')) {
-    const ev = { uid: '', summary: '', location: '', description: '', attendees: [], exdates: [], rrule: null, dtstart: null, dtend: null, duration: null, recurrenceId: null, status: '' }
+    const ev = { uid: '', summary: '', location: '', description: '', attendees: [], conference: [], exdates: [], rrule: null, dtstart: null, dtend: null, duration: null, recurrenceId: null, status: '' }
     let depth = 0
     for (const line of b.slice(1, -1)) {
       if (/^BEGIN:/i.test(line)) { depth++; continue }
@@ -186,6 +187,10 @@ export function parseEvents(ics) {
       if (!p) continue
       switch (p.name) {
         case 'UID': ev.uid = p.value.trim(); break
+        case 'CONFERENCE':
+        case 'URL':
+        case 'X-GOOGLE-CONFERENCE':
+        case 'X-MICROSOFT-SKYPETEAMSMEETINGURL': ev.conference.push(unescapeText(p.value.trim())); break
         case 'SUMMARY': ev.summary = unescapeText(p.value); break
         case 'LOCATION': ev.location = unescapeText(p.value); break
         case 'DESCRIPTION': ev.description = unescapeText(p.value); break
@@ -386,6 +391,11 @@ export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infin
   const masters = evs.filter(e => !e.recurrenceId)
   const overrides = evs.filter(e => e.recurrenceId)
   const out = []
+  const meetings = new Map()
+  const meetingFor = (ev) => {
+    if (!meetings.has(ev)) meetings.set(ev, findMeeting([...ev.conference, ev.location, ev.description]))
+    return meetings.get(ev)
+  }
   const durationOf = (ev) => {
     if (ev.dtend) return toUtcMs(ev.dtend) - toUtcMs(ev.dtstart)
     if (ev.duration !== null) return ev.duration
@@ -410,7 +420,9 @@ export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infin
     const eMs = sMs + dur
     if (eMs <= rangeStartMs && !(dur === 0 && sMs >= rangeStartMs)) return
     if (sMs >= rangeEndMs) return
+    const meeting = meetingFor(ev)
     out.push({
+      ...(meeting ? { meeting } : {}),
       uid: ev.uid,
       summary: ev.summary,
       location: ev.location,

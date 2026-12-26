@@ -1,3 +1,4 @@
+import { findMeeting } from './meetingLink.js'
 import { unfoldLines, parseProperty, unescapeText, parseDateValue, formatForClient, rawBlocks, splitIcsByUid, valueInFormOf } from './ics.js'
 
 const MAX_ICS_BYTES = 2 * 1024 * 1024
@@ -62,6 +63,14 @@ function person(p) {
   return { address: plainAddress(a) ? a : '', name: p.params.CN ? p.params.CN.trim().slice(0, 200) : '' }
 }
 
+const CONFERENCE_PROPS = ['CONFERENCE', 'URL', 'X-GOOGLE-CONFERENCE', 'X-MICROSOFT-SKYPETEAMSMEETINGURL']
+
+function meetingOf(ev) {
+  const values = (names) => ev.filter((x) => names.includes(x.p.name)).map((x) => unescapeText(x.p.value))
+  const meeting = findMeeting([...values(CONFERENCE_PROPS), ...values(['LOCATION']), ...values(['DESCRIPTION'])])
+  return meeting ? { meeting } : {}
+}
+
 export function readInvitation(ics, ownAddresses) {
   if (!ics) return null
   const { method, events } = components(ics)
@@ -87,6 +96,7 @@ export function readInvitation(ics, ownAddresses) {
     dtstamp: first(ev, 'DTSTAMP')?.value.trim() || '',
     summary: unescapeText(first(ev, 'SUMMARY')?.value || ''),
     location: unescapeText(first(ev, 'LOCATION')?.value || ''),
+    ...meetingOf(ev),
     start: formatForClient(start),
     end: end ? formatForClient(end) : '',
     allDay: !!start.allDay,

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import JoinMeeting from './JoinMeeting.svelte'
+  import type { Meeting } from '../lib/meeting'
   import { exportCollection, exportFileName } from '../lib/davExport'
   import { onMount } from 'svelte'
   import { CalendarAPI, DefaultsAPI } from '../api'
@@ -26,7 +28,7 @@
   interface Cal { uri: string; name: string; color?: string }
   interface Ev {
     uid: string; summary: string; start: string; end?: string; allDay?: boolean
-    location?: string; description?: string; attendees?: string[]
+    location?: string; meeting?: Meeting; description?: string; attendees?: string[]
     calendar: string; href?: string; recurring?: boolean; rrule?: string; recurrenceId?: string
     ics?: string
   }
@@ -471,7 +473,7 @@
     loadEvents()
   }
 
-  const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
+  const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
 
   function onEditorKey(e: KeyboardEvent) {
     e.stopPropagation()
@@ -676,6 +678,7 @@
         <h4>{editing ? 'Edit event' : 'New event'}</h4>
         {#if onlyThis}<p class="cal-target">This date of a repeating event was changed on its own: your edits apply to this date only.</p>
         {:else if editing?.recurring}<p class="cal-target">This is a repeating event: changes apply to every repetition.</p>{/if}
+        {#if editing?.meeting}<JoinMeeting meeting={editing.meeting} />{/if}
         {#if calendars.length}
           <label>
             <span>Target calendar</span>

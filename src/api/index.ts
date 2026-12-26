@@ -1,3 +1,4 @@
+import type { Meeting } from '../lib/meeting'
 import { attachmentPath, decryptedAttachmentPath } from '../lib/attachmentDownload'
 import { accountHeaders } from '../lib/accountHeader'
 import type { Invitation, StoredCopy, Partstat } from '../lib/invitation'
@@ -112,6 +113,7 @@ export interface ApiEvent {
   end?: string
   allDay?: boolean
   location?: string
+  meeting?: Meeting
   description?: string
   attendees?: string[]
   calendar?: string
