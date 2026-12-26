@@ -194,11 +194,13 @@ export function joinDavPath(basePath, sub) {
   return s ? base + '/' + s : base
 }
 
+const cleanEtag = (raw) => decodeXmlText(raw.trim()).replace(/^W\//, '').replace(/"/g, '')
+
 export function extractDataBlocks(xml, dataTag) {
   const results = []
   const respRe = /<(\w+:)?response[^>]*>([\s\S]*?)<\/\1response>/gi
   const dataRe = new RegExp(`<((?:\\w+:)?${dataTag})[^>]*>([\\s\\S]*?)<\\/\\1>`, 'i')
-  const etagRe = /<(\w+:)?etag[^>]*>([\s\S]*?)<\/\1etag>/i
+  const etagRe = /<((?:\w+:)?(?:get)?etag)[^>]*>([\s\S]*?)<\/\1>/i
   const hrefRe = /<(\w+:)?href[^>]*>([\s\S]*?)<\/\1href>/i
   let m
   while ((m = respRe.exec(xml)) !== null) {
@@ -208,7 +210,7 @@ export function extractDataBlocks(xml, dataTag) {
     const etagM = inner.match(etagRe)
     const href = hrefM ? hrefM[2].trim() : ''
     const body = dataM ? dataM[2].trim() : ''
-    if (href && body) results.push({ href, body, etag: (etagM ? etagM[2].trim().replace(/"/g, '') : '') })
+    if (href && body) results.push({ href, body, etag: etagM ? cleanEtag(etagM[2]) : '' })
   }
   return results
 }
@@ -276,10 +278,10 @@ export function extractResponseSet(xml) {
     const inner = innerOf(m)
     const hrefM = inner.match(tagRe('href'))
     const nameM = inner.match(tagRe('displayname'))
-    const etagM = inner.match(tagRe('etag'))
+    const etagM = inner.match(tagRe('getetag')) || inner.match(tagRe('etag'))
     const href = hrefM ? innerOf(hrefM) : ''
     const displayname = nameM ? decodeXmlText(innerOf(nameM)).trim() : ''
-    const etag = etagM ? innerOf(etagM).replace(/"/g, '') : ''
+    const etag = etagM ? cleanEtag(innerOf(etagM)) : ''
     const resourcetype = []
     const rtM = inner.match(RT_RE)
     if (rtM) {

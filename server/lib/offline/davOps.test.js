@@ -135,3 +135,13 @@ test('a series with changed occurrences keeps all its parts together in the copy
   assert.notEqual(uids[0], 'a')
   s.close()
 })
+
+test('a second offline change to one object replaces the first and keeps what the server had', () => {
+  const s = seeded()
+  queuePut(s, { kind: 'calendar', collection: COL, href: `${COL}a.ics`, uid: 'a', data: ics('a', 'First'), etag: 'e1' })
+  queuePut(s, { kind: 'calendar', collection: COL, href: `${COL}a.ics`, uid: 'a', data: ics('a', 'Second'), etag: '' })
+  const ops = s.pending()
+  assert.equal(ops.length, 1)
+  assert.equal(ops[0].payload.etag, 'e1')
+  assert.match(ops[0].payload.data, /Second/)
+})

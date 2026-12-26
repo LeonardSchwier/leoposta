@@ -541,3 +541,9 @@ test('decodeXmlText: an impossible character reference becomes U+FFFD instead of
 test('decodeXmlText: nothing inside CDATA is decoded', () => {
   assert.equal(decodeXmlText('&lt;<![CDATA[&amp; &#99999999; &lt;]]>&gt;'), '<&amp; &#99999999; &lt;>')
 })
+
+test('the getetag a server really sends is read, quoted, weak or entity-encoded', () => {
+  const one = (etag) => `<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>/caldav/9/a.ics</d:href><d:propstat><d:prop><d:getetag>${etag}</d:getetag><c:calendar-data>BEGIN:VCALENDAR</c:calendar-data></d:prop></d:propstat></d:response></d:multistatus>`
+  for (const etag of ['"abc"', '&quot;abc&quot;', 'W/"abc"']) assert.equal(extractDataBlocks(one(etag), 'calendar-data')[0].etag, 'abc', etag)
+  assert.equal(extractResponseSet(one('"abc"'))[0].etag, 'abc')
+})

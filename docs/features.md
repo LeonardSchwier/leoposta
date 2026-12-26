@@ -53,13 +53,17 @@ or the encryption is shown apart. An answer to a decrypted mail has Encrypt on.
 
 ## Calendar and contacts (CalDAV and CardDAV)
 
-- Calendar with month, week and year views; events that span several days;
+- Calendar with month, week, day, agenda and year views; week and day have an
+  hourly grid, and a click on an hour starts an event; events can be dragged and
+  resized with the mouse; events that span several days;
   repeating events (daily, weekly, monthly, yearly); several calendars.
 - Invitations in mail show a card: Accept, Maybe, Decline (the reply is sent for you)
   and Add to calendar.
 - A Join button for Teams, Zoom, Google Meet, Webex, Jitsi and Nextcloud Talk in the event and on the invitation card.
 - **All mail** with a contact, from all folders, from the contact list.
+- Contacts have several addresses and numbers, a birthday and a photo.
 - **Find duplicates** in an address book, with a preview before the merge.
+- Change or delete one date of a repeating event, or the whole series.
 - Event reminders, stored in the event. While Leoposta is open they show as a
   card and, with permission, as a system notification.
 - Contacts with several address books; you choose the default calendar and address book.

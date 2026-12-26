@@ -64,6 +64,10 @@ export function parseVcf(blob) {
   return { cards: cards.slice(0, MAX_CARDS_PER_IMPORT), errors, overLimit }
 }
 
+export function storablePhoto(card) {
+  return card.replace(/^((?:[\w-]+\.)?PHOTO[^:\r\n]*:data:[^,;\r\n\\]*(?:\r\n[ \t][^,;\r\n\\]*)*)\\?;([^,\r\n\\]*(?:\r\n[ \t][^,\r\n\\]*)*)\\?,/gim, '$1\\;$2\\,')
+}
+
 export function parseCard(vcf) {
   const c = { uid: '', name: '', emails: [], phones: [], org: '', notes: '', website: '', address: '', adr: null }
   let n = ''
