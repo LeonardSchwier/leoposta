@@ -158,12 +158,15 @@ export async function buildSentSource(messageData, { messageId, date } = {}) {
   return node.build()
 }
 
-export async function findOrCreateSentPath(client) {
-  const boxes = (await client.list()).filter(selectable)
+export function findSentPath(boxes) {
   const flagged = boxes.find((m) => m.specialUse === '\\Sent')
   if (flagged) return flagged.path
-  const named = boxes.find((m) => SENT_NAMES.includes(String(m.name || m.path).toLowerCase()))
-  if (named) return named.path
+  return boxes.find((m) => SENT_NAMES.includes(String(m.name || m.path).toLowerCase()))?.path ?? null
+}
+
+export async function findOrCreateSentPath(client) {
+  const found = findSentPath((await client.list()).filter(selectable))
+  if (found) return found
   const created = await client.mailboxCreate('Sent')
   return (created && created.path) || 'Sent'
 }

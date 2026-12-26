@@ -37,6 +37,16 @@ export function authVerdict(auth: AuthInfo | null | undefined, fromAddress: stri
   return NONE
 }
 
+export function senderCheck(m: { from?: string, fromAddress?: string, auth?: Parameters<typeof authVerdict>[0] }): { verified: string, warnings: string[] } {
+  const address = m.fromAddress || ''
+  const verdict = authVerdict(m.auth, address)
+  const spoof = m.from ? displayNameSpoof(m.from, address) : null
+  const warnings: string[] = []
+  if (verdict.status === 'failed') warnings.push(`The sender could not be verified (${verdict.reason === 'dmarc' ? 'DMARC' : 'SPF'} failed). This mail may not be from ${address || 'the address shown'}.`)
+  if (spoof) warnings.push(`The name shows ${spoof}, but this mail comes from ${address}.`)
+  return { verified: verdict.status === 'verified' ? `Verified sender (${verdict.reason === 'dkim' ? 'DKIM' : 'DMARC'})` : '', warnings }
+}
+
 const SEPARATORS = ' \t\r\n<>"\'(),;[]'
 
 function looksLikeAddress(word: string): boolean {

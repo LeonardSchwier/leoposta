@@ -38,6 +38,7 @@
   "GET /message/:id/headers",
   "GET /message/:id/invitation",
   "GET /message/:id/snooze",
+  "GET /message/:id/thread",
   "GET /messages",
   "GET /new-mail/settings",
   "GET /new-mail/stream",

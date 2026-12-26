@@ -446,8 +446,8 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
   comparison of its feature list with `docs/features.md` and the code). Each is
   open; specify it (AGENTS.md workflow) before building it.
   - [ ] **Unified inbox** over all accounts. Today one account is shown at a time.
-  - [ ] **Conversation view**: the messages of a thread shown together. The
-    "Group messages by thread" option was removed because nothing was behind it.
+  - [x] **Conversation view**: the messages of a thread shown together (design
+    `docs/design/conversation-view.md`). Off by default; not available offline.
   - [x] **Notification for new mail** (design
     `docs/design/new-mail-notification.md`).
   - [x] **Formatting bar in the editor** (bold, italic, lists, links, size,

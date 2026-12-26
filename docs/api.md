@@ -65,6 +65,7 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 | `POST /api/folder`, `POST /api/folder/rename`, `DELETE /api/folder` | Create, rename, delete a folder |
 | `GET /api/messages?folder=&limit=&offset=` | Message summaries, newest first |
 | `GET /api/message/:id?folder=` | One message: cleaned body, attachments, Cc/Bcc, authentication results |
+| `GET /api/message/:id/thread?folder=` | The conversation of a message: `{ messages, truncated, failed }`, oldest first, the asked one marked `current`. At most 30 messages from the current folder, inbox, Sent and Archive. `503` when the mail server cannot be reached |
 | `GET /api/message/:id/headers?folder=` | All headers |
 | `GET /api/message/:id/attachment/:attachmentId?folder=` | Download an attachment |
 | `GET /api/message/:id/attachment/:attachmentId/decrypted` | Decrypt a PGP-encrypted attachment |
@@ -133,7 +134,7 @@ When the mail server cannot be reached (connection refused, timeout, DNS failure
 | Route | What it does |
 |-------|--------------|
 | `GET /api/rules`, `PUT /api/rules` | Filter rules (validated; at most 200 rules) |
-| `GET /api/preferences`, `PUT /api/preferences` | Undo-send delay, privacy switches, date format, spell check, grammar check (`grammarCheck`, `grammarPort`), download behaviour |
+| `GET /api/preferences`, `PUT /api/preferences` | Undo-send delay, privacy switches, date format, spell check, grammar check (`grammarCheck`, `grammarPort`), download behaviour, conversation view (`conversationView`) |
 | `POST /api/grammar/check` | Body `{ "text", "lang": "auto"\|"de"\|"en" }`. Only if the grammar switch is on. Sends the text (at most 20000 characters) to a LanguageTool server on `127.0.0.1` at the configured port (no other host, no redirects, 5 s timeout) and answers `{ matches: [{ offset, length, message, replacements, rule }] }`. `409` switch off, `413` too long, `503` no server running, `504` no answer in time, `502` bad answer |
 
 ## OpenPGP

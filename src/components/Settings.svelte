@@ -231,6 +231,19 @@
     }
   }
 
+  let conversationError = $state('')
+  async function onConversationChange(e: Event) {
+    const box = e.currentTarget as HTMLInputElement
+    const on = box.checked
+    conversationError = ''
+    try {
+      await savePreferences({ conversationView: on })
+    } catch (err) {
+      conversationError = `Could not save: ${err instanceof Error ? err.message : String(err)}`
+      box.checked = !on
+    }
+  }
+
   let undoSendError = $state('')
   async function onUndoSendChange(e: Event) {
     const select = e.currentTarget as HTMLSelectElement
@@ -637,6 +650,18 @@
            </select>
            <p class="hint">How dates and times are written in the message list, the reading pane and elsewhere. Automatic follows this computer's regional settings.</p>
            {#if dateError}<p class="pgp-err" role="alert">{dateError}</p>{/if}
+         </div>
+       </div>
+
+       <div class="form-section">
+         <h3>Reading</h3>
+         <div class="form-group checkbox">
+           <label>
+             <input type="checkbox" checked={$preferences.conversationView} onchange={onConversationChange} />
+             Conversation view
+           </label>
+           <p class="hint">Show the whole conversation around the opened message, including your replies. Needs the mail server.</p>
+           {#if conversationError}<p class="pgp-err" role="alert">{conversationError}</p>{/if}
          </div>
        </div>
 

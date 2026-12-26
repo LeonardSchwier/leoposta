@@ -8,6 +8,7 @@ import { runRulesOnNewMail } from '../lib/rules.js'
 import { MailActionError, MessageNotFoundError, MOVE_TARGETS, parseUid } from '../lib/removal.js'
 import { addSnippets } from '../lib/snippet.js'
 import { mailWith, addressList } from '../lib/contactMail.js'
+import { conversationOf } from '../lib/conversation.js'
 import { listEntry, LIST_QUERY } from '../lib/messageEntry.js'
 import { messageView, headOfFetch } from '../lib/messageView.js'
 import { offline } from '../lib/offline/index.js'
@@ -193,6 +194,27 @@ router.get('/message/:id', async (req, res) => {
   } catch (err) {
     if (await fromCopy(req, res, err, req.copyAnswer || (() => null))) return
     console.error('Error fetching message:', err)
+    res.status(500).json({ error: err.message })
+  }
+})
+
+router.get('/message/:id/thread', async (req, res) => {
+  try {
+    const uid = parseUid(req.params.id)
+    if (uid === null) return res.status(400).json({ error: 'invalid message id' })
+    const folder = folderParam(req.query.folder)
+    if (folder === null) return res.status(400).json({ error: INVALID_FOLDER })
+    const acct = resolveAccount(req)
+    if (!acct) return res.status(404).json({ error: 'No account configured' })
+    const pool = getPoolFor(acct)
+    let gone = false
+    res.on('close', () => { gone = true })
+    const thread = await conversationOf((fn, retry) => pool.run(fn, retry), { folder, uid }, () => gone)
+    if (!thread) return res.status(404).json({ error: 'message_not_found' })
+    res.json(thread)
+  } catch (err) {
+    if (isUnreachable(err)) return res.status(503).json({ error: 'The conversation needs the mail server, which cannot be reached.' })
+    console.error('Error reading a conversation:', err)
     res.status(500).json({ error: err.message })
   }
 })
