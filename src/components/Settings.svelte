@@ -10,6 +10,7 @@
   import PgpCreateKey from './PgpCreateKey.svelte'
   import PgpOwnKeys from './PgpOwnKeys.svelte'
   import PgpRestore from './PgpRestore.svelte'
+  import SmimeSettings from './SmimeSettings.svelte'
   import Icon from './Icon.svelte'
   import { preferences, savePreferences, UNDO_SEND_CHOICES } from '../lib/preferences'
   import ConfirmDialog from './ConfirmDialog.svelte'
@@ -494,6 +495,9 @@
     pgpErr = ''; pgpMsg = ''
     try { await setGnupg(enabled); pgpMsg = enabled ? 'GnuPG keys are used for mail Leoposta cannot open' : 'GnuPG keys are not used'; await refreshGnupg() } catch (e) { pgpErr = e instanceof Error ? e.message : String(e); box.checked = !enabled }
   }
+  const opener = document.activeElement as HTMLElement | null
+  onMount(() => () => { if (opener?.isConnected && opener !== document.body) opener.focus() })
+
   onMount(() => {
     loadAccounts().catch(() => {})
     loadGoaAccounts().catch(() => {})
@@ -1155,6 +1159,7 @@
         {#if pgpState?.hasPrivateKey}<button class="btn-secondary" onclick={handlePgpDelete}>{(pgpState.keys?.length || 1) > 1 ? 'Remove all private keys' : 'Remove private key'}</button>{/if}
       </div>
       </div>
+      {#if accounts.length}<SmimeSettings accounts={accounts.map((a) => a.email)} />{/if}
       {/if}
     </div>
     {/key}

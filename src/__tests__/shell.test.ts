@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { get } from 'svelte/store'
-import { attributesFor, sanitizeShell, startPlatform, shellState, windowControlsReady, fontFamilyCss, type ShellAppearance, type ShellWindow, type MediaQueryLike } from '../lib/shell'
+import { attributesFor, sanitizeShell, startPlatform, shellState, windowControlsReady, type ShellAppearance, type ShellWindow, type MediaQueryLike } from '../lib/shell'
+import { fontFamilyCss } from '@leonardschwier/leoforma'
 
 const win = window as ShellWindow
 const update = (p: unknown) => win.__leopostaShellUpdate?.(p)

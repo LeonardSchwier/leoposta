@@ -34,6 +34,11 @@ function move(x: number, y: number, buttons = 1) {
 }
 
 describe('isDragTarget', () => {
+  it('is never a popover or dialog that is opened from inside the header bar', () => {
+    bar.insertAdjacentHTML('beforeend', '<div role="menu"><div id="sep"></div></div><div class="lp-backdrop" id="back"><div role="dialog"><p id="text">Snooze</p></div></div>')
+    for (const id of ['sep', 'back', 'text']) expect(isDragTarget(el(id), bar), id).toBe(false)
+  })
+
   it('is empty header space, never a control', () => {
     expect(isDragTarget(el('bar'), bar)).toBe(true)
     expect(isDragTarget(el('title'), bar)).toBe(true)

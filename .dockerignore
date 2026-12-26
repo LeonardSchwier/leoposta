@@ -16,6 +16,9 @@ server/rule-cursors.json
 server/ui-state.json
 server/offline
 server/pgp-keys
+server/smime-keys
+server/smime-recipients.json
+server/smime-authorities.json
 server/pgp_passphrase.txt
 server/*.corrupt-*
 server/*.tmp

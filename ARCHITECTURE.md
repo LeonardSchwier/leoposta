@@ -9,7 +9,7 @@ a dev setup, a [container image](docs/running-in-a-container.md), and a Tauri de
 
 | Path | What lives there |
 |------|------------------|
-| `src/` | Frontend: `components/` (Svelte 5), `store/` (state), `api/` (typed fetch client), `lib/` (pure helpers such as `sanitizeHtml.ts`, `mailto.ts`, `offlineQueue.ts`, `calendarView.ts`), `styles/` (design tokens, GNOME overrides), `__tests__/` (Vitest) |
+| `src/` | Frontend: `components/` (Svelte 5), `store/` (state), `api/` (typed fetch client), `lib/` (helpers such as `sanitizeHtml.ts`, `mailto.ts`, `offlineQueue.ts`, `calendarView.ts`), `styles/` (design tokens, GNOME overrides), `__tests__/` (Vitest) |
 | `server/` | Backend: `index.js` (wiring), `routes/` (one file per API area), `lib/` (IMAP pools, auth, PGP, rules, sanitising, state), `*.test.js` (node:test) |
 | `src-tauri/` | Desktop shell (Rust) that starts the bundled backend on a free loopback port; its few commands (save and open downloads, folder picker, relaunch, window actions, spell check) are listed in `src-tauri/build.rs` and pinned by a test |
 | `tests/e2e-real/` | The main end-to-end suite: Playwright drives the real UI against real Dovecot, Radicale and an SMTP sink in containers (`tests/stack/`), for the PWA and the desktop build and for two folder layouts |
@@ -64,6 +64,26 @@ flowchart LR
    and is sent when the connection returns. Scheduled mails are stored by the backend
    (`scheduled.json`) and sent by a 30-second timer.
 7. `GET /api/idle` is a server-sent-event stream that pushes new-mail notices.
+
+## Desktop shell integration and layout
+
+The page does not depend on the desktop shell. `startPlatform` ([shell.ts](src/lib/shell.ts)) reads the
+appearance payload that the Tauri shell puts in `window.__LEOPOSTA_SHELL__` (updates arrive through
+`window.__leopostaShellUpdate`). The part that Leoforma defines (colour scheme, accent, contrast, motion,
+fonts, window buttons and state) is checked and applied by `@leonardschwier/leoforma`; the fields only
+Leoposta uses (`platform`, `desktop`, `accentRgb`, `titlebarActions`, `overlayScrolling`,
+`windowControls`) are checked beside it, and a payload without `platform` is rejected. The result is a set
+of `data-*` attributes on `<html>` that select the GNOME or macOS skin ([styles/](src/styles)).
+`public/boot.js` sets the first of them before the app loads. In a browser, media queries take the place
+of the payload. Window actions go back to the shell through the `window_action` command.
+
+Each pane has its own header bar ([HeaderBar.svelte](src/components/HeaderBar.svelte)): folders, message
+list and reading pane. Calendar, Contacts and Tasks have one header bar. The window buttons show only at
+the outer edges of the window, and a header bar moves the window when you drag its empty space.
+
+[layout.ts](src/lib/layout.ts) selects the layout from the window width divided by the shell's text scale.
+Above 860 there are three panes. From 500 to 860 the folder pane is an overlay over the list and the
+message. Below 500 there is one pane at a time, and the message actions are a bar at the bottom.
 
 ## Calendar and contacts
 

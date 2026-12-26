@@ -9,6 +9,7 @@ import {
 import { dropPool, verifyAccount } from '../lib/imap.js'
 import { clearDavBaseCache } from '../lib/dav.js'
 import { removeAccountKey } from '../lib/pgp.js'
+import { removeAccountCertificates } from '../lib/smime/store.js'
 import { offline } from '../lib/offline/index.js'
 
 const router = Router()
@@ -27,6 +28,11 @@ function sanitize(acct) {
   if (!safe.signature) safe.signature = { enabled: false, text: '', position: 'standard' }
   if (isMailLocked(acct)) safe.passwordLocked = true
   return safe
+}
+
+async function removeKeys(acct) {
+  await removeAccountKey(acct).catch(() => {})
+  try { removeAccountCertificates(acct) } catch (err) { console.error('[smime] certificates of a removed account could not be deleted:', err && err.code) }
 }
 
 router.get('/accounts', (req, res) => {
@@ -132,7 +138,7 @@ router.delete('/accounts/:email', async (req, res) => {
   clearDavBaseCache()
   if (!removed) return res.status(404).json({ error: 'account not found' })
   await offline.removeCopy(acct).catch(() => {})
-  await removeAccountKey(acct).catch(() => {})
+  await removeKeys(acct)
   res.json({ success: true })
 })
 
@@ -165,7 +171,7 @@ router.delete('/account', async (req, res) => {
   removeAccount(first.email)
   dropPool(first.email)
   await offline.removeCopy(first).catch(() => {})
-  await removeAccountKey(first).catch(() => {})
+  await removeKeys(first)
   res.json({ success: true })
 })
 

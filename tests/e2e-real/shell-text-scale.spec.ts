@@ -16,9 +16,11 @@ test('desktop shell: a text scale other than 1 changes the base font size, live'
   void account
   await page.addInitScript((p) => { (window as unknown as Record<string, unknown>).__LEOPOSTA_SHELL__ = p }, payload(1.5))
   await page.goto('/')
-  await expect(page.locator('.sidebar')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeVisible()
+  await expect(page.locator('.sidebar')).toBeHidden()
   await expect(page.locator('html')).toHaveAttribute('data-platform', 'gnome')
   expect(await bodySize(page)).toBe('24px')
   await page.evaluate((p) => (window as unknown as { __leopostaShellUpdate: (x: unknown) => void }).__leopostaShellUpdate(p), payload(1))
   expect(await bodySize(page)).toBe('16px')
+  await expect(page.locator('.sidebar')).toBeVisible()
 })

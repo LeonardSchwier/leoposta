@@ -64,7 +64,11 @@ export async function buildEntity({ text, html, attachments }) {
   const mail = { text: text || '', textEncoding: 'quoted-printable' }
   if (html) mail.html = html
   if (attachments && attachments.length) mail.attachments = attachments
-  const built = (await composeMail(mail).build()).toString('utf-8')
+  return contentOnly(await composeMail(mail).build())
+}
+
+export function contentOnly(message) {
+  const built = message.toString('utf-8')
   const sep = built.indexOf('\r\n\r\n')
   const headers = built.slice(0, sep).split(/\r\n(?![ \t])/).filter(h => /^content-/i.test(h)).join('\r\n')
   return (headers + '\r\n\r\n' + built.slice(sep + 4)).replace(/\r?\n/g, '\r\n')
@@ -72,11 +76,15 @@ export async function buildEntity({ text, html, attachments }) {
 
 const OUTER_HEADERS = ['from', 'sender', 'to', 'cc', 'bcc', 'reply-to', 'in-reply-to', 'references', 'subject', 'message-id', 'date']
 
-async function assemble(mail, contentType, children, { keepBcc = false } = {}) {
+export async function assemble(mail, contentType, children, { keepBcc = false, body = null } = {}) {
   const root = mimeNode(contentType, { keepBcc })
   for (const header of OUTER_HEADERS) {
     const key = header.replace(/-(\w)/g, (_, c) => c.toUpperCase())
     if (mail[key]) root.setHeader(header, mail[key])
+  }
+  if (body) {
+    for (const [k, v] of Object.entries(body.headers)) root.setHeader(k, v)
+    root.setContent(body.content)
   }
   for (const c of children) {
     const child = root.createChild(c.contentType)
@@ -106,7 +114,7 @@ function micalgOf(signature) {
   return `pgp-${String(name).toLowerCase()}`
 }
 
-function newMessageId(fromAddress) {
+export function newMessageId(fromAddress) {
   const domain = String(fromAddress || '').split('@')[1] || 'leoposta.local'
   return `<${crypto.randomUUID()}@${domain}>`
 }

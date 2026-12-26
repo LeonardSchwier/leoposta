@@ -98,7 +98,7 @@ update it as each item lands.
   - [x] 8b. A change the server refuses shows a toast in the app at once, with the reason and an "Open Offline preferences" button (once per failure, not again after a restart of the pane)
   - [x] 9. Scope and folder choice per account in Preferences > Offline (Everything / last 12 months / last 3 months; every folder ticked by default, INBOX always copied; `POST /api/offline/scope`, `scope.json`): the backend filters the folder list and the UID SEARCH (`SINCE`), and removes from the copy what falls outside the choice. Default unchanged.
   - [x] 9b. QRESYNC where the server has it (`createImapClient(acct, { qresync: true })` for the offline client): a pass over a folder selects it with UIDVALIDITY and HIGHESTMODSEQ, takes removals from `VANISHED` and flag changes from the SELECT, and fetches only UIDs above the highest known; falls back to the full UID comparison when the server lacks QRESYNC, the message count does not match afterwards, or the last full comparison is over 24 hours old. Tested with a fake server (`sync.qresync.test.js`) and against the real Dovecot of the e2e stack. Not done: using the same mechanism for the time window of the scope item (it needs the full list) and the live IDLE path.
-- [ ] **Native look (GNOME, then macOS)** — spec `docs/design/native-ui.md`,
+- [ ] **Native look (GNOME)** — spec `docs/design/native-ui.md`,
   plan `docs/plans/native-ui-phase2.md`.
   - [x] Phase 1: platform detection, GNOME tokens, header bars, window
     chrome (#27).
@@ -112,20 +112,16 @@ update it as each item lands.
     More menu, Show Headers with the Received route.
   - [x] Unsubscribe banner for newsletters (`docs/design/unsubscribe.md`).
   - [x] Undo Send (`docs/design/undo-send.md`).
-  - [x] macOS, step 2 only (token layer, `src/styles/macos.css`): NSColor
+  - [x] macOS token layer (further macOS work removed by the user,
+    2026-12-26: the current look stays) (`src/styles/macos.css`): NSColor
     light/dark values, HIG system colors, accent colors (unverified values),
     system font stack, 13 px base, native-style focus ring, `--color-*`
     aliases mapped. Browsers and the PWA on macOS get it now; contrast
     guarded by `macosContrast.test.ts`, e2e with `?platform=macos`.
-  - [ ] macOS, still open and needs a real Mac: measuring the accent colors
-    and sidebar fallback, `appearance_macos.rs` (NSColor/NSUserDefaults
-    payload), overlay title bar and traffic lights, vibrancy, native menus,
-    macOS-specific layout (sidebar 28 pt rows, selection as accent fill),
-    SVG icon set in SF style, dmg build, comparison with Mail.app. The shell
-    payload accepts only the GNOME accent names, so a macOS accent from the
-    shell falls back to `blue` until that lands.
-  - [ ] Popovers; per-pane header bars and adaptive layout; preferences as
-    sidebar + cards; README screenshots (fictional data).
+  - [x] Phase 2, packages 4 and 5b: popovers, a header bar per pane, adaptive
+    layout (folder pane as overlay, one pane at a time on narrow windows).
+    Preferences as sidebar + cards is done (see its own item).
+  - [ ] README screenshots (fictional data).
 - [x] **Privacy & Safety** (after FairEmail's features of the same names,
   each switchable) — spec `docs/design/privacy-safety.md`.
   - [x] Tracking protection (pixels never load, tracking parameters removed
@@ -452,8 +448,8 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     `docs/design/new-mail-notification.md`).
   - [x] **Formatting bar in the editor** (bold, italic, lists, links, size,
     colour; design `docs/design/format-bar.md`).
-  - [ ] **S/MIME sign and encrypt.** OpenPGP is there; an S/MIME mail is only
-    recognised.
+  - [x] **S/MIME sign and encrypt** (design `docs/design/smime.md`). Revocation is
+    not checked.
   - [x] **Snooze**: hide a message until a chosen time.
   - [x] **Export of the settings** (and import, so the export can be used).
 
@@ -560,7 +556,8 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     unused. (e) `src/styles/macos.css` moved to `data-theme`; it sets fixed
     system fonts and reads no shell font property, so it needed no `--ds-*`
     change. (f) The Docker-based `npm run screenshots` was
-    not run. (g) Delete dead code and update `ARCHITECTURE.md`.
+    not run. (g) Done: the unused re-exports in `src/lib/shell.ts` are removed and
+    `ARCHITECTURE.md` describes the shell integration.
 - [x] Public GitHub repo + `MIT LICENSE` + leotheca-style README —
   `LICENSE` (MIT) added in review C2; README rewritten in review C3.
 - [x] E2E tests (Playwright) — `AGENTS.md:142`.

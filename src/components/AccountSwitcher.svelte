@@ -21,5 +21,4 @@
     background: var(--color-bg); color: var(--color-text);
   }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  @media (max-width: 768px) { .acct-switch { display: none; } }
 </style>

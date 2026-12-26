@@ -1377,3 +1377,27 @@ lives here and in §14.1.
   with its tooltip; the dialog's raw headers equal the server's header
   block; the route lists the two hops first hop first).
 
+
+## 20. Implementation notes (phase 2, packages 4 and 5b: popovers, pane header bars, adaptive layout)
+
+- Popovers (§3.4): `gnome.css` styles `ContextMenu` and the recipient suggestions (radius 15, padding 6,
+  items 32 px with radius 9, hover 10 %, pressed 19 %). Menus of the Main Menu, More and Snooze buttons
+  have an arrow (`anchorX`); menus at the pointer have none. The account switcher stays a native `select`.
+- Header bars (§4.2): the list pane has its own bar with the folder name, the unread count and the offline
+  line; the reading pane's bar holds Back and the message actions. The search field stays under the list
+  bar. Not built, because they are new functions: the search toggle, Select mode, Print, View Source,
+  Open in New Window, and the account switcher as the title of the folder bar.
+- Reading pane (§4.5): header, body and attachments are clamped to 800 px; a 40 px initial beside the
+  subject; attachments wrap as cards. The "From:" and "To:" lines keep their text.
+- Adaptive layout (§4.6): `src/lib/layout.ts`, `data-layout` on `.app`. In `medium` and `narrow` the
+  folder pane is an overlay opened by "Show sidebar" in the list bar (F10 opens it with the Main Menu); the
+  panes behind it are `inert`; Escape, the dimmed area, "Hide sidebar" or a folder close it. The list bar
+  then also has "New Message". In `narrow` all message actions, not only four, are in the bottom bar, so
+  that none is lost. The icon-only sidebar of the old layout is gone. Messages cannot be dragged onto a
+  folder while the folder pane is an overlay; Move to… does that. The minimum window size in `lib.rs` is
+  unchanged.
+- The drawer closes when anything else opens (Compose, a folder, a palette entry, a dialog); a dialog
+  opened from it returns focus to "Show sidebar". A layout change closes the main menu and the folder
+  menu; an open Snooze dialog stays. The window buttons of the start side are in the drawer while it is
+  open and in the reading bar in `narrow`. The app-wide banners are a strip above the header bars that
+  moves the window. In `narrow` the unsent badge has its own room below the bottom bar.

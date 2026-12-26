@@ -14,6 +14,7 @@
     controlsEnd = false,
     label = 'Header bar',
     class: klass = '',
+    strip,
   }: {
     start?: Snippet
     title?: Snippet
@@ -22,6 +23,7 @@
     controlsEnd?: boolean
     label?: string
     class?: string
+    strip?: Snippet
   } = $props()
 
   let menu = $state<{ x: number, y: number } | null>(null)
@@ -41,13 +43,17 @@
   }
 </script>
 
-<header class="headerbar {klass}" {@attach titlebar} aria-label={label}>
-  {#if controlsStart}<WindowControls side="start" />{/if}
-  <div class="start">{@render start?.()}</div>
-  <div class="title">{@render title?.()}</div>
-  <div class="end">{@render end?.()}</div>
-  {#if controlsEnd}<WindowControls side="end" />{/if}
-</header>
+{#if strip}
+  <div class="drag-strip" {@attach titlebar}>{@render strip()}</div>
+{:else}
+  <header class="headerbar {klass}" {@attach titlebar} aria-label={label}>
+    {#if controlsStart}<WindowControls side="start" />{/if}
+    <div class="start">{@render start?.()}</div>
+    <div class="title">{@render title?.()}</div>
+    <div class="end">{@render end?.()}</div>
+    {#if controlsEnd}<WindowControls side="end" />{/if}
+  </header>
+{/if}
 
 {#if menu}
   <ContextMenu
@@ -64,6 +70,7 @@
 {/if}
 
 <style>
+  .drag-strip { flex: none; }
   .headerbar {
     display: flex;
     align-items: center;

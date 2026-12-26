@@ -3,16 +3,13 @@ import { writable } from 'svelte/store'
 import { detectPlatform, type Platform } from './platform'
 import {
   applyShellAppearance,
-  fontFamilyCss,
   sanitizeShellAppearance,
   type ShellAppearance as ContractShellAppearance,
-  type ShellFont,
   type WindowButton,
-  type WindowState,
 } from '@leonardschwier/leoforma'
 
 export type TitlebarAction = 'toggle-maximize' | 'minimize' | 'lower' | 'menu' | 'none'
-export type { WindowButton, WindowState, ShellFont }
+export type { WindowButton }
 
 export interface LeopostaShell {
   platform: 'linux' | 'macos'
@@ -59,8 +56,6 @@ export function sanitizeShell(raw: unknown): ShellAppearance | null {
     windowControls: r.windowControls === true,
   }
 }
-
-export { fontFamilyCss }
 
 export interface PageEnv {
   platform: Platform

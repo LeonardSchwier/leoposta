@@ -7,6 +7,7 @@
   import { store, type Folder } from '../store'
   import ContextMenu from './ContextMenu.svelte'
   import AccountSwitcher from './AccountSwitcher.svelte'
+  import { layout } from '../lib/layout'
   import { specialFolderPath } from '../lib/specialFolders'
   import { MESSAGE_DND_MIME, decodeDragIds } from '../lib/dragDrop'
   import {
@@ -30,6 +31,7 @@
     onRenameFolder,
     onDeleteFolder,
     onMoveMessages = undefined as undefined | ((ids: string[], folderId: string) => void),
+    onClose = undefined as undefined | (() => void),
     folders: apiFolders = [],
     activeView: activeViewProp = ''
   } = $props()
@@ -53,6 +55,7 @@
     if (row.contains(e.relatedTarget as Node | null)) return
     if (dropTargetId === folderId) dropTargetId = null
   }
+  onMount(() => layout.subscribe(() => closeMenu()))
   onMount(() => {
     const clear = () => { dropTargetId = null }
     window.addEventListener('dragend', clear, true)
@@ -88,9 +91,9 @@
     { label: 'About Leoposta', action: () => onAbout?.() },
   ]
   const primaryAt = $derived.by(() => {
-    if (!menuOpen || !menuButton) return { x: 6, y: 46 }
+    if (!menuOpen || !menuButton) return { x: 6, y: 46, anchor: undefined }
     const r = menuButton.getBoundingClientRect()
-    return { x: Math.max(6, r.left + r.width / 2 - 100), y: r.bottom + 4 }
+    return { x: Math.max(6, r.left + r.width / 2 - 100), y: r.bottom + 8, anchor: r.left + r.width / 2 }
   })
 
   const newFolderItem: MenuItem = { label: 'New Folder', icon: 'folder', action: () => onNewFolder?.() }
@@ -229,8 +232,13 @@
 {/snippet}
 
 <aside class="sidebar">
-  <HeaderBar controlsStart label="Folders header bar" class="sidebar-headerbar">
+  <HeaderBar controlsStart={$layout === 'wide' || !!onClose} label="Folders header bar" class="sidebar-headerbar">
     {#snippet start()}
+      {#if onClose}
+        <button type="button" class="compose-btn drawer-close" aria-label="Hide sidebar" title="Hide sidebar" onclick={onClose}>
+          <Icon name="back" />
+        </button>
+      {/if}
       <button type="button" class="compose-btn" aria-label="New Message" title="New Message" onclick={onCompose}>
         <Icon name="compose" />
       </button>
@@ -310,7 +318,7 @@
   
 
   {#if menuOpen}
-    <ContextMenu x={primaryAt.x} y={primaryAt.y} label="Main Menu" items={primaryItems} onClose={() => { menuOpen = false }} />
+    <ContextMenu x={primaryAt.x} y={primaryAt.y} anchorX={primaryAt.anchor} label="Main Menu" items={primaryItems} onClose={() => { menuOpen = false }} />
   {/if}
 
   {#if menuItems}
@@ -581,41 +589,5 @@
 
   .folder-open.noselect {
     color: var(--color-text-secondary);
-  }
-  
-  @media (max-width: 768px) {
-    .sidebar {
-      width: 56px;
-    }
-    .logo, .folder-name, .section-label {
-      display: none;
-    }
-    .sidebar :global(.sidebar-headerbar) {
-      flex-direction: column;
-      height: auto;
-      gap: 2px;
-    }
-    .sidebar :global(.sidebar-headerbar .title) {
-      display: none;
-    }
-    .folder-item {
-      justify-content: center;
-      padding: 8px;
-    }
-    .folder-row {
-      justify-content: center;
-      padding: 4px !important;
-    }
-    .folder-open {
-      flex: 0 0 auto;
-    }
-    .badge {
-      position: absolute;
-      top: 3px;
-      right: 3px;
-      min-width: 14px;
-      height: 14px;
-      font-size: 9px;
-    }
   }
 </style>

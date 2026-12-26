@@ -11,6 +11,8 @@ import { MailActionError, parseUid } from '../lib/removal.js'
 import { scrubOutboundHtml } from '../lib/sanitize.js'
 import { assertMailText, MailInputError } from '../lib/mailBuild.js'
 import { pgpOptions, buildPgpMail, PgpSendError } from '../lib/pgpSend.js'
+import { buildSmimeMail } from '../lib/smime/send.js'
+import { SmimeError } from '../lib/smime/errors.js'
 import { queueSend, shouldQueueSend } from '../lib/offline/sendOps.js'
 import { afterFailedAttempt, newMessageId } from '../lib/sendRetry.js'
 import { senderOf } from '../lib/sender.js'
@@ -74,7 +76,11 @@ router.post('/send', express.json({ limit: '35mb' }), async (req, res) => {
     }
 
     const messageData = buildMessageData(acct, req.body)
-    const pgp = pgpOptions(req.body.pgp)
+    const smime = pgpOptions(req.body.smime)
+    if (smime && pgpOptions(req.body.pgp)) {
+      return res.status(400).json({ error: 'Choose either OpenPGP or S/MIME, not both', code: 'two_protections' })
+    }
+    const pgp = smime || pgpOptions(req.body.pgp)
 
     const hasUndo = Object.hasOwn(req.body, 'undoDelay')
     const undoDelay = req.body.undoDelay
@@ -87,7 +93,7 @@ router.post('/send', express.json({ limit: '35mb' }), async (req, res) => {
     if (pgp && messageData.from.address !== acct.email) {
       return res.status(400).json({ error: 'Signing and encryption work with the account address only. Choose it as the sender, or turn off Sign/Encrypt.', code: 'pgp_alias' })
     }
-    if (pgp) return res.json(await sendPgp(acct, messageData, pgp))
+    if (pgp) return res.json(await sendProtected(acct, messageData, pgp, smime ? buildSmimeMail : buildPgpMail))
 
     if (hasUndo && !scheduled) {
       const msg = {
@@ -142,15 +148,15 @@ router.post('/send', express.json({ limit: '35mb' }), async (req, res) => {
     if (err instanceof PgpSendError) {
       return res.status(err.status).json({ error: err.message, code: err.code, ...(err.missing ? { missing: err.missing } : {}) })
     }
-    if (err instanceof MailInputError) return res.status(err.status).json({ error: err.message, code: err.code })
+    if (err instanceof MailInputError || err instanceof SmimeError) return res.status(err.status).json({ error: err.message, code: err.code })
     console.error('Error sending message:', err)
     res.status(500).json({ error: err.message })
   }
 })
 
-async function sendPgp(acct, messageData, pgp) {
+async function sendProtected(acct, messageData, pgp, build) {
   const date = new Date()
-  const built = await buildPgpMail(acct, messageData, pgp, { date })
+  const built = await build(acct, messageData, pgp, { date })
   const transporter = createSmtpTransporter(acct)
   const [main, ...bccCopies] = built.sends
   const rejected = rejectedOf(await transporter.sendMail({ envelope: main.envelope, raw: main.raw }))

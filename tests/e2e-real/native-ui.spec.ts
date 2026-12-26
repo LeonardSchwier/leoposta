@@ -22,7 +22,8 @@ test('GNOME skin in the browser: attributes, header bars, colours, no window con
   await expect(app.locator('header.sidebar-headerbar')).toBeVisible()
   await expect(app.getByTestId('main-title')).toHaveText('Inbox')
   await expect(main).toContainText('2 unread')
-  expect(await rgb(app, '.main-headerbar')).toBe('rgb(255, 255, 255)')
+  expect(await rgb(app, '.message-list-container')).toBe('rgb(243, 243, 245)')
+  expect(await rgb(app, '.reading-headerbar')).toBe('rgb(255, 255, 255)')
   expect(await rgb(app, '.sidebar')).toBe('rgb(235, 235, 237)')
 
   await expect(app.locator('.window-controls')).toHaveCount(0)
@@ -38,11 +39,13 @@ test('GNOME skin follows the system dark style', async ({ page, account }) => {
   await page.goto('/')
   await expect(page.locator('.sidebar')).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  expect(await rgb(page, '.main-headerbar')).toBe('rgb(46, 46, 50)')
+  expect(await rgb(page, '.message-list-container')).toBe('rgb(40, 40, 44)')
+  expect(await rgb(page, '.reading-headerbar')).toBe('rgb(29, 29, 32)')
   expect(await rgb(page, '.sidebar')).toBe('rgb(46, 46, 50)')
   await page.emulateMedia({ colorScheme: 'light' })
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-  expect(await rgb(page, '.main-headerbar')).toBe('rgb(255, 255, 255)')
+  expect(await rgb(page, '.message-list-container')).toBe('rgb(243, 243, 245)')
+  expect(await rgb(page, '.reading-headerbar')).toBe('rgb(255, 255, 255)')
 })
 
 test('macOS skin tokens in the browser: forced skin, light and dark colours and system font', async ({ page, account }) => {

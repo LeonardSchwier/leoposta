@@ -11,6 +11,7 @@ const INTERACTIVE = [
   '[role="button"]', '[role="menuitem"]', '[role="tab"]', '[role="switch"]',
   '[role="checkbox"]', '[role="combobox"]', '[role="searchbox"]', '[role="textbox"]',
   '[contenteditable=""]', '[contenteditable="true"]', '[data-no-drag]',
+  '[role="menu"]', '[role="dialog"]', '.lp-backdrop',
 ].join(',')
 
 export function isDragTarget(target: EventTarget | null, region: Element): boolean {

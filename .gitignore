@@ -25,6 +25,9 @@ server/rule-cursors.json
 server/ui-state.json
 server/offline/
 server/pgp-keys/
+server/smime-keys/
+server/smime-recipients.json
+server/smime-authorities.json
 # A state file the server set aside as damaged keeps its contents, passwords included,
 # and a save in progress when the process died leaves a temp file with the same.
 server/*.corrupt-*

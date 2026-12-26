@@ -3,7 +3,8 @@ import { state, resolveAccount, saveRuleCursors } from '../lib/state.js'
 import { getPoolFor } from '../lib/imap.js'
 import { normalizeFlags } from '../lib/address.js'
 import { messageRange } from '../lib/mailRange.js'
-import { processPgp, findPgpPayload, decryptFile, decryptedFileInfo } from '../lib/pgp.js'
+import { decryptFile, decryptedFileInfo } from '../lib/pgp.js'
+import { findPayload, readPayload } from '../lib/protectedMail.js'
 import { runRulesOnNewMail } from '../lib/rules.js'
 import { MailActionError, MessageNotFoundError, MOVE_TARGETS, parseUid } from '../lib/removal.js'
 import { addSnippets } from '../lib/snippet.js'
@@ -538,9 +539,9 @@ export async function findAttachment(parsed, attachmentId, acct, source) {
   const pgpMatch = /^pgp-(\d{1,4})$/.exec(String(attachmentId))
   let att
   if (pgpMatch) {
-    const payload = findPgpPayload(parsed, source)
-    const r = payload ? await processPgp(payload, acct) : null
-    if (r && r.encrypted && !r.decrypted) return { status: 423, error: r.error === 'pgp_locked' ? 'pgp_locked' : 'pgp_decrypt_failed' }
+    const payload = findPayload(parsed, source)
+    const r = payload ? await readPayload(payload, acct) : null
+    if (r && r.encrypted && !r.decrypted) return { status: 423, error: r.kind === 'smime' || r.error === 'pgp_locked' ? r.error : 'pgp_decrypt_failed' }
     const i = Number(pgpMatch[1])
     att = r && r.parts && r.parts[i] ? { ...r.attachments[i], content: r.parts[i] } : null
   } else {

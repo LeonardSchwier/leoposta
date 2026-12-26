@@ -3,21 +3,24 @@
   import Dialog from './Dialog.svelte'
   import Icon from './Icon.svelte'
   import { MailAPI } from '../api'
-  import { snoozePresets } from '../lib/snoozeTimes'
+  import { snoozePresets, type SnoozeDraft } from '../lib/snoozeTimes'
+  import type { Writable } from 'svelte/store'
   import { preferences } from '../lib/preferences'
   import { formatDateTime, localeFor } from '../lib/dateFormat'
   import { focusOnMount } from './attach'
 
-  let { messageId, folder, onSnoozed, onError }: {
+  let { messageId, folder, draft, onSnoozed, onError }: {
     messageId: string
     folder: string
+    draft: Writable<SnoozeDraft | null>
     onSnoozed: (id: string, until: string, moved: boolean, folder: string) => void
     onError: (message: string) => void
   } = $props()
 
-  let menu = $state<{ x: number, y: number } | null>(null)
-  let choosing = $state(false)
-  let chosen = $state('')
+  let menu = $state<{ x: number, y: number, anchor: number } | null>(null)
+  const key = $derived(`${folder}/${messageId}`)
+  const choosing = $derived($draft?.key === key)
+  const chosen = $derived(choosing ? $draft?.value ?? '' : '')
   let problem = $state('')
   let busy = false
 
@@ -31,7 +34,7 @@
     problem = ''
     try {
       const result = await MailAPI.snooze(id, from, until.toISOString())
-      choosing = false
+      draft.set(null)
       onSnoozed(id, when(until), result.moved, from)
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e)
@@ -45,7 +48,7 @@
   const items = () => [
     ...snoozePresets(new Date()).map((p) => ({ label: `${p.label} (${when(p.until)})`, action: () => { void snooze(p.until) } })),
     { divider: true, label: '' },
-    { label: 'Pick date and time…', action: () => { chosen = ''; problem = ''; choosing = true } },
+    { label: 'Pick date and time…', action: () => { problem = ''; draft.set({ key, value: '' }) } },
   ]
   let shown = $state<ReturnType<typeof items>>([])
 
@@ -54,7 +57,7 @@
     if (menu) { menu = null; return }
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
     shown = items()
-    menu = { x: Math.max(6, r.right - 260), y: r.bottom + 4 }
+    menu = { x: Math.max(6, r.right - 260), y: r.bottom + 8, anchor: r.left + r.width / 2 }
   }
 
   function submit(e: SubmitEvent) {
@@ -68,18 +71,18 @@
 <button class="tool-btn snooze-btn" title="Snooze" aria-label="Snooze" aria-haspopup="menu" aria-expanded={menu !== null} onclick={open}><Icon name="schedule" /></button>
 
 {#if menu}
-  <ContextMenu x={menu.x} y={menu.y} label="Snooze" items={shown} onClose={() => { menu = null }} />
+  <ContextMenu x={menu.x} y={menu.y} anchorX={menu.anchor} label="Snooze" items={shown} onClose={() => { menu = null }} />
 {/if}
 
 {#if choosing}
-  <Dialog label="Snooze Until" onClose={() => { choosing = false }}>
+  <Dialog label="Snooze Until" onClose={() => { draft.set(null) }}>
     <form onsubmit={submit}>
       <label>Date and time
-        <input type="datetime-local" bind:value={chosen} required {@attach focusOnMount} />
+        <input type="datetime-local" value={chosen} oninput={(e) => draft.set({ key, value: e.currentTarget.value })} required {@attach focusOnMount} />
       </label>
       {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
       <div class="actions">
-        <button type="button" onclick={() => { choosing = false }}>Cancel</button>
+        <button type="button" onclick={() => { draft.set(null) }}>Cancel</button>
         <button type="submit" class="suggested">Snooze</button>
       </div>
     </form>

@@ -67,6 +67,7 @@ const domTests = [
   'src/__tests__/shell.test.ts',
   'src/__tests__/shellTextScale.test.ts',
   'src/__tests__/shellContract.test.ts',
+  'src/__tests__/smimeUi.test.ts',
   'src/__tests__/subscriptions.test.ts',
   'src/__tests__/splitHandle.test.ts',
   'src/__tests__/svelteCheckFixes.test.ts',
@@ -75,7 +76,11 @@ const domTests = [
   'src/__tests__/unsubscribeGuard.test.ts',
   'src/__tests__/tasksView.test.ts',
   'src/__tests__/undoSend.test.ts',
-  'src/__tests__/windowDrag.test.ts'
+  'src/__tests__/windowDrag.test.ts',
+  'src/__tests__/layout.test.ts',
+  'src/__tests__/appLayout.test.ts',
+  'src/__tests__/popover.test.ts',
+  'src/__tests__/appDrawer.test.ts'
 ]
 
 export default defineConfig({

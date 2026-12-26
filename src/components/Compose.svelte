@@ -25,7 +25,9 @@
   import Icon from './Icon.svelte'
   import { isOwnSender, replySender, senderOptions } from '../lib/sender'
   import type { MailMessage } from '../store'
-  import { pgpStatus, pgpLookup, pgpFindOnline, foundNotes, pgpUnlock, pgpSendProblem, type PgpStatus } from '../lib/pgp'
+  import { pgpStatus, pgpFindOnline, foundNotes, type PgpStatus } from '../lib/pgp'
+  import { smimeStatus } from '../lib/smime'
+  import { PROTECTIONS, isLockedAnswer, type ProtectionMethod } from '../lib/mailProtection'
 
   let { onClose, onDraftSaved, onSent }: { onClose: () => void, onDraftSaved?: (folder: string, queued?: boolean) => void, onSent?: (info?: SentInfo) => void } = $props()
 
@@ -396,6 +398,9 @@
 
   let pgpSign = $state(false)
   let pgpEncrypt = $state(!!original?.pgp?.decrypted)
+  let method = $state<ProtectionMethod>(original?.pgp?.decrypted && original.pgp.kind === 'smime' ? 'smime' : 'pgp')
+  let hasCertificate = $state(false)
+  const protection = $derived(PROTECTIONS[method])
   let encryptTouched = false
   let protectedQuote: DecryptedQuote | null = null
   let unprotected = $state<'send' | 'draft' | null>(null)
@@ -465,7 +470,11 @@
   const sender = () => { const from = chosenSender(); return from ? { from } : {} }
 
   onMount(() => {
-    pgpStatus(account).then(s => { ownPgp = s }).catch(() => { })
+    void Promise.allSettled([pgpStatus(account), smimeStatus(account)]).then(([keys, certificates]) => {
+      if (keys.status === 'fulfilled') ownPgp = keys.value
+      hasCertificate = certificates.status === 'fulfilled' && certificates.value.hasCertificate
+      if (hasCertificate && !ownPgp?.hasPrivateKey && !pgpSign && !pgpEncrypt) method = 'smime'
+    })
   })
 
   const pgpCheck = createDebouncer(300)
@@ -476,10 +485,19 @@
       .map(r => recipientAddress(r)).filter(a => /^[^\s@<>]+@[^\s@<>]+$/.test(a))
     if (!all.length) { pgpMissing = []; return }
     pgpCheck.run(() => {
-      pgpLookup(all, account).then(r => { pgpMissing = r.missing }).catch(() => { })
+      const asked = method
+      PROTECTIONS[asked].lookup(all, account).then(r => { if (asked === method) pgpMissing = r.missing }).catch(() => { })
     })
   }
   onDestroy(() => pgpCheck.cancel())
+
+  function chooseMethod(next: ProtectionMethod) {
+    method = next
+    pgpMissing = []
+    searchNote = ''
+    pgpAskPass = false
+    recheckPgp()
+  }
 
   async function unlockAndSend(e: Event) {
     e.preventDefault()
@@ -487,7 +505,7 @@
     pgpUnlocking = true
     pgpPassError = null
     try {
-      await pgpUnlock(pgpPassphrase, account)
+      await protection.unlock(pgpPassphrase, account)
       pgpPassphrase = ''
       pgpAskPass = false
     } catch (err) {
@@ -529,11 +547,9 @@
     const usePgp = pgp.sign || pgp.encrypt
     if (usePgp) {
       try {
-        const status = await pgpStatus(account)
-        ownPgp = status
-        const missing = pgp.encrypt ? (await pgpLookup([...to, ...cc, ...bcc].map(r => recipientAddress(r)), account)).missing : []
+        const recipients = [...to, ...cc, ...bcc].map(r => recipientAddress(r))
+        const { missing, problem } = await protection.check(pgp, { recipients, account, scheduled: !!getState().composeScheduled })
         pgpMissing = missing
-        const problem = pgpSendProblem(pgp, status, missing, { scheduled: !!getState().composeScheduled, accountEmail: account })
         if (problem === 'locked') {
           pgpAskPass = true
           sending = false
@@ -545,7 +561,7 @@
           return
         }
       } catch (err) {
-        sendError = 'Could not check the PGP keys: ' + (err instanceof Error ? err.message : String(err))
+        sendError = `Could not check the ${protection.keysName}: ` + (err instanceof Error ? err.message : String(err))
         sending = false
         return
       }
@@ -574,7 +590,7 @@
       scheduled: getState().composeScheduled
     }
     if (files.length) message.attachments = files
-    if (usePgp) message.pgp = pgp
+    if (usePgp) message[method] = pgp
     const undoDelay = undoDelayFor(get(preferences), { pgp: usePgp, scheduled: !!getState().composeScheduled })
     if (undoDelay !== null && navigator.onLine) message.undoDelay = undoDelay
 
@@ -630,7 +646,7 @@
         } else if (data.queued === true) onSent?.({ queued: true })
         else onSent?.(rejected.length ? { rejected } : undefined)
         done()
-      } else if (res.status === 423 && data.code === 'pgp_locked') {
+      } else if (isLockedAnswer(res.status, data.code)) {
         pgpAskPass = true
       } else sendError = 'Could not send: ' + (data.error || `server answered ${res.status}`)
     } catch (err) {
@@ -963,7 +979,7 @@
 
   {#if pgpAskPass}
     <form class="pgp-pass" onsubmit={unlockAndSend}>
-      <label for="compose-pgp-pass">Your PGP key for {account || 'this account'} is locked. Enter its passphrase to sign this message.</label>
+      <label for="compose-pgp-pass">{protection.lockedText(account)}</label>
       <div class="pgp-pass-row">
         <input id="compose-pgp-pass" type="password" autocomplete="off" {@attach focusOnMount} bind:value={pgpPassphrase} placeholder="Key passphrase" disabled={pgpUnlocking} />
         <button type="submit" class="btn-primary" disabled={pgpUnlocking || !pgpPassphrase}>{pgpUnlocking ? 'Unlocking…' : 'Unlock and send'}</button>
@@ -975,12 +991,18 @@
 
   <div class="compose-footer">
     <div class="footer-left">
-      <label class="pgp-toggle" title={ownPgp && !ownPgp.hasPrivateKey ? `Add your PGP key for ${account} in Settings → PGP to sign` : 'Sign with your PGP key (RFC 3156 PGP/MIME)'}>
+      <label class="pgp-toggle" title={method === 'pgp' && ownPgp && !ownPgp.hasPrivateKey ? `Add your PGP key for ${account} in Settings → PGP to sign` : protection.signTitle}>
         <input type="checkbox" bind:checked={pgpSign} /> Sign
       </label>
-      <label class="pgp-toggle" title="Encrypt to the recipients' PGP keys (and to your own, for Sent)">
+      <label class="pgp-toggle" title={protection.encryptTitle}>
         <input type="checkbox" bind:checked={() => pgpEncrypt, (v) => { pgpEncrypt = v; encryptTouched = true; recheckPgp() }} /> Encrypt
       </label>
+      {#if (hasCertificate || method === 'smime') && (pgpSign || pgpEncrypt)}
+        <select class="pgp-method" aria-label="Sign and encrypt with" disabled={sending} value={method} onchange={(e) => chooseMethod(e.currentTarget.value === 'smime' ? 'smime' : 'pgp')}>
+          <option value="pgp">OpenPGP</option>
+          <option value="smime">S/MIME</option>
+        </select>
+      {/if}
       <button type="button" class="icon-btn" title="Attach file" aria-label="Attach file" onclick={() => attachFile?.click()}>
         <Icon name="attachment" />
       </button>
@@ -1017,8 +1039,8 @@
       <p class="pgp-found" role="status">{searchNote}</p>
     {/if}
     {#if pgpEncrypt && pgpMissing.length}
-      <p class="pgp-missing" data-testid="pgp-missing">No PGP key for: {pgpMissing.join(', ')}
-        {#if $preferences.keyLookup}<button type="button" class="text-btn" disabled={searching} onclick={findKeys}>{searching ? 'Searching…' : 'Search online'}</button>{/if}
+      <p class="pgp-missing" data-testid="pgp-missing">{protection.missingLabel}: {pgpMissing.join(', ')}{#if method === 'smime'}. Leoposta learns it when you open a signed mail from them.{/if}
+        {#if method === 'pgp' && $preferences.keyLookup}<button type="button" class="text-btn" disabled={searching} onclick={findKeys}>{searching ? 'Searching…' : 'Search online'}</button>{/if}
       </p>
     {/if}
     {#if sendError}
@@ -1062,6 +1084,7 @@
   .sender-gone { margin: 0; padding: 4px 16px; font-size: 12px; color: var(--color-text-secondary); }
   .pgp-found { margin: 0; padding: 4px 16px; font-size: 12px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
   .pgp-toggle { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--color-text); cursor: pointer; white-space: nowrap; }
+  .pgp-method { font-size: 12px; padding: 2px 4px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-bg); color: var(--color-text); }
   .pgp-missing { margin: 0; font-size: 12px; color: var(--color-star); }
   .pgp-pass { padding: 10px 20px; border-top: 1px solid var(--color-border); background: var(--color-surface); display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
   .pgp-pass label { font-size: 13px; color: var(--color-text); }
