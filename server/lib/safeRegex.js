@@ -18,6 +18,19 @@ let clock = Date.now
 let windowStart = -Infinity
 let spent = 0
 let warnedThisWindow = false
+const inSandbox = () => script.runInContext(context, { timeout: REGEX_BUDGET_MS })
+let run = inSandbox
+
+const timedOut = (err) => !!err && err.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT'
+
+function runTwice() {
+  try {
+    return run()
+  } catch (err) {
+    if (!timedOut(err)) throw err
+    return run()
+  }
+}
 
 function compile(pattern) {
   if (compiled.has(pattern)) return compiled.get(pattern)
@@ -66,9 +79,9 @@ export function safeRegexTest(pattern, text) {
   context.text = input
   const started = performance.now()
   try {
-    return script.runInContext(context, { timeout: REGEX_BUDGET_MS }) === true
+    return runTwice() === true
   } catch (err) {
-    if (err && err.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
+    if (timedOut(err)) {
       if (slow.size >= MAX_REMEMBERED) slow.clear()
       slow.set(key ?? slowKey(pattern, input), now + SLOW_MEMO_TTL_MS)
       console.warn(`[rules] regex ${JSON.stringify(pattern.slice(0, 60))} exceeded ${REGEX_BUDGET_MS} ms on one message; that message is skipped for it for ${SLOW_MEMO_TTL_MS / 60_000} minutes`)
@@ -86,10 +99,11 @@ export function isValidPattern(pattern) {
   return typeof pattern === 'string' && compile(pattern) !== null
 }
 
-export function resetSafeRegexForTests({ now } = {}) {
+export function resetSafeRegexForTests({ now, runner } = {}) {
   compiled.clear()
   slow.clear()
   clock = now || Date.now
+  run = runner ? () => runner(inSandbox) : inSandbox
   windowStart = -Infinity
   spent = 0
   warnedThisWindow = false
