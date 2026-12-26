@@ -100,6 +100,7 @@ copy. Repeat the request with `&confirm=1` after the user agreed.
 
 | Route | What it does |
 |-------|--------------|
+| `GET /api/contact-mail?address=` | The newest mail from or to up to ten addresses, in all folders except Junk and Trash |
 | `GET /api/calendar/calendars`, `GET /api/calendar/events` | Calendars and their events for a time range. With `background=1` (reminder checks) a server failure answers `{ "failed": true }` instead of an error status |
 | `PUT /api/calendar/event`, `DELETE /api/calendar/event` | Create, change or delete an event |
 | `POST /api/calendar/import` | Import an `.ics` file |

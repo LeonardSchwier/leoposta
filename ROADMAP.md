@@ -508,7 +508,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     - [x] **Add a sender or recipient to the contacts** from an open message.
     - [x] **Find and merge duplicate contacts**, with a preview before the merge
       (design `docs/design/contact-duplicates.md`).
-    - [ ] **All mail with a contact**, listed on the contact, across folders.
+    - [x] **All mail with a contact**, listed on the contact, across folders.
   - App
     - [x] **Choose which mail notifies**, per account and folder.
     - [ ] **Home-screen widget with the message list.** Part of "Android app (APK)".

@@ -161,6 +161,7 @@ export const MailAPI = {
   folders: () => api<{ folders?: Folder[] }>('/folders'),
   offlineSync: (): Promise<{ started: boolean }> => api('/offline/sync', { method: 'POST', body: '{}' }),
   search: (query: string, folder = 'INBOX') => api<MessageListResponse>(`/search?q=${enc(query)}&folder=${enc(folder)}`),
+  contactMail: (addresses: string[]) => api<{ messages?: MailMessage[], total?: number, failed?: string[] }>(`/contact-mail?${addresses.map((a) => `address=${enc(a)}`).join('&')}`),
   send: (data: SavePayload) => api<{ success?: boolean, rejected?: string[] }>('/send', { method: 'POST', body: JSON.stringify(data) }),
   saveDraft: (data: SavePayload, account?: string): Promise<{ success: boolean, folder: string, uid?: number, replaced?: boolean, queued?: boolean }> =>
     api('/drafts', { ...asAccount(account), method: 'POST', body: JSON.stringify(data) }),

@@ -9,9 +9,15 @@
   import { QUEUED_NOTE } from '../lib/messageActions'
   import Dialog from './Dialog.svelte'
   import MergeContacts from './MergeContacts.svelte'
+  import ContactMail from './ContactMail.svelte'
+  import type { MailMessage } from '../store'
   import { focusOnMount } from './attach'
 
-  let { showToast } = $props()
+  let { showToast, onOpenMail }: { showToast: (message: string, ms?: number) => void, onOpenMail: (message: MailMessage) => void } = $props()
+
+  let mailOf = $state<{ name: string, addresses: string[] } | null>(null)
+
+  const addressesOf = (c: ApiContact) => (c.emails?.length ? c.emails : c.email ? [c.email] : []).filter((a) => /^[^\s@<>"]+@[^\s@<>"]+$/.test(a)).slice(0, 10)
 
   interface Book { uri: string; name: string; canWrite?: boolean }
   let books = $state<Book[]>([])
@@ -257,6 +263,9 @@
               {#if c.notes}<div class="d3 d-notes" title={c.notes}>{c.notes}</div>{/if}
             </div>
             </button>
+            {#if addressesOf(c).length}
+              <button class="del" onclick={() => { mailOf = { name, addresses: addressesOf(c) } }} title="All mail with this contact" aria-label={`All mail with ${name}`}><Icon name="search" /></button>
+            {/if}
             <button class="del" onclick={(e) => { e.stopPropagation(); deleteContact(c) }} title="Delete contact" aria-label={`Delete contact ${c.name || c.uid}`}><Icon name="trash" /></button>
           </div>
         {/each}
@@ -264,6 +273,10 @@
     </div>
     {/if}
   </div>
+
+  {#if mailOf}
+    <ContactMail name={mailOf.name} addresses={mailOf.addresses} onClose={() => { mailOf = null }} onOpen={onOpenMail} />
+  {/if}
 
   {#if merging && currentBook}
     <MergeContacts book={currentBook.uri} onClose={() => { merging = false }} onChanged={() => loadContacts(q)} />

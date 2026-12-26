@@ -349,9 +349,10 @@
     const current = load.current
     loadingMore = true
     try {
-      const data = await MailAPI.messages(folder, PAGE, getState().messages.length)
+      const data = await MailAPI.messages(folder, PAGE, getState().messages.filter((m) => !m.outside).length)
       if (!current() || !data.messages) return
-      setMessages(appendPage(getState().messages, data.messages), 'next page')
+      const coming = new Set(data.messages.map((m) => m.id))
+      setMessages(appendPage(getState().messages.filter((m) => !(m.outside && coming.has(m.id))), data.messages), 'next page')
       listTotal = data.messages.length === 0 ? getState().messages.length
         : typeof data.total === 'number' ? data.total : listTotal
     } catch (e) {
@@ -490,6 +491,20 @@
     const imapFolder = mapping[view] || folder
     setActiveFolder(imapFolder)
     loadMessages(imapFolder)
+  }
+
+  async function openElsewhere(message: MailMessage) {
+    const folder = message.folder
+    searchDebounce.cancel()
+    searchQuery = ''
+    activeView = ''
+    setAppMode('mail')
+    setActiveFolder(folder)
+    const account = getState().activeAccountId
+    await loadMessages(folder)
+    if (getState().activeFolder !== folder || getState().activeAccountId !== account) return
+    if (!getState().messages.some((m) => m.id === message.id)) setMessages([...getState().messages, { ...message, outside: true }], 'list load')
+    handleSelectMessage(message.id, true)
   }
 
   async function handleDraftSaved(folder: string, queued?: boolean) {
@@ -983,7 +998,7 @@
     {:else if appMode === 'calendar'}
       {#key $store.activeAccountId}<Calendar showToast={showToast} />{/key}
     {:else if appMode === 'contacts'}
-      {#key $store.activeAccountId}<Contacts showToast={showToast} />{/key}
+      {#key $store.activeAccountId}<Contacts showToast={showToast} onOpenMail={openElsewhere} />{/key}
     {:else}
       <div class="content" class:has-selection={!!$store.selectedMessageId} style:--list-w={listWidth}>
         <MessageList

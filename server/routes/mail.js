@@ -7,6 +7,7 @@ import { processPgp, findPgpPayload, decryptFile, decryptedFileInfo } from '../l
 import { runRulesOnNewMail } from '../lib/rules.js'
 import { MailActionError, MessageNotFoundError, MOVE_TARGETS, parseUid } from '../lib/removal.js'
 import { addSnippets } from '../lib/snippet.js'
+import { mailWith, addressList } from '../lib/contactMail.js'
 import { listEntry, LIST_QUERY } from '../lib/messageEntry.js'
 import { messageView, headOfFetch } from '../lib/messageView.js'
 import { offline } from '../lib/offline/index.js'
@@ -295,6 +296,23 @@ router.get('/search', async (req, res) => {
   } catch (err) {
     if (await fromCopy(req, res, err, req.copyAnswer || (() => null))) return
     console.error('Error searching:', err)
+    res.status(500).json({ error: err.message })
+  }
+})
+
+router.get('/contact-mail', async (req, res) => {
+  try {
+    const addresses = addressList(req.query.address)
+    if (!addresses) return res.status(400).json({ error: 'address must be one to ten e-mail addresses' })
+    const acct = resolveAccount(req)
+    if (!acct) return res.json({ messages: [], total: 0, failed: [] })
+    const pool = getPoolFor(acct)
+    let gone = false
+    res.on('close', () => { gone = true })
+    res.json(await mailWith((fn, retry) => pool.run(fn, retry), addresses, () => gone))
+  } catch (err) {
+    if (isUnreachable(err)) return res.status(503).json({ error: 'Searching all folders needs the mail server, which cannot be reached.' })
+    console.error('Error searching the mail of a contact:', err)
     res.status(500).json({ error: err.message })
   }
 })
