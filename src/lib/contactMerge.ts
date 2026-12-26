@@ -90,7 +90,9 @@ function same(line: Line): string {
   const value = line.value.trim()
   if (line.name === 'EMAIL') return `EMAIL ${value.replace(/^mailto:/i, '').toLowerCase()}`
   if (line.name === 'TEL') return `TEL ${value.replace(/^tel:/i, '').replace(/[\s()/.-]/g, '').toLowerCase()}`
-  return `${line.name} ${value.replace(/;+$/, '')}`
+  let end = value.length
+  while (end > 0 && value[end - 1] === ';') end--
+  return `${line.name} ${value.slice(0, end)}`
 }
 
 const signature = (lines: Line[]) => lines.map(same).sort().join('\n')
