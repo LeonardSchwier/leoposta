@@ -159,3 +159,11 @@ export function readTasks(objects, now = Date.now) {
   }
   return { tasks, skipped }
 }
+
+const xmlText = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+export const taskListBody = (name) => `<?xml version="1.0" encoding="utf-8"?>
+<c:mkcalendar xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:set><d:prop>
+<d:displayname>${xmlText(name)}</d:displayname>
+<c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set>
+</d:prop></d:set></c:mkcalendar>`
