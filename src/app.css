@@ -211,6 +211,12 @@ body {
   }
 }
 
+:root[data-shell="desktop"]:has([aria-modal="true"]) :not([aria-modal="true"], [aria-modal="true"] *),
+:root[data-shell="desktop"]:has(.dialog-back) :not(.dialog-back, .dialog-back *),
+:root[data-shell="desktop"] :is([inert], [inert] *) {
+  scrollbar-width: none;
+}
+
 :root:not([data-shell="desktop"]) {
   scrollbar-color: var(--color-border) transparent;
   scrollbar-width: thin;
