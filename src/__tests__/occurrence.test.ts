@@ -3,7 +3,7 @@ import { addOverride, removeOccurrence, patchEventICS, hasOverride } from '../li
 import { expandForRange } from '../../server/lib/ics.js'
 
 const series = (start: string, end: string, extra: string[] = []) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:u', start, end, 'RRULE:FREQ=DAILY;COUNT=4', 'SUMMARY:Daily', ...extra, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n')
-const titles = (ics: string) => expandForRange(ics).map((e: { start: string, summary: string }) => `${e.start.slice(0, 8)} ${e.summary}`)
+const titles = (ics: string) => expandForRange(ics).map((e) => `${e.start.slice(0, 8)} ${e.summary}`)
 
 const cases = [
   ['UTC', series('DTSTART:20300101T100000Z', 'DTEND:20300101T110000Z')],

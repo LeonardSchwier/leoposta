@@ -33,7 +33,7 @@
     uid: string; summary: string; start: string; end?: string; allDay?: boolean
     location?: string; meeting?: Meeting; description?: string; attendees?: string[]
     calendar: string; href?: string; recurring?: boolean; rrule?: string; recurrenceId?: string
-    ics?: string
+    ics?: string; etag?: string
   }
   let calendars = $state<Cal[]>([])
   let configured = $state(true)
