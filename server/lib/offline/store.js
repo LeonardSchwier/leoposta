@@ -138,6 +138,8 @@ export function openStore(dir, { check = true } = {}) {
     missing: db.prepare('SELECT uid FROM messages WHERE folder = ? AND raw_path IS NULL ORDER BY uid DESC LIMIT ?'),
     one: db.prepare('SELECT * FROM messages WHERE folder = ? AND uid = ?'),
     setBody: db.prepare('UPDATE messages SET raw_path = ?, raw_bytes = ? WHERE id = ?'),
+    setPath: db.prepare('UPDATE messages SET raw_path = ? WHERE id = ?'),
+    filesIn: db.prepare('SELECT id, uid, raw_path FROM messages WHERE folder = ? AND raw_path IS NOT NULL'),
     setBytes: db.prepare('UPDATE messages SET raw_bytes = ? WHERE id = ?'),
     unsized: db.prepare('SELECT id, raw_path FROM messages WHERE raw_path IS NOT NULL AND raw_bytes IS NULL'),
     bodyBytes: db.prepare('SELECT folder, SUM(raw_bytes) AS bytes FROM messages WHERE raw_path IS NOT NULL GROUP BY folder'),
@@ -198,6 +200,16 @@ export function openStore(dir, { check = true } = {}) {
         if (m.raw_path) dropFile(m.raw_path)
       }
     })
+  }
+
+  function moveBodies(folder) {
+    for (const m of q.filesIn.all(folder)) {
+      const target = bodyPath(folder, m.uid)
+      if (m.raw_path === target || !fs.existsSync(m.raw_path)) continue
+      fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 })
+      fs.renameSync(m.raw_path, target)
+      q.setPath.run(target, m.id)
+    }
   }
 
   return {
@@ -316,6 +328,7 @@ export function openStore(dir, { check = true } = {}) {
           q.putFolder.run({ path: moved(f.path), delimiter: f.delimiter, special_use: f.special_use, uidvalidity: f.uidvalidity,
             uidnext: f.uidnext, highestmodseq: f.highestmodseq, synced_at: f.synced_at })
           q.moveRows.run(moved(f.path), moved(f.path), f.path)
+          moveBodies(moved(f.path))
           q.delFolder.run(f.path)
         }
       })

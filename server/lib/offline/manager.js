@@ -74,12 +74,22 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     return info.get(k)
   }
 
+  function recheckIfDamaged(acct, err) {
+    if (isDamaged(err)) checkedAt.delete(keyOf(acct.email))
+  }
+
   function openForRun(acct, dir) {
     const k = keyOf(acct.email)
-    const due = !(now() - checkedAt.get(k) < CHECK_MS)
+    const age = now() - checkedAt.get(k)
+    const due = !(age >= 0 && age < CHECK_MS)
     const store = openStore(dir, { check: due })
     if (due) {
-      store.repair()
+      try {
+        store.repair()
+      } catch (e) {
+        store.close()
+        throw e
+      }
       checkedAt.set(k, now())
     }
     return store
@@ -107,13 +117,23 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       e.lastRun = new Date().toISOString()
       if (paused.has(keyOf(acct.email))) e.paused = 'user'
     } catch (err) {
-      checkedAt.delete(keyOf(acct.email))
+      recheckIfDamaged(acct, err)
       e.state = 'error'
       e.error = String((err && err.message) || err).slice(0, 300)
     } finally {
       if (client && typeof client.logout === 'function') await Promise.resolve(client.logout()).catch(() => {})
       if (store && !stopped && !cancelled.has(keyOf(acct.email))) await runDav(acct, store, e, paused.has(keyOf(acct.email)))
-      if (store) { e.usage = store.usage(maxBytes); store.close() }
+      if (store) {
+        try {
+          e.usage = store.usage(maxBytes)
+        } catch (err) {
+          recheckIfDamaged(acct, err)
+          e.state = 'error'
+          e.error = String((err && err.message) || err).slice(0, 300)
+        } finally {
+          store.close()
+        }
+      }
       emit()
     }
   }
@@ -153,7 +173,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       }
       e.state = 'idle'
     } catch (err) {
-      checkedAt.delete(keyOf(acct.email))
+      recheckIfDamaged(acct, err)
       e.state = 'error'
       e.error = String((err && err.message) || err).slice(0, 300)
     } finally {
@@ -173,6 +193,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       const r = await syncDav({ acct, store, dav, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) || paused.has(keyOf(acct.email)) })
       e.dav = { state: 'idle', calendars: r.calendars, events: r.events, books: r.books, contacts: r.contacts, failed: r.failed, error: '' }
     } catch (err) {
+      recheckIfDamaged(acct, err)
       e.dav = { ...e.dav, state: 'error', error: String((err && err.message) || err).slice(0, 300) }
     }
   }
@@ -196,6 +217,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       return read({ check: false })
     } catch (e) {
       if (!isDamaged(e)) throw e
+      checkedAt.delete(keyOf(acct.email))
       return read()
     }
   }
@@ -276,6 +298,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
         return await use({ check: false })
       } catch (e) {
         if (!isDamaged(e)) throw e
+      checkedAt.delete(keyOf(acct.email))
         return use()
       }
     },

@@ -353,24 +353,26 @@ test('a damaged database does not break a status update or a short read: it is r
   }
 })
 
-test('a sync run checks the whole database once a day, and again after a failed run', async (t) => {
+test('a sync run checks and repairs the copy once a day, not on every run', async (t) => {
   let at = 1_000_000
-  let fail = false
-  const m = createManager({ hasRoom: () => true, dataDir: tmp(), accounts: () => [acct], now: () => at, makeClient: () => (fail ? { ...client(), connect: async () => { throw new Error('down') } } : client()) })
+  const dir = tmp()
+  const m = createManager({ hasRoom: () => true, dataDir: dir, accounts: () => [acct], now: () => at, makeClient: () => client() })
   const prepare = t.mock.method(DatabaseSync.prototype, 'prepare')
   const checks = () => prepare.mock.calls.filter((c) => String(c.arguments[0]).includes('quick_check')).length
+  const orphan = path.join(dir, 'offline', 'acct-1', 'mail', 'left', '9.eml')
+  const leave = () => { fs.mkdirSync(path.dirname(orphan), { recursive: true }); fs.writeFileSync(orphan, 'x') }
   await m.syncNow(acct.email)
   assert.equal(checks(), 1)
+  leave()
   at += 5 * 60 * 1000
   await m.syncNow(acct.email)
   assert.equal(checks(), 1)
+  assert.equal(fs.existsSync(orphan), true)
   at += 24 * 60 * 60 * 1000
   await m.syncNow(acct.email)
   assert.equal(checks(), 2)
-  fail = true
-  await m.syncNow(acct.email)
-  assert.equal(m.status().accounts[0].state, 'error')
-  fail = false
+  assert.equal(fs.existsSync(orphan), false)
+  at -= 60 * 60 * 1000
   await m.syncNow(acct.email)
   assert.equal(checks(), 3)
   m.stop()
