@@ -26,15 +26,15 @@ export function publicLookup(resolve = dns.lookup) {
   })
 }
 
-export function fetchPublic(url, { maxBytes = 200_000, timeoutMs = 8000, redirects = 2, deadline = AbortSignal.timeout(timeoutMs) } = {}) {
+export function fetchPublic(url, { maxBytes = 200_000, timeoutMs = 8000, redirects = 2, deadline = AbortSignal.timeout(timeoutMs), method = 'GET', headers, body } = {}) {
   const target = new URL(url)
   const host = target.hostname
   if (!HOST_NAME.test(host) || target.protocol !== 'https:' || target.port || target.username || target.password || net.isIP(host)) {
     return Promise.reject(new Error('Only https addresses of public hosts are fetched'))
   }
   return new Promise((resolve, reject) => {
-    const req = https.get({ protocol: 'https:', host, path: target.pathname + target.search, lookup: publicLookup(), signal: deadline, agent: false }, (res) => {
-      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects > 0) {
+    const req = https.request({ protocol: 'https:', method, headers, host, path: target.pathname + target.search, lookup: publicLookup(), signal: deadline, agent: false }, (res) => {
+      if (method === 'GET' && [301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects > 0) {
         res.resume()
         resolve(Promise.resolve().then(() => fetchPublic(new URL(res.headers.location, target).href, { maxBytes, redirects: redirects - 1, deadline })))
         return
@@ -55,5 +55,6 @@ export function fetchPublic(url, { maxBytes = 200_000, timeoutMs = 8000, redirec
       res.on('error', reject)
     })
     req.on('error', reject)
+    req.end(body)
   })
 }

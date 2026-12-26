@@ -155,6 +155,12 @@ HTML part was left out). Unprotected attachments have `outside: true`.
 | `POST /api/pgp/generate` | Create a passphrase-protected key for an account that has none |
 | `GET /api/pgp/keys/:fingerprint/export?part=public\|private` | Own key as a file; a private key only when it has a passphrase |
 | `PUT /api/pgp/keys/:fingerprint/default`, `DELETE /api/pgp/keys/:fingerprint` | Choose or remove one of several own keys |
+| `POST /api/pgp/keys/:fingerprint/publish` | Body `{ "confirm": true }`. Uploads the public key to keys.openpgp.org and answers `{ token, status: { address: state } }` (`unpublished`, `pending`, `published`, `revoked`); `502` if the server refuses or does not answer |
+| `POST /api/pgp/keys/:fingerprint/publish/verify` | Body `{ "confirm": true, "token", "addresses" }`. Asks keys.openpgp.org to mail a confirmation link to addresses of this key |
+| `GET /api/pgp/keys/:fingerprint/wkd` | Web Key Directory paths for each address of the key |
+| `GET /api/pgp/keys/:fingerprint/wkd/key?address=` | The binary public key with only that address, named as the directory expects |
+| `POST /api/pgp/keys/:fingerprint/recovery` | Body `{ "passphrase" }`. Answers `{ phrase, file }`: a new recovery phrase and the private key encrypted with it; neither is stored (shares the limit of the unlock route) |
+| `POST /api/pgp/restore` | Body `{ "file", "phrase", "passphrase", "replace" }`. Stores the key with the new passphrase. `{ restored: false, exists }` if the account already has it and `replace` is not `true` |
 | `POST /api/pgp/unlock`, `POST /api/pgp/lock` | Unlock the key for 15 minutes, or lock it now (5 wrong tries lock the route for a minute) |
 | `GET /api/pgp/publics`, `DELETE /api/pgp/publics`, `DELETE /api/pgp/publics/:fingerprint` | Public keys of other people |
 | `POST /api/pgp/lookup` | Look up a public key for an address |

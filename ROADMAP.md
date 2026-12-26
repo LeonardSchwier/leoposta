@@ -471,9 +471,9 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
       searches only the local keyring. The lookup tells that server whom you write
       to, so it needs a switch.
     - [x] **Create an OpenPGP key in the app**, with a backup file.
-    - [ ] **Publish your OpenPGP key and recover it**: upload to keys.openpgp.org,
-      Web Key Directory for your own domain, and a recovery phrase for the private
-      key. After "Create an OpenPGP key in the app".
+    - [x] **Publish your OpenPGP key and recover it** (design
+      `docs/design/key-publish.md`): upload to keys.openpgp.org, Web Key Directory
+      files for your own domain, and a recovery phrase for the private key.
   - Accounts
     - [x] **Several sender addresses per account** (aliases), each with its own
       sender name, and catch-all domains: a reply goes out from the address the

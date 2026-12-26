@@ -9,6 +9,7 @@
   import { pgpUnlock, pgpLock, pgpStatus, pgpPublicKeys, pgpRemovePublicKey, gnupgState, setGnupg, type PgpStatus, type PgpPublicKey, type GnupgState } from '../lib/pgp'
   import PgpCreateKey from './PgpCreateKey.svelte'
   import PgpOwnKeys from './PgpOwnKeys.svelte'
+  import PgpRestore from './PgpRestore.svelte'
   import Icon from './Icon.svelte'
   import { preferences, savePreferences, UNDO_SEND_CHOICES } from '../lib/preferences'
   import ConfirmDialog from './ConfirmDialog.svelte'
@@ -1114,6 +1115,7 @@
         <p class="hint" data-testid="pgp-state">No private key for this account yet.</p>
         {#if pgpAccount}{#key pgpAccount}<PgpCreateKey account={pgpAccount} onCreated={async () => { pgpErr = ''; pgpMsg = 'PGP key created. Save a backup: without it and the passphrase your encrypted mail cannot be read.'; await refreshPgpState() }} />{/key}{/if}
       {/if}
+      {#if pgpState && pgpAccount}{#key pgpAccount}<PgpRestore account={pgpAccount} onRestored={async () => { pgpErr = ''; pgpMsg = 'PGP key restored'; await refreshPgpState() }} />{/key}{/if}
       {#if gnupg?.available}
         <div class="pgp-gnupg" data-testid="pgp-gnupg">
           {#if gnupg.enabled === null}

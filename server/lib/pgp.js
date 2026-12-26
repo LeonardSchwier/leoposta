@@ -249,11 +249,15 @@ export class PgpKeyError extends Error {
 
 const generating = new Set()
 
-export async function generatePgp(acct, passphrase) {
-  if (!acct) throw new PgpKeyError('No account configured')
+export function checkNewPassphrase(passphrase) {
   if (typeof passphrase !== 'string' || passphrase.length < MIN_NEW_PASSPHRASE || passphrase.length > 200) {
     throw new PgpKeyError(`Use a passphrase of ${MIN_NEW_PASSPHRASE} to 200 characters`)
   }
+}
+
+export async function generatePgp(acct, passphrase) {
+  if (!acct) throw new PgpKeyError('No account configured')
+  checkNewPassphrase(passphrase)
   const file = keyFileFor(acct)
   if (hasOwnKey(acct) || generating.has(file)) throw new PgpKeyError('This account already has a private key', 409)
   generating.add(file)
@@ -267,9 +271,14 @@ export async function generatePgp(acct, passphrase) {
   }
 }
 
-export async function exportOwnKey(acct, fingerprint, part) {
+export async function ownKey(acct, fingerprint) {
   const key = (await readOwnKeys(acct)).find((k) => sameFp(k, fingerprint))
   if (!key) throw new PgpKeyError('Key not found', 404)
+  return key
+}
+
+export async function exportOwnKey(acct, fingerprint, part) {
+  const key = await ownKey(acct, fingerprint)
   if (part === 'public') return key.toPublic().armor()
   if (key.isDecrypted()) throw new PgpKeyError('This key has no passphrase and is not written to a file', 409)
   return key.armor()
