@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { cleanAliases, cleanCatchAll } from './sender.js'
+import { cleanAliases, cleanCatchAll, cleanColor } from './sender.js'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { resolveDataDir } from './dataDir.js'
@@ -255,6 +255,7 @@ export function accountPayloadFrom(body) {
     signature: body.signature || { enabled: false, text: '', position: 'standard' },
     aliases: cleanAliases(body.aliases),
     catchAll: cleanCatchAll(body.catchAll) || undefined,
+    color: cleanColor(body.color) || undefined,
     davUrl: body.davUrl || undefined,
     davUser: body.davUser || undefined,
     davPass: body.davPass || undefined,

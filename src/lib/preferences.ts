@@ -7,6 +7,7 @@ export interface Preferences {
   linkProtection: boolean
   authWarnings: boolean
   safeView: boolean
+  conversationView: boolean
   downloadAsk: boolean
   downloadDir: string
   dateLocale: string
@@ -17,7 +18,7 @@ export interface Preferences {
   grammarPort: number
 }
 
-const DEFAULTS: Preferences = { undoSendSeconds: 30, trackingProtection: true, linkProtection: true, authWarnings: true, safeView: true, downloadAsk: true, downloadDir: '', dateLocale: 'auto', spellcheck: true, spellLang: 'auto', grammarCheck: false, grammarPort: 8081, keyLookup: false }
+const DEFAULTS: Preferences = { undoSendSeconds: 30, trackingProtection: true, linkProtection: true, authWarnings: true, safeView: true, conversationView: false, downloadAsk: true, downloadDir: '', dateLocale: 'auto', spellcheck: true, spellLang: 'auto', grammarCheck: false, grammarPort: 8081, keyLookup: false }
 
 function fromServer(p: Partial<Preferences>): Preferences {
   return {
@@ -26,6 +27,7 @@ function fromServer(p: Partial<Preferences>): Preferences {
     linkProtection: typeof p.linkProtection === 'boolean' ? p.linkProtection : DEFAULTS.linkProtection,
     authWarnings: typeof p.authWarnings === 'boolean' ? p.authWarnings : DEFAULTS.authWarnings,
     safeView: typeof p.safeView === 'boolean' ? p.safeView : DEFAULTS.safeView,
+    conversationView: typeof p.conversationView === 'boolean' ? p.conversationView : DEFAULTS.conversationView,
     downloadAsk: typeof p.downloadAsk === 'boolean' ? p.downloadAsk : DEFAULTS.downloadAsk,
     downloadDir: typeof p.downloadDir === 'string' ? p.downloadDir : DEFAULTS.downloadDir,
     dateLocale: typeof p.dateLocale === 'string' ? p.dateLocale : DEFAULTS.dateLocale,

@@ -1,6 +1,7 @@
 import type { Meeting } from '../lib/meeting'
 import { attachmentPath, decryptedAttachmentPath } from '../lib/attachmentDownload'
 import { accountHeaders } from '../lib/accountHeader'
+import { ownerOf, uidOf } from '../lib/mailRef'
 import type { Invitation, StoredCopy, Partstat } from '../lib/invitation'
 import { contactsFirst } from '../lib/addressBooks'
 import type { MailMessage, MailAccount, Folder } from '../store'
@@ -28,8 +29,16 @@ function authHeaders(extra: HeadersInit = {}): Record<string, string> {
   return Object.fromEntries(h)
 }
 
+function send(url: string, init: RequestInit): Promise<Response> {
+  const segment = /\/message\/([^/?]+)/.exec(url)?.[1] ?? ''
+  const id = decodeURIComponent(segment)
+  const owner = ownerOf(id)
+  if (!owner) return fetch(url, { ...init, headers: authHeaders(init.headers) })
+  return fetch(url.replace(`/message/${segment}`, `/message/${encodeURIComponent(uidOf(id))}`), { ...init, headers: authHeaders({ ...init.headers, ...accountHeaders(owner) }) })
+}
+
 export function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(input, { ...init, headers: authHeaders(init.headers) })
+  return send(input, init)
 }
 
 export class ApiError extends Error {
@@ -40,10 +49,7 @@ export class ApiError extends Error {
 }
 
 async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${API_BASE}/api${path}`, {
-    ...options,
-    headers: authHeaders(options.headers)
-  })
+  const res = await send(`${API_BASE}/api${path}`, options)
   if (!res.ok) {
     const err: { error?: string } = await res.json().catch(() => ({ error: res.statusText }))
     if (res.status === 401 && err.error === 'unauthorized') throw new ApiError('This browser is no longer signed in. Reload the page to sign in again.', 401)
@@ -155,13 +161,19 @@ export const AccountAPI = {
 
 const enc = encodeURIComponent
 
+export type ThreadEntry = MailMessage & { current: boolean }
+
 export const MailAPI = {
   status: () => api<{ damagedFiles?: DamagedFile[], lockedPasswords?: string[] }>('/status'),
   account: () => api<Partial<MailAccount>>('/account'),
   messages: (folder: string, limit = 50, offset = 0) =>
     api<MessageListResponse>(`/messages?folder=${enc(folder)}&limit=${limit}${offset ? `&offset=${offset}` : ''}`),
+  messagesOf: (email: string, folder: string, limit: number, offset: number) =>
+    api<MessageListResponse & { ruleActions?: number }>(`/messages?folder=${enc(folder)}&limit=${limit}${offset ? `&offset=${offset}` : ''}`, { headers: accountHeaders(email) }),
   message: (id: string, folder: string) => api<MailMessage>(`/message/${enc(id)}?folder=${enc(folder)}`),
   folders: () => api<{ folders?: Folder[] }>('/folders'),
+  thread: (id: string, folder: string, signal?: AbortSignal) =>
+    api<{ messages: ThreadEntry[], truncated: boolean, failed: string[] }>(`/message/${enc(id)}/thread?folder=${enc(folder)}`, { signal }),
   offlineSync: (): Promise<{ started: boolean }> => api('/offline/sync', { method: 'POST', body: '{}' }),
   search: (query: string, folder = 'INBOX') => api<MessageListResponse>(`/search?q=${enc(query)}&folder=${enc(folder)}`),
   contactMail: (addresses: string[]) => api<{ messages?: MailMessage[], total?: number, failed?: string[] }>(`/contact-mail?${addresses.map((a) => `address=${enc(a)}`).join('&')}`),
@@ -204,10 +216,10 @@ export const MailAPI = {
   scheduled: () => api<{ messages?: ScheduledListItem[] }>('/scheduled'),
   scheduledMessage: (id: string, account?: string) => api<ScheduledFull>(`/scheduled/${encodeURIComponent(id)}`, asAccount(account)),
   cancelScheduled: (id: string, account?: string) => api<{ success?: boolean }>(`/scheduled/${encodeURIComponent(id)}`, { ...asAccount(account), method: 'DELETE' }),
-  sendScheduledNow: (id: string): Promise<{ success: boolean, rejected?: string[] }> =>
-    api(`/scheduled/${encodeURIComponent(id)}/send-now`, { method: 'POST' }),
-  preferences: (): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }> => api('/preferences'),
-  setPreferences: (patch: { undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }): Promise<{ undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }> =>
+  sendScheduledNow: (id: string, account?: string): Promise<{ success: boolean, rejected?: string[] }> =>
+    api(`/scheduled/${encodeURIComponent(id)}/send-now`, { ...asAccount(account), method: 'POST' }),
+  preferences: (): Promise<{ conversationView?: boolean, undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }> => api('/preferences'),
+  setPreferences: (patch: { conversationView?: boolean, undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }): Promise<{ conversationView?: boolean, undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }> =>
     api('/preferences', { method: 'PUT', body: JSON.stringify(patch) }),
   checkGrammar: (text: string, lang: 'auto' | 'de' | 'en'): Promise<{ matches: { offset: number, length: number, message: string, replacements: string[], rule: string }[] }> =>
     api('/grammar/check', { method: 'POST', body: JSON.stringify({ text, lang }) }),
@@ -257,6 +269,8 @@ export const CalendarAPI = {
     api<{ events?: ApiEvent[], offline?: boolean, failed?: boolean }>(`/calendar/events?calendar=${encodeURIComponent(calendar)}&start=${start}&end=${end}${background ? '&background=1' : ''}`, asAccount(email)),
   saveEvent: (calendar: string, ics: string, uid?: string, href?: string, etag?: string) =>
     api<QueuedResult>('/calendar/event', { method: 'PUT', body: JSON.stringify({ calendar, ics, uid, href, etag }) }),
+  createEvent: (calendar: string, ics: string, uid: string, email?: string) =>
+    api<QueuedResult>('/calendar/event', { ...asAccount(email), method: 'PUT', body: JSON.stringify({ calendar, ics, uid, create: true }) }),
   deleteEvent: (calendar: string, uid: string, href?: string) =>
     api<QueuedResult>(`/calendar/event?calendar=${encodeURIComponent(calendar)}&uid=${encodeURIComponent(uid)}${href ? `&href=${encodeURIComponent(href)}` : ''}`, { method: 'DELETE' }),
   importICS: (calendar: string, ics: string): Promise<{ imported: number, total: number, failed?: { uid: string, error: string }[] }> =>

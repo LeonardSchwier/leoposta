@@ -48,7 +48,7 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 |-------|--------------|
 | `GET /api/accounts` | List accounts (passwords are never returned) |
 | `POST /api/accounts` | Add an account; `verify: true` tests IMAP and SMTP first |
-| `PUT /api/accounts/:email` | Change an account |
+| `PUT /api/accounts/:email` | Change an account. `color` (also on `POST`) is `blue`, `green`, `orange`, `purple`, `red`, `teal`, `pink`, `brown` or empty for automatic; anything else is `400` |
 | `DELETE /api/accounts/:email` | Remove an account and its PGP key |
 | `POST /api/accounts/:email/check` | Signs in to IMAP and SMTP with the stored account, sends nothing. `{ "ok": true }`, or `{ "ok": false, "field": "imap"\|"smtp"\|"locked", "error": "…" }`. `404` for an unknown account, `429` after 20 checks a minute |
 | `GET /api/active-account`, `PUT /api/active-account` | Read or set the active account |
@@ -64,7 +64,8 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 | `GET /api/folders` | Folder tree with special-use flags |
 | `POST /api/folder`, `POST /api/folder/rename`, `DELETE /api/folder` | Create, rename, delete a folder |
 | `GET /api/messages?folder=&limit=&offset=` | Message summaries, newest first |
-| `GET /api/message/:id?folder=` | One message: cleaned body, attachments, Cc/Bcc, authentication results |
+| `GET /api/message/:id?folder=` | One message: cleaned body, attachments, Cc/Bcc, authentication results, and `events` (bookings and dates found in the mail, each with a ready `ics`) |
+| `GET /api/message/:id/thread?folder=` | The conversation of a message: `{ messages, truncated, failed }`, oldest first, the asked one marked `current`. At most 30 messages from the current folder, inbox, Sent and Archive. `503` when the mail server cannot be reached |
 | `GET /api/message/:id/headers?folder=` | All headers |
 | `GET /api/message/:id/attachment/:attachmentId?folder=` | Download an attachment |
 | `GET /api/message/:id/attachment/:attachmentId/decrypted` | Decrypt a PGP-encrypted attachment |
@@ -103,7 +104,7 @@ copy. Repeat the request with `&confirm=1` after the user agreed.
 |-------|--------------|
 | `GET /api/contact-mail?address=` | The newest mail from or to up to ten addresses, in all folders except Junk and Trash |
 | `GET /api/calendar/calendars`, `GET /api/calendar/events` | Calendars and their events for a time range. With `background=1` (reminder checks) a server failure answers `{ "failed": true }` instead of an error status |
-| `PUT /api/calendar/event`, `DELETE /api/calendar/event` | Create, change or delete an event |
+| `PUT /api/calendar/event`, `DELETE /api/calendar/event` | Create, change or delete an event. With `create: true` the `PUT` never replaces an event and answers `409` when it is already there |
 | `POST /api/calendar/import` | Import an `.ics` file |
 | `GET /api/calendar/export?calendar=` | All entries of one calendar as one `.ics` |
 | `GET /api/calendar/subscriptions`, `POST /api/calendar/subscriptions` | List subscribed public calendars (`id`, `name`, `host`); subscribe with `{ url, name? }`. `400` for an address that is not public `https`/`webcal`, `422` when it cannot be read as a calendar, `409` for a duplicate or more than ten |
@@ -133,7 +134,7 @@ When the mail server cannot be reached (connection refused, timeout, DNS failure
 | Route | What it does |
 |-------|--------------|
 | `GET /api/rules`, `PUT /api/rules` | Filter rules (validated; at most 200 rules) |
-| `GET /api/preferences`, `PUT /api/preferences` | Undo-send delay, privacy switches, date format, spell check, grammar check (`grammarCheck`, `grammarPort`), download behaviour |
+| `GET /api/preferences`, `PUT /api/preferences` | Undo-send delay, privacy switches, date format, spell check, grammar check (`grammarCheck`, `grammarPort`), download behaviour, conversation view (`conversationView`) |
 | `POST /api/grammar/check` | Body `{ "text", "lang": "auto"\|"de"\|"en" }`. Only if the grammar switch is on. Sends the text (at most 20000 characters) to a LanguageTool server on `127.0.0.1` at the configured port (no other host, no redirects, 5 s timeout) and answers `{ matches: [{ offset, length, message, replacements, rule }] }`. `409` switch off, `413` too long, `503` no server running, `504` no answer in time, `502` bad answer |
 
 ## OpenPGP

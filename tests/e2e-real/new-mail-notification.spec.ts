@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect, TOKEN, accountBody, type Mailbox } from './fixtures'
-import { openPreferences } from './helpers-actions'
+import { openMailbox, openPreferences } from './helpers-actions'
 import { newRecipient, unique } from './helpers-sending'
 
 const H = { 'x-leoposta-token': TOKEN }
@@ -100,7 +100,7 @@ test('new mail is announced for the chosen folders of every account, and a click
   await closePreferences(app)
   const count = (await shown(app)).length
   const silent = unique('After switching off')
-  await app.locator('.sidebar .folder-item', { hasText: 'Inbox' }).first().click()
+  await openMailbox(app, 'Inbox')
   await mailbox.seed('INBOX', [{ subject: silent }])
   await expect(app.locator('.message-row').filter({ hasText: silent })).toBeVisible({ timeout: 20_000 })
   expect((await shown(app)).length).toBe(count)

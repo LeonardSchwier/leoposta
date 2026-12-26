@@ -14,6 +14,8 @@
   import { peopleOf, type Person } from '../lib/messagePeople'
   import Banner from './Banner.svelte'
   import InvitationCard from './InvitationCard.svelte'
+  import FoundEvents from './FoundEvents.svelte'
+  import { offeredEvents } from '../lib/mailEvents'
   import { unsubscribeFor, type Unsubscribe } from '../lib/unsubscribe'
   import { openInCompose } from '../lib/reopenInCompose'
   import { parseMailto } from '../lib/mailto'
@@ -22,7 +24,8 @@
   import { safeView } from '../lib/safeView'
   import { preferences } from '../lib/preferences'
   import { formatDateTime, localeFor } from '../lib/dateFormat'
-  import { authVerdict, displayNameSpoof } from '../lib/authCheck'
+  import { senderCheck } from '../lib/authCheck'
+  import Conversation from './Conversation.svelte'
   import { analyzeLink, cleanUrl, isWebUrl, type LinkAnalysis } from '../lib/cleanUrl'
   import LinkDialog from './LinkDialog.svelte'
   import { MailAPI } from '../api'
@@ -36,6 +39,7 @@
   import PdfPreview from './PdfPreview.svelte'
   import { linkify } from '../lib/linkify'
 
+  import { ownerOf, sameOwner } from '../lib/mailRef'
   import { hasFlag as messageHasFlag, isSpecialFolder, type MessageAction } from '../lib/messageActions'
 
   let {
@@ -128,13 +132,13 @@
   const auth = $derived.by(() => {
     const m = $store.messages.find((x) => x.id === $store.selectedMessageId)
     if (!m || m.bodyLoaded === false || !$preferences.authWarnings) return { verified: '', warnings: [] as string[] }
-    const address = m.fromAddress || ''
-    const verdict = authVerdict(m.auth, address)
-    const spoof = m.from ? displayNameSpoof(m.from, address) : null
-    const warnings: string[] = []
-    if (verdict.status === 'failed') warnings.push(`The sender could not be verified (${verdict.reason === 'dmarc' ? 'DMARC' : 'SPF'} failed). This mail may not be from ${address || 'the address shown'}.`)
-    if (spoof) warnings.push(`The name shows ${spoof}, but this mail comes from ${address}.`)
-    return { verified: verdict.status === 'verified' ? `Verified sender (${verdict.reason === 'dkim' ? 'DKIM' : 'DMARC'})` : '', warnings }
+    return senderCheck(m)
+  })
+
+  const found = $derived.by(() => {
+    const m = $store.messages.find((x) => x.id === $store.selectedMessageId)
+    if (!m || m.bodyLoaded === false || onEditDraft) return []
+    return offeredEvents(m, isSpecialFolder($store.folders, m.folder || $store.activeFolder, '\\Junk', 'Junk'))
   })
 
   const unsub = $derived.by(() => {
@@ -172,7 +176,7 @@
     const seen = messageHasFlag(msg, '\\Seen')
     return [
       seen ? { label: 'Mark as Unread', accel: 'U', action: () => act('unread') } : { label: 'Mark as Read', accel: 'U', action: () => act('read') },
-      { label: 'Move to…', accel: 'V', action: () => onMoveRequest?.(msg.id) },
+      ...(sameOwner($store.selectedIds.includes(msg.id) ? $store.selectedIds : [msg.id]) ? [{ label: 'Move to…', accel: 'V', action: () => onMoveRequest?.(msg.id) }] : []),
       { divider: true, label: '' },
       ...(peopleOf(msg).length ? [{ label: 'Add to Contacts…', action: () => { contactFrom = peopleOf(msg) } }] : []),
       { label: 'Show Headers', action: () => { headersFor = { id: msg.id, folder: $store.activeFolder, subject: msg.subject || '' } } },
@@ -342,7 +346,7 @@
     unlockBusy = true
     unlockError = ''
     try {
-      await pgpUnlock(unlockPassphrase)
+      await pgpUnlock(unlockPassphrase, ownerOf(preview.messageId))
       unlockPassphrase = ''
       await decryptIntoPreview()
     } catch (err) {
@@ -562,8 +566,13 @@
       {/if}
 
       <div class="message-content" {@attach followLinks}>
+        {#key `${$store.activeAccountId}/${msg.folder}/${msg.id}/${$preferences.conversationView}`}
+        <Conversation id={msg.id} folder={msg.folder || $store.activeFolder} enabled={$preferences.conversationView && !onEditDraft} onSaved={announce}>
         {#if msg.invitation && !msg.loadError}
           {#key `${msg.folder}/${msg.id}`}<InvitationCard messageId={msg.id} folder={msg.folder} invitation={msg.invitation} sender={msg.fromAddress || ''} />{/key}
+        {/if}
+        {#if found.length && !msg.loadError}
+          {#key `${msg.folder}/${msg.id}`}<FoundEvents events={found} account={ownerOf(msg.id)} />{/key}
         {/if}
         {#if msg.loadError}
           <p class="load-error" role="alert">{msg.loadError}</p>
@@ -602,6 +611,8 @@
             <p class="empty-body">This message has no visible content.</p>
           {/if}
         {/if}
+        </Conversation>
+        {/key}
       </div>
 
       {#if files.length > 0}
@@ -739,11 +750,11 @@
   .tool-btn:active { background: color-mix(in srgb, currentColor 16%, transparent); }
   .tool-btn.starred { color: var(--color-star); }
   .message-content { flex: 1; overflow-y: auto; padding: 24px; font-size: 14px; line-height: 1.7; color: var(--color-text); contain: paint; isolation: isolate; }
-  .html-body { position: relative; contain: layout paint; isolation: isolate; overflow-wrap: anywhere; }
+  .message-content :global(.html-body) { position: relative; contain: layout paint; isolation: isolate; overflow-wrap: anywhere; }
   .message-content :global(img) { max-width: 100%; height: auto; }
   .message-content :global(a) { color: var(--color-accent); text-decoration: underline; }
   .message-content :global(pre) { background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 12px; overflow-x: auto; font-size: 13px; }
-  .plain-body { white-space: pre-wrap; word-wrap: break-word; }
+  .message-content :global(.plain-body) { white-space: pre-wrap; word-wrap: break-word; }
   .load-error { color: var(--color-danger); padding: 24px; text-align: center; }
   .loading-body { color: var(--color-text-secondary); padding: 40px; text-align: center; animation: fade-in var(--motion-dialog) var(--ease-out) 250ms both; }
   .empty-body { color: var(--color-text-secondary); font-style: italic; padding: 40px; text-align: center; }
@@ -819,22 +830,22 @@
     .message-content { padding: 16px; }
     .attachments { padding: 12px; }
   }
-  .body-notes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 8px; font-size: 83.33%; color: var(--color-text-secondary); }
-  .link-btn { padding: 0; border: 0; background: none; font: inherit; color: var(--color-accent); cursor: pointer; }
-  .link-btn:hover { text-decoration: underline; }
-  .html-body.simplified { max-width: 72ch; line-height: 1.5; color: var(--color-text); }
-  .html-body.simplified :global(img) { max-width: 100%; height: auto; }
-  .html-body.simplified :global(h1), .html-body.simplified :global(h2), .html-body.simplified :global(h3), .html-body.simplified :global(h4), .html-body.simplified :global(h5), .html-body.simplified :global(h6) { margin: 16px 0 8px; font-weight: 700; line-height: 1.25; }
-  .html-body.simplified :global(h1) { font-size: 1.5em; }
-  .html-body.simplified :global(h2) { font-size: 1.3em; }
-  .html-body.simplified :global(h3) { font-size: 1.15em; }
-  .html-body.simplified :global(p) { margin: 0 0 10px; }
-  .html-body.simplified :global(ul), .html-body.simplified :global(ol) { margin: 0 0 10px; padding-left: 24px; }
-  .html-body.simplified :global(ul) { list-style: disc; }
-  .html-body.simplified :global(ol) { list-style: decimal; }
-  .html-body.simplified :global(blockquote) { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--color-border, rgba(128,128,128,.4)); color: var(--color-text-secondary); }
-  .html-body.simplified :global(table) { border-collapse: collapse; margin: 8px 0; }
-  .html-body.simplified :global(th), .html-body.simplified :global(td) { padding: 4px 8px; border: 1px solid var(--color-border, rgba(128,128,128,.4)); text-align: left; }
-  .html-body.simplified :global(a) { color: var(--color-accent); }
-  .remote-images-banner { padding: 6px 10px; margin-bottom: 8px; font-size: 13px; background: rgba(128,128,128,.15); border-radius: 6px; display: flex; gap: 8px; align-items: center; }
+  .message-content :global(.body-notes) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 8px; font-size: 83.33%; color: var(--color-text-secondary); }
+  .message-content :global(.link-btn) { padding: 0; border: 0; background: none; font: inherit; color: var(--color-accent); cursor: pointer; }
+  .message-content :global(.link-btn:hover) { text-decoration: underline; }
+  .message-content :global(.html-body.simplified) { max-width: 72ch; line-height: 1.5; color: var(--color-text); }
+  .message-content :global(.html-body.simplified img) { max-width: 100%; height: auto; }
+  .message-content :global(.html-body.simplified h1), .message-content :global(.html-body.simplified h2), .message-content :global(.html-body.simplified h3), .message-content :global(.html-body.simplified h4), .message-content :global(.html-body.simplified h5), .message-content :global(.html-body.simplified h6) { margin: 16px 0 8px; font-weight: 700; line-height: 1.25; }
+  .message-content :global(.html-body.simplified h1) { font-size: 1.5em; }
+  .message-content :global(.html-body.simplified h2) { font-size: 1.3em; }
+  .message-content :global(.html-body.simplified h3) { font-size: 1.15em; }
+  .message-content :global(.html-body.simplified p) { margin: 0 0 10px; }
+  .message-content :global(.html-body.simplified ul), .message-content :global(.html-body.simplified ol) { margin: 0 0 10px; padding-left: 24px; }
+  .message-content :global(.html-body.simplified ul) { list-style: disc; }
+  .message-content :global(.html-body.simplified ol) { list-style: decimal; }
+  .message-content :global(.html-body.simplified blockquote) { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--color-border, rgba(128,128,128,.4)); color: var(--color-text-secondary); }
+  .message-content :global(.html-body.simplified table) { border-collapse: collapse; margin: 8px 0; }
+  .message-content :global(.html-body.simplified th), .message-content :global(.html-body.simplified td) { padding: 4px 8px; border: 1px solid var(--color-border, rgba(128,128,128,.4)); text-align: left; }
+  .message-content :global(.html-body.simplified a) { color: var(--color-accent); }
+  .message-content :global(.remote-images-banner) { padding: 6px 10px; margin-bottom: 8px; font-size: 13px; background: rgba(128,128,128,.15); border-radius: 6px; display: flex; gap: 8px; align-items: center; }
 </style>

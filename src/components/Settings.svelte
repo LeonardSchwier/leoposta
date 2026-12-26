@@ -15,6 +15,7 @@
   import { plainDavOrigin } from '../lib/plainDav'
   import GnupgConsent from './GnupgConsent.svelte'
   import { accountSavePayload } from '../lib/accountForm'
+  import { ACCOUNT_COLORS } from '../lib/accountColor'
   import { RULE_FIELDS, RULE_OPERATORS, RULE_ACTIONS, ruleProblem } from '../lib/rules'
   import { moveTargets } from '../lib/moveTargets'
   import { accountHeaders } from '../lib/accountHeader'
@@ -95,7 +96,7 @@
     if (a.imapUser && a.imapUser !== a.email) login = { email: a.email, name: a.imapUser }
     if (a.smtpUser && a.smtpUser !== (a.imapUser || a.email)) smtpLogin = a.smtpUser
     useSignature(a.signature ?? undefined)
-    aliasLines = aliasText(a.aliases); catchAll = a.catchAll || ''
+    aliasLines = aliasText(a.aliases); catchAll = a.catchAll || ''; color = a.color || ''
     fromFile = { email: a.email, servers: [...new Set([a.imapHost, a.smtpHost, hostOf(a.davUrl)].filter(Boolean))] }
   }
 
@@ -109,6 +110,7 @@
   let editingId = $state<string | null>(null)
   let aliasLines = $state('')
   let catchAll = $state('')
+  let color = $state('')
   let syncedPgpAccount: string | null | undefined
 
   function resetForm() {
@@ -122,7 +124,7 @@
     fromFile = null
     smtpLogin = ''
     useSignature()
-    aliasLines = ''; catchAll = ''
+    aliasLines = ''; catchAll = ''; color = ''
     syncPgpAccount()
   }
 
@@ -139,7 +141,7 @@
     davUrl = a.davUrl || ''; davUser = a.davUser || ''; davPass = ''
     password = ''
     useSignature(a.signature)
-    aliasLines = aliasText(a.aliases); catchAll = a.catchAll || ''
+    aliasLines = aliasText(a.aliases); catchAll = a.catchAll || ''; color = a.color || ''
     error = ''
   }
 
@@ -228,6 +230,19 @@
     } catch (err) {
       dateError = `Could not save: ${err instanceof Error ? err.message : String(err)}`
       select.value = before
+    }
+  }
+
+  let conversationError = $state('')
+  async function onConversationChange(e: Event) {
+    const box = e.currentTarget as HTMLInputElement
+    const on = box.checked
+    conversationError = ''
+    try {
+      await savePreferences({ conversationView: on })
+    } catch (err) {
+      conversationError = `Could not save: ${err instanceof Error ? err.message : String(err)}`
+      box.checked = !on
     }
   }
 
@@ -506,7 +521,7 @@
       imapHost, imapPort, imapTls, smtpHost, smtpPort, smtpTls,
       davUrl, davUser, davPass, davPlainOk: plainDav, password,
       signature: { enabled: sigEnabled, text: sigText, position: sigPosition },
-      aliases: parseAliases(aliasLines), catchAll
+      aliases: parseAliases(aliasLines), catchAll, color
     })
 
     healthChecks = {}
@@ -637,6 +652,18 @@
            </select>
            <p class="hint">How dates and times are written in the message list, the reading pane and elsewhere. Automatic follows this computer's regional settings.</p>
            {#if dateError}<p class="pgp-err" role="alert">{dateError}</p>{/if}
+         </div>
+       </div>
+
+       <div class="form-section">
+         <h3>Reading</h3>
+         <div class="form-group checkbox">
+           <label>
+             <input type="checkbox" checked={$preferences.conversationView} onchange={onConversationChange} />
+             Conversation view
+           </label>
+           <p class="hint">Show the whole conversation around the opened message, including your replies. Needs the mail server.</p>
+           {#if conversationError}<p class="pgp-err" role="alert">{conversationError}</p>{/if}
          </div>
        </div>
 
@@ -930,6 +957,14 @@
        <div class="form-group">
          <label for="acct-pass">Password</label>
          <input id="acct-pass" type="password" bind:value={password} placeholder={editingId ? 'leave blank to keep the current password' : '••••••••'} />
+       </div>
+       <div class="form-group">
+         <label for="acct-color">Colour</label>
+         <select id="acct-color" bind:value={color}>
+           <option value="">Automatic</option>
+           {#each ACCOUNT_COLORS as choice (choice)}<option value={choice}>{choice[0].toUpperCase() + choice.slice(1)}</option>{/each}
+         </select>
+         <p class="hint">Marks the mail of this account in All Inboxes.</p>
        </div>
        </div>
 

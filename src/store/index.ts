@@ -1,7 +1,9 @@
 import type { UnsubscribeHeader } from '../lib/unsubscribe'
 import type { AuthInfo } from '../lib/authCheck'
 import type { Invitation } from '../lib/invitation'
+import type { FoundEvent } from '../lib/mailEvents'
 import { writable } from 'svelte/store'
+import { ownerOf } from '../lib/mailRef'
 import { get } from 'svelte/store'
 import { setActiveAccountEmail } from '../api'
 import { loadPersistedRefreshMode, saveRefreshMode } from '../refresh'
@@ -51,6 +53,7 @@ export interface MailMessage {
   unsubscribe?: UnsubscribeHeader | null
   auth?: AuthInfo | null
   invitation?: Invitation | null
+  events?: FoundEvent[]
 }
 
 export interface Attachment {
@@ -81,6 +84,7 @@ export interface MailAccount {
   signature: Signature
   aliases?: { email: string, name: string }[]
   catchAll?: string
+  color?: string
   davUrl?: string
   davUser?: string
   davPass?: string
@@ -117,6 +121,7 @@ export interface State {
   activeAccountId: string | null
   folders: Folder[]
   activeFolder: string
+  unified: boolean
   searchQuery: string
   messages: MailMessage[]
   selectedMessageId: string | null
@@ -135,6 +140,7 @@ export interface State {
   composeForward: boolean
   composeOriginalMessage: MailMessage | null
   composeDraft: ComposeDraft | null
+  composeAccount: string | null
   isLoading: boolean
   error: string | null
   refreshInterval: RefreshMode
@@ -145,6 +151,7 @@ const initialState: State = {
   activeAccountId: null,
   folders: [],
   activeFolder: 'INBOX',
+  unified: false,
   searchQuery: '',
   messages: [],
   selectedMessageId: null,
@@ -163,6 +170,7 @@ const initialState: State = {
   composeForward: false,
   composeOriginalMessage: null,
   composeDraft: null,
+  composeAccount: null,
   isLoading: false,
   error: null,
   refreshInterval: 'instant',
@@ -176,7 +184,20 @@ store.subscribe((s) => {
 })
 
 export function setActiveAccount(id: string | null) {
-  store.update(s => ({ ...s, activeAccountId: id }))
+  store.update(s => ({ ...s, activeAccountId: id, unified: false }))
+}
+export function focusAccountOf(messageId: string) {
+  const s = get(store)
+  const owner = ownerOf(messageId)
+  const account = owner ? s.accounts.find(a => a.email === owner) : undefined
+  if (account && account.id !== s.activeAccountId) store.update(x => ({ ...x, activeAccountId: account.id }))
+}
+export function listScope(): string | null {
+  const s = get(store)
+  return s.unified ? 'all inboxes' : s.activeAccountId
+}
+export function showAllInboxes() {
+  store.update(s => ({ ...s, unified: true, activeFolder: 'INBOX', messages: [], selectedMessageId: null, selectedIds: [], selectionAnchorId: null }))
 }
 export function addAccount(account: MailAccount) {
   store.update(s => ({ ...s, accounts: [...s.accounts, account], activeAccountId: account.id }))
@@ -230,7 +251,7 @@ export function adjustUnseen(folderId: string, delta: number) {
   }))
 }
 export function setActiveFolder(folder: string) {
-  store.update(s => ({ ...s, activeFolder: folder, messages: [], selectedMessageId: null, selectedIds: [], selectionAnchorId: null }))
+  store.update(s => ({ ...s, unified: false, activeFolder: folder, messages: [], selectedMessageId: null, selectedIds: [], selectionAnchorId: null }))
 }
 export function selectMessage(id: string | null) {
   store.update(s => ({ ...s, selectedMessageId: id, selectedIds: id ? [id] : [], selectionAnchorId: id }))
@@ -327,6 +348,9 @@ export function bootstrapRefreshMode() {
 export function setComposeOriginalMessage(message: MailMessage | null) {
   store.update(s => ({ ...s, composeOriginalMessage: message }))
 }
+export function setComposeAccount(email: string | null) {
+  store.update(s => ({ ...s, composeAccount: email }))
+}
 export function setComposeDraft(draft: ComposeDraft | null) {
   store.update(s => ({ ...s, composeDraft: draft }))
 }
@@ -357,7 +381,8 @@ export function clearCompose() {
     composeReplyTo: null,
     composeForward: false,
     composeOriginalMessage: null,
-    composeDraft: null
+    composeDraft: null,
+    composeAccount: null
   }))
 }
 export function getState(): State {

@@ -445,9 +445,9 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
 - **Taken over from FairEmail** (user-requested, 2026-12-25; chosen from a
   comparison of its feature list with `docs/features.md` and the code). Each is
   open; specify it (AGENTS.md workflow) before building it.
-  - [ ] **Unified inbox** over all accounts. Today one account is shown at a time.
-  - [ ] **Conversation view**: the messages of a thread shown together. The
-    "Group messages by thread" option was removed because nothing was behind it.
+  - [x] **Unified inbox** over all accounts (design `docs/design/unified-inbox.md`).
+  - [x] **Conversation view**: the messages of a thread shown together (design
+    `docs/design/conversation-view.md`). Off by default; not available offline.
   - [x] **Notification for new mail** (design
     `docs/design/new-mail-notification.md`).
   - [x] **Formatting bar in the editor** (bold, italic, lists, links, size,
@@ -482,7 +482,8 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     - [x] **Account health page**: Preferences > Account Health names what is broken
       (sign-in refused, mail or calendar sync stopped, changes not sent), what it
       means and a button that repairs it (design `docs/design/account-health.md`).
-    - [ ] **Colour per account**, shown in the message list. With "Unified inbox".
+    - [x] **Colour per account**, shown in the message list of "All Inboxes" (design
+      `docs/design/unified-inbox.md`).
   - Calendar and tasks
     - [x] **Event reminders**: set in the event editor, stored in the event (VALARM),
       shown as a notification (design `docs/design/event-reminders.md`).
@@ -490,7 +491,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
       change and delete applies to the whole series.
     - [x] **Day view, agenda view and an hourly grid** for day and week (design
     `docs/design/day-agenda-view.md`).
-    - [ ] **Drag and resize events** with the mouse. After the hourly grid.
+    - [x] **Drag and resize events** with the mouse.
     - [x] **Join button for online meetings** (Teams, Zoom, Google Meet, Webex,
       Jitsi, Nextcloud Talk) in the event and on the invitation card.
     - [x] **Subscribe to a public calendar** by its address (`.ics`, `webcal:`),
@@ -500,7 +501,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
       calendar or address book.
     - [ ] **Tasks** with two-way CalDAV sync (VTODO): lists, due date, steps,
       repeats, reminders.
-    - [ ] **Events found in mail**: bookings with machine-readable markup, and dates
+    - [x] **Events found in mail**: bookings with machine-readable markup, and dates
       in the text. Offer them for adding, never add them unasked; ignore Junk and
       senders that fail authentication.
   - Contacts

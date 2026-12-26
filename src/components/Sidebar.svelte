@@ -118,7 +118,8 @@
     }
   }
   
-  const activeFolder = $derived(activeViewProp === 'calendar' || activeViewProp === 'contacts' ? '' : $store.activeFolder)
+  const appView = $derived(activeViewProp === 'calendar' || activeViewProp === 'contacts')
+  const activeFolder = $derived(appView || $store.unified ? '' : $store.activeFolder)
   function unseenOf(path: string): number {
     const f = (apiFolders || []).find((x) => x.id === path)
     return typeof f?.unseen === 'number' ? f.unseen : 0
@@ -269,6 +270,12 @@
     {/each}
 
     <div class="section-label">Mailboxes</div>
+    {#if $store.accounts.length > 1}
+      <button class="folder-item" class:active={$store.unified && !appView} onclick={() => onFolderSelect('all', 'view')}>
+        <span class="folder-icon"><Icon name="inbox" /></span>
+        <span class="folder-name">All Inboxes</span>
+      </button>
+    {/if}
     {#each specialFolders as folder (folder.id)}
       <button
         class="folder-item"

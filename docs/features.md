@@ -14,8 +14,14 @@ How it protects you: [SECURITY.md](../SECURITY.md).
 - Message list with sender, subject, preview, date, unread dot and star; a virtual
   list keeps large folders fast. Click, Ctrl/Shift-click and Shift+arrow select
   several messages; the list follows the selection.
+- **All Inboxes** (with two or more accounts): the inboxes of all accounts in one
+  list, newest first, with a colour per account (Preferences > Accounts). Every
+  action works on the account of the message; search and drag onto a folder are not
+  offered there.
 - Reading pane with cleaned HTML, inline images (`cid:`), attachments (save with a
   dialog, image and PDF preview), all headers, the chain of servers a message passed.
+- Conversation view (off by default): the reading pane shows the whole conversation of the opened message,
+  your replies from Sent included, matched by Message-ID and References. Needs the mail server.
 - Reply, Reply all, Forward with threading headers and the original quoted with its
   formatting; Compose with rich text, Cc/Bcc, signature, drafts, recipient
   autocomplete from your contacts.
@@ -63,6 +69,9 @@ or the encryption is shown apart. An answer to a decrypted mail has Encrypt on.
   repeating events (daily, weekly, monthly, yearly); several calendars.
 - Invitations in mail show a card: Accept, Maybe, Decline (the reply is sent for you)
   and Add to calendar.
+- Events found in mail: a booking with schema.org markup, or a date with a time in the text (German and
+  English), can be added to the calendar with one click. Nothing is added unasked, and nothing is offered in
+  Junk or for a sender that fails authentication.
 - Subscribe to a public calendar by its address (`.ics`, `webcal:`), read-only, up to
   ten; fetched again when you open the calendar and the copy is older than an hour.
 - A Join button for Teams, Zoom, Google Meet, Webex, Jitsi and Nextcloud Talk in the event and on the invitation card.

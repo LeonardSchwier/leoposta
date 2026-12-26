@@ -1,6 +1,8 @@
 import { MailInputError } from './mailBuild.js'
 
 export const MAX_ALIASES = 30
+export const ACCOUNT_COLORS = ['blue', 'green', 'orange', 'purple', 'red', 'teal', 'pink', 'brown']
+export const cleanColor = (value) => (ACCOUNT_COLORS.includes(value) ? value : '')
 const ADDRESS = /^[^\s@<>,;:"()[\]\\]{1,64}@[^\s@<>,;:"()[\]\\]{1,190}$/
 const DOMAIN = /^(?=.{3,190}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}$/
 
@@ -37,7 +39,8 @@ export function senderOf(acct, from) {
   throw new MailInputError('from', 'This is not one of the sender addresses of the account.', 'unknown_sender')
 }
 
-export function senderProblem({ aliases, catchAll } = {}) {
+export function senderProblem({ aliases, catchAll, color } = {}) {
+  if (color !== undefined && color !== null && color !== '' && !cleanColor(color)) return 'Not a known account colour'
   if (Array.isArray(aliases)) {
     if (aliases.length > MAX_ALIASES) return `At most ${MAX_ALIASES} sender addresses`
     const bad = aliases.find((a) => !cleanAliases([a]).length)

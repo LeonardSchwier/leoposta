@@ -331,6 +331,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       if (runs.has(k)) await runs.get(k).catch(() => {})
       cancelled.delete(k)
       info.delete(k)
+      lastChanges.delete(k)
       checkedAt.delete(k)
       if (paused.delete(k)) savePaused()
       loadScopes()

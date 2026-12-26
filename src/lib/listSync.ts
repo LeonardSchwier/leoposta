@@ -43,6 +43,7 @@ interface ListMessage {
   unsubscribe?: unknown
   auth?: unknown
   invitation?: unknown
+  events?: unknown
   bodyLoaded?: boolean
   loadError?: string
 }
@@ -71,7 +72,7 @@ export function appendPage<M extends Paged>(list: readonly M[], page: readonly M
 
 export function keepOlderPages<M extends Paged>(previous: readonly M[], refreshed: readonly M[], total: number): M[] {
   if (refreshed.length === 0 || refreshed.length >= total) return [...refreshed]
-  const oldest = Math.min(...refreshed.map((m) => Number(m.id)))
+  const oldest = Math.min(...refreshed.map((m) => parseInt(m.id, 10)))
   const have = new Set(refreshed.map((m) => m.id))
-  return [...refreshed, ...previous.filter((m) => !have.has(m.id) && Number(m.id) < oldest)]
+  return [...refreshed, ...previous.filter((m) => !have.has(m.id) && parseInt(m.id, 10) < oldest)]
 }

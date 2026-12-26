@@ -133,3 +133,15 @@ test('the active account is remembered on the server (the desktop app gets a new
   await fetch(`${base}/api/accounts/b%40example.test`, { method: 'DELETE', headers: json })
   assert.deepEqual(await get(), { email: null }, 'a removed account is not handed back')
 })
+
+test('an account keeps a known colour, goes back to automatic with an empty one and refuses any other', async () => {
+  const added = await fetch(`${base}/api/accounts`, { method: 'POST', headers: json, body: JSON.stringify(body({ color: 'green' })) })
+  assert.equal(added.status, 200)
+  const put = (color) => fetch(`${base}/api/accounts/v@example.test`, { method: 'PUT', headers: json, body: JSON.stringify({ color }) })
+  const listed = async () => (await (await fetch(`${base}/api/accounts`, { headers: json })).json())[0]
+  assert.equal((await listed()).color, 'green')
+  assert.equal((await put('url(x)')).status, 400)
+  assert.equal((await listed()).color, 'green')
+  assert.equal((await put('')).status, 200)
+  assert.equal((await listed()).color, undefined)
+})
