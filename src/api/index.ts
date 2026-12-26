@@ -264,6 +264,18 @@ export const CalendarAPI = {
   exportICS: (calendar: string) => apiFetch(`${API_BASE}/api/calendar/export?calendar=${encodeURIComponent(calendar)}`),
 }
 
+export interface CalSubscription { id: string, name: string, host: string }
+
+const subscriptionPath = (id: string) => `/calendar/subscriptions/${encodeURIComponent(id)}`
+
+export const SubscriptionAPI = {
+  list: (): Promise<CalSubscription[]> => api<{ subscriptions?: CalSubscription[] }>('/calendar/subscriptions').then((r) => r.subscriptions || []),
+  add: (url: string, name: string): Promise<{ subscription: CalSubscription }> => api('/calendar/subscriptions', { method: 'POST', body: JSON.stringify({ url, name }) }),
+  rename: (id: string, name: string): Promise<{ subscription: CalSubscription }> => api(subscriptionPath(id), { method: 'PATCH', body: JSON.stringify({ name }) }),
+  remove: (id: string): Promise<{ success: boolean }> => api(subscriptionPath(id), { method: 'DELETE' }),
+  events: (id: string, start: string, end: string): Promise<{ events?: ApiEvent[], warning?: string }> => api(`${subscriptionPath(id)}/events?start=${start}&end=${end}`),
+}
+
 export interface InvitationState { invitation: Invitation, stored: StoredCopy | null, calendar: boolean }
 export interface InvitationResult { success: boolean, stored: StoredCopy | null, sent?: boolean, calendarError?: string }
 

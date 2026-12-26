@@ -146,3 +146,18 @@ test('a cancelled event does not remind', () => {
   const ics = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:a', 'DTSTART:20300506T100000Z', 'STATUS:CANCELLED', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT5M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
   assert.equal(expandForRange(ics)[0].alarms, undefined)
 })
+
+test('expandForRange: a huge INTERVAL gives the first date only and leaves the other events readable', () => {
+  for (const freq of ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']) {
+    for (const interval of ['99999999999999999999', '9'.repeat(400), '100000000']) {
+      const ics = ['BEGIN:VCALENDAR',
+        'BEGIN:VEVENT', 'UID:far', 'DTSTART;TZID=Europe/Berlin:20260105T100000', `RRULE:FREQ=${freq};INTERVAL=${interval}`, 'END:VEVENT',
+        'BEGIN:VEVENT', 'UID:other', 'DTSTART:20260106T100000Z', 'END:VEVENT',
+        'END:VCALENDAR'].join('\r\n')
+      for (const end of [Date.UTC(2027, 0, 1), Infinity]) {
+        const found = expandForRange(ics, Date.UTC(2026, 0, 1), end)
+        assert.deepEqual(found.map((e) => e.uid), ['far', 'other'], `${freq} ${interval.slice(0, 12)}`)
+      }
+    }
+  }
+})

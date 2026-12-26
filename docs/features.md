@@ -63,6 +63,8 @@ or the encryption is shown apart. An answer to a decrypted mail has Encrypt on.
   repeating events (daily, weekly, monthly, yearly); several calendars.
 - Invitations in mail show a card: Accept, Maybe, Decline (the reply is sent for you)
   and Add to calendar.
+- Subscribe to a public calendar by its address (`.ics`, `webcal:`), read-only, up to
+  ten; fetched again when you open the calendar and the copy is older than an hour.
 - A Join button for Teams, Zoom, Google Meet, Webex, Jitsi and Nextcloud Talk in the event and on the invitation card.
 - **All mail** with a contact, from all folders, from the contact list.
 - Contacts have several addresses and numbers, a birthday and a photo.

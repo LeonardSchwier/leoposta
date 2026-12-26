@@ -16,6 +16,10 @@ export function keyLookupPort(): number {
   return 3209 + 10 * stackId()
 }
 
+export function calendarSubscribePort(): number {
+  return 3207 + 10 * stackId()
+}
+
 export function autoconfigPort(): number {
   return 3208 + 10 * stackId()
 }

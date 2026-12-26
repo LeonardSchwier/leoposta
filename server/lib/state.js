@@ -17,6 +17,7 @@ export const SCHEDULED_FILE = path.join(DATA_DIR, 'scheduled.json')
 export const RULES_FILE = path.join(DATA_DIR, 'rules.json')
 export const RULE_CURSORS_FILE = path.join(DATA_DIR, 'rule-cursors.json')
 export const SNOOZED_FILE = path.join(DATA_DIR, 'snoozed.json')
+export const SUBSCRIPTIONS_FILE = path.join(DATA_DIR, 'subscriptions.json')
 export const UI_STATE_FILE = path.join(DATA_DIR, 'ui-state.json')
 
 export const API_TOKEN = loadToken({ dataDir: DATA_DIR })
@@ -31,6 +32,7 @@ export const state = {
   rules: [],
   ruleCursors: {},
   snoozed: [],
+  subscriptions: [],
   davCache: createCache(500)
 }
 
@@ -93,7 +95,7 @@ const noteAside = ({ label, aside }) => { damagedFiles.push({ name: label, moved
 const isListOfObjects = (v) => Array.isArray(v) && v.every(x => x && typeof x === 'object' && !Array.isArray(x))
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 
-removeStaleTempFiles(DATA_DIR, ['secret.key', 'accounts.json', 'scheduled.json', 'rules.json', 'rule-cursors.json', 'ui-state.json', 'snoozed.json'])
+removeStaleTempFiles(DATA_DIR, ['secret.key', 'accounts.json', 'scheduled.json', 'rules.json', 'rule-cursors.json', 'ui-state.json', 'snoozed.json', 'subscriptions.json'])
 
 const hadAccountsFile = fs.existsSync(ACCOUNTS_FILE)
 const savedAccounts = readJsonFile(ACCOUNTS_FILE, { isValid: isListOfObjects, label: 'accounts.json', onAside: noteAside })
@@ -112,6 +114,7 @@ if (savedAccounts !== undefined) {
 }
 state.scheduledMessages = readJsonFile(SCHEDULED_FILE, { fallback: [], isValid: isListOfObjects, label: 'scheduled.json', onAside: noteAside })
 state.snoozed = readJsonFile(SNOOZED_FILE, { fallback: [], isValid: isListOfObjects, label: 'snoozed.json', onAside: noteAside })
+state.subscriptions = readJsonFile(SUBSCRIPTIONS_FILE, { fallback: [], isValid: isListOfObjects, label: 'subscriptions.json', onAside: noteAside })
 state.rules = readJsonFile(RULES_FILE, { fallback: [], isValid: Array.isArray, label: 'rules.json', onAside: noteAside })
 if (fs.existsSync(RULE_CURSORS_FILE)) {
   try {
@@ -224,6 +227,11 @@ export function saveRuleCursors() {
 
 export function saveSnoozed() {
   writeFileAtomic(SNOOZED_FILE, JSON.stringify(state.snoozed, null, 2), { mode: 0o600 })
+}
+
+export function saveSubscriptions(next) {
+  writeFileAtomic(SUBSCRIPTIONS_FILE, JSON.stringify(next, null, 2), { mode: 0o600 })
+  state.subscriptions = next
 }
 
 export function saveScheduled() {

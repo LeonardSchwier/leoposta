@@ -44,7 +44,7 @@ export function escapeText(v) {
   return String(v || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,')
 }
 
-function blocks(lines, comp) {
+export function blocks(lines, comp) {
   const out = []
   let depth = 0
   let cur = null
@@ -247,6 +247,22 @@ export function parseEvents(ics) {
 
 const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
 
+function byNumbers(value, max) {
+  if (!value) return null
+  return [...new Set(value.split(',').map(Number))].filter((n) => Number.isInteger(n) && n !== 0 && Math.abs(n) <= max)
+}
+
+function byDays(value) {
+  if (!value) return null
+  const found = new Map()
+  for (const x of value.split(',')) {
+    const m = /^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/.exec(x.trim().toUpperCase())
+    const n = m?.[1] ? parseInt(m[1], 10) : 0
+    if (m && Math.abs(n) <= 53) found.set(`${n}${m[2]}`, { n, day: DAYS.indexOf(m[2]) })
+  }
+  return [...found.values()]
+}
+
 function parseRrule(s) {
   const r = {}
   for (const kv of String(s || '').split(';')) {
@@ -258,10 +274,10 @@ function parseRrule(s) {
     interval: Math.max(1, parseInt(r.INTERVAL || '1', 10) || 1),
     count: r.COUNT ? parseInt(r.COUNT, 10) : null,
     until: r.UNTIL ? parseDateValue(r.UNTIL) : null,
-    byday: r.BYDAY ? r.BYDAY.split(',').map(x => { const m = /^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/.exec(x.trim().toUpperCase()); return m ? { n: m[1] ? parseInt(m[1], 10) : 0, day: DAYS.indexOf(m[2]) } : null }).filter(Boolean) : null,
-    bymonthday: r.BYMONTHDAY ? r.BYMONTHDAY.split(',').map(Number).filter(Number.isFinite) : null,
-    bymonth: r.BYMONTH ? r.BYMONTH.split(',').map(Number).filter(Number.isFinite) : null,
-    bysetpos: r.BYSETPOS ? r.BYSETPOS.split(',').map(Number).filter(n => Number.isInteger(n) && n !== 0) : null
+    byday: byDays(r.BYDAY),
+    bymonthday: byNumbers(r.BYMONTHDAY, 31),
+    bymonth: byNumbers(r.BYMONTH, 12),
+    bysetpos: byNumbers(r.BYSETPOS, 366)
   }
 }
 
@@ -386,7 +402,7 @@ function advance(rule, y, mo, d) {
 
 const MAX_ITERATIONS = 20000
 
-export function occurrenceStarts(ev, rangeEndMs) {
+export function occurrenceStarts(ev, rangeEndMs, until = Infinity) {
   if (!ev.rrule) return [ev.dtstart]
   const rule = parseRrule(ev.rrule)
   if (!['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(rule.freq)) return [ev.dtstart]
@@ -398,6 +414,7 @@ export function occurrenceStarts(ev, rangeEndMs) {
   let produced = 0
   let [py, pmo, pd] = rule.freq === 'MONTHLY' ? [start.y, start.mo, 1] : rule.freq === 'YEARLY' ? [start.y, 1, 1] : [start.y, start.mo, start.d]
   for (let guard = 0; guard < MAX_ITERATIONS; guard++) {
+    if (until !== Infinity && Date.now() > until) return out
     for (const cand of periodDates(rule, start, py, pmo, pd)) {
       const ms = toUtcMs(cand)
       if (ms < startMs) continue
@@ -408,12 +425,13 @@ export function occurrenceStarts(ev, rangeEndMs) {
       if (!ex.has(keyOf(cand)) && !ex.has(dateKey(cand))) out.push(cand)
     }
     ;[py, pmo, pd] = advance(rule, py, pmo, pd)
-    if (Date.UTC(py, pmo - 1, pd) > rangeEndMs + 366 * 86400000) return out
+    if (!(Date.UTC(py, pmo - 1, pd) <= rangeEndMs + 366 * 86400000)) return out
   }
   return out
 }
 
-export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infinity) {
+export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infinity, limit = null) {
+  const spent = () => limit !== null && (out.length >= limit.max || Date.now() > limit.until)
   const evs = parseEvents(ics)
   const masters = evs.filter(e => !e.recurrenceId)
   const overrides = evs.filter(e => e.recurrenceId)
@@ -463,19 +481,23 @@ export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infin
     })
   }
   for (const m of masters) {
+    if (spent()) break
     const recurring = !!m.rrule
     const own = overrides.filter(o => o.uid === m.uid)
     const overridden = new Set(own.map(o => toUtcMs(o.recurrenceId)))
-    for (const st of occurrenceStarts(m, rangeEndMs)) {
+    for (const st of occurrenceStarts(m, rangeEndMs, limit?.until)) {
+      if (spent()) break
       if (recurring && overridden.has(toUtcMs(st))) continue
       emit(m, st, recurring ? { recurring: true, rrule: m.rrule, recurrenceId: formatForClient(st) } : { recurring: false })
     }
     for (const o of own) {
+      if (spent()) break
       if (o.status === 'CANCELLED') continue
       emit(o, o.dtstart, { recurring: true, rrule: m.rrule, recurrenceId: formatForClient(o.recurrenceId) })
     }
   }
   for (const o of overrides) {
+    if (spent()) break
     if (masters.some(m => m.uid === o.uid) || o.status === 'CANCELLED') continue
     emit(o, o.dtstart, { recurring: true, recurrenceId: formatForClient(o.recurrenceId) })
   }

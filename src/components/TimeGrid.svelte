@@ -1,4 +1,4 @@
-<script lang="ts" generics="T extends CalEventLike & { summary: string, recurring?: boolean }">
+<script lang="ts" generics="T extends CalEventLike & { summary: string, recurring?: boolean, readOnly?: boolean }">
   import { eventRange, fmtISODate, isAllDay, timeLabel, timedBlocks, type CalEventLike } from '../lib/calendarView'
   import { dayDiff, snapMinutes, DRAG_THRESHOLD_PX, type Shift } from '../lib/dragEvent'
 
@@ -11,8 +11,9 @@
     ondelete: (ev: T) => void
     oncreate: (dateStr: string, time?: string) => void
     onshift: (ev: T, shift: Shift) => void
+    creatable: boolean
   }
-  let { days, eventsFor, keyOf, selected, onopen, ondelete, oncreate, onshift }: Props = $props()
+  let { days, eventsFor, keyOf, selected, onopen, ondelete, oncreate, onshift, creatable }: Props = $props()
 
   const HOUR_PX = 48
   const FIRST_HOUR = 7
@@ -29,7 +30,7 @@
 
   function dragStart(e: PointerEvent, ev: T, dateStr: string, block: { top: number, height: number }) {
     drag = null
-    if (e.button !== 0 || e.pointerType !== 'mouse') return
+    if (ev.readOnly || e.button !== 0 || e.pointerType !== 'mouse') return
     const chip = e.currentTarget as HTMLElement
     const resize = !!(e.target as HTMLElement).closest('.resize')
     chip.setPointerCapture(e.pointerId)
@@ -93,10 +94,10 @@
     onpointerup={(e) => dragEnd(e, ev)}
     onlostpointercapture={() => { drag = null }}
     onpointercancel={() => { drag = null }}
-    oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); ondelete(ev) }}
+    oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); if (!ev.readOnly) ondelete(ev) }}
   >
     {#if timeLabel(ev)}<span class="chip-time">{timeLabel(ev)}</span>{/if}{ev.summary || '(untitled)'}{#if ev.recurring}{' '}↻{/if}
-    {#if block && endsOn(ev, dateStr)}<span class="resize" aria-hidden="true"></span>{/if}
+    {#if block && !ev.readOnly && endsOn(ev, dateStr)}<span class="resize" aria-hidden="true"></span>{/if}
   </button>
 {/snippet}
 
@@ -113,7 +114,7 @@
     <div class="cell" role="presentation" class:today={dateStr === fmtISODate(new Date())} data-date={dateStr} style:grid-column={i + 2} onclick={() => { if (!dragged) oncreate(dateStr) }}>
       <div class="cell-head">
         <span class="wd">{names[date.getDay()]}</span>
-        <button type="button" class="daynum" aria-label={`New event on ${dateStr}`} onclick={(e) => { e.stopPropagation(); oncreate(dateStr) }}>{date.getDate()}</button>
+        <button type="button" class="daynum" disabled={!creatable} aria-label={`New event on ${dateStr}`} onclick={(e) => { e.stopPropagation(); oncreate(dateStr) }}>{date.getDate()}</button>
       </div>
       <div class="all-day">
         {#each all.filter(isAllDay) as ev (keyOf(ev))}{@render chip(ev, '', dateStr, null)}{/each}
