@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -162,5 +163,34 @@ test('offline, a move to another calendar is queued as a move', async () => {
   const moved = NEW_ICS.replace('UID:new-1', 'UID:mail-11')
   const res = await send('PUT', '/api/calendar/event', { calendar: '/dav/cal/work/', ics: moved, uid: 'mail-11', from: '/dav/cal/other/mail-11.ics' })
   assert.equal(res.status, 200)
-  assert.deepEqual(peek((s) => s.pending().filter((o) => o.payload.uid === 'mail-11').map((o) => [o.payload.create, o.payload.move])), [[true, true]])
+  assert.deepEqual(peek((s) => s.pending().filter((o) => o.payload.uid === 'mail-11').map((o) => [o.payload.create, o.payload.from])), [[true, '/dav/cal/other/mail-11.ics']])
+})
+
+test('the delete of a move waits for the create in the target, also when it arrives with the server reachable', async () => {
+  const work = '/dav/cal/work/'
+  const other = '/dav/cal/other/'
+  const href = `${other}mail-12.ics`
+  peek((s) => {
+    s.setCollections('calendar', [{ href: work, name: 'Work' }, { href: other, name: 'Other' }])
+    s.upsertObjects('calendar', other, [{ href, etag: 'o1', uid: 'mail-12', data: NEW_ICS.replace('UID:new-1', 'UID:mail-12') }])
+  })
+  await send('PUT', '/api/calendar/event', { calendar: work, ics: NEW_ICS.replace('UID:new-1', 'UID:mail-12'), uid: 'mail-12', from: href })
+  const remove = () => send('DELETE', `/api/calendar/event?calendar=${encodeURIComponent(other)}&uid=mail-12&href=${encodeURIComponent(href)}&moved=1`)
+  const methods = []
+  const dav = http.createServer((req, res) => { methods.push(req.method); res.statusCode = 204; res.end() })
+  await new Promise((r) => dav.listen(0, '127.0.0.1', r))
+  const down = state.accounts[0].davUrl
+  state.accounts[0].davUrl = `http://127.0.0.1:${dav.address().port}/dav/`
+  try {
+    assert.deepEqual(await (await remove()).json(), { success: true, queued: true })
+    const put = peek((s) => s.pending().find((o) => o.payload.from === href))
+    peek((s) => s.failOp(put.id, 'refused'))
+    const refused = await remove()
+    assert.equal(refused.status, 409)
+    assert.match((await refused.json()).error, /kept where it was/)
+    assert.deepEqual(methods, [])
+  } finally {
+    state.accounts[0].davUrl = down
+    await new Promise((r) => dav.close(r))
+  }
 })

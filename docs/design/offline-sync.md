@@ -125,6 +125,16 @@ listed as failed. If the server refuses the copy too, the change is listed as
 failed and kept until it is dismissed. The sync does not replace or remove an
 object in the copy while a change to it is queued or kept that way.
 
+An offline move is a create in the target and a delete of the source. The delete
+is bound to the create (`waitsFor`, stored with the queued delete) and runs only
+after the create has reported success: written, already there, or saved as a
+copy on the server. A later edit of the moved event passes the binding on to the
+newer create. While the create is held, the source shows in the copy again. When
+the create is refused, fails, or was dismissed, the delete fails, the source
+stays on the server and in the copy, and the failed list says so. A delete of
+the source that arrives while the create is queued is queued behind it, also
+when the server can be reached by then.
+
 A copy that has listed the collections of a kind and found none answers with an
 empty list while the server cannot be reached. A copy that never listed them
 passes on the connection error.

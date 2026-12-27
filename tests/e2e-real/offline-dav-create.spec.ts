@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import type { APIRequestContext, Page, Request } from '@playwright/test'
 import { test, expect, TOKEN } from './fixtures'
 import { Dav, ics, ymd } from './dav'
+import { openPreferences } from './helpers-actions'
 import { offlineStatus } from './helpers-offline'
 
 const H = { 'x-leoposta-token': TOKEN }
@@ -159,4 +160,59 @@ test('after a lost answer a later edit updates the contact in place, and a move 
   const events = unfold(await d.list(work))
   expect(events.map((o) => o.text.includes('LOCATION:Old room')).sort()).toEqual([false, true])
   expect(events.find((o) => !o.text.includes('LOCATION:Old room'))!.text).toContain('UID:move-1-offline-')
+})
+
+test('a move the target calendar refuses leaves the event where it was and says why, also after the failed entry is dismissed', async ({ app, request, baseURL, user }) => {
+  test.setTimeout(150_000)
+  const base = baseURL!
+  const d = new Dav(user)
+  const home = await d.mkcalendar('personal', 'Personal')
+  const work = await d.mkcalendar('work', 'Work')
+  await d.mkaddressbook('people', 'People')
+  const day = new Date(); day.setDate(14)
+  const event = (summary: string) => ics('stay-1', [`DTSTART;VALUE=DATE:${ymd(day)}`, `SUMMARY:${summary}`])
+  await d.put(`${home}stay.ics`, event('Staying'), 'text/calendar')
+  await listed(request, base, user, { calendars: 2, books: 1 })
+  const summaries = async (calendar: string) => unfold(await d.list(calendar)).map((o) => /SUMMARY:(.*?)\r?$/m.exec(o.text)![1])
+  const openCalendar = () => app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
+
+  davCmd('stop-dav')
+  try {
+    await app.reload()
+    await openCalendar()
+    await app.locator('.chip', { hasText: 'Staying' }).click()
+    await app.getByLabel('Title').fill('Moved away')
+    await app.getByLabel('Target calendar').selectOption({ label: 'Work' })
+    await app.getByRole('button', { name: 'Save changes' }).click()
+    await expect(app.locator('.chip', { hasText: 'Moved away' })).toBeVisible()
+    await expect(app.locator('.chip', { hasText: 'Staying' })).toHaveCount(0)
+    await expect.poll(async () => (await offlineStatus(request, base, user)).changes.pending).toBe(2)
+  } finally {
+    davCmd('start-dav')
+  }
+
+  await d.put(`${work}other.ics`, event('Already here'), 'text/calendar')
+  const sync = () => request.post(`${base}/api/offline/sync`, { headers: H, data: { email: user } })
+  await sync()
+  await expect.poll(async () => (await offlineStatus(request, base, user)).changes, { timeout: 30_000 }).toMatchObject({ pending: 0, failed: 2 })
+  expect(await summaries(home)).toEqual(['Staying'])
+  expect(await summaries(work)).toEqual(['Already here'])
+
+  davCmd('stop-dav')
+  try {
+    await app.reload()
+    await openCalendar()
+    await expect(app.locator('.chip', { hasText: 'Staying' })).toBeVisible()
+  } finally {
+    davCmd('start-dav')
+  }
+
+  await openPreferences(app, 'Offline')
+  const failed = app.getByTestId('offline-failed')
+  await expect(failed).toContainText('The event could not be moved to the other calendar, so it was kept where it was.')
+  await failed.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(failed).toHaveCount(0)
+  await sync()
+  await expect.poll(async () => (await offlineStatus(request, base, user)).changes).toMatchObject({ pending: 0, failed: 0 })
+  expect(await summaries(home)).toEqual(['Staying'])
 })

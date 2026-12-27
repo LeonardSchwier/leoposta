@@ -18,26 +18,60 @@ const uidOf = (data) => UID_LINE.exec(data)?.[1].replace(/\r?\n[ \t]/g, '').trim
 
 const pendingPuts = (store, href) => store.pending().filter((op) => op.kind === 'dav-put' && op.payload.href === href)
 
-export function queuePut(store, { kind, collection, href, uid, data, etag, create, move }) {
+export const MOVE_KEPT = 'The event could not be moved to the other calendar, so it was kept where it was.'
+
+const waitingFor = (store, id) => store.pending().filter((op) => op.payload.waitsFor === id)
+
+function release(store, id) {
+  for (const op of waitingFor(store, id)) {
+    const { waitsFor, ...payload } = op.payload
+    store.setPayload(op.id, payload)
+  }
+}
+
+function finish(store, id) {
+  store.transaction(() => {
+    release(store, id)
+    store.completeOp(id)
+  })
+}
+
+function keptAsCopy(store, op, message) {
+  store.transaction(() => {
+    store.setPayload(op.id, { ...op.payload, copied: true })
+    release(store, op.id)
+    store.failOp(op.id, message)
+  })
+}
+
+function showSource(store, { folder, payload: { type, href, object } }) {
+  if (object) store.upsertObjects(type, folder, [{ href, ...object }])
+}
+
+export function queuePut(store, { kind, collection, href, uid, data, etag, create, from }) {
   store.transaction(() => {
     const earlier = pendingPuts(store, href)
     for (const op of earlier) store.completeOp(op.id)
     const base = earlier.length ? earlier[0].payload.etag : etag || ''
     const created = earlier.length ? earlier[0].payload.create : create
     const first = earlier.length && created ? earlier[0].payload.first ?? earlier[0].payload.data : undefined
-    const moved = earlier.length ? earlier[0].payload.move : move
+    const source = earlier.length ? earlier[0].payload.from : from
     store.upsertObjects(kind, collection, [{ href, etag: base, uid: uid || uidOf(data), data }])
-    store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: base, ...(created ? { create: true } : {}), ...(created && moved ? { move: true } : {}), ...(first ? { first } : {}) } })
+    const id = store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: base, ...(created ? { create: true } : {}), ...(source ? { from: source } : {}), ...(first ? { first } : {}) } })
+    for (const op of earlier.flatMap((put) => waitingFor(store, put.id))) {
+      store.completeOp(op.id)
+      store.enqueue({ kind: op.kind, folder: op.folder, uid: 0, payload: { ...op.payload, waitsFor: id } })
+    }
   })
 }
 
-export function queueDelete(store, { kind, collection, href, etag, after }) {
+export function queueDelete(store, { kind, collection, href, etag, after, waitsFor, object }) {
   let id = 0
   store.transaction(() => {
     const made = pendingPuts(store, href).find((op) => op.payload.create)
     const versions = made ? [made.payload.first ?? made.payload.data, made.payload.data] : undefined
     store.removeObjects(kind, [href])
-    id = store.enqueue({ kind: 'dav-delete', folder: collection, uid: 0, payload: { type: kind, href, etag: etag || '', ...(versions ? { versions } : {}), ...(after ? { after } : {}) } })
+    id = store.enqueue({ kind: 'dav-delete', folder: collection, uid: 0, payload: { type: kind, href, etag: etag || '', ...(versions ? { versions } : {}), ...(after ? { after } : {}), ...(waitsFor ? { waitsFor, object } : {}) } })
   })
   return id
 }
@@ -107,7 +141,7 @@ async function sendPut({ acct, store, dav, op }, headers) {
   }
   store.upsertObjects(type, op.folder, [{ href, etag, uid: op.payload.uid, data }])
   follow(store, href, etag)
-  store.completeOp(op.id)
+  finish(store, op.id)
   return 'done'
 }
 
@@ -134,7 +168,7 @@ const MAX_CHECKS = 5
 async function giveUp(context) {
   const { acct, store, op } = context
   if (deletesOf(store, op.payload.href).length) {
-    store.completeOp(op.id)
+    finish(store, op.id)
     return 'done'
   }
   try {
@@ -145,7 +179,7 @@ async function giveUp(context) {
     store.failOp(op.id, UNSAVED)
     return 'failed'
   }
-  store.failOp(op.id, COPIED_UNCHECKED)
+  keptAsCopy(store, op, COPIED_UNCHECKED)
   return 'failed'
 }
 
@@ -165,19 +199,19 @@ async function replayCreated(context) {
   }
   if (sameFacts(server.data, data)) {
     follow(store, href, server.etag)
-    store.completeOp(op.id)
+    finish(store, op.id)
     return 'done'
   }
   if (first && sameFacts(server.data, first)) return sendPut(context, { 'If-Match': quoted(server.etag) })
   const sameUid = uidText(uidOf(server.data)) === uidText(uidOf(data))
   const moved = !sameUid && renamed(context)
   if (moved) return replayPut({ ...context, op: moved })
-  if (deletesOf(store, href).length || (sameUid && !first && !op.payload.move && holdsAll(server.data, data))) {
-    store.completeOp(op.id)
+  if (deletesOf(store, href).length || (sameUid && !first && !op.payload.from && holdsAll(server.data, data))) {
+    finish(store, op.id)
     return 'done'
   }
   await putCopy(context)
-  store.failOp(op.id, sameUid ? COPIED_CHANGED : COPIED_TAKEN)
+  keptAsCopy(store, op, sameUid ? COPIED_CHANGED : COPIED_TAKEN)
   return 'failed'
 }
 
@@ -192,7 +226,7 @@ async function replayPut(context) {
     if (err.davStatus === 412 && op.payload.create) return replayCreated(context)
     if (err.davStatus !== 412 && !(err.davStatus === 404 && etag)) throw err
     await putCopy(context)
-    store.failOp(op.id, err.davStatus === 404
+    keptAsCopy(store, op, err.davStatus === 404
       ? 'It was deleted on the server meanwhile. Your edit was saved as a separate copy.'
       : COPIED_CHANGED)
     return 'failed'
@@ -239,17 +273,27 @@ function failDependents(store, id) {
 export async function flushDavOutbox({ acct, store, dav = realDav, shouldStop = () => false }) {
   const counts = { done: 0, failed: 0 }
   const held = new Set()
-  const waits = (op) => held.has(op.payload.href) || store.pending().some((o) => o.id === op.payload.after)
+  const waits = (op) => held.has(op.payload.href) || store.pending().some((o) => o.id === op.payload.after || o.id === op.payload.waitsFor)
   for (const { id } of store.pending().filter(isDavOp)) {
     if (shouldStop()) break
     const op = store.pending().find((o) => o.id === id)
     if (!op || waits(op)) continue
+    if (op.payload.waitsFor) {
+      store.transaction(() => {
+        showSource(store, op)
+        store.failOp(op.id, MOVE_KEPT)
+      })
+      counts.failed += 1 + failDependents(store, op.id)
+      continue
+    }
     try {
       const outcome = await (op.kind === 'dav-put' ? replayPut : replayDelete)({ acct, store, dav, op })
       if (outcome === 'held') {
         held.add(store.pending().find((o) => o.id === id).payload.href)
+        for (const source of waitingFor(store, id)) showSource(store, source)
         continue
       }
+      if (outcome === 'done' && op.payload.object) store.removeObjects(op.payload.type, [op.payload.href])
       counts[outcome]++
       if (outcome === 'failed') counts.failed += failDependents(store, op.id)
     } catch (err) {

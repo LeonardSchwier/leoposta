@@ -487,7 +487,7 @@
       }
       const moved = !!orig && orig.calendar !== targetUri
       const saved = await CalendarAPI.saveEvent(targetUri, ics, uid, orig && !moved ? orig.href : undefined, oneOfSeries ? orig?.etag : undefined, moved ? orig?.href : undefined)
-      if (moved && orig) await CalendarAPI.deleteEvent(orig.calendar, orig.uid, orig.href)
+      if (moved && orig) await CalendarAPI.deleteEvent(orig.calendar, orig.uid, orig.href, true)
       tickCalendar(targetUri)
       if (own === session) dismiss()
       saving = false

@@ -11,6 +11,7 @@ import { uidHrefs } from '../davNames.js'
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-davops-'))
 const acct = { id: 'a1', email: 'erika@example.test' }
 const COL = '/dav/cal/work/'
+const SOURCE_ELSEWHERE = '/dav/cal/elsewhere/n.ics'
 const ics = (uid, summary) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART:20240301T100000Z\r\nSUMMARY:${summary}\r\nEND:VEVENT\r\nEND:VCALENDAR`
 
 function seeded() {
@@ -491,7 +492,7 @@ test('a move that finds the same event with more on it keeps the moved one as a 
   for (const edited of [false, true]) {
     const s = seeded()
     const [own] = uidHrefs(COL, 'n', '.ics')
-    queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), move: true })
+    queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE_ELSEWHERE })
     if (edited) queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: own, data: ics('n', 'Moved on') })
     const more = ics('n', edited ? 'Moved on' : 'Moved').replace('UID:n\r\n', 'UID:n\r\nLOCATION:Room 1\r\n')
     const d = live({ [own]: { data: more, etag: 'x1' } })
@@ -505,9 +506,168 @@ test('a move that finds the same event with more on it keeps the moved one as a 
 test('a move that had reached the server is done, whatever stamps the server added', async () => {
   const s = seeded()
   const [own] = uidHrefs(COL, 'n', '.ics')
-  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), move: true })
+  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE_ELSEWHERE })
   const d = live({ [own]: { data: stamped(ics('n', 'Moved')), etag: 'x1' } })
   assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
   assert.equal(d.files.size, 1)
+  s.close()
+})
+
+const OTHER = '/dav/cal/home/'
+const SOURCE = `${OTHER}n.ics`
+const TARGET = uidHrefs(COL, 'n', '.ics')[0]
+const MOVE_KEPT = 'The event could not be moved to the other calendar, so it was kept where it was.'
+
+function moving() {
+  const s = seeded()
+  s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }])
+  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE })
+  queueRemove(s, { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE, moved: true })
+  return s
+}
+
+const origin = (extra = {}) => live({ [SOURCE]: { data: ics('n', 'Moving'), etag: 'h1' }, ...extra })
+const shown = (s) => s.davObjects('calendar', OTHER).map((o) => o.href)
+const failing = (d, method, path, err) => {
+  const request = d.request
+  d.request = async (...args) => {
+    if (args[0] === method && args[1] === path) throw err
+    return request(...args)
+  }
+  return () => { d.request = request }
+}
+
+test('a move deletes the source only after the create in the target, and hides it meanwhile', async () => {
+  const s = moving()
+  assert.deepEqual(shown(s), [])
+  const d = origin()
+  assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
+  assert.deepEqual(d.calls.map((c) => c.slice(0, 2)), [['PUT', TARGET], ['DELETE', SOURCE]])
+  assert.deepEqual(shown(s), [])
+  s.close()
+})
+
+test('a refused create of a move keeps the source on the server and in the copy, and says why', async () => {
+  const s = moving()
+  const d = origin()
+  failing(d, 'PUT', TARGET, status(403))
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 2 })
+  assert.equal(d.files.has(SOURCE), true)
+  assert.deepEqual(shown(s), [SOURCE])
+  assert.deepEqual(s.failedOps().map((o) => o.kind), ['dav-put', 'dav-delete'])
+  assert.equal(s.failedOps()[1].error, MOVE_KEPT)
+  assert.equal(s.pending().length, 0)
+  s.close()
+})
+
+test('the source of a refused move is kept also when the failed entry was dismissed before the delete ran', async () => {
+  const s = moving()
+  s.failOp(s.pending()[0].id, 'refused')
+  s.dismissFailed()
+  const d = origin()
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
+  assert.equal(d.files.has(SOURCE), true)
+  assert.deepEqual(shown(s), [SOURCE])
+  s.close()
+})
+
+test('the source of a move is kept when the process stopped right after the create failed', async () => {
+  const s = moving()
+  s.failOp(s.pending()[0].id, 'refused')
+  const d = origin()
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
+  assert.equal(d.files.has(SOURCE), true)
+  s.close()
+})
+
+test('a held create of a move leaves the source in place, and releases it when it gets through', async () => {
+  const s = moving()
+  const d = origin({ [TARGET]: { data: ics('n', 'Moved'), etag: 'x1' } })
+  const restore = failing(d, 'GET', TARGET, status(500))
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 0 })
+  assert.equal(d.files.has(SOURCE), true)
+  assert.deepEqual(shown(s), [SOURCE])
+  assert.equal(s.pending().length, 2)
+  restore()
+  assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
+  assert.equal(d.files.has(SOURCE), false)
+  assert.deepEqual(shown(s), [])
+  s.close()
+})
+
+test('a move whose create is given up as a failed entry keeps the source; a saved copy lets it go', async () => {
+  for (const refused of [true, false]) {
+    const s = moving()
+    const d = origin({ [TARGET]: { data: ics('n', 'Theirs'), etag: 'x1' } })
+    failing(d, 'GET', TARGET, status(403))
+    if (refused) {
+      const request = d.request
+      d.request = async (...args) => {
+        if (args[0] === 'PUT' && args[1] !== TARGET) throw status(403)
+        return request(...args)
+      }
+    }
+    for (let i = 0; i < 5; i++) await flush(s, d)
+    assert.equal(s.pending().length, 0)
+    assert.equal(d.files.has(SOURCE), refused)
+    assert.deepEqual(shown(s), refused ? [SOURCE] : [])
+    s.close()
+  }
+})
+
+test('a move onto a different event of the same UID saves a copy and then deletes the source', async () => {
+  const s = moving()
+  const d = origin({ [TARGET]: { data: ics('n', 'Theirs'), etag: 'x1' } })
+  await flush(s, d)
+  assert.equal(d.files.has(SOURCE), false)
+  assert.equal(d.files.size, 2)
+  s.close()
+})
+
+test('a further offline edit of the moved event keeps the source delete behind the newest create', async () => {
+  for (const refused of [false, true]) {
+    const s = moving()
+    queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, data: ics('n', 'Moved on') })
+    assert.deepEqual(s.pending().map((o) => o.kind), ['dav-put', 'dav-delete'])
+    const d = origin()
+    if (refused) failing(d, 'PUT', TARGET, status(403))
+    await flush(s, d)
+    assert.equal(d.files.has(SOURCE), refused)
+    assert.equal(d.files.has(TARGET), !refused)
+    s.close()
+  }
+})
+
+test('a delete that is not part of the move is not held back by a failed one', () => {
+  const s = seeded()
+  s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }])
+  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE })
+  s.failOp(s.pending()[0].id, 'refused')
+  const remove = { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE }
+  assert.deepEqual(queueRemove(s, { ...remove, moved: true }), { conflict: MOVE_KEPT })
+  assert.deepEqual(queueRemove(s, remove), { success: true, queued: true })
+  assert.equal(s.pending()[0].payload.waitsFor, undefined)
+  s.close()
+})
+
+test('the order of a move survives a restart between queueing, create and delete', async () => {
+  const dir = tmp()
+  let s = openStore(dir)
+  s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }])
+  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE })
+  queueRemove(s, { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE, moved: true })
+  s.close()
+  const d = origin()
+  let asked = 0
+  s = openStore(dir)
+  assert.deepEqual(await flushDavOutbox({ acct, store: s, dav: d, shouldStop: () => asked++ > 0 }), { done: 1, failed: 0 })
+  assert.equal(d.files.has(SOURCE), true)
+  s.close()
+  s = openStore(dir)
+  assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
+  assert.equal(d.files.has(SOURCE), false)
   s.close()
 })
