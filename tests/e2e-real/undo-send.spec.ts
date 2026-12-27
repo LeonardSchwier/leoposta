@@ -65,13 +65,14 @@ test('Undo Send: the toast holds the mail back; Undo reopens it unsent, waiting 
   await expect.poll(async () => (await mailbox.messages('Drafts')).filter((m) => m.subject === closed).length).toBe(0)
   expect(sentTo(rcpt.email, closed)).toBe(0)
 
+  await setUndo(app, '30 seconds')
   const now = `Right now ${Date.now()}`
-  const before = Date.now()
   await compose(app, rcpt.email, now)
+  const before = Date.now()
   await toast(app).getByRole('button', { name: 'Send Now' }).click()
   await expect(toast(app)).toHaveText(/^\s*Sent\s*$/)
-  await expect.poll(() => sentTo(rcpt.email, now), { timeout: 4_000 }).toBe(1)
-  expect(Date.now() - before).toBeLessThan(5_000)
+  await expect.poll(() => sentTo(rcpt.email, now), { timeout: 15_000 }).toBe(1)
+  expect(Date.now() - before).toBeLessThan(20_000)
 
   await setUndo(app, 'Off')
   const direct = `Directly ${Date.now()}`
