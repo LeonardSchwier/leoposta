@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, TOKEN, mbox, type Mailbox } from './fixtures'
 import { dataDir } from './stateDir'
+import { folderButton } from './helpers-folders'
 import { offlineStatus as status, copied } from './helpers-offline'
 
 const H = { 'x-leoposta-token': TOKEN }
@@ -79,7 +80,8 @@ test('a folder renamed elsewhere does not leave a second copy', async ({ app, re
   await expect.poll(async () => (await status(request, baseURL!, user)).usage.folders.map(f => f.path)).toContain(mbox('After'))
   await copied(request, baseURL!, user, 1)
   await app.reload()
-  await app.locator('.sidebar .folder-item', { hasText: 'After' }).click()
+  await expect(folderButton(app, 'Before')).toHaveCount(0)
+  await folderButton(app, 'After').click()
   await expect(app.locator('.message-row .message-subject')).toHaveText('Move 1')
   expect(await mailbox.messages('After')).toHaveLength(1)
   expect(emlFiles(testInfo.project.name)).toHaveLength(1)

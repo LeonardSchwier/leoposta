@@ -38,6 +38,14 @@ update it as each item lands.
 
 ## Next (P1 — in-flight or near-term)
 
+- [ ] **File names taken from a foreign UID**. A server can refuse characters in
+  a path (Radicale refuses `: ' " * ? , $` and the backtick with 400). The
+  offline conflict copy no longer uses the UID for its file name. These paths
+  still do: adding an invitation (`server/routes/invitation.js`), calendar and
+  contact import (`server/routes/calendar.js`, `server/routes/carddav.js`).
+  Reproduction (not run): add an invitation with `UID:a$b@example.test` to a
+  Radicale calendar.
+
 - [x] **Formatted paste in Compose and replies**. Keep pasted formatting, offer
   Markdown conversion and preserve both message parts across draft and queue
   edits. Verified against Dovecot for draft, scheduled and Undo Send edits, and

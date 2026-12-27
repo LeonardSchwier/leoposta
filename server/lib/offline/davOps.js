@@ -47,7 +47,7 @@ async function putCopy({ acct, store, dav, op }) {
   const spec = KINDS[type]
   const copyUid = `${op.payload.uid || 'item'}-offline-${crypto.randomBytes(4).toString('hex')}`
   const copyData = data.replace(new RegExp(UID_LINE.source, 'gim'), () => `UID:${copyUid}`)
-  const copyHref = `${href.slice(0, href.lastIndexOf('/') + 1)}${encodeURIComponent(copyUid)}${spec.ext}`
+  const copyHref = `${href.slice(0, href.lastIndexOf('/') + 1)}offline-${crypto.randomBytes(8).toString('hex')}${spec.ext}`
   const r = await dav.request('PUT', copyHref, copyData, spec.type, acct, undefined, { 'If-None-Match': '*' })
   store.upsertObjects(type, op.folder, [{ href: copyHref, etag: stripQuotes(r.headers && r.headers.etag), uid: copyUid, data: copyData }])
 }

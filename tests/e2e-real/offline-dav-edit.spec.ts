@@ -92,6 +92,7 @@ test('events and contacts edited with the CalDAV/CardDAV server stopped reach it
 test('offline replay preserves a concurrent edit and gives the conflict copy a literal UID', async ({ app, request, baseURL, user }) => {
   const d = new Dav(user)
   const cal = await d.mkcalendar('work', 'Work')
+  await d.mkaddressbook('people', 'People')
   const date = new Date()
   const event = (title: string) => ics('meeting-$$', [`DTSTART:${ymd(date)}T080000Z`, `DTEND:${ymd(date)}T083000Z`, `SUMMARY:${title}`])
   await d.put(`${cal}meeting.ics`, event('Briefing'), 'text/calendar')

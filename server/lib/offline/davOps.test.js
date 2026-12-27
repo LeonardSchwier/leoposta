@@ -250,7 +250,19 @@ test('a conflict copy replaces a folded UID literally and preserves other proper
   const d = server({ [`PUT ${A}`]: status(412) })
   await flush(s, d)
   const copy = d.calls[1]
-  assert.ok(copy.body.includes(`UID:${decodeURIComponent(copy.urlPath.slice(COL.length, -4))}\r\nUID-EXTRA:keep`))
+  assert.match(copy.body, /UID:meeting-\$\$-offline-[0-9a-f]{8}\r\nUID-EXTRA:keep/)
+  s.close()
+})
+
+test('the file name of a conflict copy does not take over characters of the UID that a server refuses in a path', async () => {
+  const uid = `tag:meeting,'$*?"\``
+  const s = seeded()
+  put(s, A, ics(uid, 'Mine'), { uid, etag: 'old' })
+  const d = server({ [`PUT ${A}`]: status(412) })
+  await flush(s, d)
+  const copy = d.calls[1]
+  assert.match(copy.urlPath.slice(COL.length), /^offline-[0-9a-f]{16}\.ics$/)
+  assert.ok(copy.body.includes(`UID:${uid}-offline-`))
   s.close()
 })
 
