@@ -3,7 +3,7 @@ import { state, resolveAccount, isMailLocked, saveSnoozed } from '../lib/state.j
 import { getPoolFor } from '../lib/imap.js'
 import { folderParam, imapErrorText, isImapRefusal, INVALID_FOLDER } from '../lib/folders.js'
 import { MailActionError, MessageNotFoundError, parseUid } from '../lib/removal.js'
-import { waitingCopy, snoozeMessage, createSnoozer, matchesAccount, SnoozeError } from '../lib/snooze.js'
+import { snoozedRecord, snoozeMessage, createSnoozer, matchesAccount, SnoozeError } from '../lib/snooze.js'
 
 const router = Router()
 const MAX_AHEAD_MS = 5 * 366 * 86_400_000
@@ -55,18 +55,6 @@ router.get('/snoozed', (req, res) => {
   res.json({ snoozed: waiting(account).map(shown) })
 })
 
-async function recordFor(account, folder, uid) {
-  return onServer(account, async (client) => {
-    const lock = await client.getMailboxLock(folder)
-    try {
-      const found = await client.fetchOne(String(uid), { uid: true, envelope: true }, { uid: true })
-      return waitingCopy(waiting(account), found?.envelope?.messageId, uid, client.mailbox.uidValidity) ?? null
-    } finally {
-      lock.release()
-    }
-  })
-}
-
 router.get('/message/:id/snooze', async (req, res) => {
   const uid = parseUid(req.params.id)
   const folder = folderParam(req.query.folder)
@@ -74,7 +62,7 @@ router.get('/message/:id/snooze', async (req, res) => {
   const account = resolveAccount(req)
   if (!account) return res.status(400).json({ error: 'No account configured' })
   try {
-    const record = await recordFor(account, folder, uid)
+    const record = await onServer(account, (client) => snoozedRecord(client, { folder, uid, waiting: () => waiting(account) }))
     res.json({ snoozed: record && shown(record) })
   } catch (err) {
     fail(res, err)

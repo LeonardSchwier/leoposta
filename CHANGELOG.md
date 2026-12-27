@@ -50,6 +50,8 @@ All notable changes. No tagged release has been published yet.
 - A sent mail whose copy could not be saved in Sent gives a notice that stays until you dismiss it, also for signed, encrypted and scheduled mail. It offers no second send.
 - A mail that the backend outbox could not deliver is kept in "Scheduled mail"; dismissing the list of failed changes deleted its text.
 - Connections to the browser database of unsent mail are closed after each use.
+- Snooze: with identical copies of a message, the time shown, "Wake Now" and the automatic wake now mean the same copy. Before, an older snooze or a mail server that renumbered the folder could wake another copy than the selected one, or take a copy that belonged to another snooze.
+- The lines between the panes can be resized with the keyboard: Tab to the line, then the left and right arrow keys (with Shift in larger steps), Home and End. A drag that is still running ends when the pane goes away.
 - A message that was snoozed, woken or found to be gone no longer comes back into the list when a refresh that started earlier answers afterwards.
 - The invitation card compares an update of one date of a series with that date in your calendar, not with the series, so it no longer says "Newer than your calendar copy" after you updated it.
 - PGP: clearsigned mail was never checked, and a signed mail with text that is not UTF-8 was reported as invalid.

@@ -55,7 +55,7 @@
   import { batchNote, undoNote } from './lib/undo'
   import { encodeBase64, type OutboundAttachment } from './lib/attachments'
   import { flushQueue, releaseHeldMessages, queueCount, QUEUE_CHANGED } from './lib/offlineQueue'
-  import { beginSplitDrag } from './lib/splitHandle'
+  import { splitter } from './lib/splitHandle'
   import { specialFolderPath } from './lib/specialFolders'
   import { isSameOrBelow, movedPath } from './lib/folderTree'
   import { ownerOf, sameOwner } from './lib/mailRef'
@@ -124,36 +124,24 @@
   const SPLIT_MAX_FRAC = 0.8
   let listWidth = $state(localStorage.getItem('leoposta.listW') || '')
 
-  function startSplitDrag(e: PointerEvent) {
-    const handle = e.currentTarget as HTMLElement
-    const container = handle.closest('.content') as HTMLElement | null
-    if (!container) return
-    beginSplitDrag(e, {
-      handle,
-      container,
-      min: SPLIT_MIN,
-      maxFraction: SPLIT_MAX_FRAC,
-      onResize: (w) => { listWidth = w + 'px' },
-      onEnd: () => { try { localStorage.setItem('leoposta.listW', listWidth) } catch {} },
-    })
+  const listSplit = {
+    container: '.content',
+    min: SPLIT_MIN,
+    maxFraction: SPLIT_MAX_FRAC,
+    onResize: (w: number) => { listWidth = w + 'px' },
+    onEnd: () => { try { localStorage.setItem('leoposta.listW', listWidth) } catch {} },
   }
 
   const SIDEBAR_MIN = 180
   const SIDEBAR_MAX_FRAC = 0.4
   let sidebarWidth = $state(localStorage.getItem('leoposta.sidebarW') || '')
 
-  function startSidebarDrag(e: PointerEvent) {
-    const handle = e.currentTarget as HTMLElement
-    const container = handle.closest('.app') as HTMLElement | null
-    if (!container) return
-    beginSplitDrag(e, {
-      handle,
-      container,
-      min: SIDEBAR_MIN,
-      maxFraction: SIDEBAR_MAX_FRAC,
-      onResize: (w) => { sidebarWidth = w + 'px' },
-      onEnd: () => { try { localStorage.setItem('leoposta.sidebarW', sidebarWidth) } catch {} },
-    })
+  const sidebarSplit = {
+    container: '.app',
+    min: SIDEBAR_MIN,
+    maxFraction: SIDEBAR_MAX_FRAC,
+    onResize: (w: number) => { sidebarWidth = w + 'px' },
+    onEnd: () => { try { localStorage.setItem('leoposta.sidebarW', sidebarWidth) } catch {} },
   }
 
   const mainTitle = $derived.by(() => {
@@ -1179,7 +1167,7 @@
         role="separator"
         aria-orientation="vertical"
         aria-label="Resize folder column"
-        onpointerdown={startSidebarDrag}
+        use:splitter={sidebarSplit}
       ></div>
   
   <main class="main" inert={drawer}>
@@ -1242,7 +1230,7 @@
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize list column"
-          onpointerdown={startSplitDrag}
+          use:splitter={listSplit}
         ></div>
         {#if $store.selectedMessageId}
           <MessageView
@@ -1353,6 +1341,11 @@
   .split-handle:active {
     background: var(--color-accent);
     opacity: 0.55;
+  }
+  .split-handle:focus-visible {
+    background: var(--color-accent);
+    outline: 2px solid var(--color-accent);
+    outline-offset: -1px;
   }
 
   .first-run {

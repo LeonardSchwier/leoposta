@@ -165,8 +165,12 @@ Sync now requests another pass. See [offline sync](design/offline-sync.md).
 | S | Star or unstar |
 | U | Mark read or unread |
 | V | Move to a folder |
+| ← / → on a divider | Make the column narrower or wider (Shift: larger steps) |
+| Home / End on a divider | Narrowest / widest column |
 | Ctrl+Enter | Send (in Compose) |
 | Esc | Close the dialog, or deselect |
+
+The dividers between the folder column, the message list and the reading pane are reached with Tab. A width set with the keyboard is kept like a dragged one.
 
 The list in the app (`?`) is the source; this table copies
 [`shortcuts.ts`](../src/lib/shortcuts.ts).
