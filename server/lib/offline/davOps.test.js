@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { openStore } from './store.js'
-import { queuePut, queueDelete, flushDavOutbox } from './davOps.js'
+import { queuePut, queueDelete, flushDavOutbox, supersedeMoves } from './davOps.js'
 import { queueSave, queueRemove } from './davQueue.js'
 import { uidHrefs } from '../davNames.js'
 
@@ -725,5 +725,39 @@ test('a delete of a source that is not in the copy is queued behind the pending 
   const d = origin()
   assert.deepEqual(await flush(s, d), { done: 1, failed: 1 })
   assert.equal(d.files.has(SOURCE), true)
+  s.close()
+})
+
+function editedTarget() {
+  const s = seeded()
+  s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }])
+  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  s.upsertObjects('calendar', COL, [{ href: TARGET, etag: 'x1', uid: 'n', data: ics('n', 'Theirs') }])
+  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, data: ics('n', 'Edited') })
+  return s
+}
+
+test('a move onto an event with a queued edit still keeps the source until the create has succeeded', async () => {
+  for (const refused of [true, false]) {
+    const s = editedTarget()
+    queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE })
+    queueRemove(s, { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE, moved: true })
+    const d = origin({ [TARGET]: { data: ics('n', 'Theirs'), etag: 'x1' } })
+    if (refused) failing(d, 'PUT', TARGET, status(403))
+    await flush(s, d)
+    assert.equal(d.files.has(SOURCE), refused)
+    assert.deepEqual(shown(s), refused ? [SOURCE] : [])
+    s.close()
+  }
+})
+
+test('a later plain edit of a moved event keeps its source, and stays out of the way once superseded', () => {
+  const s = moving()
+  const edit = () => queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, data: ics('n', 'Moved on') })
+  edit()
+  assert.equal(s.pending()[0].payload.from, SOURCE)
+  supersedeMoves(s, SOURCE)
+  edit()
+  assert.equal(s.pending().find((o) => o.kind === 'dav-put').payload.superseded, true)
   s.close()
 })

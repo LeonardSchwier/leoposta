@@ -61,10 +61,11 @@ export function queuePut(store, { kind, collection, href, uid, data, etag, creat
     const base = earlier.length ? earlier[0].payload.etag : etag || ''
     const created = earlier.length ? earlier[0].payload.create : create
     const first = earlier.length && created ? earlier[0].payload.first ?? earlier[0].payload.data : undefined
-    const source = earlier.length ? earlier[0].payload.from : from
+    const source = from || earlier[0]?.payload.from
+    const superseded = !from && earlier[0]?.payload.superseded
     const bound = [...earlier.flatMap((put) => waitingFor(store, put.id)), ...(from ? supersedeMoves(store, from) : [])]
     store.upsertObjects(kind, collection, [{ href, etag: base, uid: uid || uidOf(data), data }])
-    const id = store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: base, ...(created ? { create: true } : {}), ...(source ? { from: source } : {}), ...(first ? { first } : {}) } })
+    const id = store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: base, ...(created ? { create: true } : {}), ...(source ? { from: source } : {}), ...(superseded ? { superseded } : {}), ...(first ? { first } : {}) } })
     for (const op of bound) {
       store.completeOp(op.id)
       store.enqueue({ kind: op.kind, folder: op.folder, uid: 0, payload: { ...op.payload, waitsFor: id } })
