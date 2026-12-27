@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { computeStartWidth, clampWidth, beginSplitDrag, isOnNativeScrollbar } from '../lib/splitHandle'
+import { computeStartWidth, clampWidth, beginSplitDrag, isOnNativeScrollbar, splitter } from '../lib/splitHandle'
 
 describe('computeStartWidth', () => {
   it('is the handle-to-content offset with no bias (the handle no longer overlaps the list via negative margin)', () => {
@@ -171,5 +171,92 @@ describe('isOnNativeScrollbar', () => {
   })
   it('is false for an element with no scrollbars', () => {
     expect(isOnNativeScrollbar(el({ clientWidth: 200, offsetWidth: 200, clientHeight: 100, offsetHeight: 100 }), 199, 99)).toBe(false)
+  })
+})
+
+describe('splitter', () => {
+  let container: HTMLElement
+  let pane: HTMLElement
+  let handle: HTMLElement
+  let width: number
+  let saved: number[]
+  let action: { destroy(): void }
+
+  const rect = (left: number, w: number) => () => ({ left, width: w, top: 0, height: 500, right: left + w, bottom: 500, x: left, y: 0, toJSON() {} }) as DOMRect
+
+  const key = (name: string, init: KeyboardEventInit = {}) => {
+    const ev = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init })
+    handle.dispatchEvent(ev)
+    return ev
+  }
+
+  const values = () => ['aria-valuemin', 'aria-valuenow', 'aria-valuemax'].map((a) => Number(handle.getAttribute(a)))
+
+  beforeEach(() => {
+    document.body.innerHTML = '<div class="box"><div></div><div tabindex="-1"></div></div>'
+    container = document.querySelector('.box')!
+    pane = container.children[0] as HTMLElement
+    handle = container.children[1] as HTMLElement
+    width = 300
+    saved = []
+    container.getBoundingClientRect = rect(100, 1000)
+    pane.getBoundingClientRect = () => rect(100, width)()
+    handle.getBoundingClientRect = () => rect(100 + width - 2, 5)()
+    action = splitter(handle, {
+      container: '.box', min: 200, maxFraction: 0.5,
+      onResize: (w) => { width = w },
+      onEnd: () => { saved.push(width) },
+    })
+  })
+
+  it('is a focusable separator that says its width and limits', () => {
+    expect(handle.tabIndex).toBe(0)
+    expect(values()).toEqual([200, 300, 500])
+    expect(handle.getAttribute('aria-valuetext')).toBe('300 pixels')
+    width = 420
+    handle.dispatchEvent(new FocusEvent('focus'))
+    expect(values()).toEqual([200, 420, 500])
+  })
+
+  it('moves with the arrow keys, further with Shift, and to the limits with Home and End', () => {
+    const widths = [key('ArrowRight'), key('ArrowLeft'), key('ArrowLeft'), key('ArrowRight', { shiftKey: true }), key('Home'), key('ArrowLeft'), key('End'), key('ArrowRight')].map((ev) => ev.defaultPrevented)
+    expect(widths).toEqual(Array(8).fill(true))
+    expect(saved).toEqual([316, 300, 284, 332, 200, 200, 500, 500])
+    expect(values()[1]).toBe(500)
+  })
+
+  it('keeps its keys away from the window shortcuts and leaves other keys alone', () => {
+    const seen: string[] = []
+    const listen = (e: KeyboardEvent) => seen.push(e.key)
+    window.addEventListener('keydown', listen)
+    key('ArrowRight')
+    key('j')
+    const modified = key('ArrowRight', { altKey: true })
+    window.removeEventListener('keydown', listen)
+    expect(seen).toEqual(['j', 'ArrowRight'])
+    expect(modified.defaultPrevented).toBe(false)
+    expect(saved).toEqual([316])
+  })
+
+  it('stops at the max width of the pane when that is narrower', () => {
+    pane.style.maxWidth = '40%'
+    key('End')
+    expect(saved).toEqual([400])
+    expect(values()[2]).toBe(400)
+  })
+
+  it('ends a running drag when it is destroyed, and no longer listens', () => {
+    const ev = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 400 })
+    handle.dispatchEvent(ev)
+    expect(document.body.style.cursor).toBe('col-resize')
+    action.destroy()
+    expect(document.body.style.cursor).toBe('')
+    expect(document.body.style.userSelect).toBe('')
+    expect(saved).toEqual([300])
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 450, buttons: 1 }))
+    key('ArrowRight')
+    handle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }))
+    expect(width).toBe(300)
+    expect(document.body.style.cursor).toBe('')
   })
 })

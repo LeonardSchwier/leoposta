@@ -1,4 +1,4 @@
-import { test, expect, TOKEN } from './fixtures'
+import { test, expect, mbox, TOKEN } from './fixtures'
 import { openRow, row, toast } from './helpers-actions'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -68,4 +68,44 @@ test('two copies with the same Message-ID can be woken independently', async ({ 
     await mailbox.waitFor('INBOX', m => m.some(x => x.subject === subject))
   }
   await mailbox.waitFor('Snoozed', m => m.length === 0)
+})
+
+test('identical copies with new UIDs are each shown and woken as the selected one', async ({ app, mailbox }) => {
+  const subjects = ['Older twin', 'Newer twin']
+  await mailbox.seed('INBOX', subjects.map((subject) => ({ subject, text: subject, messageId: '<twin@example.test>' })))
+  await app.reload()
+  for (const subject of subjects) {
+    await openRow(app, subject)
+    await app.locator('.message-view').getByRole('button', { name: 'Snooze' }).click()
+    await app.getByRole('menuitem', { name: /^Tomorrow morning/ }).click()
+    await expect(row(app, subject)).toHaveCount(0)
+  }
+  await mailbox.waitFor('Snoozed', (m) => m.length === 2)
+
+  await mailbox.createFolder('Elsewhere')
+  await mailbox.with(async (c) => {
+    for (const [from, to] of [['Snoozed', 'Elsewhere'], ['Elsewhere', 'Snoozed']]) {
+      const lock = await c.getMailboxLock(mbox(from))
+      try {
+        await c.messageMove('1:*', mbox(to))
+      } finally {
+        lock.release()
+      }
+    }
+  })
+
+  await app.reload()
+  await app.locator('.sidebar').getByRole('button', { name: /Snoozed/ }).click()
+  await openRow(app, 'Newer twin')
+  await expect(app.locator('.message-view')).toContainText('Snoozed until')
+  await app.getByRole('button', { name: 'Wake Now' }).click()
+  await expect(row(app, 'Newer twin')).toHaveCount(0)
+  const woken = await mailbox.waitFor('INBOX', (m) => (m.length === 1 ? m : null))
+  expect(woken.map((m) => [m.subject, m.flags.includes('\\Seen')])).toEqual([['Newer twin', false]])
+  expect((await mailbox.messages('Snoozed')).map((m) => m.subject)).toEqual(['Older twin'])
+
+  await openRow(app, 'Older twin')
+  await app.getByRole('button', { name: 'Wake Now' }).click()
+  await mailbox.waitFor('INBOX', (m) => m.length === 2)
+  await mailbox.waitFor('Snoozed', (m) => m.length === 0)
 })
