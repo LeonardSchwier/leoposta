@@ -59,7 +59,7 @@
   import { isSameOrBelow, movedPath } from './lib/folderTree'
   import { ownerOf, sameOwner } from './lib/mailRef'
   import { loadInboxes, syncSources, visibleMessages, hasMoreMessages, inboxNotice, inboxProblems, type InboxPage, type InboxSource } from './lib/unifiedInbox'
-  import { appendPage, createListLoads, keepOlderPages, mergeRefreshed } from './lib/listSync'
+  import { appendNextPage, createListLoads, keepOlderPages, mergeRefreshed } from './lib/listSync'
 
   let activeView = $state('')
   let appMode = $state<'mail' | 'calendar' | 'contacts' | 'tasks'>('mail')
@@ -475,11 +475,14 @@
     const load = listLoads.begin()
     const current = load.current
     loadingMore = true
+    const epoch = actionEpoch
+    let stale = false
     try {
       const data = await MailAPI.messages(folder, PAGE, getState().messages.filter((m) => !m.outside).length)
       if (!current() || !data.messages) return
-      const coming = new Set(data.messages.map((m) => m.id))
-      setMessages(appendPage(getState().messages.filter((m) => !(m.outside && coming.has(m.id))), data.messages), 'next page')
+      stale = epoch !== actionEpoch
+      if (stale) return
+      setMessages(appendNextPage(getState().messages, data.messages, actingOn), 'next page')
       listTotal = data.messages.length === 0 ? getState().messages.length
         : typeof data.total === 'number' ? data.total : listTotal
     } catch (e) {
@@ -487,6 +490,7 @@
     } finally {
       loadingMore = false
       load.finish()
+      if (stale) void loadMore()
     }
   }
 
@@ -692,20 +696,25 @@
     return folder === specialFolderPath(getState().folders, '\\Drafts', 'Drafts')
   }
 
+  function dropMoved(id: string, options?: { selectNext?: boolean }) {
+    actionEpoch++
+    deleteMessages([id], options)
+  }
+
   function messageGone(id: string) {
-    deleteMessages([id], { selectNext: false })
+    dropMoved(id, { selectNext: false })
     showToast('That message no longer exists on the server')
     loadFolders()
   }
 
   function messageSnoozed(id: string, until: string, moved: boolean, folder: string) {
-    if (moved && getState().activeFolder === folder) deleteMessages([id])
+    if (moved && getState().activeFolder === folder) dropMoved(id)
     showToast(`Snoozed until ${until}`)
     loadFolders()
   }
 
   function messageWoken(id: string) {
-    deleteMessages([id])
+    dropMoved(id)
     showToast('Moved back')
     loadFolders()
   }

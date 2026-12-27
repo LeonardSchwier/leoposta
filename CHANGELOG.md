@@ -43,6 +43,7 @@ All notable changes. No tagged release has been published yet.
 - Desktop app: "Open" after a download also refuses a file whose content is a program, whatever it is called.
 
 ### Fixed
+- A message that was snoozed, woken or found to be gone no longer comes back into the list when a refresh that started earlier answers afterwards.
 - The invitation card compares an update of one date of a series with that date in your calendar, not with the series, so it no longer says "Newer than your calendar copy" after you updated it.
 - PGP: clearsigned mail was never checked, and a signed mail with text that is not UTF-8 was reported as invalid.
 - An invitation or a cancellation for one date of a repeating event replaced or deleted the whole series in the calendar. The date is now merged into the series (accept, update) or excluded from it (decline, cancel).
