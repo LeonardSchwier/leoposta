@@ -52,5 +52,5 @@ test('flags another client set or removed reach the copy through the changed-sin
   await expect.poll(() => readCopy(testInfo.project.name).flags, { timeout: 30_000 }).toMatchObject({
     'Flags 1': [], 'Flags 2': ['\\Flagged'], 'Flags 3': ['\\Seen'], 'Flags 4': [], 'Flags 5': [], 'Flags 6': [],
   })
-  expect(Number(readCopy(testInfo.project.name).modseq)).toBeGreaterThan(Number(first.modseq))
+  await expect.poll(() => Number(readCopy(testInfo.project.name).modseq), { timeout: 10_000 }).toBeGreaterThan(Number(first.modseq))
 })

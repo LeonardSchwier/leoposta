@@ -43,9 +43,6 @@
   --toast-fg-color: #ffffff;
   --tooltip-bg-color: rgb(0 0 6 / 0.8);
 
-  --accent-bg-color: #3584e4;
-  --accent-color: #0461be;
-
   --border-opacity: 15%;
   --dim-opacity: 55%;
   --disabled-opacity: 50%;
@@ -101,26 +98,8 @@
   --error-bg-color: #c01c28;
   --error-color: #ff938c;
   --active-toggle-bg-color: rgb(255 255 255 / 0.2);
-  --accent-color: #81d0ff;
   --on-accent-text-color: #1d1d20;
 }
-
-:root[data-platform="gnome"][data-accent="teal"] { --accent-bg-color: #2190a4; --accent-color: #007184; }
-:root[data-platform="gnome"][data-accent="green"] { --accent-bg-color: #3a944a; --accent-color: #15772e; }
-:root[data-platform="gnome"][data-accent="yellow"] { --accent-bg-color: #c88800; --accent-color: #905300; }
-:root[data-platform="gnome"][data-accent="orange"] { --accent-bg-color: #ed5b00; --accent-color: #b62200; }
-:root[data-platform="gnome"][data-accent="red"] { --accent-bg-color: #e62d42; --accent-color: #c00023; }
-:root[data-platform="gnome"][data-accent="pink"] { --accent-bg-color: #d56199; --accent-color: #a2326c; }
-:root[data-platform="gnome"][data-accent="purple"] { --accent-bg-color: #9141ac; --accent-color: #8939a4; }
-:root[data-platform="gnome"][data-accent="slate"] { --accent-bg-color: #6f8396; --accent-color: #526678; }
-:root[data-platform="gnome"][data-theme="dark"][data-accent="teal"] { --accent-color: #7bdff4; }
-:root[data-platform="gnome"][data-theme="dark"][data-accent="green"] { --accent-color: #8de698; }
-:root[data-platform="gnome"][data-theme="dark"][data-accent="yellow"] { --accent-color: #ffc057; }
-:root[data-platform="gnome"][data-theme="dark"][data-accent="orange"] { --accent-color: #ff9c5b; }
-:root[data-platform="gnome"][data-theme="dark"][data-accent="red"] { --accent-color: #ff888c; }
-:root[data-platform="gnome"][data-theme="dark"][data-accent="pink"] { --accent-color: #ffa0d8; }
-:root[data-platform="gnome"][data-theme="dark"][data-accent="purple"] { --accent-color: #fba7ff; }
-:root[data-platform="gnome"][data-theme="dark"][data-accent="slate"] { --accent-color: #bbd1e5; }
 
 :root[data-platform="gnome"][data-contrast="high"] {
   --border-opacity: 50%;
@@ -434,4 +413,46 @@
 }
 :root[data-platform="gnome"] .settings-modal :is(input[type="checkbox"], input[type="radio"]) {
   accent-color: var(--accent-bg-color);
+}
+
+:root[data-platform="gnome"] :is(input[type="checkbox"]:where(:not(.settings-modal *)), input[type="radio"]) {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid color-mix(in srgb, var(--window-fg-color) 40%, transparent);
+  border-radius: 5px;
+  background-color: transparent;
+  cursor: pointer;
+}
+:root[data-platform="gnome"] input[type="radio"] {
+  border-radius: 50%;
+}
+:root[data-platform="gnome"] :is(input[type="checkbox"]:where(:not(.settings-modal *)), input[type="radio"]):checked {
+  border-color: var(--accent-bg-color);
+  background-color: var(--accent-bg-color);
+}
+:root[data-platform="gnome"] :is(input[type="checkbox"]:where(:not(.settings-modal *)), input[type="radio"]):checked::before {
+  content: '';
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 10px;
+  height: 10px;
+  background: var(--accent-fg-color);
+}
+:root[data-platform="gnome"] input[type="checkbox"]:where(:not(.settings-modal *)):checked::before {
+  clip-path: polygon(0 55%, 15% 40%, 38% 63%, 85% 10%, 100% 25%, 38% 92%);
+}
+:root[data-platform="gnome"] input[type="radio"]:checked::before {
+  top: 3px;
+  left: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+:root[data-platform="gnome"] :is(input[type="checkbox"], input[type="radio"]):disabled {
+  opacity: var(--disabled-opacity);
+  cursor: default;
 }

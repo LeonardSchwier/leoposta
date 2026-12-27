@@ -98,7 +98,7 @@ update it as each item lands.
   - [x] 8b. A change the server refuses shows a toast in the app at once, with the reason and an "Open Offline preferences" button (once per failure, not again after a restart of the pane)
   - [x] 9. Scope and folder choice per account in Preferences > Offline (Everything / last 12 months / last 3 months; every folder ticked by default, INBOX always copied; `POST /api/offline/scope`, `scope.json`): the backend filters the folder list and the UID SEARCH (`SINCE`), and removes from the copy what falls outside the choice. Default unchanged.
   - [x] 9b. QRESYNC where the server has it (`createImapClient(acct, { qresync: true })` for the offline client): a pass over a folder selects it with UIDVALIDITY and HIGHESTMODSEQ, takes removals from `VANISHED` and flag changes from the SELECT, and fetches only UIDs above the highest known; falls back to the full UID comparison when the server lacks QRESYNC, the message count does not match afterwards, or the last full comparison is over 24 hours old. Tested with a fake server (`sync.qresync.test.js`) and against the real Dovecot of the e2e stack. Not done: using the same mechanism for the time window of the scope item (it needs the full list) and the live IDLE path.
-- [ ] **Native look (GNOME)** — spec `docs/design/native-ui.md`,
+- [x] **Native look (GNOME)** — spec `docs/design/native-ui.md`,
   plan `docs/plans/native-ui-phase2.md`.
   - [x] Phase 1: platform detection, GNOME tokens, header bars, window
     chrome (#27).
@@ -121,7 +121,8 @@ update it as each item lands.
   - [x] Phase 2, packages 4 and 5b: popovers, a header bar per pane, adaptive
     layout (folder pane as overlay, one pane at a time on narrow windows).
     Preferences as sidebar + cards is done (see its own item).
-  - [ ] README screenshots (fictional data).
+  - [x] README screenshots (fictional data): `npm run screenshots` writes light
+    and dark pictures of the desktop layout and of the narrow layout.
 - [x] **Privacy & Safety** (after FairEmail's features of the same names,
   each switchable) — spec `docs/design/privacy-safety.md`.
   - [x] Tracking protection (pixels never load, tracking parameters removed
@@ -513,7 +514,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
   - Chosen as well and already listed above: unified inbox, S/MIME, notification for
     new mail, export of the settings, Android app.
 
-- [ ] **Consume the Leoforma shell contract instead of `src/lib/shell.ts`**
+- [x] **Consume the Leoforma shell contract instead of `src/lib/shell.ts`**
   (Leoforma issue #15; unblocked by Leoforma v0.3.0, mostly done in PR #111,
   2026-12-12).
   - Done: Leoposta is pinned to the v0.3.0 tarball. `src/lib/shell.ts` parses
@@ -549,10 +550,10 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     elsewhere in the components does not scale with it. Tests:
     `src/__tests__/shellTextScale.test.ts`,
     `tests/e2e-real/shell-text-scale.spec.ts`.
-    (c) The GNOME accent
-    table in `gnome.css` stays until Leoforma's `data-palette="adwaita"`
-    accents (leoforma#22) cover it; that is a visual change and needs new
-    screenshots. (d) `data-window-buttons-start` and `-end` are written but
+    (c) Done: the GNOME accent
+    values come from Leoforma 0.4.0 (`accentBg`, `accentStandalone`, the exact
+    libadwaita values, so nothing looks different); `src/lib/gnomeAccent.ts`
+    turns them into the rules `gnome.css` had. (d) `data-window-buttons-start` and `-end` are written but
     unused. (e) `src/styles/macos.css` moved to `data-theme`; it sets fixed
     system fonts and reads no shell font property, so it needed no `--ds-*`
     change. (f) The Docker-based `npm run screenshots` was
