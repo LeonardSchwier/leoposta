@@ -79,18 +79,19 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 
 | Route | What it does |
 |-------|--------------|
-| `POST /api/send` | Send now or, with a date, schedule; applies the undo-send delay; `from` picks a sender address of the account. `pgp` or `smime` (`{ sign, encrypt }`, not both) protects the mail; if that is not possible, nothing is sent |
-| `GET /api/scheduled`, `GET /api/scheduled/:id` | List or read scheduled mail |
-| `POST /api/scheduled/:id/send-now` | Send a scheduled mail at once |
-| `DELETE /api/scheduled/:id` | Cancel a scheduled mail |
-| `POST /api/drafts`, `DELETE /api/drafts/:uid` | Save or delete a draft in the Drafts folder |
+| `POST /api/send` | Send now or, with a date, schedule; applies the undo-send delay; `from` picks a sender address of the account. `pgp` or `smime` (`{ sign, encrypt }`, not both) protects the mail; if that is not possible, nothing is sent. `sendId` (8 to 64 letters, digits or hyphens) identifies the message: the same id is delivered once and answers the same again. `attemptedAt` is the time of an earlier attempt. `409` with code `send_unknown` means that the mail may already have been sent, `already_sent` that an earlier version was sent or is on its way, `withdrawn` that the user cancelled it in Scheduled mail; `resend: true` sends it anyway. See [send reliability](design/send-reliability.md) |
+| `GET /api/scheduled`, `GET /api/scheduled/:id` | List or read scheduled mail. `status` is `pending`, `sent`, `failed` or `unknown` (it may already have been sent) |
+| `POST /api/scheduled/:id/send-now` | Send a scheduled mail at once. A mail with status `unknown` needs the body `{ "resend": true }` |
+| `DELETE /api/scheduled/:id` | Cancel a scheduled mail. With `?status=pending` (the status that was shown) it answers `409 status_changed` if that changed |
+| `DELETE /api/deliveries/:id` | Remove a notice about a delivered mail without a copy in Sent |
+| `POST /api/drafts`, `DELETE /api/drafts/:uid` | Save or delete a draft in the Drafts folder. `saveId` identifies one save; `replaceSaves` lists earlier ones whose answer was lost, and their copies are removed |
 
 ## Invitations
 
 | Route | What it does |
 |-------|--------------|
 | `GET /api/message/:id/invitation?folder=` | The invitation in a message and its state in your calendar |
-| `POST /api/message/:id/invitation/reply` | Accept, Maybe or Decline: sends the reply mail |
+| `POST /api/message/:id/invitation/reply` | Accept, Maybe or Decline: sends the reply mail. Takes `sendId` and `resend` like `POST /api/send` |
 | `POST /api/message/:id/invitation/add` | Add the event to your calendar |
 | `POST /api/message/:id/invitation/remove` | Remove it again |
 
@@ -126,7 +127,7 @@ When the mail server cannot be reached (connection refused, timeout, DNS failure
 
 | Route | What it does |
 |-------|--------------|
-| `GET /api/offline/status` | Per account: `state` (`waiting`, `syncing`, `idle`, `error`), folders, messages and bodies copied so far, bytes of message bodies on disk, `messageLimit` (bytes; a message larger than this keeps its row but not its body, 100 MB), `usage` (`mail`, `index` for database and sidecar bytes excluding DAV payloads, `dav` for calendar, task and contact data, `total` for mail plus database and sidecars; `estimate`: the size of messages listed so far within scope, which is about what the copy needs; `tooLarge`: how many messages are over `messageLimit`; `folders`: per folder `path`, `messages`, `bodies`, `bytes`, `tooLarge`), folders that failed, `done`, `paused` (`"low-disk"`, `"user"` or empty), the last run, the last error, `dav` (`state`: `off`, `syncing`, `idle`, `error`; counts of calendars, events, address books and contacts copied; collections that failed; the last error), and `changes`: how many offline changes wait (`pending`), how many could not be applied (`failed`) and a `failedList` with kind (`flags`, `move`, `delete`, `send`, `draft-save`, `folder-create`, `folder-delete`, `folder-rename`, `dav-put`, `dav-delete`), folder (or collection), uid and the reason |
+| `GET /api/offline/status` | Per account: `state` (`waiting`, `syncing`, `idle`, `error`), folders, messages and bodies copied so far, bytes of message bodies on disk, `messageLimit` (bytes; a message larger than this keeps its row but not its body, 100 MB), `usage` (`mail`, `index` for database and sidecar bytes excluding DAV payloads, `dav` for calendar, task and contact data, `total` for mail plus database and sidecars; `estimate`: the size of messages listed so far within scope, which is about what the copy needs; `tooLarge`: how many messages are over `messageLimit`; `folders`: per folder `path`, `messages`, `bodies`, `bytes`, `tooLarge`), folders that failed, `done`, `paused` (`"low-disk"`, `"user"` or empty), the last run, the last error, `dav` (`state`: `off`, `syncing`, `idle`, `error`; counts of calendars, events, address books and contacts copied; collections that failed; the last error), and `changes`: how many offline changes wait (`pending`), how many could not be applied (`failed`) and a `failedList` with kind (`flags`, `move`, `delete`, `send`, `draft-save`, `folder-create`, `folder-delete`, `folder-rename`, `dav-put`, `dav-delete`), folder (or collection), uid and the reason. Next to `accounts`, `deliveries` lists mail that needs attention: `id`, `kind` (`no-copy`: delivered, no copy in Sent; `unknown`; `failed`), `account`, `to`, `subject`, `at` |
 | `GET /api/offline/events` | Server-sent events: the same JSON as `status`, once at the start and again whenever it changes (throttled to about three per second while a copy runs). The app reads it with the normal token header; the token in the URL is accepted only for `/api/idle` |
 | `POST /api/offline/dismiss-failed` | Body `{ "email": "<account>" }`, or the `x-account` header. Removes the changes that could not be sent from the list (`{ "dismissed": n }`); changes that still wait are kept |
 | `POST /api/offline/pause` | Body `{ "email": "<account>", "paused": true\|false }` (or the `x-account` header). A paused account downloads nothing (no new mail, no calendars or contacts); changes made offline are still sent. `paused` in the status is then `"user"`. The choice survives a restart (`DATA_DIR/offline/paused.json`). Resuming starts a run; `400` without a boolean, `404` for an unknown account |

@@ -42,7 +42,7 @@ export function apiFetch(input: string, init: RequestInit = {}): Promise<Respons
 }
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message)
     this.name = 'ApiError'
   }
@@ -51,9 +51,9 @@ export class ApiError extends Error {
 async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await send(`${API_BASE}/api${path}`, options)
   if (!res.ok) {
-    const err: { error?: string } = await res.json().catch(() => ({ error: res.statusText }))
+    const err: { error?: string, code?: string } = await res.json().catch(() => ({ error: res.statusText }))
     if (res.status === 401 && err.error === 'unauthorized') throw new ApiError('This browser is no longer signed in. Reload the page to sign in again.', 401)
-    throw new ApiError(err.error || `API error ${res.status}`, res.status)
+    throw new ApiError(err.error || `API error ${res.status}`, res.status, err.code)
   }
   return res.json()
 }
@@ -215,9 +215,10 @@ export const MailAPI = {
     apiFetch(`${API_BASE}${decryptedAttachmentPath(id, attachmentId, folder, { info: true })}`),
   scheduled: () => api<{ messages?: ScheduledListItem[] }>('/scheduled'),
   scheduledMessage: (id: string, account?: string) => api<ScheduledFull>(`/scheduled/${encodeURIComponent(id)}`, asAccount(account)),
-  cancelScheduled: (id: string, account?: string) => api<{ success?: boolean }>(`/scheduled/${encodeURIComponent(id)}`, { ...asAccount(account), method: 'DELETE' }),
-  sendScheduledNow: (id: string, account?: string): Promise<{ success: boolean, rejected?: string[] }> =>
-    api(`/scheduled/${encodeURIComponent(id)}/send-now`, { ...asAccount(account), method: 'POST' }),
+  cancelScheduled: (id: string, account?: string, shown?: string) => api<{ success?: boolean }>(`/scheduled/${encodeURIComponent(id)}${shown ? `?status=${encodeURIComponent(shown)}` : ''}`, { ...asAccount(account), method: 'DELETE' }),
+  sendScheduledNow: (id: string, account?: string, resend = false): Promise<{ success: boolean, rejected?: string[] }> =>
+    api(`/scheduled/${encodeURIComponent(id)}/send-now`, { ...asAccount(account), method: 'POST', ...(resend ? { body: JSON.stringify({ resend }) } : {}) }),
+  dismissDelivery: (id: string) => api<{ success: boolean }>(`/deliveries/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   preferences: (): Promise<{ conversationView?: boolean, undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }> => api('/preferences'),
   setPreferences: (patch: { conversationView?: boolean, undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }): Promise<{ conversationView?: boolean, undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }> =>
     api('/preferences', { method: 'PUT', body: JSON.stringify(patch) }),
@@ -334,8 +335,8 @@ export const InvitationAPI = {
   get: (id: string, folder: string, calendar: string): Promise<InvitationState> => api(invitationPath(id, folder, calendar)),
   add: (id: string, folder: string, calendar: string, confirmed = false): Promise<InvitationResult> => api(invitationPath(id, folder, calendar, '/add', confirmed), { method: 'POST' }),
   remove: (id: string, folder: string, calendar: string, confirmed = false): Promise<InvitationResult> => api(invitationPath(id, folder, calendar, '/remove', confirmed), { method: 'POST' }),
-  reply: (id: string, folder: string, calendar: string, partstat: Partstat, confirmed = false): Promise<InvitationResult> =>
-    api(invitationPath(id, folder, calendar, '/reply', confirmed), { method: 'POST', body: JSON.stringify({ partstat }) }),
+  reply: (id: string, folder: string, calendar: string, partstat: Partstat, confirmed: boolean, request: { sendId: string, resend?: boolean }): Promise<InvitationResult> =>
+    api(invitationPath(id, folder, calendar, '/reply', confirmed), { method: 'POST', body: JSON.stringify({ partstat, ...request }) }),
 }
 
 export interface CollectionDefaults { calendar: string, addressBook: string }

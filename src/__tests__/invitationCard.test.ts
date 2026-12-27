@@ -14,10 +14,12 @@ const copy: StoredCopy = { href: '/cal/u1.ics', etag: '', sequence: 0, dtstamp: 
 let target: HTMLDivElement
 let component: Record<string, never>
 let replies: string[]
+let replyBodies: Record<string, unknown>[]
+let replyAnswers: (() => unknown)[]
 let changes: string[]
 
 function stub(opts: { listFails?: boolean, stored?: StoredCopy | null }): void {
-  setFetch(async (input: string) => {
+  setFetch(async (input: string, init) => {
     const url = String(input)
     if (url.includes('/calendar/calendars')) {
       return opts.listFails ? jsonResponse(502, { error: 'CalDAV unreachable' }) : jsonResponse(200, { calendars: [{ href: '/cal/', displayname: 'Work' }] })
@@ -25,6 +27,9 @@ function stub(opts: { listFails?: boolean, stored?: StoredCopy | null }): void {
     if (url.includes('/defaults')) return jsonResponse(200, { calendar: '', addressBook: '' })
     if (url.includes('/invitation/reply')) {
       replies.push(url)
+      replyBodies.push(JSON.parse(init?.body ?? '{}'))
+      const scripted = replyAnswers.shift()
+      if (scripted) return scripted()
       return jsonResponse(200, { success: true, sent: true, stored: null })
     }
     if (/invitation\/(add|remove)/.test(url)) {
@@ -48,6 +53,8 @@ const status = () => target.querySelector('[data-testid="invitation-status"]')?.
 beforeEach(() => {
   vi.useFakeTimers()
   replies = []
+  replyBodies = []
+  replyAnswers = []
   changes = []
   target = document.createElement('div')
   document.body.appendChild(target)
@@ -68,6 +75,25 @@ describe('InvitationCard', () => {
     expect(replies).toHaveLength(1)
     expect(target.textContent).toContain('Accepted — the organizer was told. Your calendar was not updated.')
     expect(status()).toBe('You accepted')
+  })
+  it('an answer whose outcome is unknown keeps its request and is sent again only after a question', async () => {
+    stub({ stored: copy })
+    replyAnswers = [
+      () => { throw new TypeError('Failed to fetch') },
+      () => jsonResponse(409, { error: 'It may already have been sent.', code: 'send_unknown' })
+    ]
+    await start()
+    await click('Accept')
+    expect(document.querySelector('[aria-label="Send this answer again?"]')).toBeNull()
+    await click('Accept')
+    expect(document.querySelector('[aria-label="Send this answer again?"]')?.textContent).toContain('may already have been sent')
+    expect(replies).toHaveLength(2)
+    await click('Send again')
+    expect(target.textContent).toContain('Accepted — the organizer was told.')
+    expect(new Set(replyBodies.map((b) => b.sendId)).size).toBe(1)
+    expect(replyBodies.map((b) => b.resend)).toEqual([undefined, undefined, true])
+    await click('Decline')
+    expect(replyBodies[3].sendId).not.toBe(replyBodies[0].sendId)
   })
   it('after Decline the status says it was declined', async () => {
     stub({ stored: copy })

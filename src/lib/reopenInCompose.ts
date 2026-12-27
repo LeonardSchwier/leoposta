@@ -1,6 +1,7 @@
 import { splitRecipients } from './recipients'
-import { MailAPI, type ScheduledFull } from '../api'
+import { ApiError, MailAPI, type ScheduledFull } from '../api'
 import type { OutboundAttachment } from './attachments'
+import { TRIED_AT_AN_UNKNOWN_TIME } from './sendId'
 import {
   clearCompose, setComposeScheduled, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject,
   setComposeBody, setComposeDraft, setComposing
@@ -20,7 +21,7 @@ export interface UnsentMessage {
   from?: string
 }
 
-export function openInCompose(m: UnsentMessage, source: { outboxId?: number, scheduledId?: string, account?: string, uid?: string, takenBack?: boolean }): void {
+export function openInCompose(m: UnsentMessage, source: { outboxId?: number, scheduledId?: string, account?: string, uid?: string, takenBack?: boolean, sendId?: string, attemptedAt?: string }): void {
   clearCompose()
   setComposeTo(m.to)
   setComposeCc(m.cc ?? [])
@@ -48,7 +49,7 @@ type StoredScheduled = ScheduledFull & { scheduled?: string | null, status?: str
 
 export function scheduledForEdit(full: StoredScheduled): UnsentMessage {
   return {
-    scheduled: full.undo || full.status === 'failed' ? null : full.scheduled,
+    scheduled: full.undo || full.status === 'failed' || full.status === 'unknown' ? null : full.scheduled,
     ...(typeof full.from?.address === 'string' ? { from: full.from.address } : {}),
     to: recipientList(full.to),
     cc: recipientList(full.cc),
@@ -64,8 +65,13 @@ export function scheduledForEdit(full: StoredScheduled): UnsentMessage {
 
 export async function takeBack(id: string, full: StoredScheduled & { accountId?: string | null }): Promise<string> {
   const account = full.accountId || undefined
-  await MailAPI.cancelScheduled(id, account)
+  if (full.status === 'sent') throw new ApiError('It was already sent.', 409)
   const m = scheduledForEdit(full)
+  if (full.status === 'failed' || full.status === 'unknown') {
+    openInCompose(m, { scheduledId: id, ...(account ? { account } : {}), ...(full.status === 'unknown' ? { attemptedAt: TRIED_AT_AN_UNKNOWN_TIME } : {}) })
+    return ''
+  }
+  await MailAPI.cancelScheduled(id, account, 'pending')
   let uid: number | undefined
   let notice = ''
   try {

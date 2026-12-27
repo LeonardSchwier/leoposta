@@ -29,8 +29,8 @@ beforeEach(() => {
     if (url.includes('/api/send')) return ok(sendAnswer)
     if (url.includes('/api/drafts')) return ok({ success: true, folder: 'Drafts', uid: 7 })
     if (url.includes('/api/account')) return ok({ connected: true, signature: { enabled: false, text: '' } })
-    if (/\/api\/scheduled\/[^/?]+$/.test(url)) {
-      const id = decodeURIComponent(url.split('/').pop()!)
+    if (/\/api\/scheduled\/[^/]+$/.test(url)) {
+      const id = decodeURIComponent(url.split('/').pop()!.split('?')[0])
       const m = scheduled.find((x) => x.id === id)
       if (method === 'DELETE') { scheduled = scheduled.filter((x) => x !== m); return m ? ok({ success: true }) : ok({ error: 'Message not found' }, 404) }
       return m ? ok(m) : ok({ error: 'Message not found' }, 404)
@@ -61,7 +61,7 @@ describe('Scheduled panel: Edit on a waiting mail', () => {
     expect([s.isComposing, s.composeTo, s.composeSubject, s.composeBody]).toEqual([true, ['anna@example.test'], 'Later', 'Body'])
     expect(s.composeDraft).toEqual({ attachments: [ATT], account: 'erika@example.test', uid: '7', takenBack: true })
     expect(calls.find((x) => x.method === 'POST' && x.url.endsWith('/api/drafts'))?.body).toMatchObject({ subject: 'Later', body: 'Body', to: ['anna@example.test'], attachments: [ATT] })
-    expect(calls.some((x) => x.method === 'DELETE' && x.url.endsWith('/api/scheduled/p'))).toBe(true)
+    expect(calls.some((x) => x.method === 'DELETE' && x.url.endsWith('/api/scheduled/p?status=pending'))).toBe(true)
     expect(scheduled).toEqual([])
     expect(onClose).toHaveBeenCalled()
     unmount(c)

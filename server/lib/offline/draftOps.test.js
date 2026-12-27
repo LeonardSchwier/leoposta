@@ -108,3 +108,29 @@ test('a different Drafts mailbox with the same UIDVALIDITY does not lose its dra
   assert.equal(client.calls.some(c => c[0] === 'delete'), false)
   store.close()
 })
+
+test('a draft the server stored before the answer was lost is not appended a second time', async () => {
+  const store = seeded()
+  const source = Buffer.from('Message-ID: <draft-1@example.test>\r\n' + SOURCE.toString())
+  queueDraftSave(store, { source, replaceUid: 4 })
+  const client = server()
+  const stored = []
+  client.search = async (query) => { assert.deepEqual(query, { header: { 'message-id': '<draft-1@example.test>' } }); return [...stored] }
+  const append = client.append
+  client.append = async (...args) => { await append(...args); stored.push(9); throw Object.assign(new Error('lost'), { code: 'ECONNRESET' }) }
+  await assert.rejects(flushOutbox({ client, store }), /lost/)
+  assert.deepEqual(await flushOutbox({ client, store }), { done: 1, failed: 0 })
+  assert.equal(client.calls.filter((c) => c[0] === 'append').length, 1)
+  assert.deepEqual(client.calls.filter((c) => c[0] === 'delete'), [['delete', '4']])
+  store.close()
+})
+
+test('a queued draft removes the copies of its earlier saves whose answer was lost', async () => {
+  const store = seeded()
+  queueDraftSave(store, { source: SOURCE, replaceSaves: ['earlier-save'] })
+  const client = server()
+  client.search = async () => [3, 9]
+  assert.deepEqual(await flushOutbox({ client, store }), { done: 1, failed: 0 })
+  assert.deepEqual(client.calls.filter((c) => c[0] === 'delete'), [['delete', '3']])
+  store.close()
+})

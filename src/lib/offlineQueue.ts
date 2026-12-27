@@ -1,5 +1,7 @@
 import { apiFetch, getActiveAccountEmail } from '../api'
 import { accountHeaders } from './accountHeader'
+import { canSeeOtherWindows, claimForEdit, endEdit, ifNotInUse } from './outboxLock'
+import { isUnsure, newSendId, TRIED_AT_AN_UNKNOWN_TIME, type UnsureCode } from './sendId'
 const DB_NAME = 'leoposta-queue'
 const OUTBOX = 'outbox'
 const MSGS = 'messages'
@@ -18,6 +20,21 @@ function openDB(): Promise<IDBDatabase> {
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
+}
+
+async function inOutbox<T>(mode: IDBTransactionMode, ask: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await openDB()
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(OUTBOX, mode)
+      const req = ask(tx.objectStore(OUTBOX))
+      tx.oncomplete = () => resolve(req.result)
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error)
+    })
+  } finally {
+    db.close()
+  }
 }
 
 export interface QueuedMessage {
@@ -39,9 +56,15 @@ export interface QueuedMessage {
   lastAttemptAt?: string
   sentAt?: string
   held?: boolean
+  sendId?: string
+  attemptedAt?: string
+  unsure?: UnsureCode
+  resend?: boolean
 }
 
 const MAX_ERROR_LENGTH = 300
+
+export const firstTriedAt = (m: QueuedMessage) => m.attemptedAt ?? (m.sendId ? undefined : TRIED_AT_AN_UNKNOWN_TIME)
 
 export const QUEUE_CHANGED = 'leoposta:queue-changed'
 function notifyChanged() {
@@ -50,80 +73,66 @@ function notifyChanged() {
 
 export async function addQueuedMessage(msg: Omit<QueuedMessage, 'id'>): Promise<void> {
   const account = msg.account ?? getActiveAccountEmail() ?? undefined
-  if (account) msg = { ...msg, account }
-  const db = await openDB()
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(OUTBOX, 'readwrite')
-    tx.objectStore(OUTBOX).add(msg)
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
+  const row = { ...msg, sendId: msg.sendId ?? newSendId(), ...(account ? { account } : {}) }
+  await inOutbox('readwrite', (store) => store.add(row))
   notifyChanged()
 }
 
-export async function getQueuedMessages(): Promise<QueuedMessage[]> {
-  const db = await openDB()
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(OUTBOX, 'readonly')
-    const req = tx.objectStore(OUTBOX).getAll()
-    req.onsuccess = () => resolve(req.result as QueuedMessage[])
-    req.onerror = () => reject(req.error)
-  })
+export function getQueuedMessages(): Promise<QueuedMessage[]> {
+  return inOutbox<QueuedMessage[]>('readonly', (store) => store.getAll())
 }
 
-export async function getQueuedMessage(id: number): Promise<QueuedMessage | undefined> {
-  const db = await openDB()
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(OUTBOX, 'readonly')
-    const req = tx.objectStore(OUTBOX).get(id)
-    req.onsuccess = () => resolve(req.result as QueuedMessage | undefined)
-    req.onerror = () => reject(req.error)
-  })
+export function getQueuedMessage(id: number): Promise<QueuedMessage | undefined> {
+  return inOutbox<QueuedMessage | undefined>('readonly', (store) => store.get(id))
 }
 
-async function recordFailure(id: number, error: string, extra: Partial<QueuedMessage> = {}): Promise<void> {
-  const db = await openDB()
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(OUTBOX, 'readwrite')
-    const store = tx.objectStore(OUTBOX)
-    const req = store.get(id)
+async function patchQueued(id: number, patch: Partial<QueuedMessage>): Promise<boolean> {
+  const found = await inOutbox('readwrite', (store) => {
+    const req: IDBRequest<QueuedMessage | undefined> = store.get(id)
     req.onsuccess = () => {
-      const current = req.result as QueuedMessage | undefined
-      if (current) {
-        store.put({ ...current, lastError: error.slice(0, MAX_ERROR_LENGTH), lastAttemptAt: new Date().toISOString(), ...extra })
-      }
+      if (!req.result) return
+      const next = { ...req.result, ...patch }
+      store.put(Object.fromEntries(Object.entries(next).filter(([, value]) => value !== undefined)))
     }
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-    tx.onabort = () => reject(tx.error)
+    return req
   })
+  return !!found
+}
+
+function recordFailure(id: number, error: string, extra: Partial<QueuedMessage> = {}): Promise<boolean> {
+  return patchQueued(id, { lastError: error.slice(0, MAX_ERROR_LENGTH), lastAttemptAt: new Date().toISOString(), ...extra })
 }
 
 export async function holdQueuedMessage(id: number, held: boolean): Promise<void> {
-  const db = await openDB()
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(OUTBOX, 'readwrite')
-    const store = tx.objectStore(OUTBOX)
-    const req = store.get(id)
-    req.onsuccess = () => {
-      const current = req.result as QueuedMessage | undefined
-      if (!current) return
-      const next = { ...current }
-      if (held) next.held = true
-      else delete next.held
-      store.put(next)
-    }
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-    tx.onabort = () => reject(tx.error)
-  })
+  if (held && !(await claimForEdit(id))) throw new Error('It is open in another window or is being sent right now.')
+  try {
+    if (!(await patchQueued(id, { held: held || undefined })) && held) throw new Error('It is no longer in the outbox.')
+  } catch (e) {
+    if (held) endEdit(id)
+    throw e
+  } finally {
+    if (!held) endEdit(id)
+  }
   notifyChanged()
 }
 
-export async function releaseHeldMessages(): Promise<void> {
-  for (const m of await getQueuedMessages()) {
-    if (m.held && m.id !== undefined) await holdQueuedMessage(m.id, false)
+export async function releaseHeldMessages(messages?: QueuedMessage[]): Promise<void> {
+  if (!canSeeOtherWindows()) return
+  let released = false
+  for (const m of messages ?? await getQueuedMessages()) {
+    if (!m.held || m.id === undefined) continue
+    const id = m.id
+    await ifNotInUse(id, async () => {
+      await patchQueued(id, { held: undefined })
+      released = true
+    })
   }
+  if (released) notifyChanged()
+}
+
+export async function sendAgain(id: number): Promise<void> {
+  await patchQueued(id, { unsure: undefined, resend: true })
+  notifyChanged()
 }
 
 export async function discardQueuedMessage(id: number): Promise<void> {
@@ -132,26 +141,19 @@ export async function discardQueuedMessage(id: number): Promise<void> {
 }
 
 export async function removeQueuedMessage(id: number): Promise<void> {
-  const db = await openDB()
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(OUTBOX, 'readwrite')
-    tx.objectStore(OUTBOX).delete(id)
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
+  await inOutbox('readwrite', (store) => store.delete(id))
+  endEdit(id)
 }
 
 export async function clearQueue(): Promise<void> {
-  const db = await openDB()
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(OUTBOX, 'readwrite')
-    tx.objectStore(OUTBOX).clear()
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
+  await inOutbox('readwrite', (store) => store.clear())
 }
 
-interface FlushResult { sent: number; failed: number; rejected?: string[] }
+export function queueCount(): Promise<number> {
+  return inOutbox('readonly', (store) => store.count())
+}
+
+interface FlushResult { sent: number; failed: number; unsure?: number; rejected?: string[] }
 
 let flushing: Promise<FlushResult> | null = null
 
@@ -166,32 +168,36 @@ export function flushQueue(): Promise<FlushResult> {
 
 async function doFlush(): Promise<FlushResult> {
   const messages = await getQueuedMessages()
-  const rejected: string[] = []
-  let sent = 0
-  let failed = 0
-
+  await releaseHeldMessages(messages).catch(() => {})
+  const total: Required<FlushResult> = { sent: 0, failed: 0, unsure: 0, rejected: [] }
   for (const listed of messages) {
-    let msg
+    const id = listed.id!
     try {
-      msg = await getQueuedMessage(listed.id!)
+      await ifNotInUse(id, () => sendQueued(id, total))
     } catch {
-      failed++
-      continue
+      total.failed++
     }
-    if (!msg) continue
-    if (msg.held) continue
-    if (msg.sentAt) {
-      try {
-        await removeQueuedMessage(msg.id!)
-      } catch {
-        failed++
-      }
-      continue
-    }
-    let reason = 'Could not reach the server'
-    let extra: Partial<QueuedMessage> = {}
-    try {
-      const payload = {
+  }
+  const { sent, failed, unsure, rejected } = total
+  return { sent, failed, ...(unsure ? { unsure } : {}), ...(rejected.length ? { rejected } : {}) }
+}
+
+async function sendQueued(id: number, total: Required<FlushResult>): Promise<void> {
+  const msg = await getQueuedMessage(id)
+  if (!msg || msg.held || msg.unsure) return
+  if (msg.sentAt) return removeQueuedMessage(id)
+
+  const sendId = msg.sendId ?? newSendId()
+  const triedBefore = firstTriedAt(msg)
+  await patchQueued(id, { sendId, attemptedAt: triedBefore ?? new Date().toISOString(), resend: undefined })
+
+  let reason = 'Could not reach the server'
+  let extra: Partial<QueuedMessage> = {}
+  try {
+    const res = await apiFetch('/api/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...accountHeaders(msg.account) },
+      body: JSON.stringify({
         from: msg.from,
         to: msg.to,
         cc: msg.cc,
@@ -202,44 +208,31 @@ async function doFlush(): Promise<FlushResult> {
         scheduled: msg.scheduled,
         inReplyTo: msg.inReplyTo,
         references: msg.references,
-        attachments: msg.attachments ?? undefined
-      }
-      const res = await apiFetch('/api/send', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...accountHeaders(msg.account)
-        },
-        body: JSON.stringify(payload)
+        attachments: msg.attachments ?? undefined,
+        sendId,
+        attemptedAt: triedBefore,
+        resend: msg.resend
       })
-      reason = `HTTP ${res.status}`
-      const data = await res.json()
-      if (data.success) {
-        if (Array.isArray(data.rejected)) {
-          for (const address of data.rejected) if (typeof address === 'string') rejected.push(address)
-        }
-        reason = 'Sent, but it could not be removed from the outbox'
-        extra = { sentAt: new Date().toISOString() }
-        await removeQueuedMessage(msg.id!)
-        sent++
-        continue
+    })
+    reason = `HTTP ${res.status}`
+    const data = await res.json()
+    if (data.success) {
+      if (Array.isArray(data.rejected)) {
+        for (const address of data.rejected) if (typeof address === 'string') total.rejected.push(address)
       }
-      if (typeof data.error === 'string' && data.error.trim()) reason = data.error.trim()
-    } catch {
+      reason = 'Sent, but it could not be removed from the outbox'
+      extra = { sentAt: new Date().toISOString() }
+      await removeQueuedMessage(id)
+      total.sent++
+      return
     }
-    failed++
-    await recordFailure(msg.id!, reason, extra).catch(() => {})
+    if (typeof data.error === 'string' && data.error.trim()) {
+      reason = data.error.trim()
+      extra = isUnsure(data.code) ? { unsure: data.code } : { attemptedAt: triedBefore }
+    }
+  } catch {
   }
-
-  return { sent, failed, ...(rejected.length ? { rejected } : {}) }
-}
-
-export async function queueCount(): Promise<number> {
-  const db = await openDB()
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(OUTBOX, 'readonly')
-    const req = tx.objectStore(OUTBOX).count()
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
-  })
+  if (extra.unsure) total.unsure++
+  else total.failed++
+  await recordFailure(id, reason, extra).catch(() => {})
 }

@@ -2,19 +2,20 @@ import express, { Router } from 'express'
 import { randomUUID } from 'node:crypto'
 import { state, saveScheduled, resolveAccount, getActiveAccount } from '../lib/state.js'
 import { after, cancel } from '../lib/timers.js'
-import { createSmtpTransporter, saveToSentFolder, getPoolFor } from '../lib/imap.js'
+import { createSmtpTransporter, getPoolFor } from '../lib/imap.js'
 import { isUnreachable } from '../lib/offline/read.js'
 import { offline } from '../lib/offline/index.js'
 import { queueDraftSave } from '../lib/offline/draftOps.js'
-import { buildDraftSource, ensureDraftsPath, appendDraft, discardDraft } from '../lib/drafts.js'
+import { buildDraftSource, ensureDraftsPath, appendDraft, discardDraft, discardEarlierSaves } from '../lib/drafts.js'
 import { MailActionError, parseUid } from '../lib/removal.js'
 import { scrubOutboundHtml } from '../lib/sanitize.js'
 import { assertMailText, MailInputError } from '../lib/mailBuild.js'
 import { pgpOptions, buildPgpMail, PgpSendError } from '../lib/pgpSend.js'
 import { buildSmimeMail } from '../lib/smime/send.js'
 import { SmimeError } from '../lib/smime/errors.js'
-import { queueSend, shouldQueueSend } from '../lib/offline/sendOps.js'
-import { afterFailedAttempt, newMessageId, rejectedOf } from '../lib/sendRetry.js'
+import { queueSend, sendDeps, shouldQueueSend } from '../lib/offline/sendOps.js'
+import { accepted, deliveriesChanged, digestOf, dismissDelivery, isBeingReplaced, isRecordedAsSent, noteDiscarded, noteSent, recoverFilings, sendOnce, SendUnsure, settleReplaced, wasSent } from '../lib/deliveries.js'
+import { afterFailedAttempt, describeSendError, mayHaveBeenSent, newMessageId, rejectedOf } from '../lib/sendRetry.js'
 import { senderOf } from '../lib/sender.js'
 
 const router = Router()
@@ -49,6 +50,9 @@ export function buildMessageData(acct, { from, to, cc, bcc, subject, body, bodyH
   }
   return messageData
 }
+
+const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/
+export const isRequestId = (v) => typeof v === 'string' && REQUEST_ID.test(v)
 
 async function imapDown(acct) {
   try {
@@ -93,71 +97,81 @@ router.post('/send', express.json({ limit: '35mb' }), async (req, res) => {
     if (pgp && messageData.from.address !== acct.email) {
       return res.status(400).json({ error: 'Signing and encryption work with the account address only. Choose it as the sender, or turn off Sign/Encrypt.', code: 'pgp_alias' })
     }
-    if (pgp) return res.json(await sendProtected(acct, messageData, pgp, smime ? buildSmimeMail : buildPgpMail))
+    const at = scheduled ? new Date(scheduled) : null
+    if (at && Number.isNaN(at.getTime())) return res.status(400).json({ error: 'scheduled is not a valid date' })
+    if (req.body.sendId !== undefined && !isRequestId(req.body.sendId)) return res.status(400).json({ error: 'sendId must be 8 to 64 letters, digits or hyphens' })
 
-    if (hasUndo && !scheduled) {
-      const msg = {
-        id: randomUUID(),
-        ...messageData,
-        scheduled: new Date(Date.now() + undoDelay * 1000).toISOString(),
-        status: 'pending',
-        undo: true
-      }
-      saveScheduled([...state.scheduledMessages, msg])
-      armUndoTimer(msg)
-      console.log(`[send] HELD for ${undoDelay}s (undo send) to ${messageData.to}`)
-      return res.json({ success: true, scheduledId: msg.id, sendAt: msg.scheduled })
+    const request = {
+      id: req.body.sendId, digest: digestOf(acct, req.body), attemptedAt: req.body.attemptedAt,
+      resend: req.body.resend === true, hold: !!at || hasUndo, acct, from: messageData.from.address
     }
-    if (scheduled) {
-      const at = new Date(scheduled)
-      if (Number.isNaN(at.getTime())) return res.status(400).json({ error: 'scheduled is not a valid date' })
-      const when = at.toISOString()
-      const msg = {
-        id: randomUUID(),
-        ...messageData,
-        scheduled: when,
-        status: 'pending'
-      }
-      saveScheduled([...state.scheduledMessages, msg])
-      console.log(`[send] SCHEDULED for ${when} (${when <= new Date().toISOString() ? 'PAST — will fire on next 30s tick' : 'future'})`)
-      res.json({ success: true, scheduled: true })
-    } else {
-      const transporter = createSmtpTransporter(acct)
-      const date = new Date()
-      let info
-      try {
-        info = await transporter.sendMail({ ...messageData, date })
-      } catch (err) {
-        if (!shouldQueueSend(err) || !(await imapDown(acct))) throw err
-        const queued = await offline.withCopy(acct, (store) => ({ messageId: queueSend(store, { messageData, date }) })).catch(() => null)
-        if (!queued) throw err
-        console.log(`[send] QUEUED to ${messageData.to}: the mail server cannot be reached`)
-        return res.json({ success: true, queued: true, messageId: queued.messageId })
-      }
-      const messageId = info.messageId
-      const rejected = rejectedOf(info)
-      console.log(`[send] IMMEDIATE send to ${messageData.to} (id=${messageId})${rejected.length ? `, refused by the server: ${rejected.join(', ')}` : ''}`)
-      saveToSentFolder(acct, messageData, { messageId, date }).catch(err => {
-        console.error('[send] saveToSentFolder failed (immediate):', err && err.message)
-      })
-      res.json({ success: true, messageId, ...(rejected.length ? { rejected } : {}) })
-    }
+    res.json(await sendOnce(request, (messageId) => {
+      const data = { ...messageData, messageId }
+      if (pgp) return sendProtected(acct, data, pgp, smime ? buildSmimeMail : buildPgpMail)
+      if (at) return holdUntil(data, at)
+      if (hasUndo) return holdForUndo(data, undoDelay)
+      return sendDirect(acct, data)
+    }))
   } catch (err) {
     if (err instanceof PgpSendError) {
       return res.status(err.status).json({ error: err.message, code: err.code, ...(err.missing ? { missing: err.missing } : {}) })
     }
-    if (err instanceof MailInputError || err instanceof SmimeError) return res.status(err.status).json({ error: err.message, code: err.code })
+    if (err instanceof MailInputError || err instanceof SmimeError || err instanceof SendUnsure) return res.status(err.status).json({ error: err.message, code: err.code })
     console.error('Error sending message:', err)
     res.status(500).json({ error: err.message })
   }
 })
 
+function holdForUndo(messageData, undoDelay) {
+  const msg = {
+    id: randomUUID(),
+    ...messageData,
+    scheduled: new Date(Date.now() + undoDelay * 1000).toISOString(),
+    status: 'pending',
+    tracked: true,
+    undo: true
+  }
+  saveScheduled([...state.scheduledMessages, msg])
+  armUndoTimer(msg)
+  console.log(`[send] HELD for ${undoDelay}s (undo send) to ${messageData.to}`)
+  return { success: true, scheduledId: msg.id, sendAt: msg.scheduled }
+}
+
+function holdUntil(messageData, at) {
+  const when = at.toISOString()
+  saveScheduled([...state.scheduledMessages, { id: randomUUID(), ...messageData, scheduled: when, status: 'pending', tracked: true }])
+  console.log(`[send] SCHEDULED for ${when} (${when <= new Date().toISOString() ? 'PAST — will fire on next 30s tick' : 'future'})`)
+  return { success: true, scheduled: true }
+}
+
+async function sendDirect(acct, messageData) {
+  const date = new Date()
+  let info
+  try {
+    info = await createSmtpTransporter(acct).sendMail({ ...messageData, date })
+  } catch (err) {
+    if (!shouldQueueSend(err) || !(await imapDown(acct))) throw err
+    const queued = await offline.withCopy(acct, (store) => ({ messageId: queueSend(store, { messageData, date }) })).catch(() => null)
+    if (!queued) throw err
+    console.log(`[send] QUEUED to ${messageData.to}: the mail server cannot be reached`)
+    return { success: true, queued: true, messageId: queued.messageId }
+  }
+  const { messageId } = messageData
+  const rejected = rejectedOf(info)
+  const answer = { success: true, messageId, ...(rejected.length ? { rejected } : {}) }
+  console.log(`[send] IMMEDIATE send to ${messageData.to} (id=${messageId})${rejected.length ? `, refused by the server: ${rejected.join(', ')}` : ''}`)
+  void accepted(acct, messageData, { messageId, date, answer })
+  return answer
+}
+
 async function sendProtected(acct, messageData, pgp, build) {
   const date = new Date()
-  const built = await build(acct, messageData, pgp, { date })
+  const built = await build(acct, messageData, pgp, { date, messageId: messageData.messageId })
   const transporter = createSmtpTransporter(acct)
   const [main, ...bccCopies] = built.sends
   const rejected = rejectedOf(await transporter.sendMail({ envelope: main.envelope, raw: main.raw }))
+  const answerWith = (failed) => ({ success: true, messageId: built.messageId, ...(failed.length ? { bccFailed: failed } : {}), ...(rejected.length ? { rejected } : {}) })
+  void accepted(acct, messageData, { messageId: built.messageId, date, raw: built.sentRaw, answer: answerWith(bccCopies.map((copy) => copy.bcc)) })
   const bccFailed = []
   for (const copy of bccCopies) {
     try {
@@ -168,10 +182,7 @@ async function sendProtected(acct, messageData, pgp, build) {
     }
   }
   console.log(`[send] IMMEDIATE ${pgp.encrypt ? 'encrypted' : 'signed'} send to ${messageData.to} (id=${built.messageId})`)
-  saveToSentFolder(acct, messageData, { messageId: built.messageId, date, raw: built.sentRaw }).catch(err => {
-    console.error('[send] saveToSentFolder failed (pgp):', err && err.message)
-  })
-  return { success: true, messageId: built.messageId, ...(bccFailed.length ? { bccFailed } : {}), ...(rejected.length ? { rejected } : {}) }
+  return answerWith(bccFailed)
 }
 
 export { rejectedOf }
@@ -195,8 +206,11 @@ router.post('/drafts', express.json({ limit: '35mb' }), async (req, res) => {
     const body = req.body || {}
     const replaceUid = body.replaceUid === undefined || body.replaceUid === null ? null : draftUid(body.replaceUid)
     if (body.replaceUid != null && replaceUid === null) return res.status(400).json({ error: 'invalid replaceUid' })
+    const replaceSaves = body.replaceSaves ?? []
+    const idsOk = (body.saveId === undefined || isRequestId(body.saveId)) && Array.isArray(replaceSaves) && replaceSaves.length <= 20 && replaceSaves.every(isRequestId)
+    if (!idsOk) return res.status(400).json({ error: 'invalid saveId or replaceSaves' })
     const source = await buildDraftSource(acct, body)
-    queue = { acct, source, replaceUid }
+    queue = { acct, source, replaceUid, replaceSaves }
     const pool = getPoolFor(acct)
 
     const found = await pool.run(asOutcome(async (client) => ({ folder: await ensureDraftsPath(client) })))
@@ -215,6 +229,11 @@ router.post('/drafts', express.json({ limit: '35mb' }), async (req, res) => {
         out.replaced = false
         console.error(`[drafts] could not remove the replaced draft ${replaceUid}:`, err && err.message)
       }
+    }
+    if (replaceSaves.length) {
+      await pool.run((client) => discardEarlierSaves(client, saved, replaceSaves)).catch((err) => {
+        console.error('[drafts] could not remove an earlier copy of the draft:', err?.message)
+      })
     }
     res.json(out)
   } catch (err) {
@@ -284,25 +303,42 @@ router.delete('/scheduled/:id', (req, res) => {
   const acct = resolveAccount(req)
   const idx = state.scheduledMessages.findIndex(m => m.id === req.params.id && belongsTo(m, acct))
   if (idx === -1) return res.status(404).json({ error: 'Message not found' })
-  if (state.scheduledMessages[idx].status === 'sent') {
+  const { status } = state.scheduledMessages[idx]
+  if (status === 'sent') {
     return res.status(409).json({ error: 'The message was already sent', code: 'already_sent' })
   }
-  if (inFlight.has(state.scheduledMessages[idx])) {
+  if (inFlight.has(state.scheduledMessages[idx]) || isBeingReplaced(state.scheduledMessages[idx])) {
     return res.status(409).json({ error: 'The message is already being sent', code: 'already_sending' })
   }
+  const shown = req.query?.status
+  if (shown !== undefined && shown !== status) {
+    return res.status(409).json({ error: 'The message is no longer in the state that was shown. Open Scheduled mail again.', code: 'status_changed' })
+  }
   try {
+    noteDiscarded(state.scheduledMessages[idx])
     saveScheduled(state.scheduledMessages.filter((_, index) => index !== idx))
   } catch {
     return res.status(500).json({ error: 'Cancellation failed. The message is still scheduled.' })
   }
   disarmUndoTimer(req.params.id)
+  deliveriesChanged()
   res.json({ success: true })
+})
+
+router.delete('/deliveries/:id', (req, res) => {
+  try {
+    if (!dismissDelivery(req.params.id)) return res.status(404).json({ error: 'Notice not found' })
+    res.json({ success: true })
+  } catch (err) {
+    res.status(500).json({ error: `The notice could not be removed: ${err?.message}` })
+  }
 })
 
 router.post('/scheduled/:id/send-now', async (req, res) => {
   const msg = state.scheduledMessages.find(m => m.id === req.params.id && belongsTo(m, resolveAccount(req)))
   if (!msg) return res.status(404).json({ error: 'Message not found' })
-  if (msg.status !== 'pending' || inFlight.has(msg)) {
+  const again = msg.status === 'unknown' && req.body?.resend === true
+  if ((msg.status !== 'pending' && !again) || inFlight.has(msg) || isBeingReplaced(msg)) {
     return res.status(409).json({ error: 'The message is not waiting to be sent', code: 'not_pending' })
   }
   disarmUndoTimer(msg.id)
@@ -338,9 +374,7 @@ export async function sendScheduledMessage(msg) {
   const date = new Date()
   const info = await transporter.sendMail({ ...messageData, date })
   const messageId = info.messageId
-  saveToSentFolder(acct, messageData, { messageId, date }).catch(err => {
-    console.error('[send] saveToSentFolder failed (scheduled):', err && err.message)
-  })
+  void accepted(acct, messageData, { messageId, date })
   return { messageId, rejected: rejectedOf(info) }
 }
 
@@ -393,46 +427,136 @@ function disarmUndoTimer(id) {
   armedUndo.delete(id)
 }
 
-function sendOne(msg, send = sendScheduledMessage, clock = Date.now) {
-  if (!msg.messageId) {
-    msg.messageId = newMessageId(msg.from && msg.from.address)
-    persistScheduled()
+function markSent(msg, result, clock) {
+  msg.status = 'sent'
+  msg.sentAt = new Date(clock()).toISOString()
+  for (const key of ['nextAttemptAt', 'sendingAt', 'recheck', 'replacedBy', ...SENT_DROPS]) delete msg[key]
+  noteSent(msg.messageId)
+  const rejected = rejectedOf(result)
+  if (rejected.length) msg.rejected = rejected
+}
+
+async function markFailed(msg, err, clock, wasUnknown) {
+  const attempt = afterFailedAttempt(msg, err, clock())
+  const outcome = wasUnknown ? { ...attempt, status: 'unknown', nextAttemptAt: undefined } : attempt
+  if (outcome.status === 'unknown') {
+    const found = await wasSent(msg.accountId, msg.messageId).catch(() => null)
+    if (found) return markSent(msg, null, clock)
+    if (found === null) msg.recheck = true
   }
+  Object.assign(msg, outcome)
+  delete msg.sendingAt
+  if (outcome.status !== 'pending') delete msg.nextAttemptAt
+  console.error(
+    `Error sending scheduled message ${msg.id}: ${outcome.lastError} ` +
+    (outcome.status === 'pending' ? `(attempt ${outcome.attempts}, trying again at ${outcome.nextAttemptAt})` : `(attempt ${outcome.attempts}, giving up)`)
+  )
+}
+
+function recordStart(msg, clock) {
+  const earlier = { status: msg.status, recheck: msg.recheck }
+  if (!msg.messageId) msg.messageId = newMessageId(msg.from && msg.from.address)
+  Object.assign(msg, { status: 'pending', tracked: true, sendingAt: new Date(clock()).toISOString() })
+  delete msg.recheck
+  delete msg.replacedBy
+  try {
+    saveScheduled()
+    return true
+  } catch (err) {
+    msg.status = earlier.status
+    if (earlier.recheck) msg.recheck = true
+    delete msg.sendingAt
+    msg.lastError = `Not started: Leoposta could not write to its data directory (${describeSendError(err)})`
+    if (msg.status === 'pending') msg.nextAttemptAt = new Date(clock() + 60_000).toISOString()
+    console.error(`[send] scheduled message ${msg.id} not started, scheduled.json could not be saved:`, err && err.message)
+    return false
+  }
+}
+
+async function sendOne(msg, send = sendScheduledMessage, clock = Date.now) {
   inFlight.add(msg)
-  return Promise.resolve().then(() => send(msg)).then((result) => {
-    msg.status = 'sent'
-    msg.sentAt = new Date(clock()).toISOString()
-    delete msg.nextAttemptAt
-    for (const key of SENT_DROPS) delete msg[key]
-    const rejected = rejectedOf(result)
-    if (rejected.length) msg.rejected = rejected
+  const wasUnknown = msg.status === 'unknown'
+  try {
+    if (!recordStart(msg, clock)) return { ok: false }
+    try {
+      markSent(msg, await send(msg), clock)
+    } catch (err) {
+      await markFailed(msg, err, clock, wasUnknown)
+    }
     persistScheduled()
-    return { ok: true }
-  }, err => {
-    const outcome = afterFailedAttempt(msg, err, clock())
-    Object.assign(msg, outcome)
-    if (outcome.status === 'failed') delete msg.nextAttemptAt
-    console.error(
-      `Error sending scheduled message ${msg.id}: ${outcome.lastError} ` +
-      (outcome.status === 'pending' ? `(attempt ${outcome.attempts}, trying again at ${outcome.nextAttemptAt})` : `(attempt ${outcome.attempts}, giving up)`)
-    )
-    persistScheduled()
-    return { ok: false }
-  }).catch(err => {
+    return { ok: msg.status === 'sent' }
+  } catch (err) {
     console.error('[send] scheduled message bookkeeping failed:', err && err.message)
     return { ok: false }
-  }).finally(() => inFlight.delete(msg))
+  } finally {
+    inFlight.delete(msg)
+    deliveriesChanged()
+  }
+}
+
+function mayBeInterrupted(m, nowMs) {
+  if (m.sendingAt) return true
+  if (m.tracked) return false
+  return m.attempts > 0 ? mayHaveBeenSent(m.lastError) || dueAtMs(m) <= nowMs : !!m.messageId
+}
+
+function findInterrupted(clock) {
+  const waiting = state.scheduledMessages.filter((m) => m.status === 'pending' && !inFlight.has(m) && (m.sendingAt || !m.tracked))
+  for (const msg of waiting) {
+    if (!mayBeInterrupted(msg, clock())) {
+      msg.tracked = true
+      continue
+    }
+    Object.assign(msg, { status: 'unknown', recheck: true, lastError: 'Leoposta stopped or lost the connection while sending (not sent again: the server may already have received this mail)' })
+    delete msg.sendingAt
+    delete msg.nextAttemptAt
+  }
+  if (waiting.length) {
+    persistScheduled()
+    deliveriesChanged()
+  }
+}
+
+async function recheckUnknown(clock) {
+  for (const msg of state.scheduledMessages.filter((m) => m.status === 'unknown' && m.recheck)) {
+    const found = await wasSent(msg.accountId, msg.messageId).catch(() => null)
+    if (found === null || msg.status !== 'unknown' || inFlight.has(msg)) continue
+    if (found) markSent(msg, null, clock)
+    else delete msg.recheck
+    persistScheduled()
+    deliveriesChanged()
+  }
+}
+
+let recovering = null
+export function recoverDeliveries(clock = Date.now) {
+  findInterrupted(clock)
+  settleReplaced()
+  recovering ??= Promise.all([recheckUnknown(clock), recoverFilings()])
+    .catch((err) => { console.error('[send] could not check earlier sends:', err?.message) })
+    .finally(() => { recovering = null })
+  return recovering
+}
+
+sendDeps.keepForReview = (acct, message, { status, lastError, recheck }) => {
+  if (!isRecordedAsSent(message.messageId) && !state.scheduledMessages.some((m) => m.messageId === message.messageId && !m.replacedBy)) {
+    const at = new Date().toISOString()
+    state.scheduledMessages = [...state.scheduledMessages, { id: randomUUID(), ...message, accountId: acct.email, scheduled: at, firstAttemptAt: at, attempts: 1, status, lastError, ...(recheck ? { recheck } : {}) }]
+    deliveriesChanged()
+  }
+  saveScheduled()
 }
 
 export function processScheduledMessages(send = sendScheduledMessage, clock = Date.now) {
   const tickMs = clock()
+  void recoverDeliveries(clock)
   if (pruneScheduled(tickMs) > 0) persistScheduled()
   const dueMessages = state.scheduledMessages.filter(
-    m => m.status === 'pending' && !inFlight.has(m) && dueAtMs(m) <= tickMs
+    m => m.status === 'pending' && !m.replacedBy && !inFlight.has(m) && dueAtMs(m) <= tickMs
   )
   for (const msg of dueMessages) {
     disarmUndoTimer(msg.id)
-    sendOne(msg, send, clock)
+    void sendOne(msg, send, clock)
   }
 }
 

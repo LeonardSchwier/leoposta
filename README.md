@@ -120,6 +120,7 @@ What is stored where. All files live in the data directory, which is created wit
 |------|----------|
 | `accounts.json` | All accounts, including the IMAP, SMTP and DAV passwords, encrypted (see below) |
 | `scheduled.json` | Queued scheduled mails: recipients, bodies, attachments |
+| `sends.json` | Which messages were sent in the last 30 days (ids and a hash, no text), so that none is sent twice; subject and recipients only while the Sent copy is unconfirmed |
 | `rules.json`, `rule-cursors.json` | Filter rules and how far each rule has processed |
 | `subscriptions.json` | Addresses and names of subscribed public calendars |
 | `secret.key` | The key for the stored passwords, only when no keyring and no `LEOPOSTA_SECRET_KEY` is used |

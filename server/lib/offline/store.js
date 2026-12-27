@@ -313,6 +313,7 @@ export function openStore(dir, { check = true } = {}) {
     failOp: (id, error) => { q.failOp.run(String(error).slice(0, 300), id) },
     noteAttempt: (id, error) => { q.tryOp.run(String(error).slice(0, 300), id) },
     setPayload: (id, payload) => { q.setPayload.run(JSON.stringify(payload), id) },
+    syncToDisk: () => { db.prepare('PRAGMA wal_checkpoint(FULL)').all() },
     outboxCounts() { const c = q.opCounts.get(); return { pending: Number(c.pending), failed: Number(c.failed) } },
     applyFlags(folder, uid, add = [], remove = []) {
       const m = q.one.get(folder, uid)

@@ -4,7 +4,35 @@ import MimeNode from 'nodemailer/lib/mime-node/index.js'
 
 const NO_ACCESS = { disableFileAccess: true, disableUrlAccess: true }
 
-export const smtpTransport = (options) => nodemailer.createTransport({ ...options, ...NO_ACCESS })
+function reportBodyStart(mail, done) {
+  const read = mail.message.createReadStream.bind(mail.message)
+  mail.message.createReadStream = (options) => {
+    const stream = read(options)
+    const pipe = stream.pipe.bind(stream)
+    stream.pipe = (...args) => {
+      mail.data.onBodyStart?.()
+      return pipe(...args)
+    }
+    return stream
+  }
+  done()
+}
+
+export function smtpTransport(options) {
+  const transporter = nodemailer.createTransport({ ...options, ...NO_ACCESS })
+  const send = transporter.sendMail.bind(transporter)
+  transporter.use('stream', reportBodyStart)
+  transporter.sendMail = async (mail) => {
+    let bodyStarted = false
+    try {
+      return await send({ ...mail, onBodyStart: () => { bodyStarted = true } })
+    } catch (err) {
+      if (err && typeof err === 'object') err.bodyStarted = bodyStarted
+      throw err
+    }
+  }
+  return transporter
+}
 export const composeMail = (mail) => new MailComposer({ ...mail, ...NO_ACCESS }).compile()
 export const mimeNode = (contentType, options) => new MimeNode(contentType, { ...options, ...NO_ACCESS })
 

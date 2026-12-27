@@ -1,5 +1,7 @@
 # Review 2026-11-20: a scheduled mail that hits one network error is lost, silently
 
+> Superseded in part by [send reliability](send-reliability.md): a mail with an unknown outcome is not repeated any more.
+
 Review mode, unattended: `ROADMAP.md` has no open `[ ]` item. Two independent judges
 (opus, sonnet) were shown five candidates from the "Still open" lists plus new findings and
 both ranked this one first; both independently found the persistence bug described under

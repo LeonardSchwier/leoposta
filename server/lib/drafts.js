@@ -2,6 +2,8 @@ import { scrubOutboundHtml } from './sanitize.js'
 import { assertMailText, composeMail } from './mailBuild.js'
 import { MailActionError } from './removal.js'
 import { senderOf } from './sender.js'
+import { newMessageId } from './sendRetry.js'
+import { uidsWithMessageId } from './messageIdSearch.js'
 
 export const DEFAULT_DRAFTS_NAME = 'Drafts'
 export const DRAFT_FLAGS = ['\\Draft', '\\Seen']
@@ -16,7 +18,7 @@ export async function findDraftsPath(client) {
   return named ? named.path : null
 }
 
-export async function buildDraftSource(acct, { from, to, cc, bcc, subject, body, bodyHtml, inReplyTo, references, attachments } = {}) {
+export async function buildDraftSource(acct, { from, to, cc, bcc, subject, body, bodyHtml, inReplyTo, references, attachments, saveId } = {}) {
   assertMailText({ body, bodyHtml, attachments })
   const list = (v) => (Array.isArray(v) ? v.join(', ') : v) || undefined
   const mail = {
@@ -27,6 +29,7 @@ export async function buildDraftSource(acct, { from, to, cc, bcc, subject, body,
     subject: subject || '',
     text: body || ''
   }
+  if (saveId) mail.messageId = newMessageId(mail.from?.address, saveId)
   if (typeof inReplyTo === 'string') mail.inReplyTo = inReplyTo
   if (typeof references === 'string') mail.references = references
   if (typeof bodyHtml === 'string' && bodyHtml) mail.html = scrubOutboundHtml(bodyHtml)
@@ -86,5 +89,19 @@ export async function discardDraft(client, draftsPath, uid, validity) {
     return { discarded: true }
   } finally {
     lock.release()
+  }
+}
+
+export async function discardEarlierSaves(client, saved, saveIds) {
+  for (const saveId of saveIds) {
+    for (const uid of await uidsWithMessageId(client, saved.folder, saveId)) {
+      if (uid === saved.uid) continue
+      try {
+        await discardDraft(client, saved.folder, uid)
+      } catch (err) {
+        if (!(err instanceof MailActionError)) throw err
+        console.error(`[drafts] could not remove the earlier copy ${uid}: ${err.message}`)
+      }
+    }
   }
 }

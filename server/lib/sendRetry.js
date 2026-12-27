@@ -7,8 +7,6 @@ export const RETRY_GIVE_UP_MS = 24 * 60 * MINUTE
 
 export const MAX_SEND_ATTEMPTS = 30
 
-export const MAX_AMBIGUOUS_ATTEMPTS = 3
-
 const RETRY_DELAYS_MS = [1 * MINUTE, 5 * MINUTE, 15 * MINUTE]
 const RETRY_DELAY_CAP_MS = 60 * MINUTE
 
@@ -38,11 +36,17 @@ export function classifySendError(err) {
 }
 
 export function isAmbiguousFailure(err) {
+  if (!err || typeof err !== 'object' || err.bodyStarted === false) return false
+  if (Number.isInteger(Number(err.responseCode)) && Number(err.responseCode) >= 400) return false
+  if (err.bodyStarted === true) return true
   if (classifySendError(err) !== 'transient') return false
-  const reply = Number(err.responseCode)
-  if (Number.isInteger(reply) && reply >= 400 && reply < 500) return false
   return !codesOf(err).some((code) => NOT_CONNECTED_CODES.has(code))
 }
+
+const NEVER_CONNECTED = /^(?:EDNS|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH):|: (?:connect|getaddrinfo) E/
+const CONNECTION_LOST = /^(?:ECONNECTION|ESOCKET|ETIMEDOUT|ECONNRESET|EPIPE):/
+
+export const mayHaveBeenSent = (lastError) => CONNECTION_LOST.test(lastError) && !NEVER_CONNECTED.test(lastError)
 
 export function retryDelayMs(failedAttempts) {
   const n = Number.isInteger(failedAttempts) && failedAttempts > 0 ? failedAttempts : 1
@@ -64,11 +68,11 @@ export function describeSendError(err, note = '') {
   return (text.length > room ? `${text.slice(0, room - 1)}…` : text) + tail
 }
 
-export function newMessageId(address) {
+export function newMessageId(address, id = randomUUID()) {
   const at = typeof address === 'string' ? address.lastIndexOf('@') : -1
   const domain = at >= 0 ? domainToASCII(address.slice(at + 1)).toLowerCase() : ''
   const usable = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(domain)
-  return `<${randomUUID()}@${usable ? domain : 'localhost'}>`
+  return `<${id}@${usable ? domain : 'localhost'}>`
 }
 
 export function afterFailedAttempt(msg, err, nowMs) {
@@ -78,17 +82,17 @@ export function afterFailedAttempt(msg, err, nowMs) {
   const base = { attempts, firstAttemptAt: new Date(firstAttemptMs).toISOString() }
 
   const transient = classifySendError(err) === 'transient'
-  const ambiguous = transient && isAmbiguousFailure(err)
-  const cap = ambiguous ? MAX_AMBIGUOUS_ATTEMPTS : MAX_SEND_ATTEMPTS
+  if (isAmbiguousFailure(err)) {
+    return { status: 'unknown', ...base, lastError: describeSendError(err, '(not sent again: the server may already have received this mail)') }
+  }
   const scheduledMs = Date.parse(msg.scheduled)
-  if (transient && attempts < cap && Number.isFinite(scheduledMs)) {
+  if (transient && attempts < MAX_SEND_ATTEMPTS && Number.isFinite(scheduledMs)) {
     const next = nowMs + retryDelayMs(attempts)
     if (next <= Math.max(scheduledMs, firstAttemptMs) + RETRY_GIVE_UP_MS) {
       return { status: 'pending', ...base, lastError: describeSendError(err), nextAttemptAt: new Date(next).toISOString() }
     }
   }
-  const note = ambiguous ? '(giving up: the server may already have received this mail)' : ''
-  return { status: 'failed', ...base, lastError: describeSendError(err, note) }
+  return { status: 'failed', ...base, lastError: describeSendError(err) }
 }
 
 export function rejectedOf(info) {

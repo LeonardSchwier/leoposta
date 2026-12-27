@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { IDBDatabase as FDBDatabase } from 'fake-indexeddb'
 import { setActiveAccountEmail } from '../api'
-import { addQueuedMessage, discardQueuedMessage, flushQueue, getQueuedMessages, holdQueuedMessage, releaseHeldMessages, queueCount, QUEUE_CHANGED } from '../lib/offlineQueue'
-import { freshIndexedDB, setFetch, fetchMock, type SentBody, type TestInit, parseBody } from './helpers'
+import { addQueuedMessage, discardQueuedMessage, firstTriedAt, flushQueue, getQueuedMessages, holdQueuedMessage, releaseHeldMessages, sendAgain, queueCount, QUEUE_CHANGED } from '../lib/offlineQueue'
+import { fakeLocks, freshIndexedDB, setFetch, fetchMock, type SentBody, type TestInit, parseBody } from './helpers'
 
 describe('offline outbox', () => {
   beforeEach(() => {
@@ -33,6 +33,8 @@ describe('offline outbox', () => {
     expect(sends.map((x) => x.subject)).toEqual(['free'])
     expect((await getQueuedMessages()).map((m) => [m.subject, m.held])).toEqual([['held', true]])
     await releaseHeldMessages()
+    expect(await flushQueue(), 'its editor is still open').toEqual({ sent: 0, failed: 0 })
+    await holdQueuedMessage(held.id!, false)
     expect(await flushQueue()).toEqual({ sent: 1, failed: 0 })
     expect(sends.map((x) => x.subject)).toEqual(['free', 'held'])
     expect(await queueCount()).toBe(0)
@@ -42,7 +44,7 @@ describe('offline outbox', () => {
     await addQueuedMessage(draft())
     const [m] = await getQueuedMessages()
     await discardQueuedMessage(m.id!)
-    await holdQueuedMessage(m.id!, true)
+    await expect(holdQueuedMessage(m.id!, true)).rejects.toThrow('no longer in the outbox')
     expect(await queueCount()).toBe(0)
   })
 
@@ -203,7 +205,7 @@ describe('a queued message that fails', () => {
     const realTransaction = FDBDatabase.prototype.transaction
     let refused = false
     vi.spyOn(FDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, store: string | Iterable<string>, mode?: IDBTransactionMode) {
-      if (mode === 'readwrite' && !refused) {
+      if (mode === 'readwrite' && !refused && fetchMock().mock.calls.length > 0) {
         refused = true
         throw new DOMException('quota', 'QuotaExceededError')
       }
@@ -225,7 +227,7 @@ describe('a queued message that fails', () => {
     const realTransaction = FDBDatabase.prototype.transaction
     let refused = false
     vi.spyOn(FDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, store: string | Iterable<string>, mode?: IDBTransactionMode) {
-      if (mode === 'readwrite' && !refused) {
+      if (mode === 'readwrite' && !refused && fetchMock().mock.calls.length > 0) {
         refused = true
         throw new DOMException('quota', 'QuotaExceededError')
       }
@@ -330,11 +332,7 @@ it('independent tabs serialize outbox reads and delivery with the browser lock',
   await addQueuedMessage({ to: ['one@example.test'], subject: 'Shared', body: 'Test', createdAt: new Date().toISOString() })
   vi.resetModules()
   const other = await import('../lib/offlineQueue')
-  let tail: Promise<unknown> = Promise.resolve()
-  const request = vi.fn((_name: string, run: () => Promise<unknown>) => {
-    tail = tail.then(run)
-    return tail
-  })
+  const { request } = fakeLocks()
   vi.stubGlobal('navigator', { locks: { request } })
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
@@ -346,12 +344,177 @@ it('independent tabs serialize outbox reads and delivery with the browser lock',
   const both = Promise.all([flushQueue(), other.flushQueue()])
   try {
     await vi.waitFor(() => expect(send).toHaveBeenCalled())
-    expect(request).toHaveBeenCalledTimes(2)
-    expect(request.mock.calls[0][0]).toBe(request.mock.calls[1][0])
+    expect(request.mock.calls.filter(([name]) => name === 'leoposta-outbox')).toHaveLength(2)
   } finally {
     release()
     await both
     vi.unstubAllGlobals()
   }
   expect(send).toHaveBeenCalledTimes(1)
+})
+
+describe('a message open in Compose in another window', () => {
+  type Queue = typeof import('../lib/offlineQueue')
+  let locks: ReturnType<typeof fakeLocks>
+  let other: Queue
+  const item = { to: ['anna@example.test'], subject: 'Edited', body: 'b', createdAt: new Date().toISOString() }
+  beforeEach(async () => {
+    globalThis.indexedDB = freshIndexedDB()
+    locks = fakeLocks()
+    vi.stubGlobal('navigator', { locks })
+    setFetch(vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ success: true }) })))
+    vi.resetModules()
+    other = await import('../lib/offlineQueue')
+    await other.addQueuedMessage(item)
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+  const idOf = async () => (await getQueuedMessages())[0].id!
+
+  it('stays held and unsent when this window starts and flushes, and cannot be opened twice', async () => {
+    const id = await idOf()
+    await other.holdQueuedMessage(id, true)
+    await releaseHeldMessages()
+    expect(await flushQueue()).toEqual({ sent: 0, failed: 0 })
+    expect((await getQueuedMessages())[0].held).toBe(true)
+    expect(fetchMock()).not.toHaveBeenCalled()
+    await expect(holdQueuedMessage(id, true)).rejects.toThrow('open in another window')
+    await other.holdQueuedMessage(id, false)
+    expect(await flushQueue()).toEqual({ sent: 1, failed: 0 })
+  })
+
+  it('is recovered when that window is gone', async () => {
+    const id = await idOf()
+    await other.holdQueuedMessage(id, true)
+    vi.stubGlobal('navigator', { locks: fakeLocks() })
+    await releaseHeldMessages()
+    expect((await getQueuedMessages())[0].held).toBeUndefined()
+    expect(await flushQueue()).toEqual({ sent: 1, failed: 0 })
+  })
+
+  it('without Web Locks it is never released by itself, and Edit gets it back', async () => {
+    const id = await idOf()
+    await other.holdQueuedMessage(id, true)
+    vi.stubGlobal('navigator', {})
+    await releaseHeldMessages()
+    expect(await flushQueue()).toEqual({ sent: 0, failed: 0 })
+    expect((await getQueuedMessages())[0].held).toBe(true)
+    await holdQueuedMessage(id, true)
+    await holdQueuedMessage(id, false)
+    expect(await flushQueue()).toEqual({ sent: 1, failed: 0 })
+  })
+
+  it('is free again when its editor closes, also if that could not be written, and the error is passed on', async () => {
+    const id = await idOf()
+    await other.holdQueuedMessage(id, true)
+    const broken = vi.spyOn(FDBDatabase.prototype, 'transaction').mockImplementation(() => { throw new DOMException('quota', 'QuotaExceededError') })
+    await expect(other.holdQueuedMessage(id, false)).rejects.toThrow('quota')
+    broken.mockRestore()
+    expect((await getQueuedMessages())[0].held).toBe(true)
+    expect(await flushQueue()).toEqual({ sent: 1, failed: 0 })
+  })
+
+  it('cannot be opened while it is being sent', async () => {
+    const id = await idOf()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    setFetch(vi.fn(async () => { await gate; return { ok: true, status: 200, json: async () => ({ success: true }) } }))
+    const flush = other.flushQueue()
+    await vi.waitFor(() => expect(fetchMock()).toHaveBeenCalled())
+    await expect(holdQueuedMessage(id, true)).rejects.toThrow('being sent')
+    release()
+    expect(await flush).toEqual({ sent: 1, failed: 0 })
+    expect(await queueCount()).toBe(0)
+  })
+})
+
+describe('a send whose answer was lost', () => {
+  const item = { to: ['anna@example.test'], subject: 'Lost', body: 'b', createdAt: new Date().toISOString() }
+  const bodies = () => fetchMock().mock.calls.map(([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>)
+  const reply = (status: number, data: unknown) => ({ ok: status < 400, status, json: async () => data })
+  beforeEach(() => { globalThis.indexedDB = freshIndexedDB() })
+
+  it('is asked about with the same id and the time of the first attempt', async () => {
+    await addQueuedMessage(item)
+    setFetch(vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    expect(await flushQueue()).toEqual({ sent: 0, failed: 1 })
+    expect(await flushQueue()).toEqual({ sent: 0, failed: 1 })
+    const [first, second] = bodies()
+    expect(first.sendId).toMatch(/^[A-Za-z0-9-]{8,64}$/)
+    expect(first.attemptedAt).toBeUndefined()
+    expect(second.sendId).toBe(first.sendId)
+    expect(Number.isFinite(Date.parse(String(second.attemptedAt)))).toBe(true)
+  })
+
+  it('waits for the user when the server cannot tell, and goes out once after "send again"', async () => {
+    await addQueuedMessage(item)
+    setFetch(vi.fn(async () => reply(409, { error: 'It may already have been sent.', code: 'send_unknown' })))
+    expect(await flushQueue()).toEqual({ sent: 0, failed: 0, unsure: 1 })
+    expect(await flushQueue()).toEqual({ sent: 0, failed: 0 })
+    expect(bodies()).toHaveLength(1)
+    const [kept] = await getQueuedMessages()
+    expect([kept.unsure, kept.lastError]).toEqual(['send_unknown', 'It may already have been sent.'])
+    await sendAgain(kept.id!)
+    setFetch(vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    await flushQueue()
+    await flushQueue()
+    expect(bodies().map((b) => [b.sendId, b.resend]), 'the permission counts for one attempt').toEqual([[kept.sendId, true], [kept.sendId, undefined]])
+  })
+
+  it('a clear refusal is a fresh start', async () => {
+    await addQueuedMessage(item)
+    setFetch(vi.fn(async () => reply(400, { error: 'Nope' })))
+    await flushQueue()
+    expect((await getQueuedMessages())[0].attemptedAt).toBeUndefined()
+  })
+
+  it('a refusal does not wipe the mark of an earlier attempt whose answer was lost', async () => {
+    await addQueuedMessage(item)
+    setFetch(vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    await flushQueue()
+    const [{ attemptedAt }] = await getQueuedMessages()
+    setFetch(vi.fn(async () => reply(500, { error: 'Nope' })))
+    await flushQueue()
+    expect(attemptedAt).toBeTruthy()
+    expect((await getQueuedMessages())[0].attemptedAt).toBe(attemptedAt)
+  })
+
+  it.each([['tried', { lastAttemptAt: new Date().toISOString() }], ['queued', {}]])('a message an older version %s counts as tried before any record of sends', async (_what, extra) => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const req = indexedDB.open('leoposta-queue', 2)
+      req.onupgradeneeded = () => { req.result.createObjectStore('outbox', { keyPath: 'id', autoIncrement: true }) }
+      req.onsuccess = () => resolve(req.result)
+    })
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction('outbox', 'readwrite')
+      tx.objectStore('outbox').add({ ...item, ...extra })
+      tx.oncomplete = () => resolve()
+    })
+    db.close()
+    expect(firstTriedAt((await getQueuedMessages())[0])).toBe('1970-01-01T00:00:00.000Z')
+    setFetch(vi.fn(async () => reply(200, { success: true })))
+    await flushQueue()
+    expect(bodies()[0].attemptedAt).toBe('1970-01-01T00:00:00.000Z')
+  })
+})
+
+it('every database connection is closed again, also after an error', async () => {
+  globalThis.indexedDB = freshIndexedDB()
+  await queueCount()
+  const opened = vi.spyOn(FDBDatabase.prototype, 'transaction')
+  const closed = vi.spyOn(FDBDatabase.prototype, 'close')
+  try {
+    await addQueuedMessage({ to: ['anna@example.test'], subject: 's', body: 'b', createdAt: '' })
+    const [{ id }] = await getQueuedMessages()
+    await holdQueuedMessage(id!, true)
+    await holdQueuedMessage(id!, false)
+    await queueCount()
+    await discardQueuedMessage(id!)
+    expect(opened.mock.calls.length).toBeGreaterThan(5)
+    expect(closed).toHaveBeenCalledTimes(opened.mock.calls.length)
+    opened.mockImplementationOnce(() => { throw new DOMException('gone', 'InvalidStateError') })
+    await expect(queueCount()).rejects.toThrow('gone')
+    expect(closed).toHaveBeenCalledTimes(opened.mock.calls.length)
+  } finally {
+    vi.restoreAllMocks()
+  }
 })

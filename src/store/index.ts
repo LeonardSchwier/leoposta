@@ -122,6 +122,8 @@ export interface ComposeDraft {
   account?: string
   scheduledId?: string
   from?: string
+  sendId?: string
+  attemptedAt?: string
 }
 
 export interface State {
