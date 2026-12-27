@@ -44,6 +44,12 @@ function keptAsCopy(store, op, message) {
   })
 }
 
+export function supersedeMoves(store, from) {
+  const puts = [...store.pending(), ...store.failedOps()].filter((op) => op.kind === 'dav-put' && op.payload.from && sameHref(op.payload.from, from))
+  for (const op of puts) store.setPayload(op.id, { ...op.payload, superseded: true })
+  return puts.flatMap((op) => waitingFor(store, op.id))
+}
+
 function showSource(store, { folder, payload: { type, href, object } }) {
   if (object) store.upsertObjects(type, folder, [{ href, ...object }])
 }
@@ -56,9 +62,10 @@ export function queuePut(store, { kind, collection, href, uid, data, etag, creat
     const created = earlier.length ? earlier[0].payload.create : create
     const first = earlier.length && created ? earlier[0].payload.first ?? earlier[0].payload.data : undefined
     const source = earlier.length ? earlier[0].payload.from : from
+    const bound = [...earlier.flatMap((put) => waitingFor(store, put.id)), ...(from ? supersedeMoves(store, from) : [])]
     store.upsertObjects(kind, collection, [{ href, etag: base, uid: uid || uidOf(data), data }])
     const id = store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: base, ...(created ? { create: true } : {}), ...(source ? { from: source } : {}), ...(first ? { first } : {}) } })
-    for (const op of earlier.flatMap((put) => waitingFor(store, put.id))) {
+    for (const op of bound) {
       store.completeOp(op.id)
       store.enqueue({ kind: op.kind, folder: op.folder, uid: 0, payload: { ...op.payload, waitsFor: id } })
     }

@@ -13,6 +13,7 @@ import { listCalendars } from '../lib/davCollections.js'
 import { davFromCopy } from '../lib/offline/davFallback.js'
 import { copyCalendars, copyEvents } from '../lib/offline/read.js'
 import { queueSave, queueRemove, blocksMove } from '../lib/offline/davQueue.js'
+import { supersedeMoves } from '../lib/offline/davOps.js'
 import { offline } from '../lib/offline/index.js'
 import { targetHrefs, atUidName } from '../lib/davNames.js'
 
@@ -53,6 +54,12 @@ async function asStored(acct, ics, path) {
 function copyData(store, href) {
   const objects = store.collections('calendar').flatMap((c) => store.davObjects('calendar', c.href))
   return href ? objects.find((o) => sameHref(o.href, href))?.data : ''
+}
+
+async function forgetMoves(acct, from) {
+  await offline.withCopy(acct, (store) => store.transaction(() => {
+    for (const op of supersedeMoves(store, from)) store.completeOp(op.id)
+  })).catch((err) => console.warn('CalDAV move bookkeeping failed:', err && err.message))
 }
 
 router.get('/calendar/calendars', async (req, res) => {
@@ -131,6 +138,7 @@ router.put('/calendar/event', async (req, res) => {
     const condition = create ? { 'If-None-Match': '*' } : match ? { 'If-Match': `"${match}"` } : {}
     const r = await atUidName(eventPaths(basePath, calendar, uid, href), async (path) => davRequest('PUT', path, await asStored(acct, ics, create ? '' : from || path), 'text/calendar; charset=utf-8', acct, undefined, condition))
     invalidateAccountDavCache(acct.id)
+    if (from && !href) await forgetMoves(acct, from)
     res.json({ success: true, uid, etag: r.headers.etag || '' })
   } catch (err) {
     if (err.davStatus === 412) {

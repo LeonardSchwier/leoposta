@@ -8,10 +8,9 @@ function known(store, kind, collection) {
 
 export const CHANGED = 'It was changed elsewhere meanwhile. Open it again.'
 
-const queuedAt = (store, href) => {
-  const ops = store.pending().filter((op) => (op.kind === 'dav-put' || op.kind === 'dav-delete') && sameHref(op.payload.href, href))
-  return ops.length > 0 && ops[ops.length - 1].kind === 'dav-put'
-}
+const queuedKind = (store, href) => store.pending().filter((op) => (op.kind === 'dav-put' || op.kind === 'dav-delete') && sameHref(op.payload.href, href)).at(-1)?.kind
+
+const queuedAt = (store, href) => queuedKind(store, href) === 'dav-put'
 
 const storedEtag = (store, kind, collection, href) => [...store.objectEtags(kind, collection)].find(([known]) => sameHref(known, href))?.[1]
 
@@ -31,7 +30,7 @@ export function queueSave(store, { kind, collection, uid, href, data, create, se
   return { success: true, uid, etag: '', queued: true }
 }
 
-const movesAway = (href) => (op) => op.kind === 'dav-put' && !!op.payload.from && sameHref(op.payload.from, href)
+const movesAway = (href) => (op) => op.kind === 'dav-put' && !!op.payload.from && !op.payload.superseded && sameHref(op.payload.from, href)
 
 const pendingMove = (store, href) => store.pending().find(movesAway(href))
 
@@ -42,11 +41,17 @@ export const blocksMove = (store, href, moved) => !!pendingMove(store, href) || 
 export function queueRemove(store, { kind, collection, uid, href, seen, parent, moved }) {
   if (!known(store, kind, collection)) return null
   const etags = store.objectEtags(kind, collection)
-  const target = targetHrefs(collection, uid, extOf(kind), href).find((t) => etags.has(t))
+  const targets = targetHrefs(collection, uid, extOf(kind), href)
+  const deleting = targets.find((t) => queuedKind(store, t) === 'dav-delete')
+  if (deleting) {
+    store.removeObjects(kind, [deleting])
+    return { success: true, queued: true }
+  }
+  const target = targets.find((t) => etags.has(t)) ?? (href && pendingMove(store, href) ? href : undefined)
   const stored = etags.get(target)
-  const move = (target || href) && pendingMove(store, target || href)
+  const move = target && pendingMove(store, target)
   if (!move && moved && refusedMove(store, target || href)) return { conflict: MOVE_KEPT }
-  if (stored === undefined) return move ? { conflict: MOVE_KEPT } : null
+  if (target === undefined) return null
   if (seen !== undefined && stored && stored !== seen) return { conflict: CHANGED }
   const after = parent && store.pending().find((op) => op.kind === 'dav-delete' && op.payload.href === parent)?.id
   const object = move && store.davObjects(kind, collection).find((o) => o.href === target)

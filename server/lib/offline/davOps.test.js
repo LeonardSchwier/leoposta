@@ -671,3 +671,59 @@ test('the order of a move survives a restart between queueing, create and delete
   assert.equal(d.files.has(SOURCE), false)
   s.close()
 })
+
+const moveAgain = (s, collection = COL) => {
+  queueSave(s, { kind: 'calendar', collection, uid: 'n', data: ics('n', 'Moved again'), from: SOURCE })
+  return queueRemove(s, { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE, moved: true })
+}
+
+test('after a refused move a new move of the same event deletes the source, with the failed entry not dismissed', async () => {
+  for (const collection of [COL, '/dav/cal/third/']) {
+    const s = moving()
+    s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }, { href: '/dav/cal/third/', name: 'Third' }])
+    const d = origin()
+    const restore = failing(d, 'PUT', TARGET, status(403))
+    await flush(s, d)
+    restore()
+    assert.deepEqual(moveAgain(s, collection), { success: true, queued: true })
+    assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
+    assert.equal(d.files.has(SOURCE), false)
+    assert.equal(d.files.size, 1)
+    s.close()
+  }
+})
+
+test('a move made again before the delete of the refused one ran takes that delete over', async () => {
+  const s = moving()
+  s.failOp(s.pending()[0].id, 'refused')
+  assert.deepEqual(moveAgain(s, '/dav/cal/work/'), { success: true, queued: true })
+  const d = origin()
+  assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
+  assert.equal(d.files.has(SOURCE), false)
+  assert.equal(s.failedOps().length, 1)
+  s.close()
+})
+
+test('a plain delete of the source of a pending move is queued, not refused, and stays behind the create', async () => {
+  for (const refused of [false, true]) {
+    const s = moving()
+    assert.deepEqual(queueRemove(s, { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE }), { success: true, queued: true })
+    assert.deepEqual(s.pending().map((o) => o.kind), ['dav-put', 'dav-delete'])
+    const d = origin()
+    if (refused) failing(d, 'PUT', TARGET, status(403))
+    await flush(s, d)
+    assert.equal(d.files.has(SOURCE), refused)
+    s.close()
+  }
+})
+
+test('a delete of a source that is not in the copy is queued behind the pending move and never runs unconditionally', async () => {
+  const s = seeded()
+  s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }])
+  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE })
+  assert.deepEqual(queueRemove(s, { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE, moved: true }), { success: true, queued: true })
+  const d = origin()
+  assert.deepEqual(await flush(s, d), { done: 1, failed: 1 })
+  assert.equal(d.files.has(SOURCE), true)
+  s.close()
+})

@@ -185,10 +185,38 @@ test('the delete of a move waits for the create in the target, also when it arri
     assert.deepEqual(await (await remove()).json(), { success: true, queued: true })
     const put = peek((s) => s.pending().find((o) => o.payload.from === href))
     peek((s) => s.failOp(put.id, 'refused'))
+    assert.deepEqual(await (await remove()).json(), { success: true, queued: true })
+    peek((s) => s.failOp(s.pending().find((o) => o.payload.href === href).id, 'kept'))
     const refused = await remove()
     assert.equal(refused.status, 409)
     assert.match((await refused.json()).error, /kept where it was/)
     assert.deepEqual(methods, [])
+  } finally {
+    state.accounts[0].davUrl = down
+    await new Promise((r) => dav.close(r))
+  }
+})
+
+test('a move that succeeds with the server reachable deletes the source although an earlier move of it was refused', async () => {
+  const work = '/dav/cal/work/'
+  const other = '/dav/cal/other/'
+  const third = '/dav/cal/third/'
+  const href = `${other}mail-13.ics`
+  const ics = NEW_ICS.replace('UID:new-1', 'UID:mail-13')
+  peek((s) => s.upsertObjects('calendar', other, [{ href, etag: 'o1', uid: 'mail-13', data: ics }]))
+  await send('PUT', '/api/calendar/event', { calendar: work, ics, uid: 'mail-13', from: href })
+  peek((s) => s.failOp(s.pending().find((o) => o.payload.from === href).id, 'refused'))
+  const methods = []
+  const dav = http.createServer((req, res) => { methods.push([req.method, req.url]); res.statusCode = 204; res.end() })
+  await new Promise((r) => dav.listen(0, '127.0.0.1', r))
+  const down = state.accounts[0].davUrl
+  state.accounts[0].davUrl = `http://127.0.0.1:${dav.address().port}/dav/`
+  try {
+    assert.equal((await send('PUT', '/api/calendar/event', { calendar: third, ics, uid: 'mail-13', from: href })).status, 200)
+    const removed = await send('DELETE', `/api/calendar/event?calendar=${encodeURIComponent(other)}&uid=mail-13&href=${encodeURIComponent(href)}&moved=1`)
+    assert.deepEqual([removed.status, await removed.json()], [200, { success: true }])
+    assert.deepEqual(methods.map((m) => m[0]), ['PUT', 'DELETE'])
+    assert.equal(peek((s) => s.pending().filter((o) => o.payload.href === href).length), 0)
   } finally {
     state.accounts[0].davUrl = down
     await new Promise((r) => dav.close(r))

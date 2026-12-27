@@ -134,6 +134,10 @@ the create is refused, fails, or was dismissed, the delete fails, the source
 stays on the server and in the copy, and the failed list says so. A delete of
 the source that arrives while the create is queued is queued behind it, also
 when the server can be reached by then.
+Only the create of the latest move from a source decides about it: a new move,
+queued or done with the server reachable, takes over from earlier ones, so a
+failed entry that was not dismissed blocks nothing. A further delete of a source
+whose delete is already queued is answered as queued.
 
 A copy that has listed the collections of a kind and found none answers with an
 empty list while the server cannot be reached. A copy that never listed them
