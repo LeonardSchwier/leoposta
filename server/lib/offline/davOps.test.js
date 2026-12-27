@@ -5,6 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { openStore } from './store.js'
 import { queuePut, queueDelete, flushDavOutbox } from './davOps.js'
+import { queueSave, queueRemove } from './davQueue.js'
+import { uidHrefs } from '../davNames.js'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-davops-'))
 const acct = { id: 'a1', email: 'erika@example.test' }
@@ -290,5 +292,35 @@ test('a PUT without an ETag cannot authorize deleting an intervening edit', asyn
   await flush(s, d)
   assert.match(d.files.get(A)?.data ?? '', /Newer/)
   assert.equal(s.failedOps().length, 1)
+  s.close()
+})
+
+test('an offline create whose UID the server refuses as a name moves to the other name, with the delete queued after it', async () => {
+  const s = seeded()
+  const uid = 'a$b@example.test'
+  const [own, fallback] = uidHrefs(COL, uid, '.ics')
+  queueSave(s, { kind: 'calendar', collection: COL, uid, data: ics(uid, 'New'), create: true })
+  const d = server({ [`PUT ${own}`]: status(400) })
+  assert.deepEqual(await flushDavOutbox({ acct, store: s, dav: d }), { done: 1, failed: 0 })
+  assert.deepEqual(d.calls.map((c) => [c.urlPath, c.headers['If-None-Match']]), [[own, '*'], [fallback, '*']])
+  assert.deepEqual(s.davObjects('calendar', COL).map((o) => o.href), [`${COL}a.ics`, fallback])
+  assert.deepEqual(queueSave(s, { kind: 'calendar', collection: COL, uid, data: ics(uid, 'Again'), create: true }), { conflict: 'This event is already in your calendar.' })
+  queueSave(s, { kind: 'calendar', collection: COL, uid, href: own, data: ics(uid, 'Moved') })
+  assert.deepEqual(s.pending().map((o) => o.payload.href), [fallback])
+  assert.deepEqual(queueRemove(s, { kind: 'calendar', collection: COL, uid }), { success: true, queued: true })
+  assert.deepEqual(s.pending().map((o) => [o.kind, o.payload.href]), [['dav-put', fallback], ['dav-delete', fallback]])
+  s.close()
+})
+
+test('an event created and deleted offline whose UID the server refuses as a name is created and deleted under the other name', async () => {
+  const s = seeded()
+  const uid = 'a$b@example.test'
+  const [own, fallback] = uidHrefs(COL, uid, '.ics')
+  queueSave(s, { kind: 'calendar', collection: COL, uid, data: ics(uid, 'New'), create: true })
+  queueRemove(s, { kind: 'calendar', collection: COL, uid })
+  const d = server({ [`PUT ${own}`]: status(400) })
+  assert.deepEqual(await flushDavOutbox({ acct, store: s, dav: d }), { done: 2, failed: 0 })
+  assert.deepEqual(d.calls.map((c) => [c.method, c.urlPath]), [['PUT', own], ['PUT', fallback], ['DELETE', fallback]])
+  assert.equal(s.pending().length, 0)
   s.close()
 })

@@ -9,6 +9,7 @@ import { parseTodo, readTasks, MAX_TASK_ICS, taskListBody } from '../lib/todos.j
 import { davFromCopy } from '../lib/offline/davFallback.js'
 import { copyTaskLists, copyTasks } from '../lib/offline/read.js'
 import { queueSave, queueRemove, CHANGED } from '../lib/offline/davQueue.js'
+import { targetHrefs, atUidName } from '../lib/davNames.js'
 
 const router = Router()
 const MAX_NAME = 200
@@ -45,6 +46,8 @@ function itemPath(list, uid, href) {
   if (typeof href !== 'string' || !href.startsWith('/')) return null
   return hrefKey(href).startsWith(`${hrefKey(base)}/`) && href.split('/').every(plainSegment) ? href : null
 }
+
+const itemPaths = (list, uid, href, path) => targetHrefs(joinDavPath('', list), uid, '.ics', href ? path : undefined)
 
 const cleanEtag = (etag) => (typeof etag === 'string' ? decodeXmlText(etag).replace(/^W\//, '').replace(/["\r\n]/g, '') : '')
 
@@ -100,7 +103,8 @@ router.put('/tasks/item', async (req, res) => {
   if (!path) return res.status(400).json({ error: 'href is not in this list' })
   const etag = cleanEtag(req.body.etag)
   try {
-    const r = await davRequest('PUT', path, ics, 'text/calendar; charset=utf-8', acct, undefined, create ? { 'If-None-Match': '*' } : { 'If-Match': `"${etag}"` })
+    const condition = create ? { 'If-None-Match': '*' } : { 'If-Match': `"${etag}"` }
+    const r = await atUidName(itemPaths(list, uid, href, path), (target) => davRequest('PUT', target, ics, 'text/calendar; charset=utf-8', acct, undefined, condition))
     invalidateAccountDavCache(acct.id)
     res.json({ success: true, uid, etag: cleanEtag(r.headers.etag || '') })
   } catch (err) {
@@ -120,7 +124,7 @@ router.delete('/tasks/item', async (req, res) => {
   const etag = cleanEtag(req.query.etag)
   const parent = typeof req.query.parent === 'string' ? req.query.parent : ''
   try {
-    await davRequest('DELETE', path, null, null, acct, undefined, { 'If-Match': `"${etag}"` })
+    await atUidName(itemPaths(list, uid, href, path), (target) => davRequest('DELETE', target, null, null, acct, undefined, { 'If-Match': `"${etag}"` }))
     invalidateAccountDavCache(acct.id)
     res.json({ success: true })
   } catch (err) {

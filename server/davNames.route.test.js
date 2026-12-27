@@ -1,0 +1,118 @@
+import { test, before, after, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { createHash } from 'node:crypto'
+
+const TOKEN = 'names-token-0123456789abcdef'
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-names-'))
+process.env.LEOPOSTA_TOKEN = TOKEN
+process.env.LEOPOSTA_DATA_DIR = DATA_DIR
+delete process.env.LEOPOSTA_IMAP_PASS
+delete process.env.LEOPOSTA_SMTP_PASS
+
+const { createApp } = await import('./index.js')
+const { state } = await import('./lib/state.js')
+
+const EMAIL = 'erika@example.test'
+const BOOK = '/dav/book/'
+const CAL = '/dav/cal/'
+const UID = 'a$b:c@example.test'
+const safe = (uid) => `uid-${createHash('sha256').update(uid).digest('hex').slice(0, 32)}`
+const event = (uid) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART:20270112T140000\r\nSUMMARY:Planung\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`
+const todo = (uid) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:${uid}\r\nSUMMARY:Giessen\r\nEND:VTODO\r\nEND:VCALENDAR\r\n`
+const vcard = (uid) => `BEGIN:VCARD\r\nVERSION:3.0\r\nUID:${uid}\r\nFN:Erika Muster\r\nEND:VCARD\r\n`
+let strict = true
+let conflictFirst = false
+let calls = []
+let dav, server, base
+
+const refusal = (name) => {
+  if (!strict) return 0
+  if (conflictFirst && (name.startsWith('.') || name.includes('/') || name.length > 255)) return 409
+  if (name.includes('/')) return 403
+  if (name.length > 255) return 500
+  return /^\.|[:'"*?,$`]/.test(name) ? 400 : 0
+}
+
+before(async () => {
+  dav = http.createServer((req, res) => {
+    req.resume()
+    const name = decodeURIComponent(req.url.split('/').pop())
+    const refused = name ? refusal(name) : 0
+    if (req.method === 'PUT' || req.method === 'DELETE') calls.push([req.method, req.url])
+    res.statusCode = refused || (req.method === 'PUT' || req.method === 'DELETE' ? 201 : 207)
+    res.end('<d:multistatus xmlns:d="DAV:"/>')
+  })
+  await new Promise((r) => dav.listen(0, '127.0.0.1', r))
+  state.accounts = [{ id: 'acct-names', email: EMAIL, imapHost: '127.0.0.1', imapPort: 1, imapTls: false, imapUser: EMAIL, imapPass: 'x', davUrl: `http://127.0.0.1:${dav.address().port}/dav/`, davUser: EMAIL, davPass: 'x' }]
+  await new Promise((r) => { server = createApp().listen(0, '127.0.0.1', r) })
+  base = `http://127.0.0.1:${server.address().port}`
+})
+after(async () => {
+  await new Promise((r) => server.close(r))
+  await new Promise((r) => dav.close(r))
+  fs.rmSync(DATA_DIR, { recursive: true, force: true })
+})
+beforeEach(() => { calls = []; strict = true; conflictFirst = false })
+
+async function call(method, url, body) {
+  const r = await fetch(base + url, {
+    method, headers: { 'x-leoposta-token': TOKEN, 'x-account': EMAIL, 'content-type': 'application/json' }, body: body && JSON.stringify(body)
+  })
+  return { status: r.status, body: await r.json() }
+}
+
+const q = encodeURIComponent
+const actions = (uid) => [
+  ['calendar import', () => call('POST', '/api/calendar/import', { calendar: CAL, ics: event(uid) }), 'PUT', CAL, '.ics'],
+  ['event save', () => call('PUT', '/api/calendar/event', { calendar: CAL, ics: event(uid), uid }), 'PUT', CAL, '.ics'],
+  ['event delete', () => call('DELETE', `/api/calendar/event?calendar=${q(CAL)}&uid=${q(uid)}`), 'DELETE', CAL, '.ics'],
+  ['contact import', () => call('POST', '/api/contacts/import', { book: BOOK, vcf: vcard(uid) }), 'PUT', BOOK, '.vcf'],
+  ['contact save', () => call('PUT', '/api/contact', { book: BOOK, vcf: vcard(uid) }), 'PUT', BOOK, '.vcf'],
+  ['contact delete', () => call('DELETE', `/api/contact?book=${q(BOOK)}&uid=${q(uid)}`), 'DELETE', BOOK, '.vcf'],
+  ['task create', () => call('PUT', '/api/tasks/item', { list: CAL, uid, ics: todo(uid), create: true }), 'PUT', CAL, '.ics'],
+]
+
+test('a UID the server refuses in a path is stored under a name made from its hash, the same one every time', async () => {
+  for (const uid of [UID, 'series/2027@example.test', '.hidden@example.test', `${'long'.repeat(70)}@example.test`]) {
+    for (const [what, run, method, collection, ext] of actions(uid)) {
+      calls = []
+      for (const time of [1, 2]) assert.equal((await run()).status, 200, `${what} ${time} ${uid}`)
+      const expected = [[method, `${collection}${q(uid)}${ext}`], [method, `${collection}${safe(uid)}${ext}`]]
+      assert.deepEqual(calls, [...expected, ...expected], `${what} ${uid}`)
+    }
+  }
+})
+
+test('a UID conflict reported for the refused name still leads to the object under the other name', async () => {
+  conflictFirst = true
+  for (const uid of ['series/2027@example.test', '.hidden@example.test', `${'long'.repeat(70)}@example.test`]) {
+    calls = []
+    assert.equal((await call('POST', '/api/calendar/import', { calendar: CAL, ics: event(uid) })).body.imported, 1, uid)
+    assert.deepEqual(calls.map((c) => c[1]), [`${CAL}${q(uid)}.ics`, `${CAL}${safe(uid)}.ics`], uid)
+  }
+})
+
+test('a server that accepts the UID keeps the name it always had, with one request', async () => {
+  strict = false
+  for (const [what, run, method, collection, ext] of actions(UID)) {
+    calls = []
+    assert.equal((await run()).status, 200, what)
+    assert.deepEqual(calls, [[method, `${collection}${q(UID)}${ext}`]], what)
+  }
+})
+
+test('a stale path made from the UID still reaches the object, a path the server gave is used as it is', async () => {
+  const stale = `${CAL}${q(UID)}.ics`
+  assert.equal((await call('PUT', '/api/calendar/event', { calendar: CAL, ics: event(UID), uid: UID, href: stale })).status, 200)
+  assert.deepEqual(calls.map((c) => c[1]), [stale, `${CAL}${safe(UID)}.ics`])
+  calls = []
+  assert.equal((await call('DELETE', `/api/tasks/item?list=${q(CAL)}&uid=${q(UID)}&href=${q(stale)}&etag=e1`)).status, 200)
+  assert.deepEqual(calls.map((c) => c[1]), [stale, `${CAL}${safe(UID)}.ics`])
+  calls = []
+  assert.equal((await call('DELETE', `/api/calendar/event?calendar=${q(CAL)}&uid=${q(UID)}&href=${q(`${CAL}other:name.ics`)}`)).status, 502)
+  assert.deepEqual(calls.map((c) => c[1]), [`${CAL}other:name.ics`])
+})

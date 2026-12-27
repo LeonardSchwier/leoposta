@@ -38,13 +38,18 @@ update it as each item lands.
 
 ## Next (P1 — in-flight or near-term)
 
-- [ ] **File names taken from a foreign UID**. A server can refuse characters in
-  a path (Radicale refuses `: ' " * ? , $` and the backtick with 400). The
-  offline conflict copy no longer uses the UID for its file name. These paths
-  still do: adding an invitation (`server/routes/invitation.js`), calendar and
-  contact import (`server/routes/calendar.js`, `server/routes/carddav.js`).
-  Reproduction (not run): add an invitation with `UID:a$b@example.test` to a
-  Radicale calendar.
+- [x] **File names taken from a foreign UID**. Radicale refuses a path name with
+  `: ' " * ? , $` or a backtick or a leading dot (400), with `/` (403) and above
+  the file system limit (500). Events, contacts, tasks and invitations keep the
+  name `<UID>`; only when the server refuses it, the object is stored as
+  `uid-<SHA-256 of the UID>` (`server/lib/davNames.js`).
+
+- [ ] **Invitation lookup by a UID with `,`, `;` or a backslash**. After Add to
+  Calendar the card can still read "Not in your calendar": the lookup in
+  `server/routes/invitation.js` compares the UID as written, and Radicale
+  rewrites it. Reproduced against Radicale 3.9.3: `UID:a;b` comes back as
+  `UID:a\;b`, and `UID:a,b` (not escaped, so not valid iCalendar) is stored as
+  `UID:a`.
 
 - [x] **Formatted paste in Compose and replies**. Keep pasted formatting, offer
   Markdown conversion and preserve both message parts across draft and queue

@@ -6,6 +6,7 @@ import { findCalendarPart, readInvitation, storedState, describeStored, planAdd,
 import { davRequest, resolveDavBase, joinDavPath, extractDataBlocks, isDavConfigured, davErrorResponse, decodeXmlText } from '../lib/dav.js'
 import { createSmtpTransporter, saveToSentFolder } from '../lib/imap.js'
 import { invalidateAccountDavCache } from '../lib/state.js'
+import { targetHrefs, atUidName } from '../lib/davNames.js'
 
 const router = Router()
 const MAX_CALENDAR = 1024
@@ -63,8 +64,8 @@ async function apply(acct, calendar, uid, plan) {
     await davRequest('DELETE', plan.href, null, null, acct)
   } else {
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath
-    const target = plan.href || joinDavPath(basePath, calendar) + `/${encodeURIComponent(uid)}.ics`
-    await davRequest('PUT', target, plan.ics, 'text/calendar; charset=utf-8', acct)
+    const targets = targetHrefs(joinDavPath(basePath, calendar), uid, '.ics', plan.href)
+    await atUidName(targets, (path) => davRequest('PUT', path, plan.ics, 'text/calendar; charset=utf-8', acct))
   }
   invalidateAccountDavCache(acct.id)
 }
