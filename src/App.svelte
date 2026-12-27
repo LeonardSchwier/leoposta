@@ -692,20 +692,25 @@
     return folder === specialFolderPath(getState().folders, '\\Drafts', 'Drafts')
   }
 
+  function dropMoved(id: string, options?: { selectNext?: boolean }) {
+    actionEpoch++
+    deleteMessages([id], options)
+  }
+
   function messageGone(id: string) {
-    deleteMessages([id], { selectNext: false })
+    dropMoved(id, { selectNext: false })
     showToast('That message no longer exists on the server')
     loadFolders()
   }
 
   function messageSnoozed(id: string, until: string, moved: boolean, folder: string) {
-    if (moved && getState().activeFolder === folder) deleteMessages([id])
+    if (moved && getState().activeFolder === folder) dropMoved(id)
     showToast(`Snoozed until ${until}`)
     loadFolders()
   }
 
   function messageWoken(id: string) {
-    deleteMessages([id])
+    dropMoved(id)
     showToast('Moved back')
     loadFolders()
   }
