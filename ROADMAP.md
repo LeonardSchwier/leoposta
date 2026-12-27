@@ -44,12 +44,10 @@ update it as each item lands.
   name `<UID>`; only when the server refuses it, the object is stored as
   `uid-<SHA-256 of the UID>` (`server/lib/davNames.js`).
 
-- [ ] **Invitation lookup by a UID with `,`, `;` or a backslash**. After Add to
-  Calendar the card can still read "Not in your calendar": the lookup in
-  `server/routes/invitation.js` compares the UID as written, and Radicale
-  rewrites it. Reproduced against Radicale 3.9.3: `UID:a;b` comes back as
-  `UID:a\;b`, and `UID:a,b` (not escaped, so not valid iCalendar) is stored as
-  `UID:a`.
+- [x] **Invitation lookup by a UID with `,`, `;` or a backslash**. A server
+  rewrites such a UID (Radicale returns `a;b` as `a\;b` and stores an unescaped
+  `a,b` as `a`), so the card read "Not in your calendar" after Add. UIDs are now
+  compared unescaped, and events are written with the UID escaped.
 
 - [x] **Formatted paste in Compose and replies**. Keep pasted formatting, offer
   Markdown conversion and preserve both message parts across draft and queue

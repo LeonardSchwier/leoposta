@@ -8,7 +8,7 @@ test('importing events whose UIDs cannot be file names stores each once, also wh
   const cal = await dav.mkcalendar('personal', 'Personal')
   const now = new Date()
   const day = (d: number) => ymd(new Date(now.getFullYear(), now.getMonth(), d))
-  const uids = ['a$b@example.test', 'urn:uuid:0f0f0f0f-1111-2222-3333-444444444444', 'series/2027@example.test', '.hidden@example.test', `${'long'.repeat(70)}@example.test`]
+  const uids = ['a$b@example.test', 'urn:uuid:0f0f0f0f-1111-2222-3333-444444444444', 'series/2027@example.test', '.hidden@example.test', `${'long'.repeat(70)}@example.test`, 'a,b@example.test', 'a,c@example.test']
   const file = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//e2e//EN',
     ...uids.flatMap((uid, i) => ['BEGIN:VEVENT', `UID:${uid}`, 'DTSTAMP:20260101T000000Z', `DTSTART;VALUE=DATE:${day(11 + i)}`, `SUMMARY:Odd ${i}`, 'END:VEVENT']),
     'END:VCALENDAR', ''].join('\r\n')
@@ -22,7 +22,7 @@ test('importing events whose UIDs cannot be file names stores each once, also wh
     await expect(app.getByTestId('toast')).toContainText(`Imported ${uids.length} of ${uids.length}`)
     const copies = unfold(await dav.list(cal))
     expect(copies).toHaveLength(uids.length)
-    for (const uid of uids) expect(copies.filter((c) => c.includes(`UID:${uid}\r\n`))).toHaveLength(1)
+    for (const uid of uids) expect(copies.filter((c) => c.includes(`UID:${uid.replace(/,/g, '\\,')}\r\n`))).toHaveLength(1)
   }
   await expect(app.locator('.chip', { hasText: 'Odd 0' })).toBeVisible()
 })

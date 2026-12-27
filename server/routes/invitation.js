@@ -2,10 +2,11 @@ import express, { Router } from 'express'
 import { attachmentSource } from './mail.js'
 import { buildMessageData } from './send.js'
 import { coveredPart } from '../lib/protectedMail.js'
-import { findCalendarPart, readInvitation, storedState, describeStored, planAdd, planReply, planRemove, PARTSTATS } from '../lib/invitation.js'
+import { findCalendarPart, readInvitation, findByUid, describeStored, planAdd, planReply, planRemove, PARTSTATS } from '../lib/invitation.js'
 import { davRequest, resolveDavBase, joinDavPath, extractDataBlocks, isDavConfigured, davErrorResponse, decodeXmlText } from '../lib/dav.js'
 import { createSmtpTransporter, saveToSentFolder } from '../lib/imap.js'
 import { invalidateAccountDavCache } from '../lib/state.js'
+import { uidText, withEscapedUids } from '../lib/ics.js'
 import { targetHrefs, atUidName } from '../lib/davNames.js'
 
 const router = Router()
@@ -36,16 +37,12 @@ async function findStored(acct, calendar, { uid, recurrenceId }) {
 <c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
   <d:prop><d:getetag/><c:calendar-data/></d:prop>
   <c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">
-    <c:prop-filter name="UID"><c:text-match collation="i;octet">${xmlEscape(uid)}</c:text-match></c:prop-filter>
+    <c:prop-filter name="UID"><c:text-match collation="i;octet">${xmlEscape(uidText(uid))}</c:text-match></c:prop-filter>
   </c:comp-filter></c:comp-filter></c:filter>
 </c:calendar-query>`
   const r = await davRequest('REPORT', joinDavPath(basePath, calendar) + '/', report, null, acct, 1)
-  for (const b of extractDataBlocks(r.body, 'calendar-data')) {
-    const ics = decodeXmlText(b.body)
-    const found = readInvitation(ics, [acct.email])
-    if (found && found.uid === uid) return storedState({ href: b.href, etag: b.etag, ics }, acct.email, recurrenceId)
-  }
-  return null
+  const found = extractDataBlocks(r.body, 'calendar-data').map((b) => ({ href: b.href, etag: b.etag, ics: decodeXmlText(b.body) }))
+  return findByUid(found, uid, acct.email, recurrenceId)
 }
 
 function describe({ inv, ics, acct, sender }, stored) {
@@ -65,7 +62,8 @@ async function apply(acct, calendar, uid, plan) {
   } else {
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath
     const targets = targetHrefs(joinDavPath(basePath, calendar), uid, '.ics', plan.href)
-    await atUidName(targets, (path) => davRequest('PUT', path, plan.ics, 'text/calendar; charset=utf-8', acct))
+    const ics = withEscapedUids(plan.ics)
+    await atUidName(targets, (path) => davRequest('PUT', path, ics, 'text/calendar; charset=utf-8', acct))
   }
   invalidateAccountDavCache(acct.id)
 }

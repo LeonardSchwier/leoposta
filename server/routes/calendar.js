@@ -4,7 +4,7 @@ import {
   davRequest, resolveDavBase, extractResponseSet, extractDataBlocks, isCalendarResource, joinDavPath, calDavTimeRange,
   isDavConfigured, davErrorResponse, sameHref, DavNotConfiguredError, decodeXmlText
 } from '../lib/dav.js'
-import { expandForRange, boundToMs, splitIcsByUid, parseEvents, mergeCalendars } from '../lib/ics.js'
+import { expandForRange, boundToMs, splitIcsByUid, parseEvents, mergeCalendars, withEscapedUids } from '../lib/ics.js'
 import { TTL_LONG } from '../lib/davcache.js'
 import { trimEndChar } from '../lib/trim.js'
 import { importBody } from '../lib/importBody.js'
@@ -106,12 +106,13 @@ router.put('/calendar/event', async (req, res) => {
     if (!parsed.length) return res.status(400).json({ error: 'ics has no VEVENT with a DTSTART' })
     const uid = req.body.uid || parsed[0].uid
     if (!uid) return res.status(400).json({ error: 'the event needs a UID' })
-    req.offlineQueue = (store) => queueSave(store, { kind: 'calendar', collection: calendar, uid, href, data: ics, create: req.body.create === true })
+    const stored = withEscapedUids(ics)
+    req.offlineQueue = (store) => queueSave(store, { kind: 'calendar', collection: calendar, uid, href, data: stored, create: req.body.create === true })
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath
     const match = typeof req.body.etag === 'string' ? decodeXmlText(req.body.etag).replace(/^W\//, '').replace(/["\r\n]/g, '') : ''
     const create = req.body.create === true
     const condition = create ? { 'If-None-Match': '*' } : match ? { 'If-Match': `"${match}"` } : {}
-    const r = await atUidName(eventPaths(basePath, calendar, uid, href), (path) => davRequest('PUT', path, ics, 'text/calendar; charset=utf-8', acct, undefined, condition))
+    const r = await atUidName(eventPaths(basePath, calendar, uid, href), (path) => davRequest('PUT', path, stored, 'text/calendar; charset=utf-8', acct, undefined, condition))
     invalidateAccountDavCache(acct.id)
     res.json({ success: true, uid, etag: r.headers.etag || '' })
   } catch (err) {
@@ -178,7 +179,8 @@ router.post('/calendar/import', importBody, async (req, res) => {
     const failed = []
     for (const o of objects) {
       try {
-        await atUidName(eventPaths(basePath, calendar, o.uid), (path) => davRequest('PUT', path, o.ics, 'text/calendar; charset=utf-8', acct))
+        const event = withEscapedUids(o.ics)
+        await atUidName(eventPaths(basePath, calendar, o.uid), (path) => davRequest('PUT', path, event, 'text/calendar; charset=utf-8', acct))
         imported++
       } catch (e) {
         if (davErrorResponse(e, acct).code === 'dav_unreachable') throw e

@@ -26,6 +26,7 @@ const todo = (uid) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:${ui
 const vcard = (uid) => `BEGIN:VCARD\r\nVERSION:3.0\r\nUID:${uid}\r\nFN:Erika Muster\r\nEND:VCARD\r\n`
 let strict = true
 let conflictFirst = false
+let bodies = []
 let calls = []
 let dav, server, base
 
@@ -39,7 +40,9 @@ const refusal = (name) => {
 
 before(async () => {
   dav = http.createServer((req, res) => {
-    req.resume()
+    const chunks = []
+    req.on('data', (chunk) => chunks.push(chunk))
+    req.on('end', () => { if (req.method === 'PUT') bodies.push(Buffer.concat(chunks).toString('utf8')) })
     const name = decodeURIComponent(req.url.split('/').pop())
     const refused = name ? refusal(name) : 0
     if (req.method === 'PUT' || req.method === 'DELETE') calls.push([req.method, req.url])
@@ -56,7 +59,7 @@ after(async () => {
   await new Promise((r) => dav.close(r))
   fs.rmSync(DATA_DIR, { recursive: true, force: true })
 })
-beforeEach(() => { calls = []; strict = true; conflictFirst = false })
+beforeEach(() => { calls = []; bodies = []; strict = true; conflictFirst = false })
 
 async function call(method, url, body) {
   const r = await fetch(base + url, {
@@ -94,6 +97,13 @@ test('a UID conflict reported for the refused name still leads to the object und
     assert.equal((await call('POST', '/api/calendar/import', { calendar: CAL, ics: event(uid) })).body.imported, 1, uid)
     assert.deepEqual(calls.map((c) => c[1]), [`${CAL}${q(uid)}.ics`, `${CAL}${safe(uid)}.ics`], uid)
   }
+})
+
+test('an event is written with its UID escaped, so that the server does not cut it at a comma', async () => {
+  assert.equal((await call('POST', '/api/calendar/import', { calendar: CAL, ics: event('a,b;c@example.test') })).status, 200)
+  assert.equal((await call('PUT', '/api/calendar/event', { calendar: CAL, ics: event('a,b;c@example.test'), uid: 'a,b;c@example.test' })).status, 200)
+  assert.equal((await call('PUT', '/api/calendar/event', { calendar: CAL, ics: event('d\\,e@example.test') })).status, 200)
+  assert.deepEqual([...new Set(bodies.map((b) => /^UID:(.*)\r$/m.exec(b)[1]))], ['a\\,b\\;c@example.test', 'd\\,e@example.test'])
 })
 
 test('a server that accepts the UID keeps the name it always had, with one request', async () => {
