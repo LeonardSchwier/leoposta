@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { appendPage, createListLoads, keepOlderPages, mergeRefreshed } from '../lib/listSync'
+import { appendPage, appendNextPage, createListLoads, keepOlderPages, mergeRefreshed } from '../lib/listSync'
 
 describe('createListLoads', () => {
   it('only the newest load may apply, whatever order responses arrive in', async () => {
@@ -88,5 +88,23 @@ describe('paging', () => {
   })
   it('keepOlderPages takes the refreshed list as is when it is the whole folder', () => {
     expect(keepOlderPages([m(3), m(2), m(1)], [m(3), m(1)], 2).map((x) => x.id)).toEqual(['3', '1'])
+  })
+})
+
+describe('the next page of a list', () => {
+  const ids = (list: { id: string }[]) => list.map((m) => m.id)
+
+  it('keeps an outside row that is being acted on although the page contains it', () => {
+    const list = [{ id: '9' }, { id: '2', outside: true }]
+    expect(ids(appendNextPage(list, [{ id: '3' }, { id: '2' }], new Set(['2'])))).toEqual(['9', '2', '3'])
+  })
+
+  it('does not add a row that is being acted on', () => {
+    expect(ids(appendNextPage([{ id: '9' }], [{ id: '8' }, { id: '7' }], new Set(['8'])))).toEqual(['9', '7'])
+  })
+
+  it('moves an outside row to its place in the page', () => {
+    const list = [{ id: '9' }, { id: '2', outside: true }]
+    expect(ids(appendNextPage(list, [{ id: '3' }, { id: '2' }], new Set()))).toEqual(['9', '3', '2'])
   })
 })

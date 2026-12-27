@@ -59,7 +59,7 @@
   import { isSameOrBelow, movedPath } from './lib/folderTree'
   import { ownerOf, sameOwner } from './lib/mailRef'
   import { loadInboxes, syncSources, visibleMessages, hasMoreMessages, inboxNotice, inboxProblems, type InboxPage, type InboxSource } from './lib/unifiedInbox'
-  import { appendPage, createListLoads, keepOlderPages, mergeRefreshed } from './lib/listSync'
+  import { appendNextPage, createListLoads, keepOlderPages, mergeRefreshed } from './lib/listSync'
 
   let activeView = $state('')
   let appMode = $state<'mail' | 'calendar' | 'contacts' | 'tasks'>('mail')
@@ -482,8 +482,7 @@
       if (!current() || !data.messages) return
       stale = epoch !== actionEpoch
       if (stale) return
-      const coming = new Set(data.messages.map((m) => m.id))
-      setMessages(appendPage(getState().messages.filter((m) => !(m.outside && coming.has(m.id))), data.messages.filter((m) => !actingOn.has(m.id))), 'next page')
+      setMessages(appendNextPage(getState().messages, data.messages, actingOn), 'next page')
       listTotal = data.messages.length === 0 ? getState().messages.length
         : typeof data.total === 'number' ? data.total : listTotal
     } catch (e) {

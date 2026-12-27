@@ -70,6 +70,12 @@ export function appendPage<M extends Paged>(list: readonly M[], page: readonly M
   return [...list, ...page.filter((m) => !have.has(m.id))]
 }
 
+export function appendNextPage<M extends Paged & { outside?: boolean }>(list: readonly M[], page: readonly M[], acting: ReadonlySet<string>): M[] {
+  const settled = page.filter((m) => !acting.has(m.id))
+  const coming = new Set(settled.map((m) => m.id))
+  return appendPage(list.filter((m) => !(m.outside && coming.has(m.id))), settled)
+}
+
 export function keepOlderPages<M extends Paged>(previous: readonly M[], refreshed: readonly M[], total: number): M[] {
   if (refreshed.length === 0 || refreshed.length >= total) return [...refreshed]
   const oldest = Math.min(...refreshed.map((m) => parseInt(m.id, 10)))
