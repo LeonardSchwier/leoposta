@@ -285,7 +285,7 @@
         const notices = []
         if (sent > 0) notices.push(`${sent} queued message${sent > 1 ? 's' : ''} sent`)
         if (failed > 0) notices.push(`${failed} queued message${failed > 1 ? 's' : ''} failed · open the unsent badge to review`)
-        if (unsure) notices.push(`${unsure} queued message${unsure > 1 ? 's' : ''} may already have been sent · open the unsent badge to decide`)
+        if (unsure) notices.push(`${unsure} queued message${unsure > 1 ? 's wait' : ' waits'} for your decision · open the unsent badge`)
         if (rejected?.length) notices.push(`The server refused: ${rejected.join(', ')}`)
         if (notices.length) showToast(notices.join(' · '), rejected?.length || unsure ? 10000 : failed ? 5000 : undefined)
       }

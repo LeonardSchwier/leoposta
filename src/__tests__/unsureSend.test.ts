@@ -134,6 +134,31 @@ describe('Compose', () => {
   })
 })
 
+describe('A mail cancelled in Scheduled mail', () => {
+  const WITHDRAWN = answer(409, { error: 'This message was cancelled.', code: 'withdrawn' })
+  it('is not sent by Compose or by the outbox until the user confirms it', async () => {
+    sendAnswers = [WITHDRAWN]
+    compose()
+    await press('Send')
+    await vi.waitFor(() => expect(target.querySelector('[aria-label="Send the cancelled message?"]')?.textContent).toContain('was cancelled'))
+    await press('Send anyway')
+    await vi.waitFor(() => expect(getState().isComposing).toBe(false))
+    expect(sends.map((s) => s.resend)).toEqual([undefined, true])
+    unmount(mounted!)
+
+    await addQueuedMessage({ to: ['anna@example.test'], subject: 'Plan', body: 'b', createdAt: new Date().toISOString() })
+    sendAnswers = [WITHDRAWN]
+    expect(await flushQueue()).toEqual({ sent: 0, failed: 0, unsure: 1 })
+    expect(await flushQueue()).toEqual({ sent: 0, failed: 0 })
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    mounted = mountWith(Outbox, target, { onClose: () => {} })
+    await press('Send anyway')
+    await vi.waitFor(() => expect(target.textContent).toContain('No unsent messages'))
+    expect(confirm).toHaveBeenCalledWith('Send "Plan"? You cancelled it before.')
+    expect(sends.map((s) => s.resend)).toEqual([undefined, true, undefined, true])
+  })
+})
+
 describe('Unsent messages', () => {
   it('keeps a mail that may have been sent, says so, and sends it again only on request', async () => {
     await addQueuedMessage({ to: ['anna@example.test'], subject: 'Plan', body: 'b', createdAt: new Date().toISOString() })

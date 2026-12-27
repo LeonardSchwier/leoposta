@@ -123,8 +123,11 @@ export class SendUnsure extends Error {
 const unknownOutcome = (cause) => new SendUnsure('send_unknown',
   `The connection was lost while this message was being sent${cause ? ` (${describeSendError(cause)})` : ''}. It may already have been sent, so it was not sent again. Check with the recipient before you send it again.`)
 
+const withdrawnByUser = () => new SendUnsure('withdrawn',
+  'This message was cancelled or taken back in Scheduled mail, so it was not sent. Send it only if you still want it to go out.')
+
 const olderVersionSent = () => new SendUnsure('already_sent',
-  'An earlier version of this message was already sent. This version was not sent.')
+  'An earlier version of this message was already sent or is on its way. This version was not sent.')
 
 const orNull = (value) => (Array.isArray(value) && value.length === 0 ? null : value || null)
 
@@ -150,52 +153,76 @@ const waitingAnswer = (m) => (m.undo ? { success: true, scheduledId: m.id, sendA
 
 const LIVE_OUTCOME = { failed: 'not-sent', unknown: 'unknown' }
 
+const WITHOUT_LIVE = { held: 'not-sent', queued: 'queued', withdrawn: 'withdrawn' }
+
 async function outcomeOf(entry) {
-  if (entry.state === 'done' && !entry.answer?.queued) return 'sent'
+  if (entry.state === 'done') return 'sent'
   const live = liveOf(entry.messageId)
   if (live?.status === 'pending') return live.sendingAt ? 'sending' : 'waiting'
   if (LIVE_OUTCOME[live?.status]) return LIVE_OUTCOME[live.status]
-  if (entry.state === 'done') return 'sent'
   if (live?.status !== 'sent') {
-    if (entry.state === 'held') return 'not-sent'
+    if (WITHOUT_LIVE[entry.state]) return WITHOUT_LIVE[entry.state]
     if (!(await wasSent(entry.account, entry.messageId).catch(() => false))) return 'unknown'
   }
-  Object.assign(entry, { state: 'done', answer: { success: true, messageId: entry.messageId } })
-  trySave()
+  confirm(entry)
   return 'sent'
 }
 
+function confirm(entry) {
+  if (!entry || entry.state === 'done') return
+  Object.assign(entry, { state: 'done', answer: { success: true, messageId: entry.messageId } })
+  trySave()
+}
+
+const recordOf = (messageId) => book.sends.find((s) => s.messageId === messageId)
+export const noteSent = (messageId) => confirm(recordOf(messageId))
+export const isRecordedAsSent = (messageId) => recordOf(messageId)?.state === 'done'
+
 export function noteDiscarded({ messageId, status }) {
-  const entry = book.sends.find((s) => s.messageId === messageId && (s.state !== 'done' || s.answer?.queued))
-  if (!entry) return
-  entry.state = status === 'unknown' ? 'unknown' : 'held'
+  const entry = recordOf(messageId)
+  if (!entry || entry.state === 'done') return
+  entry.state = status === 'unknown' ? 'unknown' : 'withdrawn'
   save()
 }
 
 const inProgress = new Set()
 export const isBeingReplaced = (msg) => inProgress.has(msg.replacedBy)
 
-function setAside(oldId, newId) {
-  const waiting = state.scheduledMessages.filter((m) => m.replacedBy === oldId || (m.messageId === oldId && m.status !== 'sent' && !m.sendingAt && !m.replacedBy))
-  if (!waiting.length) return
-  for (const m of waiting) m.replacedBy = newId
+function setAside(known, attemptId) {
+  const marked = state.scheduledMessages.filter((m) => m.status !== 'sent' && !m.sendingAt && (m.replacedBy ? m.replacedBy === known.attempt : m.messageId === known.messageId))
+  if (!marked.length) return () => {}
+  const earlier = marked.map((m) => m.replacedBy)
+  for (const m of marked) m.replacedBy = attemptId
   saveScheduled()
+  return () => marked.forEach((m, i) => {
+    if (earlier[i] && m.replacedBy) m.replacedBy = earlier[i]
+  })
+}
+
+const TAKEN_OVER = new Set(['done', 'queued', 'withdrawn'])
+
+function settleOne(m) {
+  if (m.status === 'sent') {
+    delete m.replacedBy
+    return 'changed'
+  }
+  const entry = book.sends.find((s) => s.attempt === m.replacedBy)
+  if (!entry) delete m.replacedBy
+  else if (TAKEN_OVER.has(entry.state) || (entry.state === 'held' && liveOf(entry.messageId))) return 'gone'
+  if (!entry || entry.state === 'held') {
+    if (m.status === 'pending') Object.assign(m, { status: 'failed', lastError: 'a changed version was to replace this one, but it could not be sent' })
+    else if (entry) return ''
+    return 'changed'
+  }
+  if (m.status === 'unknown') return ''
+  Object.assign(m, { status: 'unknown', lastError: 'a later attempt or a changed version may already have been sent' })
+  return 'changed'
 }
 
 export function settleReplaced() {
-  const settled = state.scheduledMessages.filter((m) => m.replacedBy && !inProgress.has(m.replacedBy))
-  const gone = new Set()
-  let changed = false
-  for (const m of settled) {
-    const entry = book.sends.find((s) => s.messageId === m.replacedBy)
-    if (entry?.state === 'done' || liveOf(m.replacedBy)) gone.add(m)
-    else if (!entry || entry.state === 'held') delete m.replacedBy
-    else if (m.status === 'unknown') continue
-    else Object.assign(m, { status: 'unknown', lastError: 'This version was held back, because a newer version of it may already have been sent' })
-    changed = true
-  }
-  if (!changed) return
-  state.scheduledMessages = state.scheduledMessages.filter((m) => !gone.has(m))
+  const results = new Map(state.scheduledMessages.filter((m) => m.replacedBy && !inProgress.has(m.replacedBy)).map((m) => [m, settleOne(m)]))
+  if (![...results.values()].some(Boolean)) return
+  state.scheduledMessages = state.scheduledMessages.filter((m) => results.get(m) !== 'gone')
   try {
     saveScheduled()
   } catch (err) {
@@ -211,14 +238,16 @@ const startedBefore = (attemptedAt) => {
 
 const notWritten = (err) => new Error(`The message was not sent, because Leoposta could not write to its data directory: ${err?.message}`)
 
+const REFUSALS = { unknown: unknownOutcome, withdrawn: withdrawnByUser, sent: olderVersionSent, sending: olderVersionSent, queued: olderVersionSent }
+
 async function earlierAnswer(known, digest, resend) {
   const outcome = await outcomeOf(known)
   if (known.digest === digest) {
-    if (outcome === 'sent') return known.answer
+    if (outcome === 'sent' || outcome === 'queued') return known.answer
     if (outcome === 'waiting' || outcome === 'sending') return waitingAnswer(liveOf(known.messageId))
   }
-  if (resend || outcome === 'not-sent' || outcome === 'waiting') return null
-  throw outcome === 'unknown' ? unknownOutcome() : olderVersionSent()
+  if (!resend && REFUSALS[outcome]) throw REFUSALS[outcome]()
+  return null
 }
 
 async function attempt(request, work) {
@@ -229,26 +258,30 @@ async function attempt(request, work) {
     if (answer) return answer
   } else if (!resend && startedBefore(attemptedAt)) throw unknownOutcome()
 
-  const messageId = known?.digest === digest ? known.messageId : newMessageId(from)
-  inProgress.add(messageId)
+  const entry = {
+    id, digest, attempt: randomUUID(), account: request.acct.email, messageId: known?.digest === digest ? known.messageId : newMessageId(from),
+    state: request.hold ? 'held' : 'started', at: new Date().toISOString()
+  }
+  inProgress.add(entry.attempt)
   try {
-    return await deliver(request, known, messageId, work)
+    return await deliver(entry, known, work)
   } finally {
-    inProgress.delete(messageId)
+    inProgress.delete(entry.attempt)
     settleReplaced()
   }
 }
 
-async function deliver({ id, digest, acct, hold }, known, messageId, work) {
-  const entry = { id, digest, account: acct.email, messageId, state: hold ? 'held' : 'started', at: new Date().toISOString() }
+async function deliver(entry, known, work) {
+  let restoreMarks = () => {}
   const takeBack = () => {
-    forget(id)
+    forget(entry.id)
     if (known) book.sends = [...book.sends, known]
+    restoreMarks()
   }
   try {
-    if (known) setAside(known.messageId, messageId)
+    if (known) restoreMarks = setAside(known, entry.attempt)
     prune(Date.now())
-    forget(id)
+    forget(entry.id)
     book.sends = [...book.sends, entry]
     save()
   } catch (err) {
@@ -256,8 +289,8 @@ async function deliver({ id, digest, acct, hold }, known, messageId, work) {
     throw notWritten(err)
   }
   try {
-    entry.answer = await work(messageId)
-    if (!hold) entry.state = 'done'
+    entry.answer = await work(entry.messageId)
+    if (entry.state === 'started') entry.state = entry.answer.queued ? 'queued' : 'done'
     trySave()
     return entry.answer
   } catch (err) {

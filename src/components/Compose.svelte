@@ -1100,11 +1100,11 @@
   </Dialog>
 {/if}
 {#if unsure}
-  <Dialog label={unsure.code === 'already_sent' ? 'Send this version too?' : 'Send this message again?'} onClose={() => { unsure = null }}>
+  <Dialog label={unsure.code === 'already_sent' ? 'Send this version too?' : unsure.code === 'withdrawn' ? 'Send the cancelled message?' : 'Send this message again?'} onClose={() => { unsure = null }}>
     <p>{unsure.text}</p>
     <div class="confirm-actions">
       <button type="button" class="btn-secondary" onclick={() => { unsure = null }}>Keep editing</button>
-      <button type="button" class="btn-secondary danger" onclick={confirmResend}>Send again</button>
+      <button type="button" class="btn-secondary danger" onclick={confirmResend}>{unsure.code === 'withdrawn' ? 'Send anyway' : 'Send again'}</button>
     </div>
   </Dialog>
 {/if}

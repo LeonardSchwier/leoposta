@@ -14,7 +14,7 @@ import { pgpOptions, buildPgpMail, PgpSendError } from '../lib/pgpSend.js'
 import { buildSmimeMail } from '../lib/smime/send.js'
 import { SmimeError } from '../lib/smime/errors.js'
 import { queueSend, sendDeps, shouldQueueSend } from '../lib/offline/sendOps.js'
-import { accepted, deliveriesChanged, digestOf, dismissDelivery, isBeingReplaced, noteDiscarded, recoverFilings, sendOnce, SendUnsure, settleReplaced, wasSent } from '../lib/deliveries.js'
+import { accepted, deliveriesChanged, digestOf, dismissDelivery, isBeingReplaced, isRecordedAsSent, noteDiscarded, noteSent, recoverFilings, sendOnce, SendUnsure, settleReplaced, wasSent } from '../lib/deliveries.js'
 import { afterFailedAttempt, describeSendError, mayHaveBeenSent, newMessageId, rejectedOf } from '../lib/sendRetry.js'
 import { senderOf } from '../lib/sender.js'
 
@@ -307,7 +307,7 @@ router.delete('/scheduled/:id', (req, res) => {
   if (status === 'sent') {
     return res.status(409).json({ error: 'The message was already sent', code: 'already_sent' })
   }
-  if (inFlight.has(state.scheduledMessages[idx])) {
+  if (inFlight.has(state.scheduledMessages[idx]) || isBeingReplaced(state.scheduledMessages[idx])) {
     return res.status(409).json({ error: 'The message is already being sent', code: 'already_sending' })
   }
   const shown = req.query?.status
@@ -430,7 +430,8 @@ function disarmUndoTimer(id) {
 function markSent(msg, result, clock) {
   msg.status = 'sent'
   msg.sentAt = new Date(clock()).toISOString()
-  for (const key of ['nextAttemptAt', 'sendingAt', 'recheck', ...SENT_DROPS]) delete msg[key]
+  for (const key of ['nextAttemptAt', 'sendingAt', 'recheck', 'replacedBy', ...SENT_DROPS]) delete msg[key]
+  noteSent(msg.messageId)
   const rejected = rejectedOf(result)
   if (rejected.length) msg.rejected = rejected
 }
@@ -536,7 +537,7 @@ export function recoverDeliveries(clock = Date.now) {
 }
 
 sendDeps.keepForReview = (acct, message, { status, lastError, recheck }) => {
-  if (!state.scheduledMessages.some((m) => m.messageId === message.messageId)) {
+  if (!isRecordedAsSent(message.messageId) && !state.scheduledMessages.some((m) => m.messageId === message.messageId && !m.replacedBy)) {
     const at = new Date().toISOString()
     state.scheduledMessages = [...state.scheduledMessages, { id: randomUUID(), ...message, accountId: acct.email, scheduled: at, firstAttemptAt: at, attempts: 1, status, lastError, ...(recheck ? { recheck } : {}) }]
     deliveriesChanged()

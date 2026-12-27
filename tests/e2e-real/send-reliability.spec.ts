@@ -263,11 +263,11 @@ test.describe('own backend', () => {
 })
 
 test.describe('mail held on the server', () => {
-  test.use({ allowApiErrors: [[/POST \/api\/send -> (409 .*send_unknown|500)/, /POST .*\/api\/send failed/, /ERR_FAILED/, /status of (409|500)/], { scope: 'test' }] })
+  test.use({ allowApiErrors: [[/POST \/api\/send -> (409 .*(send_unknown|withdrawn)|500)/, /POST .*\/api\/send failed/, /ERR_FAILED/, /ERR_INTERNET_DISCONNECTED/, /Failed to fetch/, /Failed to load/, /status of (409|500)/], { scope: 'test' }] })
   const list = async (request: APIRequestContext, baseURL: string, subject: string) =>
     ((await (await request.get(`${baseURL}/api/scheduled`, { headers: H })).json()).messages as { id: string, subject: string, status: string }[]).filter((m) => m.subject.startsWith(subject))
 
-  test('a refused replacement leaves the held version in place, and a cancelled one is really sent by the next try', async ({ app, request, baseURL }) => {
+  test('a refused changed version leaves the held one waiting for the user, and a cancelled one is sent only after a question', async ({ app, request, baseURL }) => {
     const rcpt = await newRecipient()
     const subject = unique('Held once')
     await openPreferences(app, 'General')
@@ -286,12 +286,45 @@ test.describe('mail held on the server', () => {
     await pressSend(app)
     await expect(compose(app)).toContainText('Recipient address rejected')
     const [held] = await list(request, baseURL!, subject)
-    expect(held).toMatchObject({ subject, status: 'pending' })
-    expect(await envelopesFor(subject)).toHaveLength(0)
+    expect(held).toMatchObject({ subject, status: 'failed' })
+    await expect(app.getByTestId('delivery-review')).toContainText(subject)
 
     expect((await request.delete(`${baseURL}/api/scheduled/${held.id}`, { headers: H })).status()).toBe(200)
-    await sendAndClose(app)
+    await pressSend(app)
+    const question = app.getByRole('dialog', { name: 'Send the cancelled message?' })
+    await expect(question).toContainText('was cancelled')
+    expect(await list(request, baseURL!, subject)).toEqual([])
+    expect(await envelopesFor(subject)).toHaveLength(0)
+    await question.getByRole('button', { name: 'Send anyway' }).click()
+    await expect(compose(app)).toHaveCount(0)
     await app.getByRole('button', { name: 'Send Now' }).click()
+    expect((await waitParsed(rcpt, 'INBOX'))[0].subject).toBe(subject)
+    expect(await envelopesFor(subject)).toHaveLength(1)
+  })
+
+  test('a held mail cancelled on the server is not sent by the browser when it reconnects', async ({ app, context, request, baseURL }) => {
+    const rcpt = await newRecipient()
+    const subject = unique('Cancelled meanwhile')
+    await openPreferences(app, 'General')
+    await app.getByLabel('Undo Send').selectOption({ label: '30 seconds' })
+    await app.getByRole('button', { name: 'Close preferences' }).click()
+    await write(app, rcpt.email, subject)
+    await app.route('**/api/send', async (route) => {
+      await route.fetch()
+      await context.setOffline(true)
+      await route.abort('internetdisconnected')
+    }, { times: 1 })
+    await pressSend(app)
+    await expect(app.locator('.queue-badge')).toContainText('1 queued')
+    const [held] = await list(request, baseURL!, subject)
+    expect((await request.delete(`${baseURL}/api/scheduled/${held.id}`, { headers: H })).status()).toBe(200)
+    await context.setOffline(false)
+    await expect(app.locator('.queue-badge')).toContainText('1 unsent')
+    await app.locator('.queue-badge').click()
+    await expect(app.getByTestId('outbox-unsure')).toContainText('was cancelled')
+    expect(await envelopesFor(subject)).toHaveLength(0)
+    app.once('dialog', (d) => d.accept())
+    await app.getByRole('button', { name: `Send "${subject}" anyway` }).click()
     expect((await waitParsed(rcpt, 'INBOX'))[0].subject).toBe(subject)
     expect(await envelopesFor(subject)).toHaveLength(1)
   })

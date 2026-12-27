@@ -44,7 +44,7 @@ All notable changes. No tagged release has been published yet.
 
 ### Fixed
 - Mail could be sent twice when Leoposta stopped, or the connection broke, after the mail server had taken it and before that was recorded. Every message now has an identity that is written down before it is sent, and the Sent folder is checked for it. If it stays unknown whether a mail went out, it is not sent again by itself: Compose, "Unsent messages" and "Scheduled mail" say that it may already have been sent and offer **Send again**. Before, a scheduled mail was repeated up to three times in that case. The same holds for replies to invitations, and for unsent mail an older version left behind.
-- A changed version of a mail that waits for its time replaces the waiting one only after it was accepted; a mail that was cancelled or failed meanwhile is no longer reported as sent.
+- A changed version of a mail that waits for its time replaces the waiting one only after it was accepted. If it is refused, the outdated version waits for you in "Scheduled mail". A mail you cancelled there is not sent by a window that still has it in "Unsent messages" until you confirm it.
 - A connection that breaks before the mail text was handed over is known to be harmless, so a scheduled mail gets all its retries and a direct send can wait in the backend outbox.
 - Saving a draft again after a lost answer left two drafts; a draft saved offline could be stored twice.
 - A queued message that is open in Compose in another window is no longer released, and possibly sent, when a second window starts. It is still recovered when its window is gone. Browsers without Web Locks keep it until you choose Edit.

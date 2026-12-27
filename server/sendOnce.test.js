@@ -15,10 +15,11 @@ delete process.env.LEOPOSTA_SMTP_PASS
 
 const { createApp } = await import('./index.js')
 const { state } = await import('./lib/state.js')
-const { deliveries, deliveryDeps, SENDS_FILE } = await import('./lib/deliveries.js')
+const { deliveries, deliveryDeps, sendOnce, SENDS_FILE } = await import('./lib/deliveries.js')
 const { undoTimers, processScheduledMessages, recoverDeliveries } = await import('./routes/send.js')
 const { pause } = await import('./lib/timers.js')
 const { getPoolFor } = await import('./lib/imap.js')
+const { sendDeps } = await import('./lib/offline/sendOps.js')
 
 const ERIKA = 'erika@example.test'
 const H = { 'x-leoposta-token': TOKEN, 'content-type': 'application/json', 'x-account': ERIKA }
@@ -238,13 +239,26 @@ const cancelHeld = (id) => fetch(`${base}/api/scheduled/${id}`, { method: 'DELET
 const refuse = (_session, accept) => accept(Object.assign(new Error('Content refused'), { responseCode: 554 }))
 const accept = (_session, done) => done()
 
-test('a held mail that was cancelled is not reported as sent: the same request holds it again', async () => {
+test('a held mail the user cancelled is not sent by a retry, changed or not, until the user confirms it', async () => {
   await send({ sendId: 'held-cancelled', scheduled: LATER })
   assert.equal((await cancelHeld(state.scheduledMessages[0].id)).status, 200)
-  assert.equal((await send({ sendId: 'held-cancelled', scheduled: LATER })).status, 200)
-  assert.equal(state.scheduledMessages.length, 1)
-  await cancelHeld(state.scheduledMessages[0].id)
-  assert.equal((await send({ sendId: 'held-cancelled', body: 'Now' })).status, 200, 'another text is not refused as already sent')
+  for (const body of ['Text', 'Changed']) {
+    const asked = await send({ sendId: 'held-cancelled', body, scheduled: LATER })
+    assert.deepEqual([asked.status, asked.body.code], [409, 'withdrawn'])
+    assert.match(asked.body.error, /cancelled/)
+  }
+  assert.deepEqual([received.length, state.scheduledMessages.length], [0, 0])
+  assert.equal((await send({ sendId: 'held-cancelled', resend: true })).status, 200)
+  assert.equal(received.length, 1)
+})
+
+test('a failed mail the user discarded is not sent by a retry either', async () => {
+  const { body } = await send({ sendId: 'failed-discarded', undoDelay: 30 })
+  onMail = refuse
+  await fetch(`${base}/api/scheduled/${body.scheduledId}/send-now`, { method: 'POST', headers: H })
+  onMail = accept
+  await cancelHeld(body.scheduledId)
+  assert.equal((await send({ sendId: 'failed-discarded' })).body.code, 'withdrawn')
   assert.equal(received.length, 1)
 })
 
@@ -276,19 +290,22 @@ test('a held mail with an unknown outcome is asked about, also after it was disc
   assert.equal(received.length, 1)
 })
 
-test('the version that waits stays when its replacement is refused, and does not go out while that is being sent', async () => {
+test('when the changed version is refused, the old one is kept for the user and does not go out by itself', async () => {
   await send({ sendId: 'replace-refused', body: 'Old', scheduled: LATER })
   const [old] = state.scheduledMessages
+  const due = () => processScheduledMessages(undefined, () => Date.parse(LATER) + 1)
   let during
   onMail = (session, done) => {
-    during = [old.status, state.scheduledMessages.includes(old)]
-    processScheduledMessages(undefined, () => Date.parse(LATER) + 1)
-    refuse(session, done)
+    cancelHeld(old.id).then((res) => { during = [old.status, res.status]; due(); refuse(session, done) })
   }
   assert.equal((await send({ sendId: 'replace-refused', body: 'New' })).status, 500)
-  assert.deepEqual(during, ['pending', true])
+  assert.deepEqual(during, ['pending', 409], 'it can neither go out nor be cancelled while it is being replaced')
+  due()
+  await pause(20)
   assert.equal(received.length, 1)
-  assert.deepEqual(state.scheduledMessages.map((m) => [m.text, m.status, m.replacedBy]), [['Old', 'pending', undefined]])
+  assert.deepEqual(state.scheduledMessages.map((m) => [m.text, m.status, m.replacedBy]), [['Old', 'failed', undefined]])
+  assert.match(state.scheduledMessages[0].lastError, /changed version/)
+  assert.deepEqual(deliveries().map((d) => d.kind), ['failed'])
   onMail = accept
   assert.equal((await send({ sendId: 'replace-refused', body: 'New' })).status, 200)
   assert.deepEqual(state.scheduledMessages, [])
@@ -299,25 +316,150 @@ test('if it is unknown whether the replacement went out, the old version is kept
   onMail = drop
   assert.equal((await send({ sendId: 'replace-unknown', body: 'New' })).body.code, 'send_unknown')
   assert.deepEqual(state.scheduledMessages.map((m) => [m.text, m.status]), [['Old', 'unknown']])
-  assert.match(state.scheduledMessages[0].lastError, /newer version/)
+  assert.match(state.scheduledMessages[0].lastError, /may already have been sent/)
+  onMail = refuse
+  assert.equal((await send({ sendId: 'replace-unknown', body: 'New', resend: true })).status, 500)
+  assert.deepEqual(state.scheduledMessages.map((m) => [m.text, m.status]), [['Old', 'unknown']])
   onMail = accept
-  assert.equal((await send({ sendId: 'replace-unknown', body: 'New', resend: true })).status, 200)
+  assert.equal((await send({ sendId: 'replace-unknown', body: 'Newer', resend: true })).status, 200)
   assert.deepEqual(state.scheduledMessages, [])
 })
 
-test('a crash during a replacement: the old version comes back, waits for a decision, or is gone, depending on the new one', async () => {
-  await send({ sendId: 'crash-new', scheduled: LATER })
+const acct = () => state.accounts[0]
+const refusal = () => Object.assign(new Error('Mailbox unavailable'), { responseCode: 550 })
+const lostLine = () => Object.assign(new Error('Timeout'), { code: 'ETIMEDOUT', bodyStarted: true })
+const attempt = (id, work, extra = {}) => sendOnce({ id, digest: 'one', acct: acct(), from: ERIKA, ...extra }, work)
+const queued = async (messageId) => ({ success: true, queued: true, messageId })
+async function queuedThen(id, status) {
+  const answer = await attempt(id, queued)
+  const copy = { id: `copy-${id}`, accountId: ERIKA, subject: id, text: 'Keep me', status, lastError: 'first', messageId: answer.messageId, scheduled: LATER }
+  state.scheduledMessages = [copy]
+  return { answer, copy }
+}
+const never = () => assert.fail('it must not be sent')
+
+test('a mail that waits in the backend outbox: the same request gets the same answer, another text is asked about', async () => {
+  const answer = await attempt('queue-waits', queued)
+  assert.deepEqual(await attempt('queue-waits', never), answer)
+  await assert.rejects(attempt('queue-waits', never, { digest: 'two' }), { code: 'already_sent' })
+  assert.equal(book().sends.find((s) => s.id === 'queue-waits').state, 'queued')
+})
+
+test('a queued mail that failed is never dropped or answered as sent while its retries fail', async () => {
+  const { copy } = await queuedThen('queue-failed', 'failed')
+  for (let n = 0; n < 3; n += 1) {
+    await assert.rejects(attempt('queue-failed', async () => { throw refusal() }), /Mailbox unavailable/)
+    assert.deepEqual(state.scheduledMessages, [copy])
+    assert.deepEqual([copy.status, copy.text, copy.replacedBy], ['failed', 'Keep me', undefined])
+  }
+  await attempt('queue-failed', queued)
+  assert.deepEqual(state.scheduledMessages, [], 'queued again, so the failed copy is replaced')
+  state.scheduledMessages = [{ ...copy, replacedBy: undefined }]
+  await attempt('queue-failed', async (messageId) => ({ success: true, messageId }))
+  assert.deepEqual(state.scheduledMessages, [])
+  assert.equal((await attempt('queue-failed', never)).success, true)
+})
+
+test('a repeat that the backend outbox fails before its request was answered leaves one copy', async () => {
+  await queuedThen('queue-quick', 'failed')
+  await attempt('queue-quick', (messageId) => {
+    sendDeps.keepForReview(acct(), { messageId, subject: 'queue-quick', text: 'Keep me' }, { status: 'failed', lastError: 'second' })
+    return queued(messageId)
+  })
+  assert.deepEqual(state.scheduledMessages.map((x) => [x.text, x.status, x.lastError, x.replacedBy]), [['Keep me', 'failed', 'second', undefined]])
+})
+
+test('the backend outbox does not report a mail as failed that was sent meanwhile', async () => {
+  const { messageId } = await attempt('queue-sent', async (id) => ({ success: true, messageId: id }))
+  sendDeps.keepForReview(acct(), { messageId, subject: 'queue-sent' }, { status: 'failed', lastError: 'late' })
+  assert.deepEqual(state.scheduledMessages, [])
+})
+
+test('a queued mail that failed is kept when the record of sends cannot be written', async () => {
+  const { copy } = await queuedThen('queue-disk', 'failed')
+  fs.renameSync(SENDS_FILE, `${SENDS_FILE}.away`)
+  fs.mkdirSync(SENDS_FILE)
+  try {
+    await assert.rejects(attempt('queue-disk', never), /was not sent/)
+  } finally {
+    fs.rmdirSync(SENDS_FILE)
+    fs.renameSync(`${SENDS_FILE}.away`, SENDS_FILE)
+  }
+  assert.deepEqual([state.scheduledMessages, copy.status], [[copy], 'failed'])
+  await assert.rejects(attempt('queue-disk', async () => { throw refusal() }), /Mailbox/)
+})
+
+test('an unknown copy whose confirmed repeat is refused stays unknown; an unclear repeat of a failed one becomes unknown', async () => {
+  const { copy } = await queuedThen('queue-unknown', 'unknown')
+  await assert.rejects(attempt('queue-unknown', never), { code: 'send_unknown' })
+  await assert.rejects(attempt('queue-unknown', async () => { throw refusal() }, { resend: true }), /Mailbox/)
+  assert.deepEqual([state.scheduledMessages, copy.status], [[copy], 'unknown'])
+  await assert.rejects(attempt('queue-unknown', never), { code: 'send_unknown' })
+
+  const second = await queuedThen('queue-unclear', 'failed')
+  await assert.rejects(attempt('queue-unclear', async () => { throw lostLine() }), { code: 'send_unknown' })
+  assert.deepEqual([state.scheduledMessages, second.copy.status], [[second.copy], 'unknown'])
+  await assert.rejects(attempt('queue-unclear', never), { code: 'send_unknown' })
+})
+
+test('a queued mail that failed and was discarded is asked about, not answered as sent', async () => {
+  const { copy } = await queuedThen('queue-discarded', 'failed')
+  assert.equal((await cancelHeld(copy.id)).status, 200)
+  await assert.rejects(attempt('queue-discarded', never), { code: 'withdrawn' })
+})
+
+test('a crash during a replacement: each version is dropped only when the new one was accepted, and otherwise waits for the user', async () => {
+  await send({ sendId: 'crash-held', scheduled: LATER })
   await send({ sendId: 'crash-done' })
-  const waits = state.scheduledMessages[0].messageId
-  const done = received[0].id
+  await attempt('crash-queued', queued)
+  await assert.rejects(attempt('crash-unknown', async () => { throw lostLine() }))
+  await send({ sendId: 'crash-unsaved', scheduled: LATER })
+  state.scheduledMessages.splice(1, 1)
+  const attemptOf = (id) => book().sends.find((s) => s.id === id).attempt
+  const old = (id, status, replacedBy) => ({ id: `${id}-${status}`, status, tracked: true, scheduled: LATER, accountId: ERIKA, messageId: `<${id}-${status}@example.test>`, replacedBy })
+  const ids = ['crash-held', 'crash-done', 'crash-queued', 'crash-unknown', 'crash-unsaved', 'crash-never']
+  for (const id of ids) for (const status of ['pending', 'failed', 'unknown', 'sent']) state.scheduledMessages.push(old(id, status, id === 'crash-never' ? 'no-such-attempt' : attemptOf(id)))
+  const [live] = state.scheduledMessages
+  for (let round = 0; round < 2; round += 1) {
+    await recoverDeliveries()
+    assert.equal(state.scheduledMessages[0], live)
+    assert.deepEqual(Object.fromEntries(state.scheduledMessages.slice(1).map((m) => [m.id, m.status])), {
+      'crash-held-sent': 'sent', 'crash-done-sent': 'sent', 'crash-queued-sent': 'sent',
+      'crash-unknown-pending': 'unknown', 'crash-unknown-failed': 'unknown', 'crash-unknown-unknown': 'unknown', 'crash-unknown-sent': 'sent',
+      'crash-unsaved-pending': 'failed', 'crash-unsaved-failed': 'failed', 'crash-unsaved-unknown': 'unknown', 'crash-unsaved-sent': 'sent',
+      'crash-never-pending': 'failed', 'crash-never-failed': 'failed', 'crash-never-unknown': 'unknown', 'crash-never-sent': 'sent'
+    })
+    assert.ok(state.scheduledMessages.every((m) => m.status !== 'sent' || !m.replacedBy))
+  }
+})
+
+test('a mail confirmed by its copy in Sent stays sent, whatever happens to a version that was to replace it', async () => {
+  const { body } = await send({ sendId: 'confirmed-late', undoDelay: 30 })
   onMail = drop
-  await send({ sendId: 'crash-unknown' })
-  const unknown = received[1].id
-  const old = (id, replacedBy) => ({ id, status: 'pending', tracked: true, scheduled: LATER, messageId: `<${id}@example.test>`, replacedBy })
-  state.scheduledMessages.push(old('never', '<never@started.test>'), old('waits', waits), old('done', done), old('unknown', unknown))
+  await fetch(`${base}/api/scheduled/${body.scheduledId}/send-now`, { method: 'POST', headers: H })
+  const [msg] = state.scheduledMessages
+  await assert.rejects(attempt('confirmed-late', async () => { throw lostLine() }, { digest: 'two', resend: true }), { code: 'send_unknown' })
+  assert.ok(msg.replacedBy)
+  msg.recheck = true
+  inSent.add(msg.messageId)
   await recoverDeliveries()
-  assert.deepEqual(state.scheduledMessages.slice(1).map((m) => [m.id, m.status]), [['never', 'pending'], ['unknown', 'unknown']])
-  assert.equal(state.scheduledMessages[1].replacedBy, undefined)
+  await recoverDeliveries()
+  assert.deepEqual([msg.status, msg.replacedBy, state.scheduledMessages.length], ['sent', undefined, 1])
+})
+
+test('a held mail confirmed by its copy in Sent is recorded as sent, also after its entry is gone', async () => {
+  const { body } = await send({ sendId: 'confirmed-held', undoDelay: 30 })
+  onMail = drop
+  await fetch(`${base}/api/scheduled/${body.scheduledId}/send-now`, { method: 'POST', headers: H })
+  onMail = accept
+  const [msg] = state.scheduledMessages
+  msg.recheck = true
+  inSent.add(msg.messageId)
+  await recoverDeliveries()
+  state.scheduledMessages = []
+  assert.equal((await send({ sendId: 'confirmed-held' })).body.success, true)
+  assert.equal((await send({ sendId: 'confirmed-held', body: 'Other' })).body.code, 'already_sent')
+  assert.equal(received.length, 1)
 })
 
 test('Cancel names the status the user saw, so a mail that became unknown is not deleted as waiting', async () => {

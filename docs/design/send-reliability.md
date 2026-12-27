@@ -31,16 +31,9 @@ nothing, so the outcome stays unknown.
   hash of the content and the Message-ID to `sends.json` before SMTP starts. If
   that cannot be written, nothing is sent. The same id again returns the first
   answer. Other content under a delivered id answers `409 already_sent`; an
-  unknown outcome answers `409 send_unknown`. `resend: true` sends it anyway, for
+  unknown outcome answers `409 send_unknown`, a mail the user cancelled
+  `409 withdrawn`. `resend: true` sends it anyway, for
   one attempt, with the same Message-ID if the content is the same.
-- **A request that is only held** (Undo Send, a later time) is recorded as `held`,
-  not as sent. A retry looks at the mail in `scheduled.json`: it waits (same answer),
-  was sent (done), failed or was cancelled (not sent, so it is sent now), or is
-  unknown (the user is asked, also after the mail was discarded).
-- **A changed version** marks the held one with `replacedBy` and removes it only after
-  the new one was accepted. A marked mail is not sent. If the new version was not sent,
-  the mark is removed; if that is unknown, the old version becomes `unknown`. After a
-  crash the same rules are applied from the two files.
 - **The record is kept for 30 days.** The browser also sends the time of its first
   attempt. An attempt older than the record is unknown, not new.
 - **Scheduled and held mail** gets `sendingAt` in `scheduled.json` before SMTP. A
@@ -61,6 +54,56 @@ nothing, so the outcome stays unknown.
   server removes that copy after the new one is stored.
 
 If Sent could not be read, an unknown mail is checked again on every scheduler tick.
+
+## States of a record
+
+A record in `sends.json` belongs to one `sendId`. It has the hash, the Message-ID, a
+state and the id of its attempt. The copy of the mail in `scheduled.json`, if there
+is one, is more exact than the state, except that `done` is final.
+
+| State | Meaning | Changes to |
+|---|---|---|
+| `started` | A direct send may be running | `done`, `queued`, `unknown`; removed (or the earlier record is put back) after a clear refusal |
+| `held` | Given to `scheduled.json` (Undo Send, a later time) | `done` when it goes out or is found in Sent, `withdrawn` or `unknown` when the user discards it |
+| `queued` | Given to the backend outbox | `done` when a failed or unknown copy is sent from Scheduled mail or found in Sent, `withdrawn` or `unknown` when the user discards its copy there |
+| `unknown` | It may have been sent | `done` when it is found in Sent. A confirmed repeat makes a new record |
+| `withdrawn` | The user cancelled it or took it back before it was sent | A confirmed send makes a new record |
+| `done` | The mail server accepted it | Final |
+
+What the same `sendId` gets the next time:
+
+| Copy in `scheduled.json` | Record | Same content | Other content |
+|---|---|---|---|
+| any | `done` | the first answer | `409 already_sent` |
+| `pending` | not `done` | the first answer | replaces it; `409 already_sent` if it is being sent now |
+| `failed` | not `done` | sent | sent |
+| `unknown` | not `done` | `409 send_unknown` | `409 send_unknown` |
+| `sent` | becomes `done` | success | `409 already_sent` |
+| none | `held` | sent (Leoposta stopped before the mail was held) | sent |
+| none | `queued` | the first answer | `409 already_sent` |
+| none | `withdrawn` | `409 withdrawn` | `409 withdrawn` |
+| none | `started`, `unknown` | success if it is in Sent, else `409 send_unknown` | `409 already_sent` or `409 send_unknown` |
+
+`resend: true` sends in place of every 409. A discarded mail that was `unknown` stays
+`unknown`, because it may have been sent.
+
+### A new attempt while a copy is in Scheduled mail
+
+The copy gets `replacedBy` with the id of the attempt. While the attempt runs, the
+copy cannot be sent, cancelled or changed. The mark names the attempt, not the
+Message-ID, because a repeat with the same content has the same Message-ID. After the
+attempt, after a crash and on every scheduler tick:
+
+| Record of that attempt | The copy |
+|---|---|
+| `done`, `queued`, `withdrawn`, or `held` with its own copy | is removed |
+| `started`, `unknown` | becomes `unknown` and keeps the mark |
+| `held` without its own copy | `pending` becomes `failed`, the rest stays; keeps the mark |
+| none (refused, or stopped before the start) | `pending` becomes `failed`, the rest stays; the mark is removed |
+
+A copy with status `sent` is never changed or removed; only the mark goes. A waiting
+mail that the user changed becomes `failed`, not `pending`: the outdated version must
+not go out by itself. It stays visible with its text.
 
 ## Sent copy
 

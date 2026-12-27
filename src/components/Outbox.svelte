@@ -48,7 +48,7 @@
     try {
       const result = await flushQueue()
       if (result?.rejected?.length) error = `Sent, but the server refused: ${result.rejected.join(', ')}`
-      else if (result?.unsure) error = 'Some messages may already have been sent. Decide below whether to send them again.'
+      else if (result?.unsure) error = 'Some messages wait for your decision: see below why they were not sent.'
       else if (result?.failed) error = 'Some messages could not be sent. Review the outbox and try again.'
     } catch (e) {
       error = `Sending failed: ${describe(e)}`
@@ -60,7 +60,7 @@
 
   async function repeat(m: QueuedMessage) {
     const name = m.subject.trim() || '(no subject)'
-    if (retrying || !confirm(`Send "${name}" again? The recipients may get it twice.`)) return
+    if (retrying || !confirm(m.unsure === 'withdrawn' ? `Send "${name}"? You cancelled it before.` : `Send "${name}" again? The recipients may get it twice.`)) return
     error = ''
     try {
       await sendAgain(m.id!)
@@ -73,7 +73,7 @@
 
   async function discard(m: QueuedMessage) {
     const name = m.subject.trim() || '(no subject)'
-    if (!confirm(`Discard "${name}"? It is deleted from this device and will not be sent${m.unsure ? ' again' : ''}.`)) return
+    if (!confirm(`Discard "${name}"? It is deleted from this device and will not be sent${m.unsure && m.unsure !== 'withdrawn' ? ' again' : ''}.`)) return
     error = ''
     try {
       await discardQueuedMessage(m.id!)
@@ -176,7 +176,7 @@
           {#if m.unsure}<div class="outbox-error" data-testid="outbox-unsure">{m.lastError}</div>{:else if m.lastError}<div class="outbox-error">Last attempt failed: {m.lastError}</div>{/if}
           {#if m.held}<div class="outbox-meta">Open in Compose, here or in another window: not sent until you send or close it there. If that window is gone, choose Edit.</div>{/if}
           <div class="outbox-item-actions">
-            {#if m.unsure}<button type="button" class="outbox-edit" disabled={!online || retrying} aria-label={`Send "${m.subject.trim() || '(no subject)'}" again`} onclick={() => void repeat(m)}>Send again</button>{/if}
+            {#if m.unsure}<button type="button" class="outbox-edit" disabled={!online || retrying} aria-label={`Send "${m.subject.trim() || '(no subject)'}" ${m.unsure === 'withdrawn' ? 'anyway' : 'again'}`} onclick={() => void repeat(m)}>{m.unsure === 'withdrawn' ? 'Send anyway' : 'Send again'}</button>{/if}
             <button type="button" class="outbox-edit" aria-label={`Edit "${m.subject.trim() || '(no subject)'}"`} onclick={() => void edit(m)}>Edit</button>
             <button type="button" class="outbox-discard" aria-label={`Discard "${m.subject.trim() || '(no subject)'}"`} onclick={() => discard(m)}>Discard</button>
           </div>
