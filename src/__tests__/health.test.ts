@@ -48,3 +48,9 @@ describe('healthIssues', () => {
     expect(found(false, offline({ paused: 'low-disk', failed: [{ folder: 'Archive', error: 'x' }] }), undefined)).toEqual(['disk:sync', 'folders:sync'])
   })
 })
+
+it('distinguishes partial delivery from an unsent change', () => {
+  const change = { kind: 'send', folder: 'Outbox', uid: 0, error: 'Sent, but the server refused two@example.test' }
+  const state = offline({ changes: { pending: 0, failed: 1, failedList: [change] } })
+  expect(healthIssues(false, state, undefined)[0].title).toBe('Delivery needs attention')
+})

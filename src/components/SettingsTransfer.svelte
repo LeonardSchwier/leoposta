@@ -10,7 +10,7 @@
   import { setAccounts, setRefreshInterval, store } from '../store'
   import type { RefreshMode } from '../refresh'
 
-  let { onSetUp, onImported }: { onSetUp: (account: FileAccount) => void, onImported: () => void } = $props()
+  let { onSetUp, onImported }: { onSetUp: (account: FileAccount) => void, onImported: (replacedRules: boolean) => void } = $props()
 
   let busy = $state(false)
   let error = $state('')
@@ -107,7 +107,7 @@
     })
     report = { done: done.filter((d) => d !== 'Reload'), failed }
     busy = false
-    onImported()
+    onImported(done.includes('Mail rules'))
   }
 
   const REFRESH: RefreshMode[] = ['instant', '5m', '15m', '60m', 'off']

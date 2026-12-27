@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { dataDir } from './stateDir'
 import { test, expect, TOKEN, smtpLog } from './fixtures'
 import { openPreferences, toast } from './helpers-actions'
 import { newRecipient, openCompose, typeRecipients, fillMessage, waitParsed } from './helpers-sending'
@@ -22,7 +24,11 @@ const pending = async (request: APIRequestContext, baseURL: string, subject: str
   ((await (await request.get(`${baseURL}/api/scheduled`, { headers: H })).json()).messages as { subject: string, status: string }[])
     .filter((m) => m.subject === subject && m.status === 'pending').length
 
-test('Undo Send: the toast holds the mail back; Undo reopens it unsent, waiting sends it once, Send Now at once, Off sends directly', async ({ app, request, baseURL, mailbox }) => {
+test('Undo Send: the toast holds the mail back; Undo reopens it unsent, waiting sends it once, Send Now at once, Off sends directly', async ({ app, request, baseURL, mailbox }, testInfo) => {
+  const persisted = (subject: string) => {
+    const rows: { subject: string }[] = JSON.parse(readFileSync(`${dataDir(testInfo.project.name)}/scheduled.json`, 'utf8'))
+    return rows.some((row) => row.subject === subject)
+  }
   test.setTimeout(90_000)
   const rcpt = await newRecipient('undo')
   await setUndo(app, '5 seconds')
@@ -32,12 +38,14 @@ test('Undo Send: the toast holds the mail back; Undo reopens it unsent, waiting 
   await compose(app, rcpt.email, subject)
   await expect(toast(app)).toContainText(`Sending “${subject}” in 5 s`)
   expect(await pending(request, baseURL!, subject)).toBe(1)
+  expect(persisted(subject)).toBe(true)
   await toast(app).getByRole('button', { name: 'Undo' }).click()
   const reopened = app.locator('.modal.compose')
   await expect(reopened).toBeVisible()
   await expect(reopened.locator('#compose-subject')).toHaveValue(subject)
   await expect(reopened.locator('#compose-body')).toHaveValue(/Text that may be taken back\./)
   expect(await pending(request, baseURL!, subject)).toBe(0)
+  expect(persisted(subject)).toBe(false)
   expect(sentTo(rcpt.email, subject)).toBe(0)
   await expect.poll(async () => (await mailbox.messages('Drafts')).filter((m) => m.subject === subject).length).toBe(1)
 

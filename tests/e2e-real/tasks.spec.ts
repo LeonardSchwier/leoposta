@@ -104,6 +104,11 @@ test.describe('a conflict', () => {
     await expect(app.getByRole('button', { name: /^Call the bank today/ })).toBeVisible()
     expect(await find(dav, list, 'Call the bank today')).not.toBe('')
     expect(await stored(dav, list)).toHaveLength(1)
+    app.once('dialog', d => d.accept())
+    const deletion = app.waitForResponse(r => r.url().includes('/api/tasks/item') && r.request().method() === 'DELETE')
+    await editor(app).getByRole('button', { name: 'Delete', exact: true }).click()
+    expect((await deletion).status()).toBe(409)
+    expect(await find(dav, list, 'Call the bank today')).not.toBe('')
   })
 })
 

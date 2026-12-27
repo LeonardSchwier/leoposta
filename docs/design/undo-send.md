@@ -17,14 +17,12 @@ the message back for 30 seconds by default; the time is a preference.
 - Send Now: `POST /scheduled/:id/send-now` sends at once and answers when
   the server took it (409 if it is not pending any more).
 - Not delayed: signed or encrypted mail (it cannot be stored for later yet),
-  scheduled mail (it already waits), and mail sent while offline (the outbox
-  holds it: the backend outbox when the mail servers cannot be reached, the browser's when the backend cannot be reached).
+  scheduled mail (it already waits), and messages queued by an offline browser. When the browser is online, the backend schedules the delay before contacting SMTP.
 - Preference `undoSendSeconds` (`GET/PUT /api/preferences`, stored in
   `ui-state.json`): Off, 5, 10, 20, 30 (default) or 60 seconds; Preferences →
-  Account → Sending.
+  General → Sending.
 - Toast: "Sending “subject” in 30 s" with **Undo** and **Send Now** and a
-  countdown bar (a CSS animation, still under reduced motion), for exactly
-  the delay.
+  countdown bar (a CSS animation, still under reduced motion), for the configured delay unless another toast replaces it. The server deadline starts before the response reaches the browser.
 - The real-stack fixture turns Undo Send off for every test, so the older
   journeys keep testing a direct send; `tests/e2e-real/undo-send.spec.ts`
   turns it on.

@@ -339,7 +339,7 @@
         </fieldset>
       {/if}
       <div class="actions">
-        <button type="button" class="danger" disabled={busy} onclick={() => remove(editing, editingSteps)}>Delete</button>
+        <button type="button" class="danger" disabled={busy} onclick={() => opened && remove(opened, editingSteps)}>Delete</button>
         <span class="spacer"></span>
         <button type="button" onclick={() => { editingUid = null }}>Cancel</button>
         <button type="submit" class="primary" disabled={busy}>Save</button>

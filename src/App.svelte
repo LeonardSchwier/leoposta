@@ -291,10 +291,13 @@
     try {
       queuedCount = await queueCount().catch(() => queuedCount)
       if (queuedCount > 0) {
-        const { sent, failed } = await flushQueue()
+        const { sent, failed, rejected } = await flushQueue()
         refreshQueueCount()
-        if (sent > 0) showToast(`${sent} queued message${sent > 1 ? 's' : ''} sent`)
-        if (failed > 0) showToast(`${failed} queued message${failed > 1 ? 's' : ''} failed · open the unsent badge to review`, 5000)
+        const notices = []
+        if (sent > 0) notices.push(`${sent} queued message${sent > 1 ? 's' : ''} sent`)
+        if (failed > 0) notices.push(`${failed} queued message${failed > 1 ? 's' : ''} failed · open the unsent badge to review`)
+        if (rejected?.length) notices.push(`The server refused: ${rejected.join(', ')}`)
+        if (notices.length) showToast(notices.join(' · '), rejected?.length ? 10000 : failed ? 5000 : undefined)
       }
     } finally {
       draining = false

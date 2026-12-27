@@ -121,6 +121,19 @@ describe('Preferences: accounts', () => {
 })
 
 describe('Preferences: rules', () => {
+  it('keeps unsaved rule changes when revisiting Rules', async () => {
+    const c = await open('rules')
+    byText('+ Add rule').click()
+    await settle()
+    await type('.rule-cond input', 'erika@example.test')
+    q<HTMLButtonElement>('#prefs-tab-general').click()
+    await settle()
+    q<HTMLButtonElement>('#prefs-tab-rules').click()
+    await settle()
+    expect(q<HTMLInputElement>('.rule-cond input')?.value).toBe('erika@example.test')
+    await unmount(c)
+  })
+
   it('a failed load is shown and Save cannot replace the stored rules with nothing', async () => {
     rulesAnswer = () => jsonResponse(500, { error: 'rules.json is locked' })
     const c = await open()

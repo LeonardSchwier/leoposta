@@ -99,3 +99,29 @@ describe('deleting a task with steps', () => {
     expect(await deleteWith(409)).toHaveLength(1)
   })
 })
+
+it('a focus refresh cannot grant deletion of a newer version behind the open form', async () => {
+  render()
+  await vi.waitFor(() => expect(box()).not.toBeNull())
+  target.querySelector<HTMLButtonElement>('button.open')!.click()
+  flushSync()
+  let deletion = ''
+  setFetch(async (url: string, init?: TestInit) => {
+    if (url.includes('/tasks/lists')) return jsonResponse(200, { configured: true, lists: [{ href: '/c/', name: 'Home' }] })
+    if (init?.method === 'DELETE') {
+      deletion = url
+      return jsonResponse(409, { error: 'Changed' })
+    }
+    return jsonResponse(200, { tasks: [{ ...water, etag: 'e2', summary: 'Updated' }] })
+  })
+  window.dispatchEvent(new Event('focus'))
+  await vi.waitFor(() => expect(target.querySelector('button.open')?.textContent).toContain('Updated'))
+  vi.stubGlobal('confirm', () => true)
+  try {
+    target.querySelector<HTMLButtonElement>('.actions .danger')!.click()
+    await vi.waitFor(() => expect(deletion).not.toBe(''))
+    expect(deletion).toContain('etag=e1')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

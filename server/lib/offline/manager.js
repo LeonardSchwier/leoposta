@@ -171,7 +171,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       if (store.outboxCounts().pending > 0) {
         client = makeClient(acct)
         await client.connect()
-        await flushOutbox({ client, store, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
+        await flushOutbox({ client, store, acct, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
       }
       e.state = 'idle'
     } catch (err) {

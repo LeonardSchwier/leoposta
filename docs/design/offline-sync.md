@@ -4,16 +4,16 @@ Status: design. Asked for by the owner on 2026-12-10: "full offline support,
 and it should by default download and sync all historic data", for IMAP,
 CalDAV and CardDAV.
 
-## What exists today, and why it is not enough
+## Before the backend copy
 
 - Mail: the browser keeps (IndexedDB, `src/lib/offlineQueue.ts`) the message
   lists the user opened and the bodies of the messages the user opened. There
   is no sync of folders, no history, no attachments unless opened, no search.
 - Calendar and contacts: nothing is stored. Offline, they are empty.
-- The mission of the project (AGENTS.md) says "must work offline". Today it
+- The mission of the project (AGENTS.md) says "must work offline". At that point it
   works for what was looked at before, not for what was not.
 
-## Goals
+## Original goals
 
 1. By default **everything** is copied to the computer: every folder of every
    account with all history and all attachments, every calendar event, every
@@ -33,7 +33,7 @@ directory's file modes, sharing the copy between machines, POP3, JMAP.
 
 The desktop app and the PWA both talk to the local Node backend
 (`server/`, 127.0.0.1). The backend owns the copy; the browser's IndexedDB
-cache is kept only until the backend copy covers it (then removed).
+message cache has been removed. IndexedDB still holds unsent outgoing mail.
 
 - `DATA_DIR/offline/<account-id>/store.sqlite` (`node:sqlite`, built into
   Node 22, including FTS5; WAL mode) holds the metadata and the queues.
@@ -75,66 +75,39 @@ First copy of a folder, newest first, in resumable steps:
    usable after this pass, even before bodies are there.
 3. **Body pass:** `FETCH BODY.PEEK[]` (does not set `\Seen`) in small batches
    with a byte budget, newest first; each message is written to a temp file
-   and renamed, then its row is updated in one transaction. A cursor per folder
+   and renamed, then its row is updated in one transaction. The missing body list
    makes it resumable after a restart or a lost connection.
-4. Throttling: one fetch at a time, a pause between batches that grows when the
-   server is slow, and a per-account bandwidth ceiling (default off).
+4. An optional per-account bandwidth ceiling paces body batches. A periodic
+   sync checks for changes. QRESYNC or a UID comparison detects removals.
+   A changed UIDVALIDITY triggers a fresh copy.
 
-Keeping up to date:
+## Read and write paths
 
-- IDLE (already used by `/api/idle`) or a poll wakes an incremental pass:
-  new UIDs above `UIDNEXT`; flag changes via `CHANGEDSINCE <modseq>` when the
-  server has CONDSTORE; expunged messages via QRESYNC `VANISHED` or, without
-  it, a UID comparison against `UID SEARCH ALL`.
-- `UIDVALIDITY` changed: the folder's copy is dropped and copied again.
-- Moves and deletes done in the app update the local row at once (see below).
+The backend asks the server first. Connection failures can fall back to the
+copy. The app needs the backend even to read previously opened mail. FTS5
+indexes up to 200,000 characters of extracted text per message.
 
-## Read path
+The backend queues offline changes. A move removes the source row and the
+destination appears after sync. Replay uses folder, UID and UIDVALIDITY where
+available. It does not follow a moved message by Message-ID. A missing message
+finishes a move or delete and fails a flag change. Failed changes are listed
+in Preferences. A refused folder create or rename has a local rollback.
 
-- List, search, message, attachments, headers: the route answers from the copy
-  when the folder has been through its metadata pass and (for bodies) the
-  message is there; otherwise it asks the server and stores the answer.
-- Offline (the server cannot be reached): the same answers from the copy, with
-  `offline: true` so the UI can say "reading the offline copy".
-- Search: FTS5 over the stored text, so offline search covers the body too.
-  Before the body pass is done, search falls back to the server when online.
-- Opening a message no longer decides whether it is stored; it only marks it
-  read (queued if offline).
+A queued draft appears in Drafts after APPEND. A successful APPEND is recorded
+before retrying replacement cleanup. A lost acknowledgement can still leave
+delivery uncertain. The browser and backend have separate send queues.
 
-## Write path (offline changes)
+## Calendars, tasks and contacts
 
-Every change is applied to the local copy first and appended to `outbox` in
-one transaction; the UI shows it immediately.
-
-- Replayed in order when the server is reachable, each step idempotent:
-  flag add/remove, move (uses `COPYUID` to learn the new UID, so the local row
-  follows), delete (to Trash as today), draft save (APPEND), send (the queue
-  that exists today for SMTP, unified here), folder create/rename/delete.
-- Folder steps keep the names the server has at that point: the copy shows the new name at once, the queued steps carry the old and the new name, so a message change queued before a rename still addresses the old folder. A refused create or rename is undone in the copy.
-- A step the server refuses (message gone, permission) is marked failed with
-  the reason, shown in the status area, and rolled back locally; it never blocks
-  the steps behind it that do not depend on it.
-- Conflicts: the server wins for flags set elsewhere in the meantime (the change
-  is re-applied only if the flag is still different); a message that moved
-  elsewhere is followed by `Message-ID` search.
-
-## Calendars and contacts
-
-- `PROPFIND` for the collections; per collection use the sync token
-  (`sync-collection`, RFC 6578) when offered, else compare `getctag` and the
-  ETags of a multiget. Events and contacts are stored as text with href and
-  etag.
-- Offline edits go to `outbox` with `If-Match` on the stored ETag. A `412`
-  (changed elsewhere) keeps the local edit as a copy and tells the user; a
-  deleted-elsewhere object is restored only if the user chooses so.
-- Invitations: Accept/Maybe/Decline already send a reply mail; offline, the
-  mail waits in the outbox and the calendar copy is changed at once.
+The copy compares listed ETags and fetches changes with multiget. Conditional
+replay can save an edit as a separate copy when a remote item was changed or
+deleted. Invitation responses require live servers.
 
 ## The user's view
 
 - Preferences > Offline: scope (Everything / last 12 months / last 3 months),
   which folders (all by default), "Sync now" and "Pause", storage used with a
-  per-account breakdown, a button to remove the local copy of one account.
+  per-account breakdown. Removing an account removes its copy.
 - A quiet status line in the header bar while copying ("Copying 12 400 of
   81 200 messages") and a clear state when everything is copied; offline: the
   banner says what works offline. A failed queue entry has a visible place
@@ -143,11 +116,9 @@ one transaction; the UI shows it immediately.
 
 ## Limits and failure handling
 
-- Disk: the copy needs about the size of the mailbox. Before the first copy the
-  app asks the server for the folder sizes and shows the estimate; below a
+- Disk: the copy needs about the size of the mailbox. The estimate uses the sizes of messages listed so far. Below a
   free-space floor (default 2 GB) the copy pauses and says so.
-- A message larger than a limit (default 100 MB) is stored without its body
-  until opened online.
+- A message larger than a limit (default 100 MB) is stored without its body. Opening it online does not raise the sync limit.
 - Crash safety: temp file + rename, one transaction per batch. On start, once
   a day and after a failed run (not on every sync: on a large mailbox that is
   most of the CPU the backend uses) the engine checks and repairs, in a worker

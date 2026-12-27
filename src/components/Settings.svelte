@@ -84,7 +84,14 @@
 
   const hostOf = (url: string) => { try { return new URL(url).hostname } catch { return '' } }
 
-  function imported() {
+  function imported(replacedRules: boolean) {
+    if (replacedRules) {
+      rulesLoaded = false
+      rules = []
+      rulesMsg = ''
+      rulesRequest++
+      fetchingRules = false
+    }
     resetForm()
     transfers++
   }
@@ -315,16 +322,25 @@
   let rulesLoading = $state(false)
   let rulesLoaded = $state(false)
 
+  let fetchingRules = false
+  let rulesRequest = 0
+
   async function loadRules() {
+    if (rulesLoaded || fetchingRules) return
+    fetchingRules = true
+    const request = ++rulesRequest
     rulesErr = ''
     try {
       const r = await apiFetch('/api/rules')
       const d = await r.json().catch(() => ({}))
+      if (request !== rulesRequest) return
       if (!r.ok || d.error || !Array.isArray(d.rules)) throw new Error(d.error || `the server answered ${r.status}`)
       rules = d.rules
       rulesLoaded = true
     } catch (e) {
-      rulesErr = `The rules could not be loaded: ${e instanceof Error ? e.message : String(e)}`
+      if (request === rulesRequest) rulesErr = `The rules could not be loaded: ${e instanceof Error ? e.message : String(e)}`
+    } finally {
+      if (request === rulesRequest) fetchingRules = false
     }
   }
 
@@ -819,7 +835,7 @@
             {/if}
             {#if acct.changes.failed > 0}
               <div class="offline-failed" data-testid="offline-failed">
-                <p class="offline-what">Could not be sent</p>
+                <p class="offline-what">Changes to review</p>
                 <ul>
                   {#each acct.changes.failedList as change, i (i)}
                     <li><strong>{CHANGE_LABEL[change.kind] ?? change.kind}</strong> in {change.folder}: {change.error}</li>

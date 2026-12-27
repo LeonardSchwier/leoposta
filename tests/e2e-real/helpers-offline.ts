@@ -4,6 +4,7 @@ import { TOKEN } from './fixtures'
 const H = { 'x-leoposta-token': TOKEN }
 
 export type OfflineStatus = {
+  usage: { total: number, mail: number, index: number, dav: number, folders: { path: string }[] }
   email: string; state: string; folders: number; messages: number; bodies: number; bytes: number; done: boolean; failed: unknown[]; error: string
   dav: { state: string; calendars: number; events: number; books: number; contacts: number; failed: unknown[]; error: string }
   changes: { pending: number; failed: number; failedList: { kind: string; folder: string; uid: number; error: string }[] }

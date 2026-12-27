@@ -32,6 +32,8 @@ export interface OfflineStatus { accounts: OfflineAccount[] }
 const count = (n: number) => n.toLocaleString('en-US')
 const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`
 
+export const deliveryWarning = (change: OfflineChange) => change.kind === 'send' && change.error.startsWith('Sent, but ')
+
 export function headerLine(status: OfflineStatus | null): string {
   const accounts = status?.accounts ?? []
   if (accounts.some((a) => a.paused === 'low-disk')) return 'Copy paused: not enough free disk space'
@@ -41,6 +43,7 @@ export function headerLine(status: OfflineStatus | null): string {
   const pending = accounts.reduce((sum, a) => sum + a.changes.pending, 0)
   if (pending > 0) return `${count(pending)} ${pending === 1 ? 'change waits' : 'changes wait'} for the server`
   const failed = accounts.reduce((sum, a) => sum + a.changes.failed, 0)
+  if (accounts.some(a => a.changes.failedList.some(deliveryWarning))) return 'Check delivery details in Offline preferences'
   if (failed > 0) return `${count(failed)} ${failed === 1 ? 'change' : 'changes'} could not be sent`
   return ''
 }
@@ -141,6 +144,8 @@ export function newFailureNotice(seen: Set<string>, status: OfflineStatus | null
     }
   }
   if (fresh.length === 0) return ''
+  const warning = fresh.find(deliveryWarning)
+  if (warning) return fresh.length === 1 ? warning.error : `${warning.error} · Review ${fresh.length} changes in Offline preferences`
   const first = fresh[0]
   const what = CHANGE_LABEL[first.kind] ?? first.kind
   const where = first.folder ? ` in ${first.folder}` : ''

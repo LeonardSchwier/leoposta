@@ -10,7 +10,7 @@ It never holds passwords, PGP keys, S/MIME certificates or keys, or the download
 
 - Nothing changes before "Import" is pressed. The dialog shows each changed preference as old and new value and each rule in words, and each part can be left out. Switched-off protections, the grammar check and rules that move mail are marked.
 - Rules replace the current rules. The dialog says how many are replaced.
-- For an account that exists, the name, the signature and the defaults are taken over. Its servers and password stay.
+- For an existing account, import applies a supplied name, signature object, alias list, catch-all, colour and defaults. Empty names, empty alias lists, empty strings and missing values leave existing settings in place. Servers and passwords stay unchanged.
 - An account that does not exist is not created. After the import, "Set Up" fills the account form and names the servers that get the password. Servers outside the mail domain are marked. Importing the file again afterwards applies the default calendar and address book.
 - Notification folders of accounts that are not in the file stay.
 - Every value goes through the same server checks as a change by hand. A refused part is named, the other parts are still applied.

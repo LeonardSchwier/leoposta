@@ -14,7 +14,7 @@ import { pgpOptions, buildPgpMail, PgpSendError } from '../lib/pgpSend.js'
 import { buildSmimeMail } from '../lib/smime/send.js'
 import { SmimeError } from '../lib/smime/errors.js'
 import { queueSend, shouldQueueSend } from '../lib/offline/sendOps.js'
-import { afterFailedAttempt, newMessageId } from '../lib/sendRetry.js'
+import { afterFailedAttempt, newMessageId, rejectedOf } from '../lib/sendRetry.js'
 import { senderOf } from '../lib/sender.js'
 
 const router = Router()
@@ -103,8 +103,7 @@ router.post('/send', express.json({ limit: '35mb' }), async (req, res) => {
         status: 'pending',
         undo: true
       }
-      state.scheduledMessages.push(msg)
-      saveScheduled()
+      saveScheduled([...state.scheduledMessages, msg])
       armUndoTimer(msg)
       console.log(`[send] HELD for ${undoDelay}s (undo send) to ${messageData.to}`)
       return res.json({ success: true, scheduledId: msg.id, sendAt: msg.scheduled })
@@ -119,8 +118,7 @@ router.post('/send', express.json({ limit: '35mb' }), async (req, res) => {
         scheduled: when,
         status: 'pending'
       }
-      state.scheduledMessages.push(msg)
-      saveScheduled()
+      saveScheduled([...state.scheduledMessages, msg])
       console.log(`[send] SCHEDULED for ${when} (${when <= new Date().toISOString() ? 'PAST — will fire on next 30s tick' : 'future'})`)
       res.json({ success: true, scheduled: true })
     } else {
@@ -176,10 +174,7 @@ async function sendProtected(acct, messageData, pgp, build) {
   return { success: true, messageId: built.messageId, ...(bccFailed.length ? { bccFailed } : {}), ...(rejected.length ? { rejected } : {}) }
 }
 
-export function rejectedOf(info) {
-  const list = info && Array.isArray(info.rejected) ? info.rejected : []
-  return list.map((r) => (typeof r === 'string' ? r : r && r.address)).filter(Boolean)
-}
+export { rejectedOf }
 
 const asOutcome = (fn) => async (client) => {
   try { return await fn(client) } catch (err) {
@@ -295,9 +290,12 @@ router.delete('/scheduled/:id', (req, res) => {
   if (inFlight.has(state.scheduledMessages[idx])) {
     return res.status(409).json({ error: 'The message is already being sent', code: 'already_sending' })
   }
+  try {
+    saveScheduled(state.scheduledMessages.filter((_, index) => index !== idx))
+  } catch {
+    return res.status(500).json({ error: 'Cancellation failed. The message is still scheduled.' })
+  }
   disarmUndoTimer(req.params.id)
-  state.scheduledMessages.splice(idx, 1)
-  saveScheduled()
   res.json({ success: true })
 })
 

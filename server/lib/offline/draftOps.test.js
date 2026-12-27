@@ -84,3 +84,27 @@ test('a refused draft is failed with the reason; a lost connection keeps it wait
   assert.deepEqual(s.outboxCounts(), { pending: 1, failed: 1 })
   s.close()
 })
+
+test('retry after losing the connection during cleanup cannot append a second draft', async () => {
+  const store = seeded()
+  queueDraftSave(store, { source: SOURCE, replaceUid: 4 })
+  const client = server()
+  const remove = client.messageDelete
+  client.messageDelete = async () => { throw Object.assign(new Error('lost'), { code: 'ECONNRESET' }) }
+  await assert.rejects(flushOutbox({ client, store }), /lost/)
+  client.messageDelete = remove
+  assert.deepEqual(await flushOutbox({ client, store }), { done: 1, failed: 0 })
+  assert.equal(client.calls.filter(c => c[0] === 'append').length, 1)
+  assert.deepEqual(client.calls.filter(c => c[0] === 'delete'), [['delete', '4']])
+  store.close()
+})
+
+test('a different Drafts mailbox with the same UIDVALIDITY does not lose its draft', async () => {
+  const store = seeded()
+  queueDraftSave(store, { source: SOURCE, replaceUid: 4 })
+  const client = server()
+  client.list = async () => [{ path: 'Other', specialUse: '\\Drafts' }]
+  await flushOutbox({ client, store })
+  assert.equal(client.calls.some(c => c[0] === 'delete'), false)
+  store.close()
+})

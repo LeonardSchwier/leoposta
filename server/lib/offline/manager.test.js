@@ -395,3 +395,25 @@ test('while the check runs, the database is neither opened for changes nor for r
   assert.equal(used, true)
   m.stop()
 })
+
+test('paused replay passes the sending account to SMTP and the Sent folder', async () => {
+  const { queueSend, sendDeps } = await import('./sendOps.js')
+  const original = { ...sendDeps }
+  const seen = []
+  const manager = createManager({ hasRoom: () => true, dataDir: tmp(), accounts: () => [acct], makeClient: () => client() })
+  try {
+    sendDeps.transporter = account => {
+      seen.push(account)
+      return { sendMail: async () => ({}) }
+    }
+    sendDeps.saveSent = async account => { seen.push(account); return true }
+    await manager.syncNow(acct.email)
+    await manager.setPaused(acct.email, true)
+    await manager.withCopy(acct, store => queueSend(store, { messageData: { to: 'one@example.test', from: { address: acct.email } } }))
+    await manager.syncNow(acct.email)
+    assert.deepEqual(seen, [acct, acct])
+  } finally {
+    Object.assign(sendDeps, original)
+    manager.stop()
+  }
+})

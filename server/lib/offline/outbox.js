@@ -8,9 +8,9 @@ import { isSendOp, runSendOp, isSendWaiting } from './sendOps.js'
 
 const GONE = 'The message is no longer on the server'
 
-function run(client, op, acct) {
+function run(client, op, acct, store) {
   if (isFolderOp(op)) return runFolderOp(client, op)
-  if (isDraftOp(op)) return runDraftOp(client, op)
+  if (isDraftOp(op)) return runDraftOp(client, op, store)
   if (isSendOp(op)) return runSendOp(acct, op)
   const base = { uid: op.uid, uidvalidity: op.uidvalidity }
   if (op.kind === 'flags') return runFlags(client, { folder: op.folder, add: op.payload.add, remove: op.payload.remove, ...base })
@@ -25,7 +25,7 @@ export async function flushOutbox({ client, store, acct, shouldStop = () => fals
   for (const op of store.pending().filter((o) => !isDavOp(o))) {
     if (shouldStop()) break
     try {
-      await run(client, op, acct)
+      await run(client, op, acct, store)
       store.completeOp(op.id)
       done++
     } catch (err) {
@@ -33,7 +33,7 @@ export async function flushOutbox({ client, store, acct, shouldStop = () => fals
         store.noteAttempt(op.id, err.message)
         continue
       }
-      if (isUnreachable(err)) {
+      if (!isSendOp(op) && isUnreachable(err)) {
         store.noteAttempt(op.id, err.message)
         throw err
       }

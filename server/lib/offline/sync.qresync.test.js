@@ -195,3 +195,21 @@ test('with a time window in the scope the full comparison is used, because the w
   assert.ok(client.calls.searches.length > 0)
   store.close()
 })
+
+test('QRESYNC handles more UIDs than the JavaScript argument limit', async () => {
+  const store = openStore(tmp())
+  const server = fakeServer([1])
+  await run(store, fakeClient(server))
+  const client = fakeClient(server)
+  const ids = Array.from({ length: 250000 }, (_, i) => i + 1)
+  const lock = client.getMailboxLock
+  client.getMailboxLock = async (...args) => {
+    const held = await lock(...args)
+    client.mailbox.exists = ids.length
+    return held
+  }
+  const result = await run({ ...store, uids: () => ids }, client, 60000)
+  assert.deepEqual(result.folders, ['INBOX'])
+  assert.deepEqual(client.calls.searches, [{ uid: '250001:*' }])
+  store.close()
+})

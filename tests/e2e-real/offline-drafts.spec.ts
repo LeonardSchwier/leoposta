@@ -48,3 +48,27 @@ test('Save Draft with the mail server stopped closes the window, says it is save
   await request.post(`${base}/api/offline/sync`, { headers: H, data: { email: user } })
   expect((await mailbox.messages('Drafts')).length).toBe(1)
 })
+
+test('replaying an offline replacement leaves one updated draft across syncs', async ({ app, request, baseURL, user, mailbox }) => {
+  const sync = () => request.post(`${baseURL}/api/offline/sync`, { headers: H, data: { email: user } })
+  await mailbox.createFolder('Drafts')
+  await mailbox.seed('Drafts', [{ subject: 'Initial plan', text: 'Original', flags: ['\\Draft', '\\Seen'] }])
+  await sync()
+  await copied(request, baseURL!, user, 1)
+  await app.reload()
+  await app.locator('.sidebar .folder-item', { hasText: 'Drafts' }).click()
+  await app.locator('.message-row .message-subject', { hasText: 'Initial plan' }).click()
+  await compose(app).locator('#compose-subject').fill('Revised plan')
+  imap('stop-imap')
+  try {
+    await compose(app).getByRole('button', { name: 'Save Draft' }).click()
+    await expect(app.getByText(SAVED).last()).toBeVisible()
+  } finally {
+    imap('start-imap')
+  }
+  await sync()
+  await expect.poll(async () => (await offlineStatus(request, baseURL!, user)).changes.pending).toBe(0)
+  await sync()
+  await copied(request, baseURL!, user, 1)
+  expect((await mailbox.messages('Drafts')).map(m => m.subject)).toEqual(['Revised plan'])
+})

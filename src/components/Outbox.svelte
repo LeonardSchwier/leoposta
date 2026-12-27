@@ -46,7 +46,9 @@
     retrying = true
     error = ''
     try {
-      await flushQueue()
+      const result = await flushQueue()
+      if (result?.rejected?.length) error = `Sent, but the server refused: ${result.rejected.join(', ')}`
+      else if (result?.failed) error = 'Some messages could not be sent. Review the outbox and try again.'
     } catch (e) {
       error = `Sending failed: ${describe(e)}`
     } finally {

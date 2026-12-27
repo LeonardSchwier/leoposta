@@ -70,9 +70,10 @@ export async function appendDraft(client, target, source) {
   return { folder: result.destination || target, uid: result.uid }
 }
 
-export async function discardDraft(client, draftsPath, uid) {
+export async function discardDraft(client, draftsPath, uid, validity) {
   const lock = await client.getMailboxLock(draftsPath)
   try {
+    if (validity != null && Number(client.mailbox?.uidValidity) !== Number(validity)) return { discarded: false }
     const msg = await client.fetchOne(String(uid), { uid: true, flags: true }, { uid: true })
     if (!msg) return { discarded: false }
     const flags = msg.flags instanceof Set ? msg.flags : new Set(msg.flags || [])

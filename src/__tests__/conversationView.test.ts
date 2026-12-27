@@ -154,3 +154,19 @@ describe('conversation view', () => {
     rect.mockRestore()
   })
 })
+
+it('expanding a unified inbox reply marks the account-qualified parent row read', async () => {
+  unread = ['1']
+  preferences.update(p => ({ ...p, conversationView: true }))
+  setMessages([
+    { ...entry('1', 'INBOX', false, 'Erika'), id: '1~one@example.test' },
+    { ...entry('1', 'INBOX', false, 'Erika'), id: '1~two@example.test' },
+    { ...entry('2', 'INBOX', true, 'Max'), id: '2~two@example.test', body: 'Answer', bodyLoaded: true }
+  ])
+  selectMessage('2~two@example.test')
+  view = mount(MessageView, { target })
+  await vi.waitFor(() => expect(items()).toHaveLength(2))
+  items()[0].querySelector('button')!.click()
+  await vi.waitFor(() => expect(target.querySelector('[data-testid="thread-html"]')).not.toBeNull())
+  expect(get(store).messages.slice(0, 2).map(m => m.flags)).toEqual([[], ['\\Seen']])
+})

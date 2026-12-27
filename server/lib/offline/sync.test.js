@@ -277,3 +277,20 @@ test('progress still arrives during a long body download', async () => {
   assert.ok(seen.includes(2), `progress seen: ${seen}`)
   store.close()
 })
+
+test('external rename retires stale bodies and search hits but keeps a pending local folder', async () => {
+  const store = openStore(tmp())
+  const client = fakeClient({ INBOX: { uidValidity: 1, messages: {} }, Before: { uidValidity: 2, messages: mk([8]) } })
+  await syncAccount({ store, client })
+  const file = store.bodyPath('Before', 8)
+  store.setFolder('Local')
+  store.enqueue({ kind: 'folder-create', folder: 'Local', uid: 0, payload: {} })
+  client.boxes.After = client.boxes.Before
+  delete client.boxes.Before
+  await syncAccount({ store, client })
+  assert.ok(store.getFolder('Local'))
+  assert.equal(store.getFolder('Before'), null)
+  assert.equal(fs.existsSync(file), false)
+  assert.deepEqual(store.search('body 8').map(m => m.folder), ['After'])
+  store.close()
+})

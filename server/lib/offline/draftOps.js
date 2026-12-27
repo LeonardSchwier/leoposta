@@ -1,5 +1,4 @@
 import { ensureDraftsPath, appendDraft, discardDraft, DEFAULT_DRAFTS_NAME } from '../drafts.js'
-import { MailActionError } from '../removal.js'
 
 export const isDraftOp = (op) => op.kind === 'draft-save'
 
@@ -23,26 +22,16 @@ export function queueDraftSave(store, { source, replaceUid }) {
   return folder
 }
 
-async function sameValidity(client, folder, uidvalidity) {
-  if (uidvalidity == null) return false
-  const lock = await client.getMailboxLock(folder)
-  try {
-    return Number(client.mailbox && client.mailbox.uidValidity) === Number(uidvalidity)
-  } finally {
-    lock.release()
+export async function runDraftOp(client, op, store) {
+  let saved = op.payload.saved
+  if (!saved) {
+    const target = await ensureDraftsPath(client)
+    saved = await appendDraft(client, target, Buffer.from(op.payload.source, 'base64'))
   }
-}
-
-export async function runDraftOp(client, op) {
-  const target = await ensureDraftsPath(client)
-  const saved = await appendDraft(client, target, Buffer.from(op.payload.source, 'base64'))
   const old = op.payload.replaceUid
-  if (old != null && old !== saved.uid) {
-    try {
-      if (await sameValidity(client, saved.folder, op.uidvalidity)) await discardDraft(client, saved.folder, old)
-    } catch (err) {
-      if (!(err instanceof MailActionError)) throw err
-    }
+  if (old != null && old !== saved.uid && saved.folder === op.folder && op.uidvalidity != null) {
+    if (!op.payload.saved) store.setPayload(op.id, { ...op.payload, saved })
+    await discardDraft(client, saved.folder, old, op.uidvalidity)
   }
   return saved
 }

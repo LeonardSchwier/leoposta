@@ -90,3 +90,8 @@ export function afterFailedAttempt(msg, err, nowMs) {
   const note = ambiguous ? '(giving up: the server may already have received this mail)' : ''
   return { status: 'failed', ...base, lastError: describeSendError(err, note) }
 }
+
+export function rejectedOf(info) {
+  const list = info && Array.isArray(info.rejected) ? info.rejected : []
+  return list.map((r) => (typeof r === 'string' ? r : r && r.address)).filter(Boolean)
+}

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import type { Page } from '@playwright/test'
 import { test, expect, TOKEN } from './fixtures'
 import { Dav, ics, ymd } from './dav'
+import { openPreferences } from './helpers-actions'
 import { davCopied, offlineStatus } from './helpers-offline'
 
 const H = { 'x-leoposta-token': TOKEN }
@@ -86,4 +87,38 @@ test('events and contacts edited with the CalDAV/CardDAV server stopped reach it
 
   const cards = Object.values(await d.list(book)).map((t) => t.replace(/\r?\n[ \t]/g, ''))
   expect(cards.map((t) => /FN:(.+)/.exec(t)![1].trim()).sort()).toEqual(['Erika Muster', 'Zoë Offline'])
+})
+
+test('offline replay preserves a concurrent edit and gives the conflict copy a literal UID', async ({ app, request, baseURL, user }) => {
+  const d = new Dav(user)
+  const cal = await d.mkcalendar('work', 'Work')
+  const date = new Date()
+  const event = (title: string) => ics('meeting-$$', [`DTSTART:${ymd(date)}T080000Z`, `DTEND:${ymd(date)}T083000Z`, `SUMMARY:${title}`])
+  await d.put(`${cal}meeting.ics`, event('Briefing'), 'text/calendar')
+  const sync = () => request.post(`${baseURL}/api/offline/sync`, { headers: H, data: { email: user } })
+  await sync()
+  await davCopied(request, baseURL!, user, { events: 1, contacts: 0 })
+  await openPreferences(app, 'Offline')
+  await expect(app.getByTestId('offline-used')).toContainText('calendars and contacts')
+  const usage = (await offlineStatus(request, baseURL!, user)).usage
+  expect(usage.dav).toBeGreaterThan(0)
+  expect(usage.total).toBe(usage.mail + usage.index + usage.dav)
+  await app.getByRole('button', { name: 'Close preferences' }).click()
+  davCmd('stop-dav')
+  try {
+    await app.reload()
+    await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
+    await cell(app, date).locator('.chip', { hasText: 'Briefing' }).click()
+    await app.getByLabel('Title').fill('My change')
+    await app.getByRole('button', { name: 'Save changes' }).click()
+    await expect(app.getByText(SAVED).last()).toBeVisible()
+  } finally {
+    davCmd('start-dav')
+  }
+  await d.put(`${cal}meeting.ics`, event('External change'), 'text/calendar')
+  await sync()
+  await expect.poll(async () => (await offlineStatus(request, baseURL!, user)).changes.failed).toBe(1)
+  const items = Object.values(await d.list(cal))
+  expect(items.find(t => t.includes('SUMMARY:My change'))).toContain('UID:meeting-$$-offline-')
+  expect(items.find(t => t.includes('SUMMARY:External change'))).toContain('UID:meeting-$$')
 })

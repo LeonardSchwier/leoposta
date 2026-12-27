@@ -78,12 +78,12 @@ update it as each item lands.
 - [x] **Mail attack surface audit (2026-12-10)**: `mailto:` is parsed in the app (recipients, subject, body only; no `attach=`), never handed to `xdg-open`; the invitation reply only goes to one plain address and has a one-line subject; "Open" on a saved file refuses program-like types and shows why; saved files never get the execute bit. Checked and unchanged: HTML sanitiser + CSP, attachment serving (`sandbox`, `nosniff`), `gpg` calls (fixed arguments, data on stdin), no server request built from mail data, PDF.js 6.5 has no eval path.
 - [x] **Preferences as sidebar + cards**: General (date & time, writing, sending, inbox sync, downloads), Accounts (accounts, servers, defaults, signature, PGP), Privacy & Safety, Rules; each block is a card, switches sit on the right.
 - [x] **Full offline** (P0; spec `docs/design/offline-sync.md`): a local copy of
-  all mail (every folder, all history, attachments), calendars and contacts,
+  mail in the chosen folders and date range, calendars, tasks and contacts,
   kept up to date, readable and searchable offline, with offline changes
-  queued and replayed. Today only opened lists and mails are cached.
+  queued and replayed. Reading requires the backend. The default scope includes every folder and all history, subject to the body size and free space limits below.
   - [x] 1. Store and sync engine (read-only)
   - [x] 2. Read path from the copy when the mail server cannot be reached (list, message, headers, attachments, folders, search)
-  - [x] 3. Offline changes for mail (outbox): flags, move, delete; drafts and send still use the browser's outbox
+  - [x] 3. Offline changes for mail (outbox): flags, move and delete. See 3c and 3d for drafts and sending
   - [x] 3b. Folder create, rename and delete through the backend outbox (`folder-create`, `folder-rename`, `folder-delete`; applied to the copy at once, undone in the copy if the server refuses)
   - [x] 3c. Save Draft through the backend outbox (`draft-save`: APPEND, then the replaced draft is removed if UIDVALIDITY is unchanged). The draft shows in Drafts after it reached the server, not before
   - [x] 3d. Send through the backend outbox when neither the SMTP nor the IMAP server can be reached (`send`: the whole message with its Message-ID and date; sent and filed in Sent once the server is back; a refusal is listed with its reason; a failure after the connection was made is never sent again). Scheduled and undo-send mail were already kept by the backend (`scheduled.json`, retries up to 24 h). Still open: the browser's IndexedDB outbox stays for the case that the backend itself cannot be reached (a remote backend, no network), together with its Unsent panel; sends are retried on the next sync (every 5 minutes, or Sync now), scheduled sends are listed in the Scheduled panel (see below); queued sends of the backend outbox are listed in the Outbox
@@ -94,7 +94,7 @@ update it as each item lands.
   - [x] 7a. Hardening: a damaged database is moved aside and rebuilt (waiting changes are rescued); the copy of bodies pauses below 2 GB free disk space (`LEOPOSTA_OFFLINE_MIN_FREE_BYTES`) and says so
   - [x] 7b. Bandwidth ceiling (`LEOPOSTA_OFFLINE_MAX_KBPS`) and the CONDSTORE flag pass (changed-since); removed messages were found by comparing UIDs (one UID SEARCH per folder); see 9b for QRESYNC
   - [x] 8a. Pause and Resume per account in Preferences > Offline (`POST /api/offline/pause`, survives a restart): a paused account downloads nothing (no new mail, calendars or contacts), changes made offline are still sent, "Sync now" is disabled while paused.
-  - [x] 8. Storage: Preferences > Offline shows the disk space used per account (mail, search index and lists, calendars and contacts; per folder), the size of the mailbox on the server as the estimate while the copy is incomplete, and how many messages over the 100 MB per-message limit are kept without their body. There is no per-account size limit: the spec only sets the per-message limit and the free-disk floor
+  - [x] 8. Storage: Preferences > Offline shows the disk space used per account (mail, search index and lists, calendars and contacts; per folder), an estimate based on known message sizes while the copy is incomplete, and how many messages over the default 100 MiB per-message limit are kept without their body. There is no per-account size limit: the spec only sets the per-message limit and the free-disk floor
   - [x] 8b. A change the server refuses shows a toast in the app at once, with the reason and an "Open Offline preferences" button (once per failure, not again after a restart of the pane)
   - [x] 9. Scope and folder choice per account in Preferences > Offline (Everything / last 12 months / last 3 months; every folder ticked by default, INBOX always copied; `POST /api/offline/scope`, `scope.json`): the backend filters the folder list and the UID SEARCH (`SINCE`), and removes from the copy what falls outside the choice. Default unchanged.
   - [x] 9b. QRESYNC where the server has it (`createImapClient(acct, { qresync: true })` for the offline client): a pass over a folder selects it with UIDVALIDITY and HIGHESTMODSEQ, takes removals from `VANISHED` and flag changes from the SELECT, and fetches only UIDs above the highest known; falls back to the full UID comparison when the server lacks QRESYNC, the message count does not match afterwards, or the last full comparison is over 24 hours old. Tested with a fake server (`sync.qresync.test.js`) and against the real Dovecot of the e2e stack. Not done: using the same mechanism for the time window of the scope item (it needs the full list) and the live IDLE path.
@@ -164,7 +164,7 @@ update it as each item lands.
   in `src/lib/virtualList.ts` (`computeVirtualRange` + 8 unit tests)
   applied to `MessageList.svelte`; two spacer divs size the window
   above/below the rendered slice.
-- [x] **Offline mail cache** — done 2026-11-07.
+- [x] **Offline mail cache** — historical implementation from 2026-11-07, superseded by Full offline step 6 above.
   - `src/lib/offlineQueue.ts`: new `messages` object store (keyed
     `folder:id`) alongside the existing `outbox` store. API:
     `putMessageCache`, `getMessageCache`, `cacheFolderList` (upsert +
@@ -187,7 +187,7 @@ update it as each item lands.
     per-folder scoping, single-folder clear, full clear.
   - Accept (verified 2026-11-07): `npx vitest run` → 61 pass / 0 fail
     (8 new); `npx tsc --noEmit` clean; `npx vite build` clean.
-- [x] **Filter / rules** — done 2026-11-07.
+- [x] **Filter / rules** — historical implementation from 2026-11-07. The current engine uses conditions and one action per rule. It processes new arrivals on Inbox listing and leaves search results unchanged.
   - `server/lib/rules.js` (`matchRule` + `applyRules`, 18 tests):
     pure rule engine — `when` (list of
     `{field,operator,value}` AND'd) + `do` (`flag` / `move` / `label`).
@@ -507,7 +507,7 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     - [x] **Add a sender or recipient to the contacts** from an open message.
     - [x] **Find and merge duplicate contacts**, with a preview before the merge
       (design `docs/design/contact-duplicates.md`).
-    - [x] **All mail with a contact**, listed on the contact, across folders.
+    - [x] **Mail with a contact**, up to 100 matches across selectable folders excluding Junk and Trash special folders.
   - App
     - [x] **Choose which mail notifies**, per account and folder.
     - [ ] **Home-screen widget with the message list.** Part of "Android app (APK)".
