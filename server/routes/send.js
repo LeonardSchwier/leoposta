@@ -436,8 +436,9 @@ function markSent(msg, result, clock) {
   if (rejected.length) msg.rejected = rejected
 }
 
-async function markFailed(msg, err, clock) {
-  const outcome = afterFailedAttempt(msg, err, clock())
+async function markFailed(msg, err, clock, wasUnknown) {
+  const attempt = afterFailedAttempt(msg, err, clock())
+  const outcome = wasUnknown ? { ...attempt, status: 'unknown', nextAttemptAt: undefined } : attempt
   if (outcome.status === 'unknown') {
     const found = await wasSent(msg.accountId, msg.messageId).catch(() => null)
     if (found) return markSent(msg, null, clock)
@@ -474,12 +475,13 @@ function recordStart(msg, clock) {
 
 async function sendOne(msg, send = sendScheduledMessage, clock = Date.now) {
   inFlight.add(msg)
+  const wasUnknown = msg.status === 'unknown'
   try {
     if (!recordStart(msg, clock)) return { ok: false }
     try {
       markSent(msg, await send(msg), clock)
     } catch (err) {
-      await markFailed(msg, err, clock)
+      await markFailed(msg, err, clock, wasUnknown)
     }
     persistScheduled()
     return { ok: msg.status === 'sent' }

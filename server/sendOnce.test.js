@@ -208,6 +208,21 @@ test('an unknown scheduled mail is sent again only with an explicit confirmation
   assert.deepEqual([received.length, received[0].id === received[1].id], [2, true])
 })
 
+test('a refused repeat of an unknown mail leaves it unknown, so no retry sends it unasked', async () => {
+  onMail = drop
+  const { body } = await send({ sendId: 'request-refusedagain', undoDelay: 30 })
+  const url = `${base}/api/scheduled/${body.scheduledId}/send-now`
+  const post = (data) => fetch(url, { method: 'POST', headers: H, body: JSON.stringify(data) })
+  assert.equal((await post({})).status, 502)
+  onMail = (_session, accept) => accept(Object.assign(new Error('Refused'), { responseCode: 554 }))
+  assert.equal((await post({ resend: true })).status, 502)
+  assert.equal(state.scheduledMessages[0].status, 'unknown')
+  assert.equal(state.scheduledMessages[0].nextAttemptAt, undefined)
+  onMail = (_session, accept) => accept()
+  const again = await send({ sendId: 'request-refusedagain', undoDelay: 30 })
+  assert.deepEqual([again.status, again.body.code, received.length], [409, 'send_unknown', 2])
+})
+
 test('after a restart an unfinished filing is checked, and becomes a notice when Sent has no copy', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-refile-'))
   try {
