@@ -26,7 +26,8 @@ function mailServer(folders) {
       return { uidMap: new Map([[m.uid, moved.uid]]) }
     },
   }
-  return { client, in: (path) => [...(boxes.get(path)?.values() ?? [])] }
+  const renumber = (path) => boxes.set(path, new Map([...boxes.get(path).values()].map((m) => { const uid = next++; return [uid, { ...m, uid }] })))
+  return { client, renumber, in: (path) => [...(boxes.get(path)?.values() ?? [])] }
 }
 
 const mail = (uid, messageId = `<m${uid}@example.test>`) => ({ uid, messageId, subject: `Subject ${uid}` })
@@ -326,4 +327,31 @@ test('until a lost reply is checked, the other copy keeps its own record', async
   assert.deepEqual(subjectsIn(s, 'INBOX'), ['First', 'Second'])
   await sn.api.tick(NOW + 600_000)
   assert.deepEqual(sn.store.records.map((r) => r.wokenAt), [NOW + 600_000, NOW])
+})
+
+test('a refused move leaves the record able to wake the copy after it got a new UID', async () => {
+  const s = mailServer({ INBOX: [], Snoozed: copies('Refused first') })
+  const sn = snoozer([same('one')], s)
+  s.client.refuseMove = true
+  await sn.api.tick(NOW)
+  assert.equal(sn.store.records[0].moving, false)
+  s.client.refuseMove = false
+  s.renumber('Snoozed')
+  await sn.api.tick(NOW + 600_000)
+  assert.deepEqual([subjectsIn(s, 'INBOX'), subjectsIn(s, 'Snoozed')], [['Refused first'], []])
+})
+
+test('a move that never arrived is made later, also when the copy got a new UID', async () => {
+  const s = mailServer({ INBOX: [], Snoozed: copies('Dropped before the move') })
+  const sn = snoozer([same('one')], s)
+  const { messageMove, search } = s.client
+  s.client.messageMove = async () => {
+    s.client.search = async () => { throw new Error('connection is closed') }
+    throw new Error('socket was closed unexpectedly')
+  }
+  await sn.api.tick(NOW)
+  Object.assign(s.client, { messageMove, search })
+  s.renumber('Snoozed')
+  await sn.api.tick(NOW + 600_000)
+  assert.deepEqual([subjectsIn(s, 'INBOX'), subjectsIn(s, 'Snoozed')], [['Dropped before the move'], []])
 })

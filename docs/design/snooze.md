@@ -32,6 +32,6 @@ A copy that has no record (put there by hand) stays, unless a record lost its ow
 
 ## A wake with a lost reply
 
-Before the move, the record stores the UID and UIDVALIDITY of the copy that it moves. If the reply to the move is lost, the next try looks for that UID first. If it is gone, the record is done and no other copy is moved; until then it claims no other copy.
+Before the move, the record stores the UID and UIDVALIDITY of the copy that it moves. If the move fails and the copy is still there, this mark is removed. If the reply to the move is lost, the mark stays. A record whose marked copy is gone comes after all other records: it takes a copy only if one is left over, and it is done if none is left. So the next try does not move the copy of another record, and a marked copy that only got a new UID is still woken.
 
-Limits: if the UIDVALIDITY of "Snoozed" changes between the two tries, the record cannot check, and rule 2 applies, so it can wake a second identical copy. A copy that the user takes out by hand after a failed wake counts as woken. On a server without MOVE, a lost or refused delete leaves a second copy in the target folder.
+Limits: if the UIDVALIDITY of "Snoozed" changes between the two tries, the record cannot check, and rule 2 applies, so it can wake a second identical copy. A copy that has no record can be woken by a record whose reply was lost. On a server without MOVE, a lost or refused delete leaves a second copy in the target folder.
