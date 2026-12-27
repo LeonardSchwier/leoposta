@@ -1,5 +1,5 @@
 import { createSmtpTransporter, saveToSentFolder } from '../imap.js'
-import { classifySendError, isAmbiguousFailure, describeSendError, newMessageId } from '../sendRetry.js'
+import { classifySendError, isAmbiguousFailure, describeSendError, newMessageId, rejectedOf } from '../sendRetry.js'
 
 export const sendDeps = { transporter: createSmtpTransporter, saveSent: saveToSentFolder }
 
@@ -40,6 +40,11 @@ export async function runSendOp(acct, op) {
       ? `${describeSendError(err)} (not sent again: the server may already have received this mail)`
       : describeSendError(err))
   }
-  await sendDeps.saveSent(acct, message, { messageId: info.messageId || message.messageId, date: sentAt })
+  const rejected = rejectedOf(info)
+  const saved = await sendDeps.saveSent(acct, message, { messageId: info.messageId || message.messageId, date: sentAt }).catch(() => false)
+  const problems = []
+  if (!saved) problems.push('could not save a copy in the Sent folder')
+  if (rejected.length) problems.push(`the server refused ${rejected.join(', ')}`)
+  if (problems.length) throw new Error(`Sent, but ${problems.join(' and ')}`)
   return info
 }

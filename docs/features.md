@@ -20,10 +20,9 @@ How it protects you: [SECURITY.md](../SECURITY.md).
   offered there.
 - Reading pane with cleaned HTML, inline images (`cid:`), attachments (save with a
   dialog, image and PDF preview), all headers, the chain of servers a message passed.
-- Conversation view (off by default): the reading pane shows the whole conversation of the opened message,
+- Conversation view (off by default): the reading pane shows up to 30 related messages from the current folder, Inbox, Sent and Archive or All Mail,
   your replies from Sent included, matched by Message-ID and References. Needs the mail server.
-- Reply, Reply all, Forward with threading headers and the original quoted with its
-  formatting; Compose with rich text, Cc/Bcc, signature, drafts, recipient
+- Reply and Reply all include threading headers when a Message-ID is available. Forward starts a new thread. Quoted mail keeps supported formatting; Compose with rich text, Cc/Bcc, signature, drafts, recipient
   autocomplete from your contacts.
 - Several sender addresses per account, each with its own name, and a catch-all
   domain; a reply goes out from the address the mail was sent to.
@@ -37,12 +36,11 @@ How it protects you: [SECURITY.md](../SECURITY.md).
   date and time. A scheduled mail that fails for a temporary reason is retried.
 - Archive, delete (to Trash, for good only from Trash), move, star, mark read or unread.
 - Snooze: a message waits in the folder "Snoozed" and comes back unread at the chosen time (while Leoposta runs).
-- Search in subject, sender, recipients and body; command palette (Ctrl+K).
-- Filter rules (move, mark, label by conditions, including regular expressions with a
-  time limit).
+- Search the current folder by subject, sender, To or body. Ctrl+K filters commands, folders and up to 40 loaded messages.
+- When the inbox list loads, the first matching enabled rule can move, star or add an IMAP keyword to new arrivals. The first load establishes a baseline. Regular expressions have a time limit.
 - One-click unsubscribe for newsletters that offer it.
 - Notifications for new mail (Preferences > General, off by default): choose the
-  folders per account. They arrive while Leoposta is open.
+  folders per account. They arrive while Leoposta is open in a supported browser or on Linux desktop.
 - Spell check in the editor (language chosen automatically or by you).
 
 ## Privacy and safety (Preferences, each can be switched)
@@ -55,7 +53,7 @@ simplified view. Remote images are blocked until you allow them. Details and tes
 
 Sign and encrypt with your own keys or, after you agree, with the keys of GnuPG.
 A key can be created or imported per account, and saved as a backup file.
-Several own keys per account, a passphrase unlock that lasts 15 minutes, encrypted
+Several own keys per account, a 15-minute unlock renewed on use or a status check, encrypted
 attachments, public keys of others with lookup. On request (off by default) a
 missing key is searched at the mail domain and on keys.openpgp.org. The header of a mail names who signed
 it and warns when that is not the sender. Content that is not covered by the signature
@@ -92,7 +90,7 @@ school after you compare its fingerprint. Limits: [design](design/smime.md).
 - Subscribe to a public calendar by its address (`.ics`, `webcal:`), read-only, up to
   ten; fetched again when you open the calendar and the copy is older than an hour.
 - A Join button for Teams, Zoom, Google Meet, Webex, Jitsi and Nextcloud Talk in the event and on the invitation card.
-- **All mail** with a contact, from all folders, from the contact list.
+- The contact list shows up to 100 matches by sender, To or Cc across selectable folders, excluding folders marked Junk or Trash.
 - Contacts have several addresses and numbers, a birthday and a photo.
 - **Find duplicates** in an address book, with a preview before the merge.
 - Change or delete one date of a repeating event, or the whole series.
@@ -100,8 +98,7 @@ school after you compare its fingerprint. Limits: [design](design/smime.md).
   card and, with permission, as a system notification.
 - Tasks, synchronised both ways over CalDAV (`VTODO`): several lists (and new ones),
   due date and time, steps (subtasks), daily to yearly repeats, reminders and notes.
-  Properties that other apps wrote are kept, and a task changed elsewhere is never
-  overwritten. Works offline for existing lists.
+  Properties that other apps wrote are kept, and edits use version checks to detect changes made elsewhere. Works offline for existing lists.
 - Contacts with several address books; you choose the default calendar and address book.
 - "Add to Contacts…" in the More menu of a message adds its sender or a recipient.
 - Import of `.ics` and `.vcf` files.
@@ -110,10 +107,30 @@ school after you compare its fingerprint. Limits: [design](design/smime.md).
 
 ## Offline
 
-Mail you write offline waits in an outbox in the browser and is sent when the connection returns (a panel lists
-what is waiting). The service worker keeps the app itself. The browser keeps no mail. The backend keeps a full local copy of all mail,
-calendars and contacts: it copies every folder of every
-account in the background (status: `GET /api/offline/status`). With the mail server unreachable, folders, lists, mail, attachments and search (including the text of mails) work from that copy and the app says so. Saving a draft, sending a message while the mail servers cannot be reached (it waits in the backend and goes out with the next sync), marking read or starred, archiving, moving and deleting messages, and creating, renaming and deleting folders also work offline and are sent when the server is back. Calendars and events (including old ones) and contacts can be read offline too. Creating, changing and deleting them offline works too and is sent when the server is back; if the same item was changed elsewhere meanwhile, your edit is kept as a separate copy. Preferences > Offline shows, per account, how much is copied, what waits for the server and what could not be sent (with the reason), how much disk space the copy uses (mail, search index, calendars and contacts, and per folder), the size of the mailbox on the server while the copy is incomplete (about what it needs), and how many messages over 100 MB are kept without their body, lets you choose what is copied (Everything, the last 12 months or the last 3 months, and which folders; the rest is removed from the copy and stays on the server), and has Sync now and Pause/Resume buttons (a paused account downloads nothing, but changes you made offline are still sent); the header bar shows the progress while the copy runs (`docs/design/offline-sync.md`, ROADMAP "Full offline").
+The PWA service worker caches the app shell. When the browser reports it is
+offline and cannot reach the backend, ordinary outgoing messages and attachments
+wait in IndexedDB. The app attempts delivery on startup and reconnect. Signed
+and encrypted messages require a live connection.
+
+Reading requires a reachable Leoposta backend. If the mail server is unavailable,
+the backend can serve copied folders, lists, bodies, headers and attachments.
+Offline search indexes up to 200,000 characters of extracted text per message.
+Messages over 100 MiB keep metadata only by default. A missing body needs a
+connection. Conversation lookup, snoozing and invitation responses also need
+live servers.
+
+The backend queues flag changes, moves, deletes, folder changes and draft saves.
+A queued draft appears in Drafts after replay. A direct send can wait in the
+backend outbox after an eligible SMTP failure when IMAP is down too. Undo Send
+uses the scheduler. Offline edits in copied calendars, task lists and address
+books can sync later. Conflicting edits can result in separate copies.
+
+Preferences > Offline shows progress, waiting and failed changes, storage by
+account and folder, and an estimate based on messages listed so far. Choose
+all mail, 12 months or 3 months and exclude folders other than Inbox. Scope
+changes remove local copies only. Pause stops new copy runs from downloading
+mail and DAV collections while allowing queued changes to replay. Resume or
+Sync now requests another pass. See [offline sync](design/offline-sync.md).
 
 ## The app
 
@@ -121,7 +138,7 @@ account in the background (status: `GET /api/offline/status`). With the mail ser
   (header bar, window controls, light and dark follow the system).
 - Account health (Preferences > Account Health): per account, what does not work (mail
   sign-in, sending, copying mail, calendars and contacts, changes that were not sent),
-  what it means and a button that repairs it.
+  what it means and actions such as checking again, resuming sync or opening account settings.
 - Preferences: General (date and time format, writing, sending, inbox sync), Accounts,
   Privacy & Safety, Rules. Dialogs close with the X in their header or with Esc.
 - Update banner in the desktop app when a new version was installed: Restart or Later.

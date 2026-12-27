@@ -3,6 +3,7 @@
   import ThreadMessage from './ThreadMessage.svelte'
   import { ApiError, MailAPI, type ThreadEntry } from '../api'
   import { getState, updateMessage, adjustUnseen, type MailMessage } from '../store'
+  import { ownerOf, rowId } from '../lib/mailRef'
   import { preferences } from '../lib/preferences'
   import { formatDateTime, localeFor } from '../lib/dateFormat'
   import type { Saved } from '../lib/attachmentDownload'
@@ -56,7 +57,8 @@
           ...(r.truncated ? ['This conversation is long. Only part of it is shown.'] : []),
           ...(r.failed.length ? [`Not searched: ${r.failed.join(', ')}.`] : [])
         ]
-        await place(r.messages)
+        const owner = ownerOf(id)
+        await place(r.messages.map(entry => ({ ...entry, id: rowId(entry.id, owner) })))
       })
       .catch((e: unknown) => {
         if (request.signal.aborted) return
@@ -84,7 +86,7 @@
     state.error = ''
     try {
       const data = await MailAPI.message(entry.id, entry.folder || folder)
-      state.message = { ...entry, ...data, folder: entry.folder, bodyLoaded: true }
+      state.message = { ...entry, ...data, id: entry.id, folder: entry.folder, bodyLoaded: true }
       if (!stale() && data.flags?.includes('\\Seen')) markRead(entry)
     } catch (e) {
       state.error = `The message could not be loaded: ${reason(e)}`

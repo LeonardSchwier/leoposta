@@ -242,3 +242,53 @@ test('a delete that depends on another is not sent when that one fails', async (
   assert.deepEqual(d.calls, [['DELETE', A, '"old"']])
   s.close()
 })
+
+test('a conflict copy replaces a folded UID literally and preserves other properties', async () => {
+  const s = seeded()
+  const data = ics('meeting-$$', 'Mine').replace('UID:meeting-$$', () => 'uid:meeting-\r\n $$\r\nUID-EXTRA:keep')
+  put(s, A, data, { uid: 'meeting-$$', etag: 'old' })
+  const d = server({ [`PUT ${A}`]: status(412) })
+  await flush(s, d)
+  const copy = d.calls[1]
+  assert.match(copy.body, /UID:meeting-\$\$-offline-[0-9a-f]{8}\r\nUID-EXTRA:keep/)
+  s.close()
+})
+
+test('the file name of a conflict copy does not take over characters of the UID that a server refuses in a path', async () => {
+  const uid = `tag:meeting,'$*?"\``
+  const s = seeded()
+  put(s, A, ics(uid, 'Mine'), { uid, etag: 'old' })
+  const d = server({ [`PUT ${A}`]: status(412) })
+  await flush(s, d)
+  const copy = d.calls[1]
+  assert.match(copy.urlPath.slice(COL.length), /^offline-[0-9a-f]{16}\.ics$/)
+  assert.ok(copy.body.includes(`UID:${uid}-offline-`))
+  s.close()
+})
+
+test('no unconditional delete is sent without a recorded ETag', async () => {
+  const s = seeded()
+  del(s, A)
+  const d = live({ [A]: { data: ics('a', 'Newer'), etag: 'new' } })
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
+  assert.equal(d.files.size, 1)
+  s.close()
+})
+
+test('a PUT without an ETag cannot authorize deleting an intervening edit', async () => {
+  const s = seeded()
+  put(s, A, ics('a', 'Mine'), { etag: 'e1' })
+  del(s, A, 'e1')
+  const d = live({ [A]: { data: ics('a', 'Planning'), etag: 'e1' } })
+  const request = d.request
+  d.request = async (...args) => {
+    const result = await request(...args)
+    if (args[0] !== 'PUT') return result
+    d.files.set(A, { data: ics('a', 'Newer'), etag: 'e3' })
+    return { headers: {} }
+  }
+  await flush(s, d)
+  assert.match(d.files.get(A)?.data ?? '', /Newer/)
+  assert.equal(s.failedOps().length, 1)
+  s.close()
+})

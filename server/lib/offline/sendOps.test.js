@@ -84,3 +84,42 @@ test('a refused send is failed with the reason; one that may have reached the se
   assert.equal(saved.length, 0)
   s.close()
 })
+
+test('a socket hang up during SMTP is terminal even if the text looks like an IMAP disconnect', async () => {
+  const store = openStore(tmp())
+  queueSend(store, { messageData: DATA })
+  script([smtpError({ code: 'ECONNRESET', message: 'socket hang up' })])
+  assert.deepEqual(await flushOutbox({ client, store, acct }), { done: 0, failed: 1 })
+  assert.match(store.failedOps()[0].error, /may already have received/)
+  await flushOutbox({ client, store, acct })
+  assert.equal(sent.length, 1)
+  store.close()
+})
+
+test('partial SMTP delivery reports refused addresses and keeps the Sent copy without retry', async () => {
+  const store = openStore(tmp())
+  queueSend(store, { messageData: { ...DATA, cc: 'refused-copy@example.test' } })
+  script([])
+  sendDeps.transporter = () => ({ async sendMail(m) {
+    sent.push(m)
+    return { rejected: [{ address: 'refused-copy@example.test' }] }
+  } })
+  assert.deepEqual(await flushOutbox({ client, store, acct }), { done: 0, failed: 1 })
+  assert.match(store.failedOps()[0].error, /refused-copy@example.test/)
+  assert.equal(saved.length, 1)
+  await flushOutbox({ client, store, acct })
+  assert.equal(sent.length, 1)
+  store.close()
+})
+
+test('an accepted send with no Sent copy is reported without SMTP retry', async () => {
+  const store = openStore(tmp())
+  queueSend(store, { messageData: DATA })
+  script([])
+  sendDeps.saveSent = async () => false
+  assert.deepEqual(await flushOutbox({ client, store, acct }), { done: 0, failed: 1 })
+  assert.match(store.failedOps()[0].error, /Sent folder/)
+  await flushOutbox({ client, store, acct })
+  assert.equal(sent.length, 1)
+  store.close()
+})

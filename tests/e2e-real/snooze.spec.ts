@@ -47,3 +47,25 @@ test('a chosen time wakes the message by itself, and a past time is refused', as
   await mailbox.waitFor('INBOX', (m) => m.some((x) => x.subject === 'Soon'))
   await mailbox.waitFor('Snoozed', (m) => m.length === 0)
 })
+
+test('two copies with the same Message-ID can be woken independently', async ({ app, mailbox }) => {
+  const subjects = ['First copy', 'Second copy']
+  await mailbox.seed('INBOX', subjects.map(subject => ({ subject, text: subject, messageId: '<shared@example.test>' })))
+  await app.reload()
+  for (const subject of subjects) {
+    await openRow(app, subject)
+    await app.locator('.message-view').getByRole('button', { name: 'Snooze' }).click()
+    await app.getByRole('menuitem', { name: /^Tomorrow morning/ }).click()
+    await expect(row(app, subject)).toHaveCount(0)
+  }
+  await mailbox.waitFor('Snoozed', m => m.length === 2)
+  await app.reload()
+  await app.locator('.sidebar').getByRole('button', { name: /Snoozed/ }).click()
+  for (const subject of subjects.reverse()) {
+    await openRow(app, subject)
+    await app.getByRole('button', { name: 'Wake Now' }).click()
+    await expect(row(app, subject)).toHaveCount(0)
+    await mailbox.waitFor('INBOX', m => m.some(x => x.subject === subject))
+  }
+  await mailbox.waitFor('Snoozed', m => m.length === 0)
+})

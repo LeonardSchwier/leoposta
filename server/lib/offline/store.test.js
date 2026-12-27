@@ -359,3 +359,14 @@ test('a renamed folder takes its bodies along, so a new folder with the old name
   assert.equal(s.counts().bytes, 5)
   s.close()
 })
+
+test('DAV data in SQLite is counted once in disk usage', () => {
+  const dir = tmp()
+  const store = openStore(dir)
+  store.setCollections('task', [{ href: '/tasks/', name: 'Tasks' }])
+  store.upsertObjects('task', '/tasks/', [{ href: '/tasks/1.ics', etag: 'a', uid: 'a', data: 'Notes'.repeat(5000) }])
+  const usage = store.usage(1000)
+  const bytes = fs.readdirSync(dir).filter(name => name.startsWith('store.sqlite')).reduce((n, name) => n + fs.statSync(path.join(dir, name)).size, 0)
+  assert.equal(usage.total, bytes)
+  store.close()
+})

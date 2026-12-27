@@ -1,4 +1,4 @@
-import type { OfflineAccount } from './offlineStatus'
+import { deliveryWarning, type OfflineAccount } from './offlineStatus'
 
 export type HealthAction = 'check' | 'edit' | 'sync' | 'resume' | 'offline' | 'dismiss'
 
@@ -43,7 +43,9 @@ export function healthIssues(locked: boolean, offline: OfflineAccount | undefine
   const dav = offline.dav
   if (dav.state === 'error' || dav.failed.length) out.push(issue('dav', 'Calendars and contacts do not sync', 'Events and contacts may be out of date.', dav.error, [...sync, EDIT]))
   const failed = offline.changes.failed
-  if (failed > 0) out.push(issue('changes', `${failed} ${failed === 1 ? 'change' : 'changes'} could not be sent`, 'The server did not take something you did while offline.', offline.changes.failedList[0]?.error ?? '', [{ id: 'offline', label: 'Show Changes' }, { id: 'dismiss', label: 'Dismiss' }]))
+  const warning = offline.changes.failedList.find(deliveryWarning)
+  if (warning) out.push(issue('changes', 'Delivery needs attention', 'The server accepted the message. Check the details before sending again.', warning.error, [{ id: 'offline', label: 'Show Changes' }, { id: 'dismiss', label: 'Dismiss' }]))
+  else if (failed > 0) out.push(issue('changes', `${failed} ${failed === 1 ? 'change' : 'changes'} could not be sent`, 'The server did not take something you did while offline.', offline.changes.failedList[0]?.error ?? '', [{ id: 'offline', label: 'Show Changes' }, { id: 'dismiss', label: 'Dismiss' }]))
   return out
 }
 

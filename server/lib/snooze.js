@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { findSpecialUsePath, ensureSpecialUsePath, moveChecked, requireMessage, MailActionError } from './removal.js'
+import { findSpecialUsePath, ensureSpecialUsePath, destinationUid, moveChecked, requireMessage, MailActionError } from './removal.js'
 
 export const SNOOZED = 'Snoozed'
 const KEEP_MS = 30 * 86_400_000
@@ -19,6 +19,15 @@ async function inFolder(client, folder, fn) {
   }
 }
 
+function uidMatches(record, uid, validity) {
+  return !record.snoozedUid || (record.validity && record.validity !== String(validity)) || record.snoozedUid === uid
+}
+
+export function waitingCopy(records, messageId, uid, validity) {
+  const copies = records.filter(r => r.messageId === messageId && uidMatches(r, uid, validity))
+  return copies.find(r => r.snoozedUid === uid) ?? copies[0]
+}
+
 export async function snoozeMessage(client, { folder, uid, until, account, book }) {
   const target = await ensureSpecialUsePath(client, '\\Snoozed', SNOOZED)
   return inFolder(client, folder, async (path) => {
@@ -27,14 +36,17 @@ export async function snoozeMessage(client, { folder, uid, until, account, book 
     const messageId = found?.envelope?.messageId
     if (!messageId) throw new SnoozeError('This message has no Message-ID, so it cannot be snoozed.')
     const inSnoozed = path === target
-    const current = book.waiting().find((r) => r.messageId === messageId)
+    const current = waitingCopy(book.waiting(), messageId, uid, client.mailbox.uidValidity)
     if (inSnoozed && current) {
       book.update(current.id, { until })
       return { record: { ...current, until }, moved: false }
     }
     const record = { id: randomUUID(), accountId: account.id, accountEmail: account.email, messageId, subject: found.envelope.subject || '', folder: inSnoozed ? 'INBOX' : path, until }
-    book.remember(record)
-    if (!inSnoozed) await moveChecked(client, uid, target)
+    book.remember({ ...record })
+    const result = inSnoozed ? null : await moveChecked(client, uid, target)
+    const snoozedUid = inSnoozed ? uid : destinationUid(result, uid)
+    const validity = String((inSnoozed ? client.mailbox : result)?.uidValidity ?? '')
+    if (snoozedUid) book.update(record.id, { snoozedUid, validity })
     return { record, moved: !inSnoozed }
   })
 }
@@ -48,6 +60,7 @@ export async function wakeRecord(client, record) {
     const candidates = await client.search({ header: { 'message-id': record.messageId } }, { uid: true })
     if (!candidates) throw new MailActionError('The server refused to search the Snoozed folder')
     for (const uid of candidates) {
+      if (!uidMatches(record, uid, client.mailbox.uidValidity)) continue
       const found = await client.fetchOne(String(uid), { uid: true, envelope: true }, { uid: true })
       if (found?.envelope?.messageId !== record.messageId) continue
       if ((await client.messageFlagsRemove(String(uid), ['\\Seen'], { uid: true })) === false) {

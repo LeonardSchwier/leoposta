@@ -187,3 +187,16 @@ test('two ticks at once move a message once', async () => {
   assert.equal(s.in('INBOX').length, 1)
   assert.equal(sn.calls.run, 1)
 })
+
+test('rescheduling and waking target the selected duplicate even in reverse order', async () => {
+  const s = mailServer({ INBOX: [mail(1), mail(2, mail(1).messageId)] })
+  const b = book()
+  await snooze(s, b, 'INBOX', 1)
+  await snooze(s, b, 'INBOX', 2)
+  await snooze(s, b, 'Snoozed', 101, NOW + 100)
+  assert.equal(b.records[1].until, NOW + 100)
+  await wakeRecord(s.client, b.records[1])
+  assert.equal(s.in('INBOX')[0].subject, 'Subject 2')
+  assert.equal(await wakeRecord(s.client, b.records[1]), 'gone')
+  assert.equal(s.in('Snoozed').length, 1)
+})

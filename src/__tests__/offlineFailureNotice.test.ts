@@ -53,3 +53,8 @@ describe('newFailureNotice', () => {
     expect(newFailureNotice(seen, status([change()], 'max@example.test'))).not.toBe('')
   })
 })
+
+it('never tells the user to treat accepted SMTP delivery as unsent', () => {
+  const error = 'Sent, but the server refused refused-copy@example.test'
+  expect(newFailureNotice(new Set(), status([change({ kind: 'send', folder: 'Outbox', error })]))).toBe(error)
+})

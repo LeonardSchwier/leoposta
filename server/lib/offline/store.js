@@ -402,10 +402,11 @@ export function openStore(dir, { check = true } = {}) {
       const stored = storedBytes()
       const folders = q.folderUsage.all(maxBytes).map((f) => ({ path: f.folder, messages: f.messages, bodies: f.bodies, bytes: stored.get(f.folder) || 0, serverBytes: f.size, tooLarge: f.tooLarge }))
       const mail = folders.reduce((sum, f) => sum + f.bytes, 0)
-      const index = SIDE_FILES.reduce((sum, suffix) => sum + sizeOrZero(file + suffix), 0)
+      const database = SIDE_FILES.reduce((sum, suffix) => sum + sizeOrZero(file + suffix), 0)
       const dav = q.davBytes.get().n
+      const index = Math.max(0, database - dav)
       return {
-        mail, index, dav, total: mail + index + dav,
+        mail, index, dav, total: mail + database,
         estimate: folders.reduce((sum, f) => sum + f.serverBytes, 0),
         tooLarge: folders.reduce((sum, f) => sum + f.tooLarge, 0),
         folders: folders.map(({ path: p, messages, bodies, bytes, tooLarge }) => ({ path: p, messages, bodies, bytes, tooLarge })),

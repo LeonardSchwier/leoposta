@@ -95,7 +95,7 @@ async function resyncPass(client, store, folder, seen) {
     const row = store.message(folder, uid)
     if (row && JSON.stringify(JSON.parse(row.flags)) !== JSON.stringify(flags)) store.setFlags(folder, uid, flags)
   }
-  const top = Math.max(0, ...store.uids(folder))
+  const top = store.uids(folder).reduce((max, uid) => Math.max(max, uid), 0)
   const found = await client.search({ uid: `${top + 1}:*` }, { uid: true })
   if (!Array.isArray(found)) return false
   await fetchFresh(client, store, folder, found.filter((u) => u > top))
@@ -213,6 +213,16 @@ export async function syncAccount({ client, store, onProgress = () => {}, maxByt
       if (!state.paused && !(await bodyPass(client, store, box.path, { maxBytes, batch, onBody: reportIfDue, hasRoom, pace }))) state.paused = 'low-disk'
     } finally {
       lock.release()
+    }
+  }
+  if (!shouldStop() && !failed.length && listed.some(b => b.path.toUpperCase() === 'INBOX')) {
+    const paths = new Set(listed.map(b => b.path))
+    const pending = store.pending()
+    for (const folder of store.folders()) {
+      if (!folder.synced_at || paths.has(folder.path)) continue
+      const waiting = pending.some(op => op.folder === folder.path || op.payload.to === folder.path ||
+        (op.kind === 'folder-rename' && folder.path.startsWith(op.folder + (folder.delimiter || '/'))))
+      if (!waiting) store.dropFolder(folder.path)
     }
   }
   state.done = !shouldStop() && !state.paused

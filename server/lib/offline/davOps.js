@@ -7,12 +7,12 @@ const KINDS = {
   card: { type: 'text/vcard; charset=utf-8', ext: '.vcf' },
   task: { type: 'text/calendar; charset=utf-8', ext: '.ics' },
 }
-const UID_LINE = /^UID([^:\r\n]*):.*$/m
+const UID_LINE = /^UID(?:;[^:\r\n]*)?:(.*(?:\r?\n[ \t].*)*)/im
 const DAV_OPS = new Set(['dav-put', 'dav-delete'])
 
 export const isDavOp = (op) => DAV_OPS.has(op.kind)
 
-const uidOf = (data) => (UID_LINE.exec(data) || [])[0]?.replace(/^UID[^:]*:/, '').trim() || ''
+const uidOf = (data) => UID_LINE.exec(data)?.[1].replace(/\r?\n[ \t]/g, '').trim() || ''
 
 const pendingPuts = (store, href) => store.pending().filter((op) => op.kind === 'dav-put' && op.payload.href === href)
 
@@ -46,8 +46,8 @@ async function putCopy({ acct, store, dav, op }) {
   const { type, href, data } = op.payload
   const spec = KINDS[type]
   const copyUid = `${op.payload.uid || 'item'}-offline-${crypto.randomBytes(4).toString('hex')}`
-  const copyData = data.replace(new RegExp(UID_LINE.source, 'gm'), `UID:${copyUid}`)
-  const copyHref = `${href.slice(0, href.lastIndexOf('/') + 1)}${encodeURIComponent(copyUid)}${spec.ext}`
+  const copyData = data.replace(new RegExp(UID_LINE.source, 'gim'), () => `UID:${copyUid}`)
+  const copyHref = `${href.slice(0, href.lastIndexOf('/') + 1)}offline-${crypto.randomBytes(8).toString('hex')}${spec.ext}`
   const r = await dav.request('PUT', copyHref, copyData, spec.type, acct, undefined, { 'If-None-Match': '*' })
   store.upsertObjects(type, op.folder, [{ href: copyHref, etag: stripQuotes(r.headers && r.headers.etag), uid: copyUid, data: copyData }])
 }
@@ -72,7 +72,10 @@ async function sendPut({ acct, store, dav, op }, headers) {
   const { type, href, data } = op.payload
   const r = await dav.request('PUT', href, data, KINDS[type].type, acct, undefined, headers)
   let etag = stripQuotes(r.headers && r.headers.etag)
-  if (!etag && deletesOf(store, href).length) etag = (await readServer({ acct, dav }, href)).etag
+  if (!etag && deletesOf(store, href).length) {
+    const current = await readServer({ acct, dav }, href)
+    if (sameObject(current.data, data)) etag = current.etag
+  }
   store.upsertObjects(type, op.folder, [{ href, etag, uid: op.payload.uid, data }])
   follow(store, href, etag)
   store.completeOp(op.id)
@@ -132,7 +135,11 @@ async function replayDelete({ acct, store, dav, op }) {
       }
       etag = server.etag
     }
-    await dav.request('DELETE', href, null, null, acct, undefined, etag ? { 'If-Match': quoted(etag) } : {})
+    if (!etag) {
+      store.failOp(op.id, 'The server version could not be verified, so it was not deleted.')
+      return 'failed'
+    }
+    await dav.request('DELETE', href, null, null, acct, undefined, { 'If-Match': quoted(etag) })
     store.completeOp(op.id)
     return 'done'
   } catch (err) {

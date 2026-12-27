@@ -46,6 +46,30 @@ describe('offline outbox', () => {
     expect(await queueCount()).toBe(0)
   })
 
+  it('reports partial refusal without sending to accepted recipients again', async () => {
+    await addQueuedMessage(draft({ to: ['one@example.test', 'two@example.test'] }))
+    const sends = recordSends(() => ({ ok: true, status: 200, json: async () => ({ success: true, rejected: ['two@example.test'] }) }))
+    expect(await flushQueue()).toEqual({ sent: 1, failed: 0, rejected: ['two@example.test'] })
+    await flushQueue()
+    expect(sends).toHaveLength(1)
+  })
+
+  it('does not send a stale snapshot when the check for edits or discards fails', async () => {
+    await addQueuedMessage(draft())
+    const sends = recordSends()
+    const original = FDBDatabase.prototype.transaction
+    const spy = vi.spyOn(FDBDatabase.prototype, 'transaction')
+      .mockImplementationOnce(original)
+      .mockImplementationOnce(() => { throw new Error('Read failed') })
+    try {
+      expect(await flushQueue()).toEqual({ sent: 0, failed: 1 })
+      expect(sends).toHaveLength(0)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(await queueCount()).toBe(1)
+  })
+
   it('overlapping flushes send each queued message once', async () => {
     await addQueuedMessage({ to: ['a@x.test'], subject: 's', body: 'b', inReplyTo: '<p@x>', createdAt: new Date().toISOString() })
     const bodies: SentBody[] = []
@@ -299,4 +323,35 @@ describe('discarding a queued message', () => {
     await flushing
     expect(await getQueuedMessages()).toEqual([])
   })
+})
+
+it('independent tabs serialize outbox reads and delivery with the browser lock', async () => {
+  globalThis.indexedDB = freshIndexedDB()
+  await addQueuedMessage({ to: ['one@example.test'], subject: 'Shared', body: 'Test', createdAt: new Date().toISOString() })
+  vi.resetModules()
+  const other = await import('../lib/offlineQueue')
+  let tail: Promise<unknown> = Promise.resolve()
+  const request = vi.fn((_name: string, run: () => Promise<unknown>) => {
+    tail = tail.then(run)
+    return tail
+  })
+  vi.stubGlobal('navigator', { locks: { request } })
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const send = vi.fn(async () => {
+    await gate
+    return { ok: true, status: 200, json: async () => ({ success: true }) }
+  })
+  setFetch(send)
+  const both = Promise.all([flushQueue(), other.flushQueue()])
+  try {
+    await vi.waitFor(() => expect(send).toHaveBeenCalled())
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(request.mock.calls[0][0]).toBe(request.mock.calls[1][0])
+  } finally {
+    release()
+    await both
+    vi.unstubAllGlobals()
+  }
+  expect(send).toHaveBeenCalledTimes(1)
 })

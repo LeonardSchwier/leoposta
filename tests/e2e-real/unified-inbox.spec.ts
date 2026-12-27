@@ -52,3 +52,27 @@ test('All Inboxes shows two accounts newest first and every row action acts on i
   const list: { email: string, color?: string }[] = await (await request.get(`${baseURL}/api/accounts`, { headers: H })).json()
   expect(list.find((a) => a.email === second.email)?.color).toBe('pink')
 })
+
+test.describe('reading conversations across accounts', () => {
+  test.use({ prefs: { conversationView: true } })
+
+  test('expanding an unread parent updates only its account row', async ({ app, request, baseURL, mailbox }) => {
+    const second = new Mailbox(uniqueUser('second'))
+    await mailbox.seed('INBOX', [{ subject: 'Unrelated', text: 'Other' }])
+    await second.seed('INBOX', [
+      { subject: 'Parent', text: 'Earlier', messageId: '<first@example.test>' },
+      { subject: 'Answer', text: 'Later', inReplyTo: '<first@example.test>' }
+    ])
+    expect((await request.post(`${baseURL}/api/accounts`, { headers: H, data: accountBody(second.email) })).status()).toBe(200)
+    await app.reload()
+    await app.locator('.sidebar .folder-item', { hasText: 'All Inboxes' }).click()
+    await row(app, 'Answer').locator('.message-subject').click()
+    await expect(row(app, 'Parent').getByLabel('Unread')).toBeVisible()
+    await app.getByTestId('conversation-item').getByRole('button', { expanded: false }).click()
+    await expect(app.getByTestId('conversation-item')).toContainText('Earlier')
+    await expect(row(app, 'Parent').getByLabel('Unread')).toHaveCount(0)
+    await expect(row(app, 'Unrelated').getByLabel('Unread')).toBeVisible()
+    expect(await flagsOf(second, 'INBOX', 'Parent')).toContain('\\Seen')
+    expect(await flagsOf(mailbox, 'INBOX', 'Unrelated')).not.toContain('\\Seen')
+  })
+})

@@ -151,20 +151,33 @@ export async function clearQueue(): Promise<void> {
   })
 }
 
-let flushing: Promise<{ sent: number; failed: number }> | null = null
+interface FlushResult { sent: number; failed: number; rejected?: string[] }
 
-export function flushQueue(): Promise<{ sent: number; failed: number }> {
-  if (!flushing) flushing = doFlush().finally(() => { flushing = null; notifyChanged() })
+let flushing: Promise<FlushResult> | null = null
+
+export function flushQueue(): Promise<FlushResult> {
+  if (!flushing) {
+    const locks = globalThis.navigator?.locks
+    const run = locks ? Promise.resolve(locks.request('leoposta-outbox', () => doFlush())) : doFlush()
+    flushing = run.finally(() => { flushing = null; notifyChanged() })
+  }
   return flushing
 }
 
-async function doFlush(): Promise<{ sent: number; failed: number }> {
+async function doFlush(): Promise<FlushResult> {
   const messages = await getQueuedMessages()
+  const rejected: string[] = []
   let sent = 0
   let failed = 0
 
   for (const listed of messages) {
-    const msg = await getQueuedMessage(listed.id!).catch(() => listed)
+    let msg
+    try {
+      msg = await getQueuedMessage(listed.id!)
+    } catch {
+      failed++
+      continue
+    }
     if (!msg) continue
     if (msg.held) continue
     if (msg.sentAt) {
@@ -202,6 +215,9 @@ async function doFlush(): Promise<{ sent: number; failed: number }> {
       reason = `HTTP ${res.status}`
       const data = await res.json()
       if (data.success) {
+        if (Array.isArray(data.rejected)) {
+          for (const address of data.rejected) if (typeof address === 'string') rejected.push(address)
+        }
         reason = 'Sent, but it could not be removed from the outbox'
         extra = { sentAt: new Date().toISOString() }
         await removeQueuedMessage(msg.id!)
@@ -215,7 +231,7 @@ async function doFlush(): Promise<{ sent: number; failed: number }> {
     await recordFailure(msg.id!, reason, extra).catch(() => {})
   }
 
-  return { sent, failed }
+  return { sent, failed, ...(rejected.length ? { rejected } : {}) }
 }
 
 export async function queueCount(): Promise<number> {

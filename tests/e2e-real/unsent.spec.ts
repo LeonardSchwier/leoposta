@@ -1,5 +1,5 @@
 import { test, expect, TOKEN } from './fixtures'
-import { settled } from './settled'
+import { settled, trackRequests } from './settled'
 import { newRecipient, openCompose, typeRecipients, fillMessage, waitSeeded, waitParsed, envelopesFor, unique } from './helpers-sending'
 import { row } from './helpers-actions'
 import type { APIRequestContext } from '@playwright/test'
@@ -71,6 +71,46 @@ test('Scheduled panel: Cancel stops a pending mail; a failed one is fixed in Com
 
 test.describe('offline', () => {
   test.use({ allowApiErrors: [[/ERR_INTERNET_DISCONNECTED/, /Failed to fetch/, /Failed to load/], { scope: 'test' }] })
+test('two tabs reconnecting drain the same outbox once', async ({ app, context, desktop }) => {
+  const rcpt = await newRecipient()
+  const subject = unique('Two tabs')
+  const other = await context.newPage()
+  trackRequests(other)
+  if (desktop) await other.addInitScript(t => { (window as unknown as Record<string, string>).__LEOPOSTA_DESKTOP_TOKEN__ = t }, TOKEN)
+  await other.goto(app.url())
+  await settled(other)
+  await expect(other.locator('.sidebar .compose-btn')).toBeVisible()
+  await openCompose(app)
+  await typeRecipients(app, 'to', rcpt.email)
+  await fillMessage(app, subject, 'One delivery')
+  await context.setOffline(true)
+  await app.locator('.modal.compose').getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(app.locator('.queue-badge')).toContainText('1 queued')
+  await context.setOffline(false)
+  expect((await waitParsed(rcpt, 'INBOX'))[0].subject).toBe(subject)
+  await expect(app.locator('.queue-badge')).toHaveCount(0)
+  await expect(other.locator('.queue-badge')).toHaveCount(0)
+  await settled(other)
+  await settled(app)
+  expect(await envelopesFor(subject)).toHaveLength(1)
+  await other.close()
+})
+
+test('reconnecting reports partial refusal of a browser queued message', async ({ app, context }) => {
+  const rcpt = await newRecipient()
+  const subject = unique('Browser refusal')
+  await openCompose(app)
+  await typeRecipients(app, 'to', `${rcpt.email}, refused-copy@example.test`)
+  await fillMessage(app, subject, 'Queued')
+  await context.setOffline(true)
+  await app.locator('.modal.compose').getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(app.locator('.queue-badge')).toContainText('1 queued')
+  await context.setOffline(false)
+  await expect(app.getByTestId('toast')).toContainText('refused-copy@example.test')
+  expect((await waitParsed(rcpt, 'INBOX'))[0].subject).toBe(subject)
+  expect((await envelopesFor(subject)).map(e => e.to)).toEqual([[rcpt.email]])
+})
+
 test('Outbox → Edit keeps the scheduled time of a queued mail', async ({ app, context }) => {
   const rcpt = await newRecipient()
   const subject = unique('Edit queued scheduled')

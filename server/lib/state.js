@@ -234,8 +234,9 @@ export function saveSubscriptions(next) {
   state.subscriptions = next
 }
 
-export function saveScheduled() {
-  writeFileAtomic(SCHEDULED_FILE, JSON.stringify(state.scheduledMessages, null, 2), { mode: 0o600 })
+export function saveScheduled(next = state.scheduledMessages) {
+  writeFileAtomic(SCHEDULED_FILE, JSON.stringify(next, null, 2), { mode: 0o600 })
+  state.scheduledMessages = next
 }
 
 export function accountPayloadFrom(body) {

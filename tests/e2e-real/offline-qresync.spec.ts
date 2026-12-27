@@ -7,7 +7,6 @@ test.use({ allowApiErrors: [/api\/idle/] })
 
 test('a later copy pass brings in new mail, flag changes and removals through QRESYNC against a real Dovecot', async ({ app, request, baseURL, user, mailbox }) => {
   test.setTimeout(120_000)
-  void app
   const base = baseURL!
   const day = (n: number) => new Date(Date.UTC(2024, 0, n, 10))
   await mailbox.seed('INBOX', ['Alpha', 'Bravo', 'Charlie'].map((subject, i) => ({ subject, text: `${subject} text`, date: day(i + 1) })))
@@ -27,4 +26,7 @@ test('a later copy pass brings in new mail, flag changes and removals through QR
 
   const status = (await offlineStatus(request, base, user)) as unknown as { resynced: number }
   expect(status.resynced).toBeGreaterThanOrEqual(1)
+  await app.reload()
+  await expect(app.locator('.message-row .message-subject')).toHaveText(['Delta', 'Charlie', 'Alpha'])
+  expect((await mailbox.messages('INBOX')).map(m => m.subject).sort()).toEqual(['Alpha', 'Charlie', 'Delta'])
 })

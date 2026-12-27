@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, TOKEN, mbox, type Mailbox } from './fixtures'
 import { dataDir } from './stateDir'
+import { folderButton } from './helpers-folders'
 import { offlineStatus as status, copied } from './helpers-offline'
 
 const H = { 'x-leoposta-token': TOKEN }
@@ -66,4 +67,22 @@ test('removing the account deletes its local copy', async ({ request, baseURL, u
   const del = await request.delete(`${base}/api/accounts/${encodeURIComponent(user)}`, { headers: H })
   expect(del.status()).toBe(200)
   expect(emlFiles(testInfo.project.name)).toHaveLength(0)
+})
+
+test('a folder renamed elsewhere does not leave a second copy', async ({ app, request, baseURL, user, mailbox }, testInfo) => {
+  await mailbox.createFolder('Before')
+  await seedMany(mailbox, 'Before', 1, 'Move')
+  const sync = () => request.post(`${baseURL}/api/offline/sync`, { headers: H, data: { email: user } })
+  await sync()
+  await copied(request, baseURL!, user, 1)
+  await mailbox.with(async c => { await c.mailboxRename(mbox('Before'), mbox('After')) })
+  await sync()
+  await expect.poll(async () => (await status(request, baseURL!, user)).usage.folders.map(f => f.path)).toContain(mbox('After'))
+  await copied(request, baseURL!, user, 1)
+  await app.reload()
+  await expect(folderButton(app, 'Before')).toHaveCount(0)
+  await folderButton(app, 'After').click()
+  await expect(app.locator('.message-row .message-subject')).toHaveText('Move 1')
+  expect(await mailbox.messages('After')).toHaveLength(1)
+  expect(emlFiles(testInfo.project.name)).toHaveLength(1)
 })
