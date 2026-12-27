@@ -22,7 +22,7 @@ test('importing events whose UIDs cannot be file names stores each once, also wh
     await expect(app.getByTestId('toast')).toContainText(`Imported ${uids.length} of ${uids.length}`)
     const copies = unfold(await dav.list(cal))
     expect(copies).toHaveLength(uids.length)
-    for (const uid of uids) expect(copies.filter((c) => c.includes(`UID:${uid.replace(/,/g, '\\,')}\r\n`))).toHaveLength(1)
+    for (const uid of uids) expect(copies.filter((c) => c.includes(`UID:${uid.replace(/[\\,;]/g, '\\$&')}\r\n`))).toHaveLength(1)
   }
   await expect(app.locator('.chip', { hasText: 'Odd 0' })).toBeVisible()
 })
