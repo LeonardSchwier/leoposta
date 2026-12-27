@@ -19,7 +19,7 @@ const extOf = (kind) => (kind === 'card' ? '.vcf' : '.ics')
 
 const ALREADY = { calendar: 'This event is already in your calendar.', task: 'This task already exists.', card: 'This contact already exists.' }
 
-export function queueSave(store, { kind, collection, uid, href, data, create, seen }) {
+export function queueSave(store, { kind, collection, uid, href, data, create, seen, move }) {
   if (!known(store, kind, collection)) return null
   const targets = targetHrefs(collection, uid, extOf(kind), href)
   const target = targets.find((t) => storedEtag(store, kind, collection, t) !== undefined || queuedAt(store, t)) ?? targets[0]
@@ -27,7 +27,7 @@ export function queueSave(store, { kind, collection, uid, href, data, create, se
   if (create && (stored !== undefined || queuedAt(store, target))) return { conflict: ALREADY[kind] }
   if (!create && seen !== undefined && stored && stored !== seen) return { conflict: CHANGED }
   const isNew = create || (!href && seen === undefined && stored === undefined && !queuedAt(store, target))
-  queuePut(store, { kind, collection, href: target, uid, data, etag: create ? '' : stored ?? seen ?? '', create: isNew })
+  queuePut(store, { kind, collection, href: target, uid, data, etag: create ? '' : stored ?? seen ?? '', create: isNew, move })
   return { success: true, uid, etag: '', queued: true }
 }
 

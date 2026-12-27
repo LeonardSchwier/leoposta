@@ -107,3 +107,56 @@ test('with the server stopped, an account without an address book or task list s
     davCmd('start-dav')
   }
 })
+
+test('after a lost answer a later edit updates the contact in place, and a move never drops what was removed on the way', async ({ app, request, baseURL, user }) => {
+  test.setTimeout(150_000)
+  const base = baseURL!
+  const d = new Dav(user)
+  const home = await d.mkcalendar('personal', 'Personal')
+  const work = await d.mkcalendar('work', 'Work')
+  const book = await d.mkaddressbook('people', 'People')
+  const day = new Date(); day.setDate(14)
+  await d.put(`${home}move.ics`, ics('move-1', [`DTSTART;VALUE=DATE:${ymd(day)}`, 'SUMMARY:Moving', 'LOCATION:Old room']), 'text/calendar')
+  await listed(request, base, user, { calendars: 2, books: 1 })
+
+  let first: Record<string, string>
+  let moved: Record<string, string>
+  davCmd('stop-dav')
+  try {
+    await app.reload()
+    await app.locator('.sidebar').getByRole('button', { name: /Contacts/ }).click()
+    await app.locator('.c-item', { hasText: 'People' }).click()
+    await app.getByRole('button', { name: '+ New contact' }).click()
+    await app.getByLabel('Name').fill('Max Beispiel')
+    await app.getByLabel('Email').fill('max@example.test')
+    first = await sent(app, '/api/contact', () => app.getByRole('button', { name: 'Create', exact: true }).click())
+    await app.getByRole('button', { name: 'Edit contact Max Beispiel' }).click()
+    await app.getByLabel('Name').fill('Max Umbenannt')
+    await app.getByRole('button', { name: 'Save changes' }).click()
+    await expect(app.locator('.row .nm', { hasText: 'Max Umbenannt' })).toBeVisible()
+
+    await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
+    await app.locator('.chip', { hasText: 'Moving' }).click()
+    await app.getByLabel('Location').fill('')
+    await app.getByLabel('Target calendar').selectOption({ label: 'Work' })
+    moved = await sent(app, '/api/calendar/event', () => app.getByRole('button', { name: 'Save changes' }).click())
+    await expect(app.getByText(SAVED).last()).toBeVisible()
+    await expect.poll(async () => (await offlineStatus(request, base, user)).changes.pending).toBe(3)
+  } finally {
+    davCmd('start-dav')
+  }
+
+  await d.put(`${book}${objectName(uidOf(first.vcf), '.vcf')}`, first.vcf.replace('END:VCARD', 'REV:20260101T000000Z\r\nEND:VCARD'), 'text/vcard')
+  await d.put(`${work}${objectName('move-1', '.ics')}`, moved.ics.replace('END:VEVENT', 'LOCATION:Old room\r\nEND:VEVENT'), 'text/calendar')
+
+  await request.post(`${base}/api/offline/sync`, { headers: H, data: { email: user } })
+  await expect.poll(async () => (await offlineStatus(request, base, user)).changes, { timeout: 30_000 }).toMatchObject({ pending: 0, failed: 1 })
+  expect((await offlineStatus(request, base, user)).changes.failedList.map((f) => [f.kind, f.error])).toEqual([['dav-put', CHANGED]])
+
+  const cards = unfold(await d.list(book))
+  expect(cards.map((o) => /FN:(.*?)\r?$/m.exec(o.text)![1])).toEqual(['Max Umbenannt'])
+  expect(unfold(await d.list(home))).toEqual([])
+  const events = unfold(await d.list(work))
+  expect(events.map((o) => o.text.includes('LOCATION:Old room')).sort()).toEqual([false, true])
+  expect(events.find((o) => !o.text.includes('LOCATION:Old room'))!.text).toContain('UID:move-1-offline-')
+})

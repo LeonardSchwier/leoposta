@@ -157,3 +157,10 @@ test('offline, an event added and deleted again can be added again', async () =>
   assert.equal((await del.json()).queued, true)
   assert.equal((await create()).status, 200)
 })
+
+test('offline, a move to another calendar is queued as a move', async () => {
+  const moved = NEW_ICS.replace('UID:new-1', 'UID:mail-11')
+  const res = await send('PUT', '/api/calendar/event', { calendar: '/dav/cal/work/', ics: moved, uid: 'mail-11', from: '/dav/cal/other/mail-11.ics' })
+  assert.equal(res.status, 200)
+  assert.deepEqual(peek((s) => s.pending().filter((o) => o.payload.uid === 'mail-11').map((o) => [o.payload.create, o.payload.move])), [[true, true]])
+})

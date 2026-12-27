@@ -1,4 +1,4 @@
-import { decodeXmlText, extractAddressData, extractDataBlocks, multigetWithRetry, sameHref } from '../dav.js'
+import { decodeXmlText, extractAddressData, extractDataBlocks, multigetWithRetry, sameHref, hrefKey } from '../dav.js'
 import { calDavCollections, eventCalendars, taskLists, listAddressBooks, listObjects, realDav } from '../davCollections.js'
 import { davErrorResponse } from '../dav.js'
 
@@ -35,12 +35,20 @@ ${hrefs.join('')}
   },
 }
 
+function unsentHrefs(store) {
+  const waiting = store.pending().filter((op) => op.kind === 'dav-put' || op.kind === 'dav-delete')
+  const kept = store.failedOps().filter((op) => op.kind === 'dav-put' && op.payload.unsaved)
+  return new Set([...waiting, ...kept].map((op) => hrefKey(op.payload.href)))
+}
+
 async function syncCollection({ acct, store, dav, kind, collection }) {
   const spec = KINDS[kind]
   const { urlPath, entries } = await listObjects(acct, kind, collection, dav)
+  const unsent = unsentHrefs(store)
   const known = store.objectEtags(kind, collection)
-  const stored = [...known].map(([href, etag]) => ({ href, etag }))
+  const stored = [...known].map(([href, etag]) => ({ href, etag })).filter((s) => !unsent.has(hrefKey(s.href)))
   const changed = entries.filter((e) => {
+    if (unsent.has(hrefKey(e.href))) return false
     const have = stored.find((s) => sameHref(s.href, e.href))
     return !have || have.etag !== e.etag
   })

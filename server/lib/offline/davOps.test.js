@@ -420,3 +420,94 @@ test('a new object saved without the create mark is replayed as a create', async
   assert.equal(d.files.size, 1)
   s.close()
 })
+
+const unreadable = (d, code = 403) => {
+  const request = d.request
+  d.request = async (...args) => {
+    if (args[0] === 'GET') throw status(code)
+    return request(...args)
+  }
+  return d
+}
+
+test('a create whose check keeps failing ends as a visible copy after a bounded number of attempts', async () => {
+  for (const code of [403, 404, 500]) {
+    const s = seeded()
+    put(s, N, ics('n', 'Mine'), { create: true })
+    const d = unreadable(live({ [N]: { data: ics('n', 'Theirs'), etag: 'x1' } }), code)
+    for (let i = 0; i < 4; i++) assert.deepEqual(await flush(s, d), { done: 0, failed: 0 })
+    assert.equal(s.pending().length, 1)
+    assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
+    assert.equal(s.pending().length, 0)
+    assert.ok([...d.files.values()].some((f) => f.data.includes('SUMMARY:Mine')))
+    assert.match(s.failedOps()[0].error, /saved as a separate copy/)
+    s.close()
+  }
+})
+
+test('a create that cannot be checked or copied fails with a reason and is marked as kept only here', async () => {
+  const s = seeded()
+  put(s, N, ics('n', 'Mine'), { create: true })
+  const d = unreadable(live({ [N]: { data: ics('n', 'Theirs'), etag: 'x1' } }))
+  const request = d.request
+  d.request = async (...args) => {
+    if (args[0] === 'PUT' && args[1] !== N) throw status(403)
+    return request(...args)
+  }
+  for (let i = 0; i < 5; i++) await flush(s, d)
+  assert.equal(s.pending().length, 0)
+  assert.match(s.failedOps()[0].error, /kept on this computer until you dismiss/)
+  assert.equal(s.failedOps()[0].payload.unsaved, true)
+  assert.match(s.failedOps()[0].payload.data, /SUMMARY:Mine/)
+  s.close()
+})
+
+const stamped = (data) => data.replace('UID:n\r\n', 'UID:n\r\nDTSTAMP:20260101T000000Z\r\nLAST-MODIFIED:20260101T000000Z\r\n')
+
+test('a create whose answer was lost, stored with time stamps and then edited, is updated in place', async () => {
+  const s = seeded()
+  put(s, N, ics('n', 'First'), { create: true })
+  put(s, N, ics('n', 'Second'))
+  const d = live({ [N]: { data: stamped(ics('n', 'First')), etag: 'x1' } })
+  assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
+  assert.equal(d.files.size, 1)
+  assert.match(d.files.get(N).data, /SUMMARY:Second/)
+  s.close()
+})
+
+test('an edit after a lost answer never overwrites a property added by someone else', async () => {
+  const s = seeded()
+  put(s, N, ics('n', 'First'), { create: true })
+  put(s, N, ics('n', 'Second'))
+  const theirs = ics('n', 'First').replace('UID:n\r\n', 'UID:n\r\nX-NOTE:theirs\r\n')
+  const d = live({ [N]: { data: theirs, etag: 'x1' } })
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
+  assert.equal(d.files.get(N).data, theirs)
+  assert.equal(d.files.size, 2)
+  s.close()
+})
+
+test('a move that finds the same event with more on it keeps the moved one as a copy, also after a further edit', async () => {
+  for (const edited of [false, true]) {
+    const s = seeded()
+    const [own] = uidHrefs(COL, 'n', '.ics')
+    queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), move: true })
+    if (edited) queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: own, data: ics('n', 'Moved on') })
+    const more = ics('n', edited ? 'Moved on' : 'Moved').replace('UID:n\r\n', 'UID:n\r\nLOCATION:Room 1\r\n')
+    const d = live({ [own]: { data: more, etag: 'x1' } })
+    assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
+    assert.equal(d.files.get(own).data, more)
+    assert.equal(d.files.size, 2)
+    s.close()
+  }
+})
+
+test('a move that had reached the server is done, whatever stamps the server added', async () => {
+  const s = seeded()
+  const [own] = uidHrefs(COL, 'n', '.ics')
+  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), move: true })
+  const d = live({ [own]: { data: stamped(ics('n', 'Moved')), etag: 'x1' } })
+  assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
+  assert.equal(d.files.size, 1)
+  s.close()
+})

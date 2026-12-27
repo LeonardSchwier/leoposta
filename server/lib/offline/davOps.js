@@ -18,15 +18,16 @@ const uidOf = (data) => UID_LINE.exec(data)?.[1].replace(/\r?\n[ \t]/g, '').trim
 
 const pendingPuts = (store, href) => store.pending().filter((op) => op.kind === 'dav-put' && op.payload.href === href)
 
-export function queuePut(store, { kind, collection, href, uid, data, etag, create }) {
+export function queuePut(store, { kind, collection, href, uid, data, etag, create, move }) {
   store.transaction(() => {
     const earlier = pendingPuts(store, href)
     for (const op of earlier) store.completeOp(op.id)
     const base = earlier.length ? earlier[0].payload.etag : etag || ''
     const created = earlier.length ? earlier[0].payload.create : create
     const first = earlier.length && created ? earlier[0].payload.first ?? earlier[0].payload.data : undefined
+    const moved = earlier.length ? earlier[0].payload.move : move
     store.upsertObjects(kind, collection, [{ href, etag: base, uid: uid || uidOf(data), data }])
-    store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: base, ...(created ? { create: true } : {}), ...(first ? { first } : {}) } })
+    store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: base, ...(created ? { create: true } : {}), ...(created && moved ? { move: true } : {}), ...(first ? { first } : {}) } })
   })
 }
 
@@ -82,6 +83,8 @@ function holdsAll(server, local) {
   })
 }
 
+const sameFacts = (a, b) => holdsAll(a, b) && holdsAll(b, a)
+
 async function readServer({ acct, dav }, href) {
   const r = await dav.request('GET', href, null, null, acct)
   return { data: r.body, etag: stripQuotes(r.headers && r.headers.etag) }
@@ -124,6 +127,27 @@ function renamed({ store, op }) {
 
 const COPIED_CHANGED = 'It was changed on the server meanwhile. Your edit was saved as a separate copy.'
 const COPIED_TAKEN = 'Another item was already on the server under the same name. Yours was saved as a separate copy.'
+const COPIED_UNCHECKED = 'The server would not show what it already holds under this name. Your change was saved as a separate copy.'
+const UNSAVED = 'The server would not show what it already holds under this name and refused a copy. Your change is kept on this computer until you dismiss this.'
+const MAX_CHECKS = 5
+
+async function giveUp(context) {
+  const { acct, store, op } = context
+  if (deletesOf(store, op.payload.href).length) {
+    store.completeOp(op.id)
+    return 'done'
+  }
+  try {
+    await putCopy(context)
+  } catch (err) {
+    if (davErrorResponse(err, acct).code === 'dav_unreachable') throw err
+    store.setPayload(op.id, { ...op.payload, unsaved: true })
+    store.failOp(op.id, UNSAVED)
+    return 'failed'
+  }
+  store.failOp(op.id, COPIED_UNCHECKED)
+  return 'failed'
+}
 
 async function replayCreated(context) {
   const { acct, store, op } = context
@@ -133,19 +157,22 @@ async function replayCreated(context) {
     server = await readServer(context, href)
   } catch (err) {
     if (davErrorResponse(err, acct).code === 'dav_unreachable') throw err
+    const checks = (op.payload.checks || 0) + 1
+    if (checks >= MAX_CHECKS) return giveUp(context)
+    store.setPayload(op.id, { ...op.payload, checks })
     store.noteAttempt(op.id, String(err.message))
     return 'held'
   }
-  if (sameObject(server.data, data)) {
+  if (sameFacts(server.data, data)) {
     follow(store, href, server.etag)
     store.completeOp(op.id)
     return 'done'
   }
-  if (first && sameObject(server.data, first)) return sendPut(context, { 'If-Match': quoted(server.etag) })
+  if (first && sameFacts(server.data, first)) return sendPut(context, { 'If-Match': quoted(server.etag) })
   const sameUid = uidText(uidOf(server.data)) === uidText(uidOf(data))
   const moved = !sameUid && renamed(context)
   if (moved) return replayPut({ ...context, op: moved })
-  if (deletesOf(store, href).length || (sameUid && !first && holdsAll(server.data, data))) {
+  if (deletesOf(store, href).length || (sameUid && !first && !op.payload.move && holdsAll(server.data, data))) {
     store.completeOp(op.id)
     return 'done'
   }
