@@ -46,13 +46,21 @@ export function escapeText(v) {
 
 export const uidText = (uid) => unescapeText(String(uid || '').trim())
 
-export function withEscapedUids(ics) {
-  return String(ics).replace(/^(UID(?:;[^:\r\n]*)?:)(.*(?:\r?\n[ \t].*)*)/gim, (line, head, value) => {
-    const written = value.replace(/\r?\n[ \t]/g, '')
-    const escaped = escapeText(uidText(written))
-    return escaped === written ? line : head + escaped
+const UID_PROPERTY = /^(UID(?:;[^:\r\n]*)?:)(.*(?:\r?\n[ \t].*)*)/gim
+const unfoldValue = (value) => value.replace(/\r?\n[ \t]/g, '')
+
+export function withStoredUids(ics, stored) {
+  const kept = new Map(Array.from(String(stored || '').matchAll(UID_PROPERTY), (m) => [uidText(unfoldValue(m[2])), unfoldValue(m[2])]))
+  return String(ics).replace(UID_PROPERTY, (line, head, value) => {
+    const written = unfoldValue(value)
+    const next = kept.get(uidText(written)) ?? escapeText(uidText(written))
+    return next === written ? line : head + next
   })
 }
+
+export const withEscapedUids = (ics) => withStoredUids(ics, '')
+
+export const hasReservedUid = (ics) => Array.from(String(ics).matchAll(UID_PROPERTY), (m) => uidText(unfoldValue(m[2]))).some((uid) => /[\\,;\n]/.test(uid))
 
 export function blocks(lines, comp) {
   const out = []

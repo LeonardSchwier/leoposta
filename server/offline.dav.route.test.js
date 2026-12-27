@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -14,6 +15,7 @@ delete process.env.LEOPOSTA_SMTP_PASS
 const { createApp } = await import('./index.js')
 const { state } = await import('./lib/state.js')
 const { openStore } = await import('./lib/offline/store.js')
+const { syncDav } = await import('./lib/offline/davSync.js')
 
 const EMAIL = 'tester@example.test'
 const H = { 'x-leoposta-token': TOKEN, 'x-account': EMAIL }
@@ -51,6 +53,20 @@ test('without a copy an unreachable CalDAV or CardDAV server is the error it was
   assert.equal(quiet.status, 200)
   assert.deepEqual(quiet.body, { failed: true })
   assert.equal((await get('/api/contacts?book=%2Fdav%2Fcard%2Fmain%2F')).status, 502)
+})
+
+test('a copy that was listed and holds no address book, calendar or task list answers with none, not with an error', async () => {
+  const lists = [['/api/contacts/calendars', 'addressBooks'], ['/api/calendar/calendars', 'calendars'], ['/api/tasks/lists', 'lists']]
+  openStore(path.join(DATA_DIR, 'offline', 'acct-test')).close()
+  for (const [url] of lists) assert.equal((await get(url)).status, 502, url)
+  const store = openStore(path.join(DATA_DIR, 'offline', 'acct-test'))
+  await syncDav({ acct: state.accounts[0], store, dav: { resolveBase: async () => ({ basePath: '/dav/' }), request: async () => ({ body: '<d:multistatus xmlns:d="DAV:"/>' }) } })
+  store.close()
+  for (const [url, field] of lists) {
+    const out = await get(url)
+    assert.equal(out.status, 200, url)
+    assert.deepEqual(out.body, { configured: true, [field]: [], offline: true })
+  }
 })
 
 test('with a copy and an unreachable server calendars, events, address books and contacts come from the copy', async () => {
@@ -141,4 +157,68 @@ test('offline, an event added and deleted again can be added again', async () =>
   const del = await send('DELETE', `/api/calendar/event?calendar=${encodeURIComponent(calendar)}&uid=mail-10&href=${encodeURIComponent(href)}`)
   assert.equal((await del.json()).queued, true)
   assert.equal((await create()).status, 200)
+})
+
+test('offline, a move to another calendar is queued as a move', async () => {
+  const moved = NEW_ICS.replace('UID:new-1', 'UID:mail-11')
+  const res = await send('PUT', '/api/calendar/event', { calendar: '/dav/cal/work/', ics: moved, uid: 'mail-11', from: '/dav/cal/other/mail-11.ics' })
+  assert.equal(res.status, 200)
+  assert.deepEqual(peek((s) => s.pending().filter((o) => o.payload.uid === 'mail-11').map((o) => [o.payload.create, o.payload.from])), [[true, '/dav/cal/other/mail-11.ics']])
+})
+
+test('the delete of a move waits for the create in the target, also when it arrives with the server reachable', async () => {
+  const work = '/dav/cal/work/'
+  const other = '/dav/cal/other/'
+  const href = `${other}mail-12.ics`
+  peek((s) => {
+    s.setCollections('calendar', [{ href: work, name: 'Work' }, { href: other, name: 'Other' }])
+    s.upsertObjects('calendar', other, [{ href, etag: 'o1', uid: 'mail-12', data: NEW_ICS.replace('UID:new-1', 'UID:mail-12') }])
+  })
+  await send('PUT', '/api/calendar/event', { calendar: work, ics: NEW_ICS.replace('UID:new-1', 'UID:mail-12'), uid: 'mail-12', from: href })
+  const remove = () => send('DELETE', `/api/calendar/event?calendar=${encodeURIComponent(other)}&uid=mail-12&href=${encodeURIComponent(href)}&moved=1`)
+  const methods = []
+  const dav = http.createServer((req, res) => { methods.push(req.method); res.statusCode = 204; res.end() })
+  await new Promise((r) => dav.listen(0, '127.0.0.1', r))
+  const down = state.accounts[0].davUrl
+  state.accounts[0].davUrl = `http://127.0.0.1:${dav.address().port}/dav/`
+  try {
+    assert.deepEqual(await (await remove()).json(), { success: true, queued: true })
+    const put = peek((s) => s.pending().find((o) => o.payload.from === href))
+    peek((s) => s.failOp(put.id, 'refused'))
+    assert.deepEqual(await (await remove()).json(), { success: true, queued: true })
+    peek((s) => s.failOp(s.pending().find((o) => o.payload.href === href).id, 'kept'))
+    const refused = await remove()
+    assert.equal(refused.status, 409)
+    assert.match((await refused.json()).error, /kept where it was/)
+    assert.deepEqual(methods, [])
+  } finally {
+    state.accounts[0].davUrl = down
+    await new Promise((r) => dav.close(r))
+  }
+})
+
+test('a move that succeeds with the server reachable deletes the source although an earlier move of it was refused', async () => {
+  const work = '/dav/cal/work/'
+  const other = '/dav/cal/other/'
+  const third = '/dav/cal/third/'
+  const href = `${other}mail-13.ics`
+  const ics = NEW_ICS.replace('UID:new-1', 'UID:mail-13')
+  peek((s) => s.upsertObjects('calendar', other, [{ href, etag: 'o1', uid: 'mail-13', data: ics }]))
+  await send('PUT', '/api/calendar/event', { calendar: work, ics, uid: 'mail-13', from: href })
+  peek((s) => s.failOp(s.pending().find((o) => o.payload.from === href).id, 'refused'))
+  const methods = []
+  const dav = http.createServer((req, res) => { methods.push([req.method, req.url]); res.statusCode = 204; res.end() })
+  await new Promise((r) => dav.listen(0, '127.0.0.1', r))
+  const down = state.accounts[0].davUrl
+  state.accounts[0].davUrl = `http://127.0.0.1:${dav.address().port}/dav/`
+  try {
+    assert.equal((await send('PUT', '/api/calendar/event', { calendar: third, ics, uid: 'mail-13', from: href })).status, 200)
+    const removed = await send('DELETE', `/api/calendar/event?calendar=${encodeURIComponent(other)}&uid=mail-13&href=${encodeURIComponent(href)}&moved=1`)
+    assert.deepEqual([removed.status, await removed.json()], [200, { success: true }])
+    assert.deepEqual(methods.map((m) => m[0]), ['PUT', 'DELETE'])
+    assert.equal(peek((s) => s.pending().filter((o) => o.payload.href === href).length), 0)
+  } finally {
+    state.accounts[0].davUrl = down
+    await new Promise((r) => dav.close(r))
+  }
 })
