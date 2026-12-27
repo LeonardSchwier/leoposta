@@ -63,4 +63,37 @@ describe('a list answer that was asked for before a message left the folder', ()
     expect(app.row('1')).toBeUndefined()
     expect(app.row('2')).toBeTruthy()
   })
+
+  it('does not add the row back when it arrives in an older next page', async () => {
+    const backend = fakeBackend()
+    const [first, second, third] = ['1', '2', '3'].map((n) => mail(n, { folder: 'Snoozed' }))
+    backend.folders = [...FOLDERS, { id: 'Snoozed', name: 'Snoozed' }]
+    let asked = 0
+    let release = () => {}
+    backend.answer = async (c: Call) => {
+      if (/^\/message\/[^/]+\/snooze$/.test(c.path)) return c.method === 'GET' ? { snoozed: { id: 'r1', until: Date.UTC(2040, 0, 1) } } : { success: true, moved: true }
+      if (c.path !== '/messages' || c.query.get('folder') !== 'Snoozed') return undefined
+      if (c.query.get('offset') === '0' || !c.query.get('offset')) return { messages: [first, second], total: 3 }
+      if (asked++ > 0) return { messages: [third], total: 2 }
+      await new Promise<void>((r) => { release = r })
+      return { messages: [first, third], total: 3 }
+    }
+    const app = await startApp()
+    stop = app.stop
+    const folderButton = () => app.all('.sidebar button').find((found) => found.textContent!.trim() === 'Snoozed')!
+    await app.until(() => expect(folderButton()).toBeTruthy())
+    await app.click(folderButton())
+    await app.until(() => expect(app.row('1')).toBeTruthy())
+    await app.click(app.row('1'))
+    const wake = () => app.all('.message-view button').find((found) => found.textContent!.trim() === 'Wake Now')!
+    await app.until(() => expect(wake()).toBeTruthy())
+
+    await app.click(app.all('.load-more')[0])
+    await app.until(() => expect(asked).toBe(1))
+    await app.click(wake())
+    await app.until(() => expect(app.row('1')).toBeUndefined())
+    release()
+    await app.until(() => expect(app.row('3')).toBeTruthy())
+    expect(app.row('1')).toBeUndefined()
+  })
 })

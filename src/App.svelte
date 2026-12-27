@@ -475,11 +475,15 @@
     const load = listLoads.begin()
     const current = load.current
     loadingMore = true
+    const epoch = actionEpoch
+    let stale = false
     try {
       const data = await MailAPI.messages(folder, PAGE, getState().messages.filter((m) => !m.outside).length)
       if (!current() || !data.messages) return
+      stale = epoch !== actionEpoch
+      if (stale) return
       const coming = new Set(data.messages.map((m) => m.id))
-      setMessages(appendPage(getState().messages.filter((m) => !(m.outside && coming.has(m.id))), data.messages), 'next page')
+      setMessages(appendPage(getState().messages.filter((m) => !(m.outside && coming.has(m.id))), data.messages.filter((m) => !actingOn.has(m.id))), 'next page')
       listTotal = data.messages.length === 0 ? getState().messages.length
         : typeof data.total === 'number' ? data.total : listTotal
     } catch (e) {
@@ -487,6 +491,7 @@
     } finally {
       loadingMore = false
       load.finish()
+      if (stale) void loadMore()
     }
   }
 
