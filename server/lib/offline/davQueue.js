@@ -1,8 +1,6 @@
 import { queuePut, queueDelete } from './davOps.js'
-import { trimEndChar } from '../trim.js'
+import { targetHrefs } from '../davNames.js'
 import { sameHref } from '../dav.js'
-
-const hrefIn = (collection, uid, ext) => `${trimEndChar(String(collection), '/')}/${encodeURIComponent(uid)}${ext}`
 
 function known(store, kind, collection) {
   return typeof collection === 'string' && collection.startsWith('/') && store.collections(kind).some((c) => c.href === collection)
@@ -23,7 +21,8 @@ const ALREADY = { calendar: 'This event is already in your calendar.', task: 'Th
 
 export function queueSave(store, { kind, collection, uid, href, data, create, seen }) {
   if (!known(store, kind, collection)) return null
-  const target = typeof href === 'string' && href.startsWith('/') ? href : hrefIn(collection, uid, extOf(kind))
+  const targets = targetHrefs(collection, uid, extOf(kind), href)
+  const target = targets.find((t) => storedEtag(store, kind, collection, t) !== undefined || queuedAt(store, t)) ?? targets[0]
   const stored = storedEtag(store, kind, collection, target)
   if (create && (stored !== undefined || queuedAt(store, target))) return { conflict: ALREADY[kind] }
   if (!create && seen !== undefined && stored && stored !== seen) return { conflict: CHANGED }
@@ -33,8 +32,9 @@ export function queueSave(store, { kind, collection, uid, href, data, create, se
 
 export function queueRemove(store, { kind, collection, uid, href, seen, parent }) {
   if (!known(store, kind, collection)) return null
-  const target = typeof href === 'string' && href.startsWith('/') ? href : hrefIn(collection, uid, extOf(kind))
-  const stored = store.objectEtags(kind, collection).get(target)
+  const etags = store.objectEtags(kind, collection)
+  const target = targetHrefs(collection, uid, extOf(kind), href).find((t) => etags.has(t))
+  const stored = etags.get(target)
   if (stored === undefined) return null
   if (seen !== undefined && stored && stored !== seen) return { conflict: CHANGED }
   const after = parent && store.pending().find((op) => op.kind === 'dav-delete' && op.payload.href === parent)?.id

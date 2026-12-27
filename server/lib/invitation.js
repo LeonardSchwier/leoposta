@@ -1,5 +1,5 @@
 import { findMeeting } from './meetingLink.js'
-import { unfoldLines, parseProperty, unescapeText, parseDateValue, formatForClient, rawBlocks, splitIcsByUid, valueInFormOf } from './ics.js'
+import { unfoldLines, parseProperty, unescapeText, parseDateValue, formatForClient, rawBlocks, splitIcsByUid, valueInFormOf, uidText } from './ics.js'
 
 const MAX_ICS_BYTES = 2 * 1024 * 1024
 export const PARTSTATS = ['ACCEPTED', 'TENTATIVE', 'DECLINED']
@@ -349,10 +349,15 @@ function copyFor(ics, ownAddress, recurrenceId) {
 const VOLATILE = new Set(['ATTENDEE', 'ORGANIZER', 'DTSTAMP', 'SEQUENCE', 'CREATED', 'LAST-MODIFIED'])
 const DATES = new Set(['DTSTART', 'DTEND', 'RECURRENCE-ID'])
 
+function comparable({ name, value, params }) {
+  if (DATES.has(name)) return dateKey(value, params)
+  return name === 'UID' ? uidText(value) : value.trim()
+}
+
 function contentKeys(ics) {
   return split(ics).parts.filter(isEvent).map((c) => ownProps(c)
     .filter(({ p }) => !VOLATILE.has(p.name))
-    .map(({ p }) => `${p.name}:${DATES.has(p.name) ? dateKey(p.value, p.params) : p.value.trim()}`)
+    .map(({ p }) => `${p.name}:${comparable(p)}`)
     .sort().join('\n'))
 }
 
@@ -396,6 +401,15 @@ export function storedState(found, ownAddress, recurrenceId = '') {
     partstat: inv && inv.own ? inv.own.partstat : ''
   }
   return Object.defineProperty(state, 'ics', { value: found.ics })
+}
+
+export function findByUid(found, uid, ownAddress, recurrenceId) {
+  const wanted = uidText(uid)
+  const match = found.find((o) => {
+    const inv = readInvitation(o.ics, [ownAddress])
+    return !!inv && uidText(inv.uid) === wanted
+  })
+  return match ? storedState(match, ownAddress, recurrenceId) : null
 }
 
 function putPlan(ics, stored) {

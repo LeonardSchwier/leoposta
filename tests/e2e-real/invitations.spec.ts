@@ -126,6 +126,84 @@ test('a newer version of an invitation offers Update in Calendar and keeps the e
   expect(await envelopesFor(`Tentative: ${title}`)).toHaveLength(1)
 })
 
+test('an invitation whose UID cannot be a file name is added once, updated and removed', async ({ app, user, mailbox }) => {
+  const dav = new Dav(user)
+  const cal = await dav.mkcalendar('personal', 'Personal')
+  const uid = `a$b:c'd*e-${Date.now()}@example.test`
+  const title = unique('Odd name')
+  await appendRaw(mailbox, 'INBOX', [
+    invitationMail(user, `Invitation: ${title}`, invitationIcs(user, uid, { summary: title })),
+    invitationMail(user, `Updated: ${title}`, invitationIcs(user, uid, { sequence: 2, summary: `${title} (moved)` })),
+    invitationMail(user, `Cancelled: ${title}`, invitationIcs(user, uid, { method: 'CANCEL', sequence: 3, summary: title }), 'CANCEL')
+  ])
+
+  await openMessage(app, `Invitation: ${title}`)
+  await card(app).getByRole('button', { name: 'Add to Calendar' }).click()
+  await expect(card(app).getByTestId('invitation-status')).toHaveText('In your calendar · Personal')
+  let copies = await stored(dav, cal)
+  expect(copies).toHaveLength(1)
+  expect(copies[0]).toContain(`UID:${uid}`)
+
+  await openMessage(app, `Updated: ${title}`)
+  await card(app).getByRole('button', { name: 'Update in Calendar' }).click()
+  await expect(card(app).getByTestId('invitation-status')).toHaveText('In your calendar · Personal')
+  copies = await stored(dav, cal)
+  expect(copies).toHaveLength(1)
+  expect(copies[0]).toContain(`SUMMARY:${title} (moved)`)
+
+  await openMessage(app, `Cancelled: ${title}`)
+  await card(app).getByRole('button', { name: 'Remove from Calendar' }).click()
+  await expect(card(app).getByRole('status').filter({ hasText: 'Removed from your calendar.' })).toBeVisible()
+  expect(await stored(dav, cal)).toHaveLength(0)
+})
+
+for (const [kind, written, inCalendar] of [
+  ['an escaped comma', 'a\\,b', 'a\\,b'],
+  ['a comma that was not escaped', 'a,b', 'a\\,b'],
+  ['a semicolon', 'a;b', 'a\\;b'],
+  ['a backslash', 'a\\b', 'a\\\\b']
+]) {
+  test(`an invitation whose UID has ${kind} is found again after Add, to answer, update and remove it`, async ({ app, user, mailbox }) => {
+    const dav = new Dav(user)
+    const cal = await dav.mkcalendar('personal', 'Personal')
+    const stamp = `-${Date.now()}@example.test`
+    const uid = written + stamp
+    const title = unique('Escaped')
+    await appendRaw(mailbox, 'INBOX', [
+      invitationMail(user, `Invitation: ${title}`, invitationIcs(user, uid, { summary: title })),
+      invitationMail(user, `Updated: ${title}`, invitationIcs(user, uid, { sequence: 2, summary: `${title} (moved)` })),
+      invitationMail(user, `Cancelled: ${title}`, invitationIcs(user, uid, { method: 'CANCEL', sequence: 3, summary: title }), 'CANCEL')
+    ])
+
+    await openMessage(app, `Invitation: ${title}`)
+    await card(app).getByRole('button', { name: 'Add to Calendar' }).click()
+    await expect(card(app).getByTestId('invitation-status')).toHaveText('In your calendar · Personal')
+    let copies = await stored(dav, cal)
+    expect(copies).toHaveLength(1)
+    expect(copies[0]).toContain(`UID:${inCalendar}${stamp}\r\n`)
+    await openMessage(app, `Invitation: ${title}`)
+    await expect(card(app).getByTestId('invitation-status')).toHaveText('In your calendar · Personal')
+
+    await card(app).getByRole('button', { name: 'Accept' }).click()
+    await expect(card(app).getByTestId('invitation-status')).toHaveText('You accepted · Personal')
+    await expect.poll(async () => (await envelopesFor(`Accepted: ${title}`)).length).toBe(1)
+    expect(await stored(dav, cal)).toHaveLength(1)
+
+    await openMessage(app, `Updated: ${title}`)
+    await expect(card(app).getByTestId('invitation-status')).toHaveText('Newer than your calendar copy · Personal')
+    await card(app).getByRole('button', { name: 'Update in Calendar' }).click()
+    await expect(card(app).getByTestId('invitation-status')).toHaveText('You accepted · Personal')
+    copies = await stored(dav, cal)
+    expect(copies).toHaveLength(1)
+    expect(copies[0]).toContain(`SUMMARY:${title} (moved)`)
+
+    await openMessage(app, `Cancelled: ${title}`)
+    await card(app).getByRole('button', { name: 'Remove from Calendar' }).click()
+    await expect(card(app).getByRole('status').filter({ hasText: 'Removed from your calendar.' })).toBeVisible()
+    expect(await stored(dav, cal)).toHaveLength(0)
+  })
+}
+
 test('default calendar and address book are chosen in Preferences and used by new events and contacts', async ({ app, user }) => {
   const dav = new Dav(user)
   await dav.mkcalendar('personal', 'Personal')

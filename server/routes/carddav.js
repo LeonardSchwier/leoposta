@@ -13,6 +13,7 @@ import { listAddressBooks } from '../lib/davCollections.js'
 import { davFromCopy } from '../lib/offline/davFallback.js'
 import { copyBooks, copyContacts } from '../lib/offline/read.js'
 import { queueSave, queueRemove } from '../lib/offline/davQueue.js'
+import { targetHrefs, atUidName } from '../lib/davNames.js'
 
 const router = Router()
 
@@ -27,9 +28,8 @@ function fail(res, err, acct, what) {
   res.status(r.status).json({ error: r.error, code: r.code })
 }
 
-function cardPath(basePath, book, uid, href) {
-  if (typeof href === 'string' && href.startsWith('/')) return href
-  return joinDavPath(basePath, book) + `/${encodeURIComponent(uid)}.vcf`
+function cardPaths(basePath, book, uid, href) {
+  return targetHrefs(joinDavPath(basePath, book), uid, '.vcf', href)
 }
 
 function lastSegment(href) {
@@ -159,7 +159,7 @@ router.put('/contact', async (req, res) => {
     const basePath = (await resolveDavBase(acct, 'cards')).basePath
     const card = { ...cards[0], raw: storablePhoto(cards[0].raw) }
     req.offlineQueue = (store) => queueSave(store, { kind: 'card', collection: book, uid: card.uid, href, data: card.raw })
-    const r = await davRequest('PUT', cardPath(basePath, book, card.uid, href), card.raw, 'text/vcard; charset=utf-8', acct)
+    const r = await atUidName(cardPaths(basePath, book, card.uid, href), (path) => davRequest('PUT', path, card.raw, 'text/vcard; charset=utf-8', acct))
     invalidateAccountDavCache(acct.id)
     res.json({ success: true, uid: card.uid, etag: r.headers.etag || '' })
   } catch (err) {
@@ -176,7 +176,7 @@ router.delete('/contact', async (req, res) => {
     if (!book || (!uid && !href)) return res.status(400).json({ error: 'book and uid (or href) required' })
     req.offlineQueue = (store) => queueRemove(store, { kind: 'card', collection: book, uid, href })
     const basePath = (await resolveDavBase(acct, 'cards')).basePath
-    await davRequest('DELETE', cardPath(basePath, book, uid, href), null, null, acct)
+    await atUidName(cardPaths(basePath, book, uid, href), (path) => davRequest('DELETE', path, null, null, acct))
     invalidateAccountDavCache(acct.id)
     res.json({ success: true })
   } catch (err) {
@@ -218,7 +218,7 @@ router.post('/contacts/import', importBody, async (req, res) => {
     const failed = []
     for (const card of cards) {
       try {
-        await davRequest('PUT', cardPath(basePath, book, card.uid), storablePhoto(card.raw), 'text/vcard; charset=utf-8', acct)
+        await atUidName(cardPaths(basePath, book, card.uid), (path) => davRequest('PUT', path, storablePhoto(card.raw), 'text/vcard; charset=utf-8', acct))
         imported++
       } catch (e) {
         if (davErrorResponse(e, acct).code === 'dav_unreachable') throw e

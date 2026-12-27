@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
-import { davErrorResponse } from '../dav.js'
+import { davErrorResponse, sameHref } from '../dav.js'
 import { realDav } from '../davCollections.js'
+import { uidHrefs, refusesName } from '../davNames.js'
 
 const KINDS = {
   calendar: { type: 'text/calendar; charset=utf-8', ext: '.ics' },
@@ -82,6 +83,20 @@ async function sendPut({ acct, store, dav, op }, headers) {
   return 'done'
 }
 
+function renamed({ store, op }) {
+  const { type, href, data, etag, uid } = op.payload
+  const [own, fallback] = uidHrefs(href.slice(0, href.lastIndexOf('/')), uid, KINDS[type].ext)
+  if (!uid || !sameHref(href, own)) return null
+  store.transaction(() => {
+    if (store.davObjects(type, op.folder).some((o) => o.href === href)) {
+      store.removeObjects(type, [href])
+      store.upsertObjects(type, op.folder, [{ href: fallback, etag, uid, data }])
+    }
+    for (const o of store.pending().filter((o) => isDavOp(o) && o.payload.href === href)) store.setPayload(o.id, { ...o.payload, href: fallback })
+  })
+  return store.pending().find((o) => o.id === op.id)
+}
+
 async function replayCreated(context) {
   const { store, op } = context
   const { href, data, first } = op.payload
@@ -111,6 +126,8 @@ async function replayPut(context) {
   try {
     return await sendPut(context, etag ? { 'If-Match': quoted(etag) } : { 'If-None-Match': '*' })
   } catch (err) {
+    const moved = refusesName(err, op.payload.href) && renamed(context)
+    if (moved) return replayPut({ ...context, op: moved })
     if (err.davStatus === 412 && op.payload.create) return replayCreated(context)
     if (err.davStatus !== 412 && !(err.davStatus === 404 && etag)) throw err
     await putCopy(context)

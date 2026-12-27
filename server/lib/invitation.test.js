@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readInvitation, storableEvent, withPartstat, buildReply, findCalendarPart, planAdd, planReply, planRemove, storedState, describeStored } from './invitation.js'
+import { readInvitation, storableEvent, withPartstat, buildReply, findCalendarPart, planAdd, planReply, planRemove, storedState, describeStored, findByUid } from './invitation.js'
 import { unfoldLines, parseProperty, expandForRange } from './ics.js'
 import { linearTime, describeTiming } from '../testing/linearTime.js'
 
@@ -360,4 +360,21 @@ test('one date is compared with the stored copy of that date, not with the serie
   const state = storedState({ href: '/x', etag: '', ics: merged }, ME, readInvitation(update, [ME]).recurrenceId)
   assert.equal(state.sequence, 1)
   assert.equal(conflict(update.replace('SEQUENCE:1', 'SEQUENCE:0').replace('SUMMARY:Moved', 'SUMMARY:Old'), merged), 'older')
+})
+
+const withUid = (uid, method = 'REQUEST') => [
+  'BEGIN:VCALENDAR', 'VERSION:2.0', `METHOD:${method}`, 'BEGIN:VEVENT', `UID:${uid}`, 'SEQUENCE:0', 'DTSTAMP:20261208T090000Z',
+  'DTSTART:20261215T090000Z', 'SUMMARY:Planning', 'ORGANIZER:mailto:organizer@example.test',
+  'ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:erika@example.test', 'END:VEVENT', 'END:VCALENDAR', ''
+].join('\r\n')
+
+test('an event is found by its UID however the server writes it', () => {
+  for (const [written, server] of [['a;b', 'a\\;b'], ['a,b', 'a\\,b'], ['a\\,b', 'a\\,b'], ['a\\b', 'a\\\\b']]) {
+    const blocks = [{ href: '/cal/other.ics', etag: 'e0', ics: withUid(`${server}c`) }, { href: '/cal/own.ics', etag: 'e1', ics: withUid(server) }]
+    const stored = findByUid(blocks, written, 'erika@example.test', '')
+    assert.equal(stored?.href, '/cal/own.ics', written)
+    const ics = withUid(written)
+    const inv = readInvitation(ics, ['erika@example.test'])
+    assert.equal(describeStored({ inv, ics, stored, ownAddress: 'erika@example.test', sender: 'other@example.test' }).conflict, '', written)
+  }
 })

@@ -44,6 +44,16 @@ export function escapeText(v) {
   return String(v || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,')
 }
 
+export const uidText = (uid) => unescapeText(String(uid || '').trim())
+
+export function withEscapedUids(ics) {
+  return String(ics).replace(/^(UID(?:;[^:\r\n]*)?:)(.*(?:\r?\n[ \t].*)*)/gim, (line, head, value) => {
+    const written = value.replace(/\r?\n[ \t]/g, '')
+    const escaped = escapeText(uidText(written))
+    return escaped === written ? line : head + escaped
+  })
+}
+
 export function blocks(lines, comp) {
   const out = []
   let depth = 0
