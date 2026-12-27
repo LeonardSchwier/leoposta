@@ -34,6 +34,10 @@ How it protects you: [SECURITY.md](../SECURITY.md).
   source. Escape cancels the paste. Formatted messages include a plain text copy.
 - Send now, **Undo send** (30 seconds by default, 0 turns it off), or schedule for a
   date and time. A scheduled mail that fails for a temporary reason is retried.
+- If the connection breaks while a mail is being sent, Leoposta looks for it in Sent. If
+  it is not there, the mail may still have gone out: Leoposta says so and does not send
+  it again unless you choose **Send again**. A delivered mail without a copy in Sent
+  gives a notice.
 - Archive, delete (to Trash, for good only from Trash), move, star, mark read or unread.
 - Snooze: a message waits in the folder "Snoozed" and comes back unread at the chosen time (while Leoposta runs).
 - Search the current folder by subject, sender, To or body. Ctrl+K filters commands, folders and up to 40 loaded messages.

@@ -1,7 +1,8 @@
 import { createSmtpTransporter, saveToSentFolder } from '../imap.js'
+import { sentHolds } from '../sentCopy.js'
 import { classifySendError, isAmbiguousFailure, describeSendError, newMessageId, rejectedOf } from '../sendRetry.js'
 
-export const sendDeps = { transporter: createSmtpTransporter, saveSent: saveToSentFolder }
+export const sendDeps = { transporter: createSmtpTransporter, saveSent: saveToSentFolder, sentHolds, keepForReview: () => {} }
 
 export const isSendOp = (op) => op.kind === 'send'
 
@@ -10,7 +11,7 @@ export function shouldQueueSend(err) {
 }
 
 export function queueSend(store, { messageData, date = new Date() }) {
-  const messageId = newMessageId(messageData.from && messageData.from.address)
+  const messageId = messageData.messageId || newMessageId(messageData.from && messageData.from.address)
   store.enqueue({
     kind: 'send', folder: 'Outbox', uid: 0,
     payload: { message: { ...messageData, messageId }, date: date.toISOString() }
@@ -28,17 +29,41 @@ export class SendWaiting extends Error {
 
 export const isSendWaiting = (err) => err instanceof SendWaiting
 
-export async function runSendOp(acct, op) {
-  const { message, date } = op.payload
+const MAY_BE_SENT = '(not sent again: the server may already have received this mail)'
+
+function giveUp(acct, message, status, lastError) {
+  sendDeps.keepForReview(acct, message, { status, lastError })
+  return new Error(lastError)
+}
+
+async function inSentFolder(acct, message) {
+  try {
+    return await sendDeps.sentHolds(acct, message.messageId)
+  } catch (err) {
+    throw new SendWaiting(err)
+  }
+}
+
+export async function runSendOp(acct, op, store) {
+  const { message, date, started } = op.payload
+  if (started) {
+    if (await inSentFolder(acct, message)) return { messageId: message.messageId }
+    throw giveUp(acct, message, 'unknown', `Leoposta stopped while sending ${MAY_BE_SENT}`)
+  }
   const sentAt = new Date(date)
+  store.setPayload(op.id, { ...op.payload, started: true })
+  store.syncToDisk()
   let info
   try {
     info = await sendDeps.transporter(acct).sendMail({ ...message, date: sentAt })
   } catch (err) {
-    if (shouldQueueSend(err)) throw new SendWaiting(err)
-    throw new Error(isAmbiguousFailure(err)
-      ? `${describeSendError(err)} (not sent again: the server may already have received this mail)`
-      : describeSendError(err))
+    if (shouldQueueSend(err)) {
+      store.setPayload(op.id, op.payload)
+      throw new SendWaiting(err)
+    }
+    if (!isAmbiguousFailure(err)) throw giveUp(acct, message, 'failed', describeSendError(err))
+    if (await inSentFolder(acct, message)) return { messageId: message.messageId }
+    throw giveUp(acct, message, 'unknown', describeSendError(err, MAY_BE_SENT))
   }
   const rejected = rejectedOf(info)
   const saved = await sendDeps.saveSent(acct, message, { messageId: info.messageId || message.messageId, date: sentAt }).catch(() => false)

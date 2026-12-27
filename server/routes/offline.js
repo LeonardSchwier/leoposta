@@ -1,20 +1,23 @@
 import { Router } from 'express'
 import { offline } from '../lib/offline/index.js'
 import { normalizeScope } from '../lib/offline/scope.js'
+import { deliveries, onDeliveries } from '../lib/deliveries.js'
 import { resolveAccount, state } from '../lib/state.js'
 
 const router = Router()
 
+const status = () => ({ ...offline.status(), deliveries: deliveries() })
+
 router.get('/offline/status', (req, res) => {
-  res.json(offline.status())
+  res.json(status())
 })
 
 router.get('/offline/events', (req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' })
-  const send = (status) => { if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(status)}\n\n`) }
-  send(offline.status())
-  const off = offline.subscribe(send)
-  res.on('close', off)
+  const send = () => { if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(status())}\n\n`) }
+  send()
+  const stops = [offline.subscribe(send), onDeliveries(send)]
+  res.on('close', () => { for (const stop of stops) stop() })
 })
 
 router.post('/offline/sync', (req, res) => {

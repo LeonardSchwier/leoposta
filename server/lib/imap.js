@@ -1,6 +1,7 @@
 import { ImapFlow } from 'imapflow'
 import { pause } from './timers.js'
 import { composeMail, smtpTransport } from './mailBuild.js'
+import { uidsWithMessageId } from './messageIdSearch.js'
 
 const pools = new Map()
 
@@ -171,6 +172,17 @@ export async function findOrCreateSentPath(client) {
   return (created && created.path) || 'Sent'
 }
 
+async function appendSentOnce(pool, target, raw, { messageId, date }) {
+  const append = () => pool.run((client) => client.append(target, raw, ['\\Seen'], date || new Date()), 1)
+  try {
+    return await append()
+  } catch (err) {
+    if (!messageId || err?.responseText) throw err
+    const uids = await pool.run((client) => uidsWithMessageId(client, target, messageId))
+    return uids.length > 0 || append()
+  }
+}
+
 export async function saveToSentFolder(acct, messageData, { messageId, date, raw: prebuilt } = {}) {
   if (!acct) return false
   let target = 'Sent'
@@ -178,7 +190,7 @@ export async function saveToSentFolder(acct, messageData, { messageId, date, raw
     const raw = prebuilt || await buildSentSource(messageData, { messageId, date })
     const pool = getPoolFor(acct)
     target = await pool.run((client) => findOrCreateSentPath(client))
-    const done = await pool.run((client) => client.append(target, raw, ['\\Seen'], date || new Date()), 1)
+    const done = await appendSentOnce(pool, target, raw, { messageId, date })
     if (!done) throw new Error('the server refused the APPEND')
     console.log(`[imap] saved sent mail to ${acct.email} :: ${target} (id=${messageId || 'auto'})`)
     return true

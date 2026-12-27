@@ -43,6 +43,13 @@ All notable changes. No tagged release has been published yet.
 - Desktop app: "Open" after a download also refuses a file whose content is a program, whatever it is called.
 
 ### Fixed
+- Mail could be sent twice when Leoposta stopped, or the connection broke, after the mail server had taken it and before that was recorded. Every message now has an identity that is written down before it is sent, and the Sent folder is checked for it. If it stays unknown whether a mail went out, it is not sent again by itself: Compose, "Unsent messages" and "Scheduled mail" say that it may already have been sent and offer **Send again**. Before, a scheduled mail was repeated up to three times in that case.
+- A connection that breaks before the mail text was handed over is known to be harmless, so a scheduled mail gets all its retries and a direct send can wait in the backend outbox.
+- Saving a draft again after a lost answer left two drafts; a draft saved offline could be stored twice.
+- A queued message that is open in Compose in another window is no longer released, and possibly sent, when a second window starts. It is still recovered when its window is gone. Browsers without Web Locks keep it until you choose Edit.
+- A sent mail whose copy could not be saved in Sent gives a notice that stays until you dismiss it, also for signed, encrypted and scheduled mail. It offers no second send.
+- A mail that the backend outbox could not deliver is kept in "Scheduled mail"; dismissing the list of failed changes deleted its text.
+- Connections to the browser database of unsent mail are closed after each use.
 - A message that was snoozed, woken or found to be gone no longer comes back into the list when a refresh that started earlier answers afterwards.
 - The invitation card compares an update of one date of a series with that date in your calendar, not with the series, so it no longer says "Newer than your calendar copy" after you updated it.
 - PGP: clearsigned mail was never checked, and a signed mail with text that is not UTF-8 was reported as invalid.

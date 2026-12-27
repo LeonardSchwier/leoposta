@@ -21,6 +21,13 @@ async function deliver(rcpt, raw) {
   }
 }
 
+const dropped = new Set()
+function losesAnswer(address) {
+  if (!/^dropped-once-/i.test(address) || dropped.has(address)) return false
+  dropped.add(address)
+  return true
+}
+
 const server = new SMTPServer({
   secure: false,
   authOptional: true,
@@ -49,7 +56,12 @@ const server = new SMTPServer({
           size: raw.length,
           raw: raw.toString('utf8')
         }) + '\n')
-        for (const r of rcpts) await deliver(r, raw)
+        for (const r of rcpts) if (!/^log-only-/i.test(r)) await deliver(r, raw)
+        if (rcpts.some((r) => /^unanswered-/i.test(r))) return
+        if (rcpts.some(losesAnswer)) {
+          for (const connection of server.connections) if (connection.session === session) connection._socket.destroy()
+          return
+        }
         cb()
       } catch (e) {
         console.error('[smtp-sink] delivery failed:', e.message)

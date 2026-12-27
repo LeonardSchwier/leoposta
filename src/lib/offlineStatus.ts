@@ -27,7 +27,8 @@ export interface OfflineAccount {
   dav: OfflineDav
   changes: { pending: number, failed: number, failedList: OfflineChange[] }
 }
-export interface OfflineStatus { accounts: OfflineAccount[] }
+export interface Delivery { id: string, kind: 'no-copy' | 'unknown' | 'failed', account: string, to: string, subject: string, at: string }
+export interface OfflineStatus { accounts: OfflineAccount[], deliveries?: Delivery[] }
 
 const count = (n: number) => n.toLocaleString('en-US')
 const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`

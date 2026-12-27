@@ -4,6 +4,7 @@
   "DELETE /calendar/event",
   "DELETE /calendar/subscriptions/:id",
   "DELETE /contact",
+  "DELETE /deliveries/:id",
   "DELETE /drafts/:uid",
   "DELETE /folder",
   "DELETE /message/:id",

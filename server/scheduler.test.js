@@ -12,7 +12,8 @@ delete process.env.LEOPOSTA_IMAP_PASS
 delete process.env.LEOPOSTA_SMTP_PASS
 
 const { state, SCHEDULED_FILE } = await import('./lib/state.js')
-const { processScheduledMessages } = await import('./routes/send.js')
+const { processScheduledMessages, recoverDeliveries } = await import('./routes/send.js')
+const { deliveries, deliveryDeps } = await import('./lib/deliveries.js')
 
 const past = () => new Date(Date.now() - 60_000).toISOString()
 const queue = (id, extra = {}) => ({ id, status: 'pending', scheduled: past(), to: 'a@example.com', ...extra })
@@ -214,9 +215,9 @@ test('a mail that was overdue at start-up (the server was off) gets its 24 hours
   assert.equal(calls.length, 2)
 })
 
-test('after a failure that may have come after the server got the mail there are only a few attempts', async () => {
+test('after a failure that may have come after the server got the mail it is not sent again; the user decides', async () => {
   let now = Date.now()
-  const msg = withFrom('maybe-delivered')
+  const msg = withFrom('maybe-delivered', { text: 'Keep me', nextAttemptAt: past() })
   state.scheduledMessages = [msg]
   const calls = []
   const send = async (m) => { calls.push(m.messageId); throw Object.assign(new Error('Server closed the connection'), { code: 'ECONNECTION' }) }
@@ -227,10 +228,77 @@ test('after a failure that may have come after the server got the mail there are
       now += 2 * 60 * MIN
     }
   })
-  assert.equal(calls.length, 3, 'three attempts, not twenty-six')
-  assert.equal(new Set(calls).size, 1, 'all with the same Message-ID')
-  assert.equal(msg.status, 'failed')
+  assert.equal(calls.length, 1)
+  assert.equal(msg.status, 'unknown')
+  assert.equal(msg.text, 'Keep me')
+  assert.equal('nextAttemptAt' in msg, false)
   assert.match(msg.lastError, /may already have received this mail/)
+  assert.deepEqual(deliveries().map((d) => [d.id, d.kind]), [['maybe-delivered', 'unknown']])
+})
+
+const withAccount = async (fn) => {
+  const { accounts } = state
+  const { sentHolds } = deliveryDeps
+  state.accounts = [{ email: 'erika@example.test' }]
+  try { return await fn() } finally { state.accounts = accounts; deliveryDeps.sentHolds = sentHolds }
+}
+
+test('a send the server stopped in the middle of is not repeated after the restart', () => withAccount(async () => {
+  const started = withFrom('crashed', { accountId: 'erika@example.test' })
+  state.scheduledMessages = [started]
+  processScheduledMessages(() => new Promise(() => {}))
+  await tick()
+  const calls = []
+  for (const [found, status] of [[false, 'unknown'], [true, 'sent']]) {
+    state.scheduledMessages = readSaved()
+    if (found) Object.assign(state.scheduledMessages[0], { status: 'pending', sendingAt: past() })
+    const asked = []
+    deliveryDeps.sentHolds = async (acct, id) => { asked.push([acct.email, id]); return found }
+    await quiet(async () => {
+      processScheduledMessages(async (m) => { calls.push(m.id) })
+      await tick()
+      await tick()
+    })
+    const [msg] = readSaved()
+    assert.equal(msg.status, status)
+    assert.equal('sendingAt' in msg, false)
+    assert.deepEqual(asked, [['erika@example.test', msg.messageId]])
+  }
+  assert.deepEqual(calls, [])
+}))
+
+test('an unknown outcome is checked again when the Sent folder could not be read', () => withAccount(async () => {
+  const msg = withFrom('later', { accountId: 'erika@example.test', status: 'unknown', messageId: '<x@example.test>', recheck: true })
+  state.scheduledMessages = [msg]
+  deliveryDeps.sentHolds = async () => { throw new Error('down') }
+  await recoverDeliveries()
+  assert.deepEqual([msg.status, msg.recheck], ['unknown', true])
+  deliveryDeps.sentHolds = async () => true
+  await recoverDeliveries()
+  assert.equal(msg.status, 'sent')
+  assert.deepEqual(deliveries(), [])
+}))
+
+test('a mail is not started when the start cannot be written down, and goes out once it can', async () => {
+  const msg = withFrom('unrecorded')
+  state.scheduledMessages = [msg]
+  let now = Date.now()
+  const calls = []
+  const send = async (m) => { calls.push(m.id) }
+  breakStateFile()
+  try {
+    await quiet(async () => { processScheduledMessages(send, () => now); await tick() })
+  } finally {
+    repairStateFile()
+  }
+  assert.deepEqual(calls, [])
+  assert.deepEqual([msg.status, 'sendingAt' in msg], ['pending', false])
+  assert.match(msg.lastError, /could not write/)
+  now += MIN
+  processScheduledMessages(send, () => now)
+  await tick()
+  assert.deepEqual(calls, ['unrecorded'])
+  assert.equal(msg.status, 'sent')
 })
 
 test('a mail deleted while it waits for its next attempt is not sent', async () => {
@@ -336,10 +404,9 @@ test('a mail that was sent is not marked failed, and nothing is left unhandled, 
   state.scheduledMessages = [msg]
   const watch = watchRejections()
   const calls = []
-  breakStateFile()
   try {
     await quiet(async () => {
-      processScheduledMessages(async (m) => { calls.push(m.id) })
+      processScheduledMessages(async (m) => { calls.push(m.id); breakStateFile() })
       await tick()
       await tick()
       assert.equal(msg.status, 'sent', 'the send succeeded, whatever the disk says')
@@ -360,10 +427,9 @@ test('a failed attempt is still recorded in memory, and nothing is left unhandle
   state.scheduledMessages = [msg]
   const watch = watchRejections()
   const now = Date.now()
-  breakStateFile()
   try {
     await quiet(async () => {
-      processScheduledMessages(async () => { throw transientError() }, () => now)
+      processScheduledMessages(async () => { breakStateFile(); throw transientError() }, () => now)
       await tick()
       await tick()
     })

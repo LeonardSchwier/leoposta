@@ -12,7 +12,7 @@
     cc: string | string[] | null
     subject: string
     scheduled: string | null
-    status: 'pending' | 'sent' | 'failed' | string
+    status: 'pending' | 'sent' | 'failed' | 'unknown' | string
     sentAt: string | null
     attempts: number
     lastError: string | null
@@ -21,7 +21,7 @@
     attachmentCount: number
   }
 
-  const ORDER: Record<string, number> = { pending: 0, failed: 1, sent: 2 }
+  const ORDER: Record<string, number> = { unknown: 0, pending: 1, failed: 2, sent: 3 }
   let items = $state<Scheduled[]>([])
   let loaded = $state(false)
   let error = $state('')
@@ -42,7 +42,7 @@
       const list: Scheduled[] = Array.isArray(data?.messages) ? data.messages : []
       items = list
         .map((m, i) => ({ m, i }))
-        .sort((a, b) => (ORDER[a.m.status] ?? 3) - (ORDER[b.m.status] ?? 3) || a.i - b.i)
+        .sort((a, b) => (ORDER[a.m.status] ?? 4) - (ORDER[b.m.status] ?? 4) || a.i - b.i)
         .map(({ m }) => m)
     } catch (e) {
       error = `The scheduled mail could not be loaded: ${describe(e)}`
@@ -54,7 +54,7 @@
   async function remove(m: Scheduled, verb: 'Cancel' | 'Discard') {
     const question = verb === 'Cancel'
       ? `Cancel "${title(m)}"? It will not be sent.`
-      : `Discard "${title(m)}"? It is deleted and will not be sent.`
+      : `Discard "${title(m)}"? It is deleted and will not be sent${m.status === 'unknown' ? ' again' : ''}.`
     if (busy || !confirm(question)) return
     busy = m.id
     error = ''
@@ -64,6 +64,23 @@
     } catch (e) {
       error = `"${title(m)}" could not be removed: ${describe(e)}`
     } finally {
+      busy = null
+      await tick()
+      if (panel && !panel.contains(document.activeElement)) panel.focus()
+    }
+  }
+
+  async function sendAgain(m: Scheduled) {
+    if (busy || !confirm(`Send "${title(m)}" again? The recipients may get it twice.`)) return
+    busy = m.id
+    let problem = ''
+    try {
+      await MailAPI.sendScheduledNow(m.id, undefined, true)
+    } catch (e) {
+      problem = `"${title(m)}" was not confirmed as sent: ${describe(e)}`
+    } finally {
+      await load()
+      if (problem) error = problem
       busy = null
       await tick()
       if (panel && !panel.contains(document.activeElement)) panel.focus()
@@ -131,6 +148,8 @@
           {#if m.status === 'pending'}
             <div class="meta">Sends {when(m.scheduled)}</div>
             {#if m.lastError}<div class="meta">Retrying at {when(m.nextAttemptAt)} (attempt {m.attempts} failed: {m.lastError})</div>{/if}
+          {:else if m.status === 'unknown'}
+            <div class="failed">May already have been sent: {m.lastError}. Check with the recipient before you send it again.</div>
           {:else if m.status === 'failed'}
             <div class="failed">Not sent: {m.lastError || 'the server refused it'}</div>
           {:else if m.status === 'sent'}
@@ -141,7 +160,8 @@
             {#if m.status === 'pending'}
               <button type="button" disabled={busy !== null} aria-label={`Edit "${title(m)}"`} onclick={() => edit(m)}>Edit</button>
               <button type="button" class="danger" disabled={busy !== null} aria-label={`Cancel "${title(m)}"`} onclick={() => remove(m, 'Cancel')}>Cancel sending</button>
-            {:else if m.status === 'failed'}
+            {:else if m.status === 'failed' || m.status === 'unknown'}
+              {#if m.status === 'unknown'}<button type="button" disabled={busy !== null} aria-label={`Send "${title(m)}" again`} onclick={() => sendAgain(m)}>Send again</button>{/if}
               <button type="button" disabled={busy !== null} aria-label={`Edit "${title(m)}"`} onclick={() => edit(m)}>Edit</button>
               <button type="button" class="danger" disabled={busy !== null} aria-label={`Discard "${title(m)}"`} onclick={() => remove(m, 'Discard')}>Discard</button>
             {/if}

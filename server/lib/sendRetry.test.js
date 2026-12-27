@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import net from 'node:net'
 import nodemailer from 'nodemailer'
+import { smtpTransport } from './mailBuild.js'
 import {
   classifySendError,
   isAmbiguousFailure,
@@ -10,8 +11,7 @@ import {
   newMessageId,
   afterFailedAttempt,
   RETRY_GIVE_UP_MS,
-  MAX_SEND_ATTEMPTS,
-  MAX_AMBIGUOUS_ATTEMPTS
+  MAX_SEND_ATTEMPTS
 } from './sendRetry.js'
 
 const MIN = 60_000
@@ -223,18 +223,53 @@ test('there is a cap on attempts as well', () => {
   assert.equal(afterFailedAttempt({ ...base, attempts: MAX_SEND_ATTEMPTS - 1 }, transient, now).status, 'failed')
 })
 
-test('after an ambiguous failure there are only a few attempts, and the reason says why it stopped', () => {
+test('after an ambiguous failure nothing is tried again: the outcome is unknown, and the reason says so', () => {
+  const now = Date.parse('2026-11-20T08:00:10Z')
+  const patch = afterFailedAttempt({ scheduled: '2026-11-20T08:00:00Z' }, err({ code: 'ECONNECTION' }, 'Server closed the connection'), now)
+  assert.equal(patch.status, 'unknown')
+  assert.equal(patch.attempts, 1)
+  assert.equal('nextAttemptAt' in patch, false)
+  assert.match(patch.lastError, /^ECONNECTION: Server closed the connection \(not sent again: the server may already have received this mail\)$/)
+})
+
+test('whether the mail text was handed over decides between a safe retry and an unknown outcome', () => {
   const now = Date.parse('2026-11-20T08:00:10Z')
   const base = { scheduled: '2026-11-20T08:00:00Z' }
-  const dropped = err({ code: 'ECONNECTION' }, 'Server closed the connection')
-  for (let done = 0; done < MAX_AMBIGUOUS_ATTEMPTS - 1; done += 1) {
-    assert.equal(afterFailedAttempt({ ...base, attempts: done }, dropped, now).status, 'pending', `after ${done + 1}`)
+  const before = err({ code: 'ETIMEDOUT', bodyStarted: false })
+  assert.equal(isAmbiguousFailure(before), false)
+  assert.equal(afterFailedAttempt(base, before, now).status, 'pending')
+  assert.equal(isAmbiguousFailure(err({ code: 'EPROTOCOL', bodyStarted: true })), true)
+  assert.equal(afterFailedAttempt(base, err({ code: 'EPROTOCOL', bodyStarted: true }), now).status, 'unknown')
+  assert.equal(isAmbiguousFailure(err({ code: 'EMESSAGE', responseCode: 554, bodyStarted: true })), false)
+})
+
+async function failWith(onLine) {
+  const server = net.createServer((socket) => {
+    socket.on('error', () => {})
+    socket.write('220 mail.example.test\r\n')
+    let data = false
+    socket.on('data', (chunk) => {
+      const text = chunk.toString()
+      if (data) { if (text.endsWith('\r\n.\r\n')) socket.destroy(); return }
+      if (onLine === 'greeting') return socket.destroy()
+      if (/^DATA/m.test(text)) { data = true; socket.write('250 ok\r\n'.repeat(text.split('\r\n').length - 2) + '354 go\r\n'); return }
+      socket.write('250 ok\r\n')
+    })
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  try {
+    return await smtpTransport({ host: '127.0.0.1', port: server.address().port, ignoreTLS: true })
+      .sendMail({ from: 'a@example.test', to: 'b@example.test', text: 'x' }).then(() => null, (e) => e)
+  } finally {
+    server.close()
   }
-  const last = afterFailedAttempt({ ...base, attempts: MAX_AMBIGUOUS_ATTEMPTS - 1 }, dropped, now)
-  assert.equal(last.status, 'failed')
-  assert.equal(last.attempts, MAX_AMBIGUOUS_ATTEMPTS)
-  assert.match(last.lastError, /ECONNECTION: Server closed the connection \(giving up: the server may already have received this mail\)$/)
-  assert.equal(afterFailedAttempt({ ...base, attempts: MAX_AMBIGUOUS_ATTEMPTS - 1 }, err({ code: 'EDNS' }), now).status, 'pending')
+}
+
+test('a real connection that drops before the mail text is safe to repeat, one that drops after it is not', async () => {
+  const early = await failWith('greeting')
+  assert.deepEqual([early.bodyStarted, isAmbiguousFailure(early), classifySendError(early)], [false, false, 'transient'])
+  const late = await failWith('end')
+  assert.deepEqual([late.bodyStarted, isAmbiguousFailure(late)], [true, true])
 })
 
 test('a message with an unreadable scheduled time is not retried', () => {

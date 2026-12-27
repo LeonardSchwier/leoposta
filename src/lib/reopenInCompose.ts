@@ -20,7 +20,7 @@ export interface UnsentMessage {
   from?: string
 }
 
-export function openInCompose(m: UnsentMessage, source: { outboxId?: number, scheduledId?: string, account?: string, uid?: string, takenBack?: boolean }): void {
+export function openInCompose(m: UnsentMessage, source: { outboxId?: number, scheduledId?: string, account?: string, uid?: string, takenBack?: boolean, sendId?: string, attemptedAt?: string }): void {
   clearCompose()
   setComposeTo(m.to)
   setComposeCc(m.cc ?? [])
@@ -48,7 +48,7 @@ type StoredScheduled = ScheduledFull & { scheduled?: string | null, status?: str
 
 export function scheduledForEdit(full: StoredScheduled): UnsentMessage {
   return {
-    scheduled: full.undo || full.status === 'failed' ? null : full.scheduled,
+    scheduled: full.undo || full.status === 'failed' || full.status === 'unknown' ? null : full.scheduled,
     ...(typeof full.from?.address === 'string' ? { from: full.from.address } : {}),
     to: recipientList(full.to),
     cc: recipientList(full.cc),

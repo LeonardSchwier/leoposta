@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DeliveryNotices from './components/DeliveryNotices.svelte'
   import DamagedFilesNotice from './components/DamagedFilesNotice.svelte'
   import { createDebouncer, after } from './lib/debounce'
   import { toastController } from './lib/toastTimer'
@@ -291,13 +292,14 @@
     try {
       queuedCount = await queueCount().catch(() => queuedCount)
       if (queuedCount > 0) {
-        const { sent, failed, rejected } = await flushQueue()
+        const { sent, failed, unsure, rejected } = await flushQueue()
         refreshQueueCount()
         const notices = []
         if (sent > 0) notices.push(`${sent} queued message${sent > 1 ? 's' : ''} sent`)
         if (failed > 0) notices.push(`${failed} queued message${failed > 1 ? 's' : ''} failed · open the unsent badge to review`)
+        if (unsure) notices.push(`${unsure} queued message${unsure > 1 ? 's' : ''} may already have been sent · open the unsent badge to decide`)
         if (rejected?.length) notices.push(`The server refused: ${rejected.join(', ')}`)
-        if (notices.length) showToast(notices.join(' · '), rejected?.length ? 10000 : failed ? 5000 : undefined)
+        if (notices.length) showToast(notices.join(' · '), rejected?.length || unsure ? 10000 : failed ? 5000 : undefined)
       }
     } finally {
       draining = false
@@ -654,6 +656,12 @@
     showToast(queued ? QUEUED_NOTE : 'Draft saved')
     await loadFolders()
     if (getState().activeFolder === folder) loadMessages(folder)
+  }
+
+  function reviewDelivery(email: string) {
+    const owner = getState().accounts.find((a) => a.email.toLowerCase() === email.toLowerCase())
+    if (owner && owner.id !== getState().activeAccountId) setActiveAccount(owner.id)
+    showScheduled = true
   }
 
   function handleSent(info?: SentInfo) {
@@ -1184,6 +1192,7 @@
     <HeaderBar>
       {#snippet strip()}
         <DamagedFilesNotice />
+        <DeliveryNotices onReview={reviewDelivery} />
         {#if updateReady}
           <Banner testId="update-ready" title={restartProblem || 'Leoposta has been updated. Restart to use the new version.'} warning={!!restartProblem} actionLabel="Restart" onAction={restartIntoUpdate} secondaryLabel="Later" onSecondary={putOffUpdate} />
         {:else if $pwaUpdate}

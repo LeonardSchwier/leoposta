@@ -8,6 +8,7 @@ src-tauri
 server/account*.json
 server/accounts.json
 server/scheduled.json
+server/sends.json
 server/.dev-token
 server/api-token
 server/secret.key

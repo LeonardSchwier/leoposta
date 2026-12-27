@@ -216,8 +216,9 @@ export const MailAPI = {
   scheduled: () => api<{ messages?: ScheduledListItem[] }>('/scheduled'),
   scheduledMessage: (id: string, account?: string) => api<ScheduledFull>(`/scheduled/${encodeURIComponent(id)}`, asAccount(account)),
   cancelScheduled: (id: string, account?: string) => api<{ success?: boolean }>(`/scheduled/${encodeURIComponent(id)}`, { ...asAccount(account), method: 'DELETE' }),
-  sendScheduledNow: (id: string, account?: string): Promise<{ success: boolean, rejected?: string[] }> =>
-    api(`/scheduled/${encodeURIComponent(id)}/send-now`, { ...asAccount(account), method: 'POST' }),
+  sendScheduledNow: (id: string, account?: string, resend = false): Promise<{ success: boolean, rejected?: string[] }> =>
+    api(`/scheduled/${encodeURIComponent(id)}/send-now`, { ...asAccount(account), method: 'POST', ...(resend ? { body: JSON.stringify({ resend }) } : {}) }),
+  dismissDelivery: (id: string) => api<{ success: boolean }>(`/deliveries/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   preferences: (): Promise<{ conversationView?: boolean, undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }> => api('/preferences'),
   setPreferences: (patch: { conversationView?: boolean, undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }): Promise<{ conversationView?: boolean, undoSendSeconds?: number, trackingProtection?: boolean, linkProtection?: boolean, authWarnings?: boolean, safeView?: boolean, downloadAsk?: boolean, downloadDir?: string, dateLocale?: string, spellcheck?: boolean, spellLang?: 'auto' | 'de' | 'en', grammarCheck?: boolean, grammarPort?: number }> =>
     api('/preferences', { method: 'PUT', body: JSON.stringify(patch) }),

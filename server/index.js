@@ -25,7 +25,7 @@ import carddavRoutes from './routes/carddav.js'
 import pgpRoutes from './routes/pgp.js'
 import pgpPublishRoutes from './routes/pgpPublish.js'
 import smimeRoutes from './routes/smime.js'
-import sendRoutes, { processScheduledMessages } from './routes/send.js'
+import sendRoutes, { processScheduledMessages, recoverDeliveries } from './routes/send.js'
 import idleRoutes from './routes/idle.js'
 import newMailRoutes from './routes/newMail.js'
 import goaRoutes from './routes/goa.js'
@@ -122,6 +122,7 @@ export function createApp() {
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
 if (isMain) {
   every(30000, processScheduledMessages)
+  void recoverDeliveries()
   const wakeDue = () => { snoozer.tick().catch((err) => console.error('[snooze] tick failed:', err?.message)) }
   every(Number(process.env.LEOPOSTA_SNOOZE_INTERVAL_MS) || 30000, wakeDue)
   wakeDue()

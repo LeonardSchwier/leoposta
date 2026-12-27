@@ -27,6 +27,7 @@
   import type { MailMessage } from '../store'
   import { pgpStatus, pgpFindOnline, foundNotes, type PgpStatus } from '../lib/pgp'
   import { smimeStatus } from '../lib/smime'
+  import { isUnsure, newSendId, type UnsureCode } from '../lib/sendId'
   import { PROTECTIONS, isLockedAnswer, type ProtectionMethod } from '../lib/mailProtection'
 
   let { onClose, onDraftSaved, onSent }: { onClose: () => void, onDraftSaved?: (folder: string, queued?: boolean) => void, onSent?: (info?: SentInfo) => void } = $props()
@@ -353,7 +354,7 @@
   }
 
   function handleKeyDown(e: KeyboardEvent) {
-    if (pending || unprotected) return
+    if (pending || unprotected || unsure) return
     if (e.key === 'Escape' && !e.defaultPrevented) {
       e.preventDefault()
       if (confirmClose) confirmClose = false
@@ -519,7 +520,17 @@
 
   const handleSend = () => send(false)
 
-  async function send(plainAllowed: boolean) {
+  const sendId = draft?.sendId ?? newSendId()
+  let attemptedAt = draft?.attemptedAt
+  let unsure = $state<{ code: UnsureCode, text: string, plainAllowed: boolean } | null>(null)
+
+  function confirmResend() {
+    const plainAllowed = unsure?.plainAllowed ?? false
+    flushSync(() => { unsure = null })
+    void send(plainAllowed, true)
+  }
+
+  async function send(plainAllowed: boolean, resend = false) {
     if (sending || savingDraft || discarding) return
     const to   = parseRecipients(toValue)
     const cc   = parseRecipients(ccValue)
@@ -587,7 +598,10 @@
       subject: subjectInput,
       ...content,
       ...sender(),
-      scheduled: getState().composeScheduled
+      scheduled: getState().composeScheduled,
+      sendId,
+      ...(attemptedAt ? { attemptedAt } : {}),
+      ...(resend ? { resend } : {})
     }
     if (files.length) message.attachments = files
     if (usePgp) message[method] = pgp
@@ -601,6 +615,7 @@
     }
     try {
       let res: Response
+      attemptedAt ??= new Date().toISOString()
       try {
         res = await apiFetch('/api/send', {
           method: 'POST',
@@ -616,6 +631,8 @@
           ...sender(),
           scheduled: getState().composeScheduled,
           ...(account ? { account } : {}),
+          sendId,
+          attemptedAt,
           createdAt: new Date().toISOString()
         }
         if (files.length) queued.attachments = files
@@ -629,7 +646,8 @@
         done()
         return
       }
-      const data = await res.json().catch(() => ({ error: `${res.status} ${res.statusText}`.trim() }))
+      const data = await res.json().catch(() => ({ error: `${res.status} ${res.statusText}`.trim(), incomplete: true }))
+      if (!data.success && !data.incomplete && !isUnsure(data.code)) attemptedAt = undefined
       if (res.ok && data.success) {
         if (draft?.uid) {
           try { await MailAPI.discardDraft(draft.uid, account || undefined) } catch (err) {
@@ -646,6 +664,8 @@
         } else if (data.queued === true) onSent?.({ queued: true })
         else onSent?.(rejected.length ? { rejected } : undefined)
         done()
+      } else if (isUnsure(data.code)) {
+        unsure = { code: data.code, text: data.error || 'This message may already have been sent.', plainAllowed }
       } else if (isLockedAnswer(res.status, data.code)) {
         pgpAskPass = true
       } else sendError = 'Could not send: ' + (data.error || `server answered ${res.status}`)
@@ -674,6 +694,7 @@
   }
 
   let savingDraft = $state(false)
+  let lostSaves: string[] = []
 
   const handleSaveDraft = () => saveDraft(false)
 
@@ -695,8 +716,14 @@
     }
     if (attachments.length) payload.attachments = outgoingAttachments()
     if (draft?.uid) payload.replaceUid = draft.uid
+    const saveId = newSendId()
+    payload.saveId = saveId
+    if (lostSaves.length) payload.replaceSaves = lostSaves.slice(-20)
     try {
-      const data = await MailAPI.saveDraft(payload, account || undefined)
+      const data = await MailAPI.saveDraft(payload, account || undefined).catch((err) => {
+        lostSaves = [...lostSaves, saveId]
+        throw err
+      })
       await settleSource()
       if (data.queued === true) onDraftSaved?.(data.folder, true)
       else onDraftSaved?.(data.folder)
@@ -1066,6 +1093,15 @@
       <button type="button" class="btn-secondary" onclick={() => { unprotected = null }}>Keep editing</button>
       <button type="button" class="btn-secondary danger" onclick={continueUnprotected}>{unprotected === 'draft' ? 'Save unencrypted' : 'Send unencrypted'}</button>
       <button type="button" class="btn-primary" onclick={removeDecrypted}>Remove quote</button>
+    </div>
+  </Dialog>
+{/if}
+{#if unsure}
+  <Dialog label={unsure.code === 'already_sent' ? 'Send this version too?' : 'Send this message again?'} onClose={() => { unsure = null }}>
+    <p>{unsure.text}</p>
+    <div class="confirm-actions">
+      <button type="button" class="btn-secondary" onclick={() => { unsure = null }}>Keep editing</button>
+      <button type="button" class="btn-secondary danger" onclick={confirmResend}>Send again</button>
     </div>
   </Dialog>
 {/if}

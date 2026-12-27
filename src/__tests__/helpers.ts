@@ -56,3 +56,22 @@ export function parseBody(init?: TestInit): SentBody {
 export function lastFetchCalls(): [string, TestInit | undefined][] {
   return vi.mocked(globalThis.fetch).mock.calls as unknown as [string, TestInit | undefined][]
 }
+
+export function fakeLocks() {
+  const queues = new Map<string, Promise<unknown>>()
+  const held = new Set<string>()
+  const request = vi.fn((name: string, a: unknown, b?: unknown): Promise<unknown> => {
+    const run = (b ?? a) as (lock: object | null) => unknown
+    if (b && (a as LockOptions).ifAvailable) {
+      if (held.has(name)) return Promise.resolve().then(() => run(null))
+    }
+    const turn = (queues.get(name) ?? Promise.resolve()).then(async () => {
+      held.add(name)
+      try { return await run({ name }) } finally { held.delete(name) }
+    })
+    if (b) held.add(name)
+    queues.set(name, turn.catch(() => {}))
+    return turn
+  })
+  return { request, held }
+}

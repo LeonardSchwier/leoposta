@@ -90,12 +90,12 @@ function sealAccount(acct) {
 }
 
 export const damagedFiles = []
-const noteAside = ({ label, aside }) => { damagedFiles.push({ name: label, movedTo: aside, at: new Date().toISOString() }) }
+export const noteAside = ({ label, aside }) => { damagedFiles.push({ name: label, movedTo: aside, at: new Date().toISOString() }) }
 
 const isListOfObjects = (v) => Array.isArray(v) && v.every(x => x && typeof x === 'object' && !Array.isArray(x))
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 
-removeStaleTempFiles(DATA_DIR, ['secret.key', 'accounts.json', 'scheduled.json', 'rules.json', 'rule-cursors.json', 'ui-state.json', 'snoozed.json', 'subscriptions.json'])
+removeStaleTempFiles(DATA_DIR, ['secret.key', 'accounts.json', 'scheduled.json', 'rules.json', 'rule-cursors.json', 'ui-state.json', 'snoozed.json', 'subscriptions.json', 'sends.json'])
 
 const hadAccountsFile = fs.existsSync(ACCOUNTS_FILE)
 const savedAccounts = readJsonFile(ACCOUNTS_FILE, { isValid: isListOfObjects, label: 'accounts.json', onAside: noteAside })

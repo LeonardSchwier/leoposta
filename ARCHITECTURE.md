@@ -62,7 +62,9 @@ flowchart LR
 5. The backend copy (`DATA_DIR/offline`) serves lists and messages when the mail server cannot be reached.
 6. Sending posts to `/api/send`; the backend scrubs outbound HTML ([sanitize.js](server/lib/sanitize.js)). Offline, the message waits in the IndexedDB outbox
    and is sent when the connection returns. Scheduled mails are stored by the backend
-   (`scheduled.json`) and sent by a 30-second timer.
+   (`scheduled.json`) and sent by a 30-second timer. Every send is recorded before SMTP starts
+   ([deliveries.js](server/lib/deliveries.js)), so a lost answer or a crash does not send it twice; see
+   [send reliability](docs/design/send-reliability.md).
 7. `GET /api/idle` is a server-sent-event stream that pushes new-mail notices.
 
 ## Desktop shell integration and layout

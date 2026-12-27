@@ -30,7 +30,7 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'se
 afterEach(() => { vi.useRealTimers() })
 
 async function settle() {
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 30; i++) {
     await vi.advanceTimersByTimeAsync(0)
     flushSync()
   }
