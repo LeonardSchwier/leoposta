@@ -75,3 +75,93 @@ export function beginSplitDrag(e: PointerEvent, opts: SplitDragOptions): (() => 
   body.style.userSelect = 'none'
   return end
 }
+
+export interface SplitterOptions {
+  container: string
+  min: number
+  maxFraction: number
+  onResize: (width: number) => void
+  onEnd: () => void
+}
+
+const KEY_STEP = 16
+const LARGE_KEY_STEP = 48
+
+export function splitter(handle: HTMLElement, opts: SplitterOptions): { destroy: () => void } {
+  const { min, onResize, onEnd } = opts
+  const pane = handle.previousElementSibling
+  let stopDrag: (() => void) | null = null
+
+  const measure = () => {
+    const container = handle.closest<HTMLElement>(opts.container)
+    if (!container) return null
+    const box = container.getBoundingClientRect()
+    const paneMax = pane ? getComputedStyle(pane).maxWidth : ''
+    const maxFraction = paneMax.endsWith('%') ? Math.min(opts.maxFraction, parseFloat(paneMax) / 100) : opts.maxFraction
+    const width = pane ? Math.round(pane.getBoundingClientRect().width) : computeStartWidth(handle.getBoundingClientRect().left, box.left)
+    return { container, maxFraction, contentWidth: box.width, width }
+  }
+
+  const announce = (width: number, max: number) => {
+    handle.setAttribute('aria-valuemin', String(min))
+    handle.setAttribute('aria-valuemax', String(max))
+    handle.setAttribute('aria-valuenow', String(width))
+    handle.setAttribute('aria-valuetext', `${width} pixels`)
+  }
+
+  const sync = () => {
+    const m = measure()
+    if (!m || m.contentWidth <= 0) return
+    const clamped = (w: number) => clampWidth(w, m.contentWidth, min, m.maxFraction)
+    announce(clamped(m.width), clamped(Infinity))
+  }
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return
+    const m = measure()
+    if (!m) return
+    const step = e.shiftKey ? LARGE_KEY_STEP : KEY_STEP
+    const targets: Record<string, number> = { ArrowLeft: m.width - step, ArrowRight: m.width + step, Home: min, End: Infinity }
+    if (!Object.hasOwn(targets, e.key)) return
+    e.preventDefault()
+    e.stopPropagation()
+    const width = clampWidth(targets[e.key], m.contentWidth, min, m.maxFraction)
+    onResize(width)
+    onEnd()
+    announce(width, clampWidth(Infinity, m.contentWidth, min, m.maxFraction))
+  }
+
+  const onPointerDown = (e: PointerEvent) => {
+    stopDrag?.()
+    const m = measure()
+    if (!m) return
+    stopDrag = beginSplitDrag(e, {
+      handle,
+      container: m.container,
+      min,
+      maxFraction: m.maxFraction,
+      onResize,
+      onEnd: () => { onEnd(); sync() },
+    })
+  }
+
+  handle.tabIndex = 0
+  handle.addEventListener('keydown', onKeyDown)
+  handle.addEventListener('pointerdown', onPointerDown)
+  handle.addEventListener('focus', sync)
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sync)
+  const container = handle.closest(opts.container)
+  if (observer && container) observer.observe(container)
+  if (observer && pane) observer.observe(pane)
+  sync()
+
+  return {
+    destroy() {
+      observer?.disconnect()
+      handle.removeEventListener('keydown', onKeyDown)
+      handle.removeEventListener('pointerdown', onPointerDown)
+      handle.removeEventListener('focus', sync)
+      stopDrag?.()
+    },
+  }
+}
