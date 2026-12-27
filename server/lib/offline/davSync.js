@@ -2,6 +2,8 @@ import { decodeXmlText, extractAddressData, extractDataBlocks, multigetWithRetry
 import { calDavCollections, eventCalendars, taskLists, listAddressBooks, listObjects, realDav } from '../davCollections.js'
 import { davErrorResponse } from '../dav.js'
 
+export const listedKey = (kind) => `dav-listed-${kind}`
+
 const UID = /^UID[^:\r\n]*:(.+)$/im
 
 const KINDS = {
@@ -62,6 +64,7 @@ export async function syncDav({ acct, store, dav = realDav, shouldStop = () => f
     const spec = KINDS[kind]
     const collections = spec.pick ? spec.pick(calDav ??= await calDavCollections(acct, dav)) : await spec.list(acct, dav)
     store.setCollections(kind, collections.map((c) => ({ href: c.href, name: c.displayname })))
+    store.setMeta(listedKey(kind), 1)
     for (const c of collections) {
       if (shouldStop()) break
       try {

@@ -378,3 +378,16 @@ test('an event is found by its UID however the server writes it', () => {
     assert.equal(describeStored({ inv, ics, stored, ownAddress: 'erika@example.test', sender: 'other@example.test' }).conflict, '', written)
   }
 })
+
+test('a change to an event the server holds with an unescaped UID keeps that form', () => {
+  for (const [server, written] of [['a,b', 'a,b'], ['a;b', 'a\\;b'], ['a\\b', 'a\\b']]) {
+    const stored = findByUid([{ href: '/cal/own.ics', etag: 'e1', ics: withUid(server) }], written, 'erika@example.test', '')
+    const plan = planAdd({ ics: withUid(written).replace('SEQUENCE:0', 'SEQUENCE:1'), ownAddress: 'erika@example.test', stored })
+    assert.ok(plan.ics.includes(`UID:${server}\r\n`), plan.ics)
+  }
+})
+
+test('a new event is stored with its UID escaped', () => {
+  const plan = planAdd({ ics: withUid('a,b'), ownAddress: 'erika@example.test', stored: null })
+  assert.ok(plan.ics.includes('UID:a\\,b\r\n'))
+})

@@ -14,6 +14,7 @@ delete process.env.LEOPOSTA_SMTP_PASS
 const { createApp } = await import('./index.js')
 const { state } = await import('./lib/state.js')
 const { openStore } = await import('./lib/offline/store.js')
+const { syncDav } = await import('./lib/offline/davSync.js')
 
 const EMAIL = 'tester@example.test'
 const H = { 'x-leoposta-token': TOKEN, 'x-account': EMAIL }
@@ -51,6 +52,20 @@ test('without a copy an unreachable CalDAV or CardDAV server is the error it was
   assert.equal(quiet.status, 200)
   assert.deepEqual(quiet.body, { failed: true })
   assert.equal((await get('/api/contacts?book=%2Fdav%2Fcard%2Fmain%2F')).status, 502)
+})
+
+test('a copy that was listed and holds no address book, calendar or task list answers with none, not with an error', async () => {
+  const lists = [['/api/contacts/calendars', 'addressBooks'], ['/api/calendar/calendars', 'calendars'], ['/api/tasks/lists', 'lists']]
+  openStore(path.join(DATA_DIR, 'offline', 'acct-test')).close()
+  for (const [url] of lists) assert.equal((await get(url)).status, 502, url)
+  const store = openStore(path.join(DATA_DIR, 'offline', 'acct-test'))
+  await syncDav({ acct: state.accounts[0], store, dav: { resolveBase: async () => ({ basePath: '/dav/' }), request: async () => ({ body: '<d:multistatus xmlns:d="DAV:"/>' }) } })
+  store.close()
+  for (const [url, field] of lists) {
+    const out = await get(url)
+    assert.equal(out.status, 200, url)
+    assert.deepEqual(out.body, { configured: true, [field]: [], offline: true })
+  }
 })
 
 test('with a copy and an unreachable server calendars, events, address books and contacts come from the copy', async () => {

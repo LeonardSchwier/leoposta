@@ -27,6 +27,7 @@ const vcard = (uid) => `BEGIN:VCARD\r\nVERSION:3.0\r\nUID:${uid}\r\nFN:Erika Mus
 let strict = true
 let conflictFirst = false
 let bodies = []
+let held = {}
 let calls = []
 let dav, server, base
 
@@ -46,8 +47,9 @@ before(async () => {
     const name = decodeURIComponent(req.url.split('/').pop())
     const refused = name ? refusal(name) : 0
     if (req.method === 'PUT' || req.method === 'DELETE') calls.push([req.method, req.url])
-    res.statusCode = refused || (req.method === 'PUT' || req.method === 'DELETE' ? 201 : 207)
-    res.end('<d:multistatus xmlns:d="DAV:"/>')
+    const read = req.method === 'GET' && !refused
+    res.statusCode = refused || (read ? (name in held ? 200 : 404) : req.method === 'PUT' || req.method === 'DELETE' ? 201 : 207)
+    res.end(read ? held[name] ?? '' : '<d:multistatus xmlns:d="DAV:"/>')
   })
   await new Promise((r) => dav.listen(0, '127.0.0.1', r))
   state.accounts = [{ id: 'acct-names', email: EMAIL, imapHost: '127.0.0.1', imapPort: 1, imapTls: false, imapUser: EMAIL, imapPass: 'x', davUrl: `http://127.0.0.1:${dav.address().port}/dav/`, davUser: EMAIL, davPass: 'x' }]
@@ -59,7 +61,7 @@ after(async () => {
   await new Promise((r) => dav.close(r))
   fs.rmSync(DATA_DIR, { recursive: true, force: true })
 })
-beforeEach(() => { calls = []; bodies = []; strict = true; conflictFirst = false })
+beforeEach(() => { calls = []; bodies = []; held = {}; strict = true; conflictFirst = false })
 
 async function call(method, url, body) {
   const r = await fetch(base + url, {
@@ -104,6 +106,25 @@ test('an event is written with its UID escaped, so that the server does not cut 
   assert.equal((await call('PUT', '/api/calendar/event', { calendar: CAL, ics: event('a,b;c@example.test'), uid: 'a,b;c@example.test' })).status, 200)
   assert.equal((await call('PUT', '/api/calendar/event', { calendar: CAL, ics: event('d\\,e@example.test') })).status, 200)
   assert.deepEqual([...new Set(bodies.map((b) => /^UID:(.*)\r$/m.exec(b)[1]))], ['a\\,b\\;c@example.test', 'd\\,e@example.test'])
+})
+
+test('an object the server holds with an unescaped UID keeps that form when it is written again', async () => {
+  strict = false
+  const uid = 'a,b;c@example.test'
+  held[`${uid}.ics`] = event(uid)
+  held['moved.ics'] = event(uid)
+  const href = `${CAL}${q(uid)}.ics`
+  const writes = [
+    ['edit', () => call('PUT', '/api/calendar/event', { calendar: CAL, ics: event(uid), uid, href })],
+    ['edit of the escaped form', () => call('PUT', '/api/calendar/event', { calendar: CAL, ics: event('a\\,b\\;c@example.test'), uid, href })],
+    ['move to another calendar', () => call('PUT', '/api/calendar/event', { calendar: '/dav/other/', ics: event(uid), uid, from: `${CAL}moved.ics` })],
+    ['import', () => call('POST', '/api/calendar/import', { calendar: CAL, ics: event(uid) })],
+  ]
+  for (const [what, write] of writes) {
+    bodies = []
+    assert.equal((await write()).status, 200, what)
+    assert.deepEqual(bodies.map((b) => /^UID:(.*)\r$/m.exec(b)[1]), [uid], what)
+  }
 })
 
 test('a server that accepts the UID keeps the name it always had, with one request', async () => {

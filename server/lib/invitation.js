@@ -1,5 +1,5 @@
 import { findMeeting } from './meetingLink.js'
-import { unfoldLines, parseProperty, unescapeText, parseDateValue, formatForClient, rawBlocks, splitIcsByUid, valueInFormOf, uidText } from './ics.js'
+import { unfoldLines, parseProperty, unescapeText, parseDateValue, formatForClient, rawBlocks, splitIcsByUid, valueInFormOf, uidText, withStoredUids } from './ics.js'
 
 const MAX_ICS_BYTES = 2 * 1024 * 1024
 export const PARTSTATS = ['ACCEPTED', 'TENTATIVE', 'DECLINED']
@@ -413,7 +413,8 @@ export function findByUid(found, uid, ownAddress, recurrenceId) {
 }
 
 function putPlan(ics, stored) {
-  return stored ? { op: 'put', ics, href: stored.href } : { op: 'put', ics }
+  const written = withStoredUids(ics, stored?.ics)
+  return stored ? { op: 'put', ics: written, href: stored.href } : { op: 'put', ics: written }
 }
 
 export function planAdd({ ics, ownAddress, stored }) {

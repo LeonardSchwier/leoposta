@@ -103,6 +103,19 @@ The copy compares listed ETags and fetches changes with multiget. Conditional
 replay can save an edit as a separate copy when a remote item was changed or
 deleted. Invitation responses require live servers.
 
+A queued create that finds an object at its name (HTTP 412) reads that object
+first. It is done when the object has the same UID and holds every property of
+the queued one (time stamps and time zone definitions aside), so a create whose
+answer was lost is not doubled. An object with another UID keeps the name and
+ours is stored under the name made from the hash of its UID. An object with the
+same UID and other content stays, and ours is saved as a separate copy that the
+failed list names. When the object cannot be read, the change stays queued, as
+do later changes to the same name.
+
+A copy that has listed the collections of a kind and found none answers with an
+empty list while the server cannot be reached. A copy that never listed them
+passes on the connection error.
+
 ## The user's view
 
 - Preferences > Offline: scope (Everything / last 12 months / last 3 months),

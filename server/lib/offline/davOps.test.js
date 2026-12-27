@@ -118,9 +118,10 @@ test('an unreachable server stops the replay and keeps every change pending', as
 test('a create whose event is already on the server is done, without a second copy', async () => {
   const s = seeded()
   queuePut(s, { kind: 'calendar', collection: COL, href: `${COL}n.ics`, uid: 'n', data: ics('n', 'New'), etag: '', create: true })
-  const d = server({ [`PUT ${COL}n.ics`]: status(412) })
+  const d = live({ [`${COL}n.ics`]: { data: ics('n', 'New'), etag: 'x1' } })
   assert.deepEqual(await flushDavOutbox({ acct, store: s, dav: d }), { done: 1, failed: 0 })
-  assert.equal(d.calls.length, 1)
+  assert.deepEqual(d.calls.map((c) => c[0]), ['PUT', 'GET'])
+  assert.equal(d.files.size, 1)
   assert.equal(s.pending().length, 0)
 })
 
@@ -322,5 +323,100 @@ test('an event created and deleted offline whose UID the server refuses as a nam
   assert.deepEqual(await flushDavOutbox({ acct, store: s, dav: d }), { done: 2, failed: 0 })
   assert.deepEqual(d.calls.map((c) => [c.method, c.urlPath]), [['PUT', own], ['PUT', fallback], ['DELETE', fallback]])
   assert.equal(s.pending().length, 0)
+  s.close()
+})
+
+const vcf = (uid, name) => `BEGIN:VCARD\r\nVERSION:3.0\r\nUID:${uid}\r\nFN:${name}\r\nEND:VCARD\r\n`
+const vtodo = (uid, summary) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:${uid}\r\nSUMMARY:${summary}\r\nEND:VTODO\r\nEND:VCALENDAR\r\n`
+const MAKE = { calendar: [ics, '.ics'], task: [vtodo, '.ics'], card: [vcf, '.vcf'] }
+
+for (const [kind, [make, ext]] of Object.entries(MAKE)) {
+  const [own, fallback] = uidHrefs(COL, 'n', ext)
+  const create = (s) => queuePut(s, { kind, collection: COL, href: own, uid: 'n', data: make('n', 'Mine'), etag: '', create: true })
+
+  test(`${kind}: a create that finds another object under its name keeps both, ours under the other name`, async () => {
+    const s = seeded()
+    create(s)
+    const d = live({ [own]: { data: make('other', 'Theirs'), etag: 'x1' } })
+    assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
+    assert.equal(d.files.get(own).data, make('other', 'Theirs'))
+    assert.equal(d.files.get(fallback).data, make('n', 'Mine'))
+    assert.equal(s.pending().length, 0)
+    s.close()
+  })
+
+  test(`${kind}: a create that finds the same UID with other content keeps ours as a visible copy`, async () => {
+    const s = seeded()
+    create(s)
+    const d = live({ [own]: { data: make('n', 'Theirs'), etag: 'x1' } })
+    assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
+    assert.equal(d.files.size, 2)
+    assert.equal(d.files.get(own).data, make('n', 'Theirs'))
+    assert.ok([...d.files.values()].some((f) => f.data.includes('Mine') && f.data.includes('UID:n-offline-')))
+    assert.match(s.failedOps()[0].error, /saved as a separate copy/)
+    s.close()
+  })
+
+  test(`${kind}: a create the server stored with additions of its own is done without a copy`, async () => {
+    const s = seeded()
+    create(s)
+    const stored = make('n', 'Mine').replace(`UID:n\r\n`, 'UID:n\r\nDTSTAMP:20260101T000000Z\r\nX-SERVER-NOTE:1\r\n')
+    const d = live({ [own]: { data: stored, etag: 'x1' } })
+    assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
+    assert.equal(d.files.size, 1)
+    assert.equal(s.pending().length, 0)
+    s.close()
+  })
+}
+
+test('a create under a taken name that is not made from the UID is kept as a visible copy', async () => {
+  const s = seeded()
+  put(s, A, ics('n', 'Mine'), { create: true })
+  const d = live({ [A]: { data: ics('a', 'Planning'), etag: 'e1' } })
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
+  assert.equal(d.files.size, 2)
+  assert.match(s.failedOps()[0].error, /saved as a separate copy/)
+  s.close()
+})
+
+test('a create whose check fails stays queued, with what was queued after it for the same object', async () => {
+  const s = seeded()
+  put(s, N, ics('n', 'Mine'), { create: true })
+  del(s, N)
+  put(s, A, ics('a', 'Moved'), { etag: 'e1' })
+  const d = live({ [N]: { data: ics('n', 'Mine'), etag: 'x1' }, [A]: { data: ics('a', 'Planning'), etag: 'e1' } })
+  const request = d.request
+  d.request = async (...args) => {
+    if (args[0] === 'GET') throw status(500)
+    return request(...args)
+  }
+  assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
+  assert.deepEqual(s.pending().map((o) => [o.kind, o.payload.href]), [['dav-put', N], ['dav-delete', N]])
+  assert.match(s.pending()[0].lastError, /500/)
+  assert.equal(d.files.get(N).data, ics('n', 'Mine'))
+  d.request = request
+  assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
+  assert.equal(d.files.has(N), false)
+  s.close()
+})
+
+test('a create whose check cannot reach the server stays queued and stops the replay', async () => {
+  const s = seeded()
+  put(s, N, ics('n', 'Mine'), { create: true })
+  const d = server({ [`PUT ${N}`]: status(412), [`GET ${N}`]: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) })
+  await assert.rejects(flush(s, d), /ECONNREFUSED/)
+  assert.deepEqual(s.pending().map((o) => o.attempts), [1])
+  s.close()
+})
+
+test('a new object saved without the create mark is replayed as a create', async () => {
+  const s = seeded()
+  s.setCollections('card', [{ href: COL, name: 'People' }])
+  queueSave(s, { kind: 'card', collection: COL, uid: 'n', data: vcf('n', 'Mine') })
+  assert.equal(s.pending()[0].payload.create, true)
+  const [own] = uidHrefs(COL, 'n', '.vcf')
+  const d = live({ [own]: { data: vcf('n', 'Mine'), etag: 'x1' } })
+  assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
+  assert.equal(d.files.size, 1)
   s.close()
 })

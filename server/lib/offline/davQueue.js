@@ -26,7 +26,8 @@ export function queueSave(store, { kind, collection, uid, href, data, create, se
   const stored = storedEtag(store, kind, collection, target)
   if (create && (stored !== undefined || queuedAt(store, target))) return { conflict: ALREADY[kind] }
   if (!create && seen !== undefined && stored && stored !== seen) return { conflict: CHANGED }
-  queuePut(store, { kind, collection, href: target, uid, data, etag: create ? '' : stored ?? seen ?? '', create })
+  const isNew = create || (!href && seen === undefined && stored === undefined && !queuedAt(store, target))
+  queuePut(store, { kind, collection, href: target, uid, data, etag: create ? '' : stored ?? seen ?? '', create: isNew })
   return { success: true, uid, etag: '', queued: true }
 }
 

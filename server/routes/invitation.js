@@ -6,7 +6,7 @@ import { findCalendarPart, readInvitation, findByUid, describeStored, planAdd, p
 import { davRequest, resolveDavBase, joinDavPath, extractDataBlocks, isDavConfigured, davErrorResponse, decodeXmlText } from '../lib/dav.js'
 import { createSmtpTransporter, saveToSentFolder } from '../lib/imap.js'
 import { invalidateAccountDavCache } from '../lib/state.js'
-import { uidText, withEscapedUids } from '../lib/ics.js'
+import { uidText } from '../lib/ics.js'
 import { targetHrefs, atUidName } from '../lib/davNames.js'
 
 const router = Router()
@@ -62,8 +62,7 @@ async function apply(acct, calendar, uid, plan) {
   } else {
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath
     const targets = targetHrefs(joinDavPath(basePath, calendar), uid, '.ics', plan.href)
-    const ics = withEscapedUids(plan.ics)
-    await atUidName(targets, (path) => davRequest('PUT', path, ics, 'text/calendar; charset=utf-8', acct))
+    await atUidName(targets, (path) => davRequest('PUT', path, plan.ics, 'text/calendar; charset=utf-8', acct))
   }
   invalidateAccountDavCache(acct.id)
 }

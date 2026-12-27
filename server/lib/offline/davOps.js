@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { davErrorResponse, sameHref } from '../dav.js'
 import { realDav } from '../davCollections.js'
 import { uidHrefs, refusesName } from '../davNames.js'
+import { unfoldLines, parseProperty, unescapeText, uidText } from '../ics.js'
 
 const KINDS = {
   calendar: { type: 'text/calendar; charset=utf-8', ext: '.ics' },
@@ -57,6 +58,30 @@ const VOLATILE = /^(PRODID|VERSION|CALSCALE)[;:]/i
 const fingerprint = (data) => String(data).replace(/\r?\n[ \t]/g, '').split(/\r?\n/).filter((line) => line && !VOLATILE.test(line)).sort().join('\n')
 const sameObject = (a, b) => fingerprint(a) === fingerprint(b)
 
+const STAMPS = new Set(['PRODID', 'VERSION', 'CALSCALE', 'DTSTAMP', 'CREATED', 'LAST-MODIFIED', 'SEQUENCE', 'REV'])
+
+function facts(data) {
+  const out = []
+  let inZone = false
+  for (const line of unfoldLines(data)) {
+    if (/^(BEGIN|END):VTIMEZONE/i.test(line)) { inZone = /^BEGIN/i.test(line); continue }
+    const p = !inZone && parseProperty(line)
+    if (!p || STAMPS.has(p.name)) continue
+    const params = Object.entries(p.params).map(([name, value]) => `${name}=${value}`).sort()
+    out.push([p.name, ...params, unescapeText(p.value)].join(';'))
+  }
+  return out
+}
+
+function holdsAll(server, local) {
+  const left = facts(server)
+  return facts(local).every((fact) => {
+    const at = left.indexOf(fact)
+    if (at >= 0) left.splice(at, 1)
+    return at >= 0
+  })
+}
+
 async function readServer({ acct, dav }, href) {
   const r = await dav.request('GET', href, null, null, acct)
   return { data: r.body, etag: stripQuotes(r.headers && r.headers.etag) }
@@ -97,26 +122,35 @@ function renamed({ store, op }) {
   return store.pending().find((o) => o.id === op.id)
 }
 
+const COPIED_CHANGED = 'It was changed on the server meanwhile. Your edit was saved as a separate copy.'
+const COPIED_TAKEN = 'Another item was already on the server under the same name. Yours was saved as a separate copy.'
+
 async function replayCreated(context) {
-  const { store, op } = context
+  const { acct, store, op } = context
   const { href, data, first } = op.payload
-  if (!first && !deletesOf(store, href).length) {
-    store.completeOp(op.id)
-    return 'done'
+  let server
+  try {
+    server = await readServer(context, href)
+  } catch (err) {
+    if (davErrorResponse(err, acct).code === 'dav_unreachable') throw err
+    store.noteAttempt(op.id, String(err.message))
+    return 'held'
   }
-  const server = await readServer(context, href)
   if (sameObject(server.data, data)) {
     follow(store, href, server.etag)
     store.completeOp(op.id)
     return 'done'
   }
   if (first && sameObject(server.data, first)) return sendPut(context, { 'If-Match': quoted(server.etag) })
-  if (!first) {
+  const sameUid = uidText(uidOf(server.data)) === uidText(uidOf(data))
+  const moved = !sameUid && renamed(context)
+  if (moved) return replayPut({ ...context, op: moved })
+  if (deletesOf(store, href).length || (sameUid && !first && holdsAll(server.data, data))) {
     store.completeOp(op.id)
     return 'done'
   }
   await putCopy(context)
-  store.failOp(op.id, 'It was changed on the server meanwhile. Your edit was saved as a separate copy.')
+  store.failOp(op.id, sameUid ? COPIED_CHANGED : COPIED_TAKEN)
   return 'failed'
 }
 
@@ -133,7 +167,7 @@ async function replayPut(context) {
     await putCopy(context)
     store.failOp(op.id, err.davStatus === 404
       ? 'It was deleted on the server meanwhile. Your edit was saved as a separate copy.'
-      : 'It was changed on the server meanwhile. Your edit was saved as a separate copy.')
+      : COPIED_CHANGED)
     return 'failed'
   }
 }
@@ -177,12 +211,18 @@ function failDependents(store, id) {
 
 export async function flushDavOutbox({ acct, store, dav = realDav, shouldStop = () => false }) {
   const counts = { done: 0, failed: 0 }
+  const held = new Set()
+  const waits = (op) => held.has(op.payload.href) || store.pending().some((o) => o.id === op.payload.after)
   for (const { id } of store.pending().filter(isDavOp)) {
     if (shouldStop()) break
     const op = store.pending().find((o) => o.id === id)
-    if (!op) continue
+    if (!op || waits(op)) continue
     try {
       const outcome = await (op.kind === 'dav-put' ? replayPut : replayDelete)({ acct, store, dav, op })
+      if (outcome === 'held') {
+        held.add(store.pending().find((o) => o.id === id).payload.href)
+        continue
+      }
       counts[outcome]++
       if (outcome === 'failed') counts.failed += failDependents(store, op.id)
     } catch (err) {

@@ -77,6 +77,10 @@ The target calendar is the account's **default calendar** (below), else the
 first calendar selected in the Calendar view (`src/lib/calSelection.ts`),
 else the first calendar of the account.
 
+A UID with a comma, a semicolon or a backslash is written escaped for a new
+event. An event the server already holds keeps the form it has there, also when
+it is not escaped: the form is part of the identity on such a server.
+
 ## Default calendar and default address book
 
 Asked for on 2026-12-08: a calendar and an address book can be set as the
