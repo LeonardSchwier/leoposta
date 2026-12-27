@@ -206,7 +206,7 @@ const copies = (...subjects) => subjects.map((subject, i) => ({ uid: i + 1, mess
 const same = (id, over) => record({ id, messageId: '<same@example.test>', ...over })
 const subjectsIn = (s, path) => s.in(path).map((m) => m.subject)
 
-test('records without a stored UID take identical copies in snooze order, one each', async () => {
+test('records without a stored UID take identical copies by their time, one each', async () => {
   const s = mailServer({ INBOX: [], Snoozed: copies('First', 'Second') })
   const records = [same('one'), same('two', { until: NOW + 1000 })]
   assert.equal(await wakeRecord(s.client, records[1], records), 'woken')
@@ -267,4 +267,63 @@ test('Wake Now during the automatic wake of an identical copy loses neither', as
   await Promise.all([sn.api.tick(NOW), sn.api.wake('two', NOW)])
   assert.deepEqual(subjectsIn(s, 'Snoozed'), [])
   assert.deepEqual(sn.store.records.map((r) => r.wokenAt), [NOW, NOW])
+})
+
+const YEAR = 365 * 86_400_000
+
+test('a record whose copy was moved out does not take the copy of a record that is due earlier', async () => {
+  for (const stored of [{}, { snoozedUid: 40, validity: '7' }]) {
+    const s = mailServer({ INBOX: [], Snoozed: copies('Snoozed again') })
+    const sn = snoozer([same('year', { until: NOW + YEAR, ...stored }), same('tomorrow', stored)], s)
+    await sn.api.tick(NOW)
+    assert.deepEqual([subjectsIn(s, 'INBOX'), subjectsIn(s, 'Snoozed')], [['Snoozed again'], []])
+    assert.deepEqual(sn.store.records.map((r) => [r.id, r.wokenAt]), [['year', undefined], ['tomorrow', NOW]])
+  }
+})
+
+test('a new time goes to the record that will wake the copy, not to a stale one', async () => {
+  const s = mailServer({ INBOX: [], Snoozed: copies('Snoozed again') })
+  const b = book()
+  b.remember(same('year', { until: NOW + YEAR }))
+  b.remember(same('tomorrow'))
+  await snooze(s, b, 'Snoozed', 1, NOW + 500)
+  assert.deepEqual(b.records.map((r) => [r.id, r.until, r.snoozedUid]), [['year', NOW + YEAR, undefined], ['tomorrow', NOW + 500, 1]])
+})
+
+test('a record that is not tried any more does not keep the copy from one that is', async () => {
+  const s = mailServer({ INBOX: [], Snoozed: copies('Only copy') })
+  const sn = snoozer([same('given-up', { until: NOW - 1000, refusals: 5 }), same('healthy')], s)
+  await sn.api.tick(NOW)
+  assert.deepEqual([subjectsIn(s, 'INBOX'), subjectsIn(s, 'Snoozed')], [['Only copy'], []])
+})
+
+function loseReplyOnce(s) {
+  const move = s.client.messageMove
+  let lost = false
+  s.client.messageMove = async (...args) => {
+    const moved = await move(...args)
+    if (lost) return moved
+    lost = true
+    throw new Error('socket was closed unexpectedly')
+  }
+}
+
+test('a move whose reply was lost is not repeated on an identical copy by the retry', async () => {
+  const s = mailServer({ INBOX: [], Snoozed: copies('First', 'Second') })
+  loseReplyOnce(s)
+  const sn = snoozer([same('one'), same('two', { until: NOW + YEAR })], s, { run: (_a, fn) => fn(s.client).catch(() => fn(s.client)) })
+  await sn.api.tick(NOW)
+  assert.deepEqual([subjectsIn(s, 'INBOX'), subjectsIn(s, 'Snoozed')], [['First'], ['Second']])
+  assert.deepEqual(sn.store.records.map((r) => r.wokenAt), [NOW, undefined])
+})
+
+test('until a lost reply is checked, the other copy keeps its own record', async () => {
+  const s = mailServer({ INBOX: [], Snoozed: copies('First', 'Second') })
+  loseReplyOnce(s)
+  const sn = snoozer([same('one'), same('two', { until: NOW + YEAR })], s)
+  await sn.api.tick(NOW)
+  assert.equal(await sn.api.wake('two', NOW), 'woken')
+  assert.deepEqual(subjectsIn(s, 'INBOX'), ['First', 'Second'])
+  await sn.api.tick(NOW + 600_000)
+  assert.deepEqual(sn.store.records.map((r) => r.wokenAt), [NOW + 600_000, NOW])
 })

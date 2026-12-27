@@ -259,4 +259,15 @@ describe('splitter', () => {
     expect(width).toBe(300)
     expect(document.body.style.cursor).toBe('')
   })
+
+  it('ends the running drag when a second press starts another', () => {
+    const down = () => handle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 400 }))
+    down()
+    down()
+    expect(saved).toEqual([300])
+    action.destroy()
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 450, buttons: 1 }))
+    expect(width).toBe(300)
+    expect(document.body.style.cursor).toBe('')
+  })
 })

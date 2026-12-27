@@ -24,8 +24,14 @@
 Copies with the same Message-ID can be in "Snoozed" together. The automatic wake, "Wake Now", the time shown on a message and a new time all use one rule:
 
 1. A record takes the copy with its stored UID, while the UIDVALIDITY of the folder is unchanged.
-2. The other records take the other copies: the oldest snooze takes the lowest UID. This applies to older records, to servers that report no destination UID, after a change of UIDVALIDITY, and to a copy that the user moved out and back.
+2. The other records take the other copies: the record with the earliest time takes the lowest UID. A record that is not tried automatically any more (5 refusals) comes last. This applies to older records, to servers that report no destination UID, after a change of UIDVALIDITY, and to a copy that the user moved out and back.
 
-The result: a record wakes one copy at most, and never the copy that another record holds. While there are as many records as copies, no copy stays in "Snoozed" after all times have passed. A copy never wakes before the earliest time of the records that can mean it. If identical copies cannot be told apart, which copy gets which of their times is a fixed guess, and a new time for one of them stores the guess for all of them.
+The result: a record wakes one copy at most, and never the copy that another record holds. If there are fewer copies than records that have no stored copy, the earliest of them get the copies, so a record that lost its copy cannot keep a copy in "Snoozed" longer than another record would. No copy stays in "Snoozed" after the times of all records for its Message-ID have passed, unless the server refused to move it 5 times. A copy never wakes before the earliest time of the records that can mean it. If identical copies cannot be told apart, which copy gets which of their times is a fixed guess, and a new time for one of them stores the guess for all of them. It can thus wake a copy at the time of a record whose own copy the user took out.
 
 A copy that has no record (put there by hand) stays, unless a record lost its own copy and takes it by rule 2. Wakes of one account run one after the other, so two wakes at the same time cannot claim the same copy.
+
+## A wake with a lost reply
+
+Before the move, the record stores the UID and UIDVALIDITY of the copy that it moves. If the reply to the move is lost, the next try looks for that UID first. If it is gone, the record is done and no other copy is moved; until then it claims no other copy.
+
+Limits: if the UIDVALIDITY of "Snoozed" changes between the two tries, the record cannot check, and rule 2 applies, so it can wake a second identical copy. A copy that the user takes out by hand after a failed wake counts as woken. On a server without MOVE, a lost or refused delete leaves a second copy in the target folder.

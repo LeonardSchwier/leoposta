@@ -132,6 +132,7 @@ export function splitter(handle: HTMLElement, opts: SplitterOptions): { destroy:
   }
 
   const onPointerDown = (e: PointerEvent) => {
+    stopDrag?.()
     const m = measure()
     if (!m) return
     stopDrag = beginSplitDrag(e, {

@@ -109,3 +109,35 @@ test('identical copies with new UIDs are each shown and woken as the selected on
   await mailbox.waitFor('INBOX', (m) => m.length === 2)
   await mailbox.waitFor('Snoozed', (m) => m.length === 0)
 })
+
+test('a copy snoozed again after the first one was taken out wakes at its own time', async ({ app, mailbox, request, baseURL, user }) => {
+  const headers = { 'x-leoposta-token': TOKEN, 'x-account': user }
+  const snoozeUntil = async (subject: string, ms: number) => {
+    await mailbox.seed('INBOX', [{ subject, text: subject, messageId: '<again@example.test>' }])
+    await app.reload()
+    const listed = (await (await request.get(`${baseURL}/api/messages?folder=INBOX`, { headers })).json()).messages
+    const { id } = listed.find((m: { subject: string }) => m.subject === subject)
+    const res = await request.post(`${baseURL}/api/message/${id}/snooze`, { headers, data: { folder: 'INBOX', until: new Date(Date.now() + ms).toISOString() } })
+    expect(res.status()).toBe(200)
+    await mailbox.waitFor('Snoozed', (m) => m.some((x) => x.subject === subject))
+  }
+  const moveAll = (from: string, to: string) => mailbox.with(async (c) => {
+    const lock = await c.getMailboxLock(mbox(from))
+    try {
+      await c.messageMove('1:*', mbox(to))
+    } finally {
+      lock.release()
+    }
+  })
+
+  await mailbox.createFolder('Kept')
+  await mailbox.createFolder('Elsewhere')
+  await snoozeUntil('Taken out', 86_400_000)
+  await moveAll('Snoozed', 'Kept')
+  await snoozeUntil('Snoozed again', 8000)
+  await moveAll('Snoozed', 'Elsewhere')
+  await moveAll('Elsewhere', 'Snoozed')
+
+  await mailbox.waitFor('INBOX', (m) => m.some((x) => x.subject === 'Snoozed again'), 30_000)
+  await mailbox.waitFor('Snoozed', (m) => m.length === 0)
+})
