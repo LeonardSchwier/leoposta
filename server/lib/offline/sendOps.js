@@ -1,5 +1,6 @@
 import { createSmtpTransporter, saveToSentFolder } from '../imap.js'
 import { sentHolds } from '../sentCopy.js'
+import { isUnreachable } from './read.js'
 import { classifySendError, isAmbiguousFailure, describeSendError, newMessageId, rejectedOf } from '../sendRetry.js'
 
 export const sendDeps = { transporter: createSmtpTransporter, saveSent: saveToSentFolder, sentHolds, keepForReview: () => {} }
@@ -14,7 +15,7 @@ export function queueSend(store, { messageData, date = new Date() }) {
   const messageId = messageData.messageId || newMessageId(messageData.from && messageData.from.address)
   store.enqueue({
     kind: 'send', folder: 'Outbox', uid: 0,
-    payload: { message: { ...messageData, messageId }, date: date.toISOString() }
+    payload: { message: { ...messageData, messageId }, date: date.toISOString(), tracked: true }
   })
   return messageId
 }
@@ -31,25 +32,33 @@ export const isSendWaiting = (err) => err instanceof SendWaiting
 
 const MAY_BE_SENT = '(not sent again: the server may already have received this mail)'
 
-function giveUp(acct, message, status, lastError) {
-  sendDeps.keepForReview(acct, message, { status, lastError })
-  return new Error(lastError)
+function giveUp(acct, op, store, verdict) {
+  const { message } = op.payload
+  try {
+    sendDeps.keepForReview(acct, message, verdict)
+  } catch (err) {
+    console.error('[send] the mail could not be put into Scheduled mail yet:', err?.message)
+    store.setPayload(op.id, { ...op.payload, verdict })
+    return new SendWaiting(verdict.lastError)
+  }
+  return new Error(verdict.lastError)
 }
 
-async function inSentFolder(acct, message) {
+async function foundInSent(acct, op, store, lastError) {
+  let recheck = false
   try {
-    return await sendDeps.sentHolds(acct, message.messageId)
+    if (await sendDeps.sentHolds(acct, op.payload.message.messageId)) return { messageId: op.payload.message.messageId }
   } catch (err) {
-    throw new SendWaiting(err)
+    if (isUnreachable(err)) throw new SendWaiting(err)
+    recheck = true
   }
+  throw giveUp(acct, op, store, { status: 'unknown', lastError, ...(recheck ? { recheck } : {}) })
 }
 
 export async function runSendOp(acct, op, store) {
-  const { message, date, started } = op.payload
-  if (started) {
-    if (await inSentFolder(acct, message)) return { messageId: message.messageId }
-    throw giveUp(acct, message, 'unknown', `Leoposta stopped while sending ${MAY_BE_SENT}`)
-  }
+  const { message, date, started, tracked, verdict } = op.payload
+  if (verdict) throw giveUp(acct, op, store, verdict)
+  if (started || !tracked) return foundInSent(acct, op, store, `Leoposta stopped while sending ${MAY_BE_SENT}`)
   const sentAt = new Date(date)
   store.setPayload(op.id, { ...op.payload, started: true })
   store.syncToDisk()
@@ -61,9 +70,8 @@ export async function runSendOp(acct, op, store) {
       store.setPayload(op.id, op.payload)
       throw new SendWaiting(err)
     }
-    if (!isAmbiguousFailure(err)) throw giveUp(acct, message, 'failed', describeSendError(err))
-    if (await inSentFolder(acct, message)) return { messageId: message.messageId }
-    throw giveUp(acct, message, 'unknown', describeSendError(err, MAY_BE_SENT))
+    if (!isAmbiguousFailure(err)) throw giveUp(acct, op, store, { status: 'failed', lastError: describeSendError(err) })
+    return foundInSent(acct, { ...op, payload: { ...op.payload, started: true } }, store, describeSendError(err, MAY_BE_SENT))
   }
   const rejected = rejectedOf(info)
   const saved = await sendDeps.saveSent(acct, message, { messageId: info.messageId || message.messageId, date: sentAt }).catch(() => false)

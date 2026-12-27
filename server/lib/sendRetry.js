@@ -43,6 +43,11 @@ export function isAmbiguousFailure(err) {
   return !codesOf(err).some((code) => NOT_CONNECTED_CODES.has(code))
 }
 
+const NEVER_CONNECTED = /^(?:EDNS|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH):|: (?:connect|getaddrinfo) E/
+const CONNECTION_LOST = /^(?:ECONNECTION|ESOCKET|ETIMEDOUT|ECONNRESET|EPIPE):/
+
+export const mayHaveBeenSent = (lastError) => CONNECTION_LOST.test(lastError) && !NEVER_CONNECTED.test(lastError)
+
 export function retryDelayMs(failedAttempts) {
   const n = Number.isInteger(failedAttempts) && failedAttempts > 0 ? failedAttempts : 1
   return RETRY_DELAYS_MS[n - 1] ?? RETRY_DELAY_CAP_MS

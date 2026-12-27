@@ -31,7 +31,7 @@ function script(behaviour) {
   })
   sendDeps.saveSent = async (a, data, opts) => { saved.push([a.email, data.subject, opts.messageId]); return true }
   sendDeps.sentHolds = async (a, id) => { checked.push(id); return false }
-  sendDeps.keepForReview = (a, message, { status }) => { kept.push([a.email, message.subject, message.text, status]) }
+  sendDeps.keepForReview = (a, message, { status, recheck }) => { kept.push([a.email, message.subject, message.text, status, ...(recheck ? ['recheck'] : [])]) }
 }
 
 beforeEach(() => { sent = []; saved = []; checked = []; kept = [] })
@@ -168,5 +168,49 @@ test('the start is written down before SMTP and taken back when nothing was sent
   sendDeps.transporter = () => ({ async sendMail() { seen.push(store.pending()[0].payload.started); throw smtpError({ code: 'ECONNREFUSED' }) } })
   await flushOutbox({ client, store, acct })
   assert.deepEqual([seen, store.pending()[0].payload.started], [[true], undefined])
+  store.close()
+})
+
+test('when the server refuses to search Sent, the user decides instead of waiting for ever', async () => {
+  const { store } = interrupted()
+  queueSend(store, { messageData: DATA })
+  script([smtpError({ code: 'ETIMEDOUT', message: 'timed out' })])
+  sendDeps.sentHolds = async () => { throw new Error('The server refused to search Sent') }
+  assert.deepEqual(await flushOutbox({ client, store, acct }), { done: 0, failed: 2 })
+  assert.deepEqual(kept.map((k) => k.slice(3)), [['unknown', 'recheck'], ['unknown', 'recheck']])
+  for (const { error } of store.failedOps()) assert.match(error, /may already have received/)
+  assert.equal(sent.length, 1)
+  store.close()
+})
+
+test('a mail that cannot be put into Scheduled mail keeps its verdict and its text until it can', async () => {
+  const store = openStore(tmp())
+  queueSend(store, { messageData: DATA })
+  queueSend(store, { messageData: DATA })
+  script([smtpError({ responseCode: 550, message: 'Mailbox unavailable' }), smtpError({ code: 'ETIMEDOUT', message: 'timed out' })])
+  const keep = sendDeps.keepForReview
+  sendDeps.keepForReview = () => { throw new Error('ENOSPC') }
+  assert.deepEqual(await flushOutbox({ client, store, acct }), { done: 0, failed: 0 })
+  assert.equal(store.dismissFailed(), 0)
+  const errors = store.pending().map((o) => o.error)
+  assert.match(errors[0], /Mailbox unavailable/)
+  assert.match(errors[1], /may already have received/)
+  sendDeps.keepForReview = keep
+  assert.deepEqual(await flushOutbox({ client, store, acct }), { done: 0, failed: 2 })
+  assert.deepEqual(kept.map((k) => k.slice(2)), [['hello', 'failed'], ['hello', 'unknown']])
+  assert.match(store.failedOps()[0].error, /Mailbox unavailable/)
+  assert.equal(sent.length, 2)
+  store.close()
+})
+
+test('a send queued by an older version may have been interrupted, so it is not sent without asking', async () => {
+  const store = openStore(tmp())
+  queueSend(store, { messageData: DATA })
+  const [op] = store.pending()
+  const { message, date } = op.payload
+  store.setPayload(op.id, { message, date })
+  script([])
+  assert.deepEqual(await flushOutbox({ client, store, acct }), { done: 0, failed: 1 })
+  assert.deepEqual([sent.length, kept[0][3]], [0, 'unknown'])
   store.close()
 })

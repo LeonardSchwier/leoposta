@@ -16,8 +16,9 @@ delete process.env.LEOPOSTA_SMTP_PASS
 const { createApp } = await import('./index.js')
 const { state } = await import('./lib/state.js')
 const { deliveries, deliveryDeps, SENDS_FILE } = await import('./lib/deliveries.js')
-const { undoTimers } = await import('./routes/send.js')
+const { undoTimers, processScheduledMessages, recoverDeliveries } = await import('./routes/send.js')
 const { pause } = await import('./lib/timers.js')
+const { getPoolFor } = await import('./lib/imap.js')
 
 const ERIKA = 'erika@example.test'
 const H = { 'x-leoposta-token': TOKEN, 'content-type': 'application/json', 'x-account': ERIKA }
@@ -230,4 +231,131 @@ test('sendId and saveId must look like an identifier', async () => {
   for (const sendId of ['short', 'x'.repeat(65), 'has space!', 5]) assert.equal((await send({ sendId })).status, 400, String(sendId))
   const draft = (extra) => fetch(`${base}/api/drafts`, { method: 'POST', headers: H, body: JSON.stringify({ subject: 's', ...extra }) })
   for (const extra of [{ saveId: '<x>' }, { replaceSaves: 'abc' }, { replaceSaves: ['a b'] }]) assert.equal((await draft(extra)).status, 400)
+})
+
+const LATER = '2099-01-01T00:00:00.000Z'
+const cancelHeld = (id) => fetch(`${base}/api/scheduled/${id}`, { method: 'DELETE', headers: H })
+const refuse = (_session, accept) => accept(Object.assign(new Error('Content refused'), { responseCode: 554 }))
+const accept = (_session, done) => done()
+
+test('a held mail that was cancelled is not reported as sent: the same request holds it again', async () => {
+  await send({ sendId: 'held-cancelled', scheduled: LATER })
+  assert.equal((await cancelHeld(state.scheduledMessages[0].id)).status, 200)
+  assert.equal((await send({ sendId: 'held-cancelled', scheduled: LATER })).status, 200)
+  assert.equal(state.scheduledMessages.length, 1)
+  await cancelHeld(state.scheduledMessages[0].id)
+  assert.equal((await send({ sendId: 'held-cancelled', body: 'Now' })).status, 200, 'another text is not refused as already sent')
+  assert.equal(received.length, 1)
+})
+
+test('a held mail that failed counts as not sent and is replaced by the next try; one that went out is done', async () => {
+  const { body } = await send({ sendId: 'held-failed', undoDelay: 30 })
+  onMail = refuse
+  await fetch(`${base}/api/scheduled/${body.scheduledId}/send-now`, { method: 'POST', headers: H })
+  assert.equal(state.scheduledMessages[0].status, 'failed')
+  onMail = accept
+  assert.equal((await send({ sendId: 'held-failed' })).status, 200)
+  assert.equal(received.length, 2)
+  assert.deepEqual(state.scheduledMessages, [])
+
+  const next = await send({ sendId: 'held-done', undoDelay: 30 })
+  await fetch(`${base}/api/scheduled/${next.body.scheduledId}/send-now`, { method: 'POST', headers: H })
+  assert.equal((await send({ sendId: 'held-done' })).body.messageId, received[2].id)
+  assert.equal((await send({ sendId: 'held-done', body: 'Other' })).body.code, 'already_sent')
+  assert.equal(received.length, 3)
+})
+
+test('a held mail with an unknown outcome is asked about, also after it was discarded', async () => {
+  const { body } = await send({ sendId: 'held-unknown', undoDelay: 30 })
+  onMail = drop
+  await fetch(`${base}/api/scheduled/${body.scheduledId}/send-now`, { method: 'POST', headers: H })
+  onMail = accept
+  assert.equal((await send({ sendId: 'held-unknown' })).body.code, 'send_unknown')
+  await cancelHeld(body.scheduledId)
+  assert.equal((await send({ sendId: 'held-unknown' })).body.code, 'send_unknown')
+  assert.equal(received.length, 1)
+})
+
+test('the version that waits stays when its replacement is refused, and does not go out while that is being sent', async () => {
+  await send({ sendId: 'replace-refused', body: 'Old', scheduled: LATER })
+  const [old] = state.scheduledMessages
+  let during
+  onMail = (session, done) => {
+    during = [old.status, state.scheduledMessages.includes(old)]
+    processScheduledMessages(undefined, () => Date.parse(LATER) + 1)
+    refuse(session, done)
+  }
+  assert.equal((await send({ sendId: 'replace-refused', body: 'New' })).status, 500)
+  assert.deepEqual(during, ['pending', true])
+  assert.equal(received.length, 1)
+  assert.deepEqual(state.scheduledMessages.map((m) => [m.text, m.status, m.replacedBy]), [['Old', 'pending', undefined]])
+  onMail = accept
+  assert.equal((await send({ sendId: 'replace-refused', body: 'New' })).status, 200)
+  assert.deepEqual(state.scheduledMessages, [])
+})
+
+test('if it is unknown whether the replacement went out, the old version is kept but not sent by itself', async () => {
+  await send({ sendId: 'replace-unknown', body: 'Old', scheduled: LATER })
+  onMail = drop
+  assert.equal((await send({ sendId: 'replace-unknown', body: 'New' })).body.code, 'send_unknown')
+  assert.deepEqual(state.scheduledMessages.map((m) => [m.text, m.status]), [['Old', 'unknown']])
+  assert.match(state.scheduledMessages[0].lastError, /newer version/)
+  onMail = accept
+  assert.equal((await send({ sendId: 'replace-unknown', body: 'New', resend: true })).status, 200)
+  assert.deepEqual(state.scheduledMessages, [])
+})
+
+test('a crash during a replacement: the old version comes back, waits for a decision, or is gone, depending on the new one', async () => {
+  await send({ sendId: 'crash-new', scheduled: LATER })
+  await send({ sendId: 'crash-done' })
+  const waits = state.scheduledMessages[0].messageId
+  const done = received[0].id
+  onMail = drop
+  await send({ sendId: 'crash-unknown' })
+  const unknown = received[1].id
+  const old = (id, replacedBy) => ({ id, status: 'pending', tracked: true, scheduled: LATER, messageId: `<${id}@example.test>`, replacedBy })
+  state.scheduledMessages.push(old('never', '<never@started.test>'), old('waits', waits), old('done', done), old('unknown', unknown))
+  await recoverDeliveries()
+  assert.deepEqual(state.scheduledMessages.slice(1).map((m) => [m.id, m.status]), [['never', 'pending'], ['unknown', 'unknown']])
+  assert.equal(state.scheduledMessages[1].replacedBy, undefined)
+})
+
+test('Cancel names the status the user saw, so a mail that became unknown is not deleted as waiting', async () => {
+  const { body } = await send({ sendId: 'cancel-stale', undoDelay: 30 })
+  state.scheduledMessages[0].status = 'unknown'
+  const url = `${base}/api/scheduled/${body.scheduledId}?status=`
+  const refused = await fetch(`${url}pending`, { method: 'DELETE', headers: H })
+  assert.deepEqual([refused.status, (await refused.json()).code], [409, 'status_changed'])
+  assert.equal(state.scheduledMessages.length, 1)
+  assert.equal((await fetch(`${url}unknown`, { method: 'DELETE', headers: H })).status, 200)
+})
+
+test('the reply to an invitation is sent once per request, asks when the outcome is unknown, and reports a missing Sent copy', async () => {
+  const ics = ['BEGIN:VCALENDAR', 'METHOD:REQUEST', 'BEGIN:VEVENT', 'UID:plan@example.test', 'DTSTART:20261215T090000Z', 'SUMMARY:Planning',
+    'ORGANIZER:mailto:max@example.test', `ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:${ERIKA}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
+  const source = Buffer.from(['From: max@example.test', 'Subject: Invite', 'Message-ID: <invite@example.test>', 'MIME-Version: 1.0', 'Content-Type: text/calendar; method=REQUEST', '', ics].join('\r\n'))
+  const pool = getPoolFor(state.accounts[0])
+  pool.connectP = null
+  pool.client = { usable: true, authenticated: 'x', getMailboxLock: async () => ({ release() {} }), fetchOne: async (uid) => ({ uid, source }), logout: async () => {} }
+  const reply = async (extra) => {
+    const res = await fetch(`${base}/api/message/7/invitation/reply?folder=INBOX`, { method: 'POST', headers: H, body: JSON.stringify({ partstat: 'ACCEPTED', ...extra }) })
+    return { status: res.status, body: await res.json() }
+  }
+  assert.equal((await reply({ sendId: 'x' })).status, 400)
+  assert.equal((await reply({ sendId: 'invite-one' })).status, 200)
+  assert.equal((await reply({ sendId: 'invite-one' })).status, 200)
+  assert.equal(received.length, 1)
+  onMail = drop
+  const lost = await reply({ sendId: 'invite-two' })
+  assert.deepEqual([lost.status, lost.body.code], [409, 'send_unknown'])
+  onMail = accept
+  assert.equal((await reply({ sendId: 'invite-two' })).body.code, 'send_unknown')
+  assert.equal(received.length, 2)
+  saveSent = async () => false
+  assert.equal((await reply({ sendId: 'invite-two', resend: true })).status, 200)
+  assert.deepEqual([received.length, received[1].id === received[2].id], [3, true])
+  await until(() => deliveries().length === 1)
+  assert.deepEqual([deliveries()[0].kind, deliveries()[0].subject], ['no-copy', 'Accepted: Planning'])
+  await fetch(`${base}/api/deliveries/${deliveries()[0].id}`, { method: 'DELETE', headers: H })
+  pool.client = null
 })

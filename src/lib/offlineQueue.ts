@@ -1,7 +1,7 @@
 import { apiFetch, getActiveAccountEmail } from '../api'
 import { accountHeaders } from './accountHeader'
 import { canSeeOtherWindows, claimForEdit, endEdit, ifNotInUse } from './outboxLock'
-import { isUnsure, newSendId, type UnsureCode } from './sendId'
+import { isUnsure, newSendId, TRIED_AT_AN_UNKNOWN_TIME, type UnsureCode } from './sendId'
 const DB_NAME = 'leoposta-queue'
 const OUTBOX = 'outbox'
 const MSGS = 'messages'
@@ -64,6 +64,8 @@ export interface QueuedMessage {
 
 const MAX_ERROR_LENGTH = 300
 
+export const firstTriedAt = (m: QueuedMessage) => m.attemptedAt ?? (m.sendId ? undefined : TRIED_AT_AN_UNKNOWN_TIME)
+
 export const QUEUE_CHANGED = 'leoposta:queue-changed'
 function notifyChanged() {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(QUEUE_CHANGED))
@@ -108,8 +110,9 @@ export async function holdQueuedMessage(id: number, held: boolean): Promise<void
   } catch (e) {
     if (held) endEdit(id)
     throw e
+  } finally {
+    if (!held) endEdit(id)
   }
-  if (!held) endEdit(id)
   notifyChanged()
 }
 
@@ -185,7 +188,7 @@ async function sendQueued(id: number, total: Required<FlushResult>): Promise<voi
   if (msg.sentAt) return removeQueuedMessage(id)
 
   const sendId = msg.sendId ?? newSendId()
-  const triedBefore = msg.attemptedAt ?? (msg.sendId ? undefined : msg.lastAttemptAt)
+  const triedBefore = firstTriedAt(msg)
   await patchQueued(id, { sendId, attemptedAt: triedBefore ?? new Date().toISOString(), resend: undefined })
 
   let reason = 'Could not reach the server'
@@ -225,7 +228,7 @@ async function sendQueued(id: number, total: Required<FlushResult>): Promise<voi
     }
     if (typeof data.error === 'string' && data.error.trim()) {
       reason = data.error.trim()
-      extra = isUnsure(data.code) ? { unsure: data.code } : { attemptedAt: undefined }
+      extra = isUnsure(data.code) ? { unsure: data.code } : { attemptedAt: triedBefore }
     }
   } catch {
   }

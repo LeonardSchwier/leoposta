@@ -379,7 +379,7 @@ test('every attempt reuses one Message-ID, created before the first and saved wi
 })
 
 test('a Message-ID the mail already has is kept', async () => {
-  const msg = withFrom('has-id', { messageId: '<fixed@example.test>' })
+  const msg = withFrom('has-id', { tracked: true, messageId: '<fixed@example.test>' })
   state.scheduledMessages = [msg]
   const seen = []
   processScheduledMessages(async (m) => { seen.push(m.messageId) })
@@ -457,4 +457,42 @@ test('a message deleted while its send is failing does not come back', async () 
   })
   assert.deepEqual(state.scheduledMessages, [])
   assert.deepEqual(readSaved(), [])
+})
+
+test('after an update, mail an older version may already have sent waits for the user; mail it surely did not send goes out', () => withAccount(async () => {
+  const later = new Date(Date.now() + 3_600_000).toISOString()
+  const old = (id, extra) => withFrom(id, { accountId: 'erika@example.test', messageId: `<${id}@example.test>`, ...extra })
+  const retry = (id, lastError, nextAttemptAt = later) => old(id, { attempts: 1, nextAttemptAt, lastError })
+  state.scheduledMessages = [
+    retry('timeout', 'ETIMEDOUT: Timeout'), retry('closed', 'ECONNECTION: Connection closed unexpectedly'), retry('socket', 'ESOCKET: read ECONNRESET'),
+    old('interrupted', {}), retry('second-try', 'EDNS: getaddrinfo ENOTFOUND smtp.example.test', past()),
+    retry('refused', 'ESOCKET: connect ECONNREFUSED 127.0.0.1:587'), retry('dns', 'EDNS: getaddrinfo EAI_AGAIN smtp.example.test'), retry('greylisted', 'EENVELOPE: 451 try later'),
+    withFrom('untouched', { accountId: 'erika@example.test' })
+  ]
+  const asked = []
+  deliveryDeps.sentHolds = async (_acct, id) => { asked.push(id); return id === '<closed@example.test>' }
+  const calls = []
+  await quiet(async () => {
+    processScheduledMessages(async (m) => { calls.push(m.id) })
+    await tick()
+    await tick()
+  })
+  const by = Object.fromEntries(state.scheduledMessages.map((m) => [m.id, m.status]))
+  assert.deepEqual(by, { timeout: 'unknown', closed: 'sent', socket: 'unknown', interrupted: 'unknown', 'second-try': 'unknown', refused: 'pending', dns: 'pending', greylisted: 'pending', untouched: 'sent' })
+  assert.deepEqual([calls, asked.length], [['untouched'], 5])
+}))
+
+test('a retry of this version, whose failure was known to be harmless, is not taken for an old one after a restart', async () => {
+  const msg = withFrom('own-retry')
+  state.scheduledMessages = [msg]
+  const now = Date.now()
+  await quiet(async () => {
+    processScheduledMessages(async () => { throw Object.assign(new Error('Timeout'), { code: 'ETIMEDOUT', bodyStarted: false }) }, () => now)
+    await tick()
+  })
+  state.scheduledMessages = readSaved()
+  const calls = []
+  processScheduledMessages(async (m) => { calls.push(m.id) }, () => now + MIN)
+  await tick()
+  assert.deepEqual(calls, ['own-retry'])
 })

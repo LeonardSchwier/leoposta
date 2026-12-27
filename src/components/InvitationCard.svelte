@@ -4,8 +4,9 @@
   import Icon from './Icon.svelte'
   import ConfirmDialog from './ConfirmDialog.svelte'
   import JoinMeeting from './JoinMeeting.svelte'
-  import { CalendarAPI, DefaultsAPI, InvitationAPI, type InvitationResult } from '../api'
+  import { CalendarAPI, ApiError, DefaultsAPI, InvitationAPI, type InvitationResult } from '../api'
   import { ownerOf } from '../lib/mailRef'
+  import { newSendId } from '../lib/sendId'
   import { preferences } from '../lib/preferences'
   import { localeFor } from '../lib/dateFormat'
   import { invitationView, conflictText, pickCollection, formatWhen, type Invitation, type StoredCopy, type Partstat } from '../lib/invitation'
@@ -26,6 +27,8 @@
   let error = $state('')
   let info = $state('')
   let question = $state<{ removes: boolean, answers: boolean, go: () => void } | null>(null)
+  let repeat = $state<{ text: string, go: () => void } | null>(null)
+  let unanswered: { partstat: Partstat, sendId: string } | null = null
   let gone = false
 
   const inv = $derived(invitation)
@@ -62,7 +65,7 @@
   })
   onDestroy(() => { gone = true })
 
-  async function run(action: () => Promise<InvitationResult>, done: (r: InvitationResult) => void) {
+  async function run(action: () => Promise<InvitationResult>, done: (r: InvitationResult) => void, again?: () => void) {
     if (busy) return
     busy = true
     error = ''
@@ -73,7 +76,9 @@
       stored = r.stored
       done(r)
     } catch (e) {
-      if (!gone) error = message(e)
+      if (gone) return
+      error = message(e)
+      if (again && e instanceof ApiError && e.code === 'send_unknown') repeat = { text: error, go: again }
     } finally {
       if (!gone) busy = false
     }
@@ -86,13 +91,19 @@
 
   const add = () => ask(false, false, (ok) => run(() => InvitationAPI.add(messageId, folder, calendar, ok), () => { remindersChanged.update((n) => n + 1); info = calendarName ? `Saved in ${calendarName}.` : 'Saved in your calendar.' }))
   const remove = () => ask(true, false, (ok) => run(() => InvitationAPI.remove(messageId, folder, calendar, ok), () => { remindersChanged.update((n) => n + 1); info = 'Removed from your calendar.' }))
-  const reply = (p: Partstat) => ask(p === 'DECLINED', true, (ok) => run(() => InvitationAPI.reply(messageId, folder, hasCalendar || checkFailed ? calendar : '', p, ok), (r) => {
+  const reply = (p: Partstat) => ask(p === 'DECLINED', true, (ok) => answer(p, ok))
+  function answer(p: Partstat, ok: boolean, resend = false) {
+    const { sendId } = unanswered = unanswered?.partstat === p ? unanswered : { partstat: p, sendId: newSendId() }
+    void run(() => InvitationAPI.reply(messageId, folder, hasCalendar || checkFailed ? calendar : '', p, ok, { sendId, ...(resend ? { resend } : {}) }), (r) => answered(p, r), () => answer(p, ok, true))
+  }
+  function answered(p: Partstat, r: InvitationResult) {
+    unanswered = null
     sent = p
     const unsaved = checkFailed && !calendar
     if (r.stored) { hasCalendar = true; checkFailed = false }
     if (r.calendarError) error = `The reply was sent, but the calendar could not be updated: ${r.calendarError}`
     else info = unsaved ? `${DONE_TEXT[p]} Your calendar was not updated.` : DONE_TEXT[p]
-  }))
+  }
 </script>
 
 <section class="invitation" aria-label="Invitation">
@@ -144,6 +155,12 @@
       <p><strong>{stored.event.summary || '(untitled)'}</strong><br />{formatWhen(stored.event, localeFor($preferences.dateLocale))}</p>
     {/if}
     <p>{conflictText(inv, stored, sender)}</p>
+  </ConfirmDialog>
+{/if}
+
+{#if repeat}
+  <ConfirmDialog label="Send this answer again?" confirmLabel="Send again" onConfirm={repeat.go} onClose={() => { repeat = null }}>
+    <p>{repeat.text}</p>
   </ConfirmDialog>
 {/if}
 

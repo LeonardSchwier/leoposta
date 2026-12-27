@@ -65,6 +65,7 @@ export function accountOf(email) {
 }
 
 export async function wasSent(email, messageId) {
+  if (!messageId) return false
   const acct = accountOf(email)
   if (!acct) throw new Error('No account configured')
   return deliveryDeps.sentHolds(acct, messageId)
@@ -135,7 +136,7 @@ export function digestOf(acct, body) {
 
 function prune(now) {
   const cutoff = now - SENDS_KEEP_MS
-  const kept = book.sends.filter((s) => Date.parse(s.at) >= cutoff)
+  const kept = book.sends.filter((s) => Date.parse(s.at) >= cutoff || liveOf(s.messageId)?.status === 'pending')
   if (kept.length === book.sends.length) return
   book.sends = kept
   if (Date.parse(book.since) < cutoff) book.since = new Date(cutoff).toISOString()
@@ -143,26 +144,64 @@ function prune(now) {
 
 const forget = (id) => { book.sends = book.sends.filter((s) => s.id !== id) }
 
-function answerFrom(entry) {
-  const waiting = state.scheduledMessages.find((m) => m.messageId === entry.messageId)
-  if (!waiting) return null
-  return waiting.undo ? { success: true, scheduledId: waiting.id, sendAt: waiting.scheduled } : { success: true, scheduled: true }
-}
+const liveOf = (messageId) => state.scheduledMessages.find((m) => m.messageId === messageId && !m.replacedBy)
 
-function withdrawHeld(messageId) {
-  const held = state.scheduledMessages.find((m) => m.messageId === messageId && m.status === 'pending' && !m.sendingAt)
-  if (held) saveScheduled(state.scheduledMessages.filter((m) => m !== held))
-  return !!held
-}
+const waitingAnswer = (m) => (m.undo ? { success: true, scheduledId: m.id, sendAt: m.scheduled } : { success: true, scheduled: true })
 
-async function settle(entry) {
-  if (entry.state === 'done') return true
-  const held = answerFrom(entry)
-  const found = held || await wasSent(entry.account, entry.messageId).catch(() => false)
-  if (!found) return false
-  Object.assign(entry, { state: 'done', answer: held || { success: true, messageId: entry.messageId } })
+const LIVE_OUTCOME = { failed: 'not-sent', unknown: 'unknown' }
+
+async function outcomeOf(entry) {
+  if (entry.state === 'done' && !entry.answer?.queued) return 'sent'
+  const live = liveOf(entry.messageId)
+  if (live?.status === 'pending') return live.sendingAt ? 'sending' : 'waiting'
+  if (LIVE_OUTCOME[live?.status]) return LIVE_OUTCOME[live.status]
+  if (entry.state === 'done') return 'sent'
+  if (live?.status !== 'sent') {
+    if (entry.state === 'held') return 'not-sent'
+    if (!(await wasSent(entry.account, entry.messageId).catch(() => false))) return 'unknown'
+  }
+  Object.assign(entry, { state: 'done', answer: { success: true, messageId: entry.messageId } })
   trySave()
-  return true
+  return 'sent'
+}
+
+export function noteDiscarded({ messageId, status }) {
+  const entry = book.sends.find((s) => s.messageId === messageId && (s.state !== 'done' || s.answer?.queued))
+  if (!entry) return
+  entry.state = status === 'unknown' ? 'unknown' : 'held'
+  save()
+}
+
+const inProgress = new Set()
+export const isBeingReplaced = (msg) => inProgress.has(msg.replacedBy)
+
+function setAside(oldId, newId) {
+  const waiting = state.scheduledMessages.filter((m) => m.replacedBy === oldId || (m.messageId === oldId && m.status !== 'sent' && !m.sendingAt && !m.replacedBy))
+  if (!waiting.length) return
+  for (const m of waiting) m.replacedBy = newId
+  saveScheduled()
+}
+
+export function settleReplaced() {
+  const settled = state.scheduledMessages.filter((m) => m.replacedBy && !inProgress.has(m.replacedBy))
+  const gone = new Set()
+  let changed = false
+  for (const m of settled) {
+    const entry = book.sends.find((s) => s.messageId === m.replacedBy)
+    if (entry?.state === 'done' || liveOf(m.replacedBy)) gone.add(m)
+    else if (!entry || entry.state === 'held') delete m.replacedBy
+    else if (m.status === 'unknown') continue
+    else Object.assign(m, { status: 'unknown', lastError: 'This version was held back, because a newer version of it may already have been sent' })
+    changed = true
+  }
+  if (!changed) return
+  state.scheduledMessages = state.scheduledMessages.filter((m) => !gone.has(m))
+  try {
+    saveScheduled()
+  } catch (err) {
+    console.error('[send] could not save scheduled.json (keeping the state in memory):', err?.message)
+  }
+  deliveriesChanged()
 }
 
 const startedBefore = (attemptedAt) => {
@@ -170,39 +209,65 @@ const startedBefore = (attemptedAt) => {
   return Number.isFinite(at) && at < Date.parse(book.since)
 }
 
-async function attempt({ id, digest, attemptedAt, resend, acct, from }, work) {
-  const known = book.sends.find((s) => s.id === id)
-  const same = known?.digest === digest
-  if (known && await settle(known)) {
-    if (same) return known.answer
-    if (!withdrawHeld(known.messageId) && !resend) throw olderVersionSent()
-  } else if (!resend && (known || startedBefore(attemptedAt))) throw unknownOutcome()
+const notWritten = (err) => new Error(`The message was not sent, because Leoposta could not write to its data directory: ${err?.message}`)
 
-  prune(Date.now())
-  forget(id)
-  const entry = { id, digest, account: acct.email, messageId: same ? known.messageId : newMessageId(from), state: 'started', at: new Date().toISOString() }
-  book.sends = [...book.sends, entry]
+async function earlierAnswer(known, digest, resend) {
+  const outcome = await outcomeOf(known)
+  if (known.digest === digest) {
+    if (outcome === 'sent') return known.answer
+    if (outcome === 'waiting' || outcome === 'sending') return waitingAnswer(liveOf(known.messageId))
+  }
+  if (resend || outcome === 'not-sent' || outcome === 'waiting') return null
+  throw outcome === 'unknown' ? unknownOutcome() : olderVersionSent()
+}
+
+async function attempt(request, work) {
+  const { id, digest, attemptedAt, resend, from } = request
+  const known = book.sends.find((s) => s.id === id)
+  if (known) {
+    const answer = await earlierAnswer(known, digest, resend)
+    if (answer) return answer
+  } else if (!resend && startedBefore(attemptedAt)) throw unknownOutcome()
+
+  const messageId = known?.digest === digest ? known.messageId : newMessageId(from)
+  inProgress.add(messageId)
   try {
-    save()
-  } catch (err) {
+    return await deliver(request, known, messageId, work)
+  } finally {
+    inProgress.delete(messageId)
+    settleReplaced()
+  }
+}
+
+async function deliver({ id, digest, acct, hold }, known, messageId, work) {
+  const entry = { id, digest, account: acct.email, messageId, state: hold ? 'held' : 'started', at: new Date().toISOString() }
+  const takeBack = () => {
     forget(id)
     if (known) book.sends = [...book.sends, known]
-    throw new Error(`The message was not sent, because Leoposta could not write to its data directory: ${err?.message}`)
   }
   try {
-    entry.answer = await work(entry.messageId)
-    entry.state = 'done'
+    if (known) setAside(known.messageId, messageId)
+    prune(Date.now())
+    forget(id)
+    book.sends = [...book.sends, entry]
+    save()
+  } catch (err) {
+    takeBack()
+    throw notWritten(err)
+  }
+  try {
+    entry.answer = await work(messageId)
+    if (!hold) entry.state = 'done'
     trySave()
     return entry.answer
   } catch (err) {
     if (isAmbiguousFailure(err)) {
-      if (await settle(entry)) return entry.answer
+      if (await outcomeOf(entry) === 'sent') return entry.answer
       entry.state = 'unknown'
       trySave()
       throw unknownOutcome(err)
     }
-    forget(id)
-    if (known) book.sends = [...book.sends, known]
+    takeBack()
     trySave()
     throw err
   }

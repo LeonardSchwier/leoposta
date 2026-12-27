@@ -7,7 +7,8 @@ vi.mock('../lib/offlineQueue', async (orig) => ({
   addQueuedMessage: async (item: unknown) => { queue.items.push(structuredClone(item)) },
   discardQueuedMessage: async (id: number) => { queue.discarded.push(id) },
   holdQueuedMessage: async (id: number, held: boolean) => { queue.holds.push([id, held]) },
-  getQueuedMessages: async () => queue.items
+  getQueuedMessages: async () => queue.items,
+  getQueuedMessage: async (id: number) => (queue.items as { id?: number }[]).find((m) => m.id === id)
 }))
 
 import Compose from '../components/Compose.svelte'
@@ -43,8 +44,8 @@ beforeEach(() => {
     if (url.includes('/api/send')) return ok(sendAnswer)
     if (url.includes('/api/drafts')) return ok({ success: true, folder: 'Drafts', uid: 7 })
     if (url.includes('/api/account')) return ok({ connected: true, signature: { enabled: false, text: '' } })
-    if (/\/api\/scheduled\/[^/?]+$/.test(url)) {
-      const id = decodeURIComponent(url.split('/').pop()!)
+    if (/\/api\/scheduled\/[^/]+$/.test(url)) {
+      const id = decodeURIComponent(url.split('/').pop()!.split('?')[0])
       const m = scheduled.find((x) => x.id === id)
       if (method === 'DELETE') { scheduled = scheduled.filter((x) => x !== m); return m ? ok({ success: true }) : ok({ error: 'Message not found' }, 404) }
       return m ? ok(m) : ok({ error: 'Message not found' }, 404)
@@ -173,7 +174,7 @@ describe('Outbox → Edit', () => {
     expect(onClose).toHaveBeenCalled()
     const s = getState()
     expect([s.isComposing, s.composeSubject, s.composeBcc]).toEqual([true, 'Refused', ['b@example.test']])
-    expect(s.composeDraft).toEqual({ attachments: [ATT], outboxId: 9, account: 'erika@example.test' })
+    expect(s.composeDraft).toEqual({ attachments: [ATT], outboxId: 9, account: 'erika@example.test', attemptedAt: '1970-01-01T00:00:00.000Z' })
     expect(queue.holds, 'held: an "online" flush must not send the old version meanwhile').toEqual([[9, true]])
     expect(queue.discarded).toEqual([])
     unmount(c)
@@ -199,7 +200,7 @@ describe('Scheduled panel', () => {
     items[0].querySelector<HTMLButtonElement>('button[aria-label="Cancel \\"Later\\""]')!.click()
     await sleep(30)
     flushSync()
-    expect(calls.some((x) => x.method === 'DELETE' && x.url.endsWith('/api/scheduled/p'))).toBe(true)
+    expect(calls.some((x) => x.method === 'DELETE' && x.url.endsWith('/api/scheduled/p?status=pending'))).toBe(true)
     expect(target.querySelectorAll('[data-testid="scheduled-item"]')).toHaveLength(2)
     unmount(c)
   })
@@ -214,7 +215,7 @@ describe('Scheduled panel', () => {
     await sleep(30)
     const s = getState()
     expect([s.isComposing, s.composeTo, s.composeCc, s.composeSubject, s.composeBody]).toEqual([true, ['anna@example.test', 'bob@example.test'], ['c@example.test'], 'Broken', 'Body'])
-    expect(s.composeDraft).toEqual({ attachments: [ATT], scheduledId: 'f' })
+    expect(s.composeDraft).toEqual({ attachments: [ATT], scheduledId: 'f', account: 'erika@example.test' })
     expect(onClose).toHaveBeenCalled()
     unmount(c)
   })

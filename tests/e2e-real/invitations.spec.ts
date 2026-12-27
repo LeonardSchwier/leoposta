@@ -1,7 +1,7 @@
 import { test, expect, TOKEN } from './fixtures'
 import { Dav } from './dav'
 import { appendRaw, openMessage, rawMessage } from './helpers-reading'
-import { envelopesFor, waitParsed, unique } from './helpers-sending'
+import { envelopesFor, newRecipient, waitParsed, unique } from './helpers-sending'
 import { openPreferences } from './helpers-actions'
 import type { Page } from '@playwright/test'
 
@@ -347,4 +347,26 @@ test('a mail that names a known event of another organizer changes the calendar 
   await remove.getByRole('button', { name: 'Remove Event' }).click()
   await expect(card(app).getByRole('status').filter({ hasText: 'Removed from your calendar.' })).toBeVisible()
   expect(await stored(dav, cal)).toHaveLength(0)
+})
+
+test.describe('the mail server does not confirm the answer', () => {
+  test.use({ allowApiErrors: [[/invitation\/reply.* -> 409 .*send_unknown/, /status of 409/], { scope: 'test' }] })
+
+  test('it is not sent again without a question, and then with the same Message-ID', async ({ app, user, mailbox }) => {
+    const organizer = await newRecipient('dropped-once-')
+    const title = unique('Unconfirmed')
+    const ics = invitationIcs(user, `unconfirmed-${Date.now()}@example.test`, { summary: title }).replaceAll(ORGANIZER, organizer.email)
+    await appendRaw(mailbox, 'INBOX', [invitationMail(user, `Invitation: ${title}`, ics)])
+    await openMessage(app, `Invitation: ${title}`)
+    await card(app).getByRole('button', { name: 'Accept' }).click()
+    const question = app.getByRole('dialog', { name: 'Send this answer again?' })
+    await expect(question).toContainText('may already have been sent')
+    expect(await envelopesFor(`Accepted: ${title}`)).toHaveLength(1)
+    await question.getByRole('button', { name: 'Send again' }).click()
+    await expect(card(app).getByTestId('invitation-status')).toHaveText('You accepted')
+    const sent = await envelopesFor(`Accepted: ${title}`)
+    expect(sent).toHaveLength(2)
+    expect(sent[0].parsed.messageId).toBe(sent[1].parsed.messageId)
+    expect((await waitParsed(mailbox, 'Sent')).map((m) => m.subject)).toEqual([`Accepted: ${title}`])
+  })
 })

@@ -615,6 +615,7 @@
     }
     try {
       let res: Response
+      const triedBefore = attemptedAt
       attemptedAt ??= new Date().toISOString()
       try {
         res = await apiFetch('/api/send', {
@@ -647,7 +648,7 @@
         return
       }
       const data = await res.json().catch(() => ({ error: `${res.status} ${res.statusText}`.trim(), incomplete: true }))
-      if (!data.success && !data.incomplete && !isUnsure(data.code)) attemptedAt = undefined
+      if (!data.success && !data.incomplete && !isUnsure(data.code)) attemptedAt = triedBefore
       if (res.ok && data.success) {
         if (draft?.uid) {
           try { await MailAPI.discardDraft(draft.uid, account || undefined) } catch (err) {
@@ -678,14 +679,16 @@
 
   let settled = false
   onMount(() => () => {
-    if (!settled && draft?.outboxId !== undefined) void holdQueuedMessage(draft.outboxId, false).catch(() => {})
+    if (!settled && draft?.outboxId !== undefined) void holdQueuedMessage(draft.outboxId, false).catch((err) => {
+      alert('The message stays in Unsent messages, but it could not be marked as closed: ' + (err instanceof Error ? err.message : String(err)))
+    })
   })
   async function settleSource() {
     settled = true
     if (!draft) return
     try {
       if (draft.outboxId !== undefined) await discardQueuedMessage(draft.outboxId)
-      if (draft.scheduledId) await MailAPI.cancelScheduled(draft.scheduledId).catch((err) => {
+      if (draft.scheduledId) await MailAPI.cancelScheduled(draft.scheduledId, account || undefined).catch((err) => {
         if (!(err instanceof ApiError && err.status === 404)) throw err
       })
     } catch (err) {

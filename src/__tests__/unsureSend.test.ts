@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { unmount } from 'svelte'
+import { IDBDatabase as FDBDatabase } from 'fake-indexeddb'
 import Compose from '../components/Compose.svelte'
 import Outbox from '../components/Outbox.svelte'
 import ScheduledMail from '../components/ScheduledMail.svelte'
-import { addQueuedMessage, flushQueue, getQueuedMessages } from '../lib/offlineQueue'
+import { addQueuedMessage, flushQueue, getQueuedMessages, holdQueuedMessage } from '../lib/offlineQueue'
 import { openInCompose } from '../lib/reopenInCompose'
-import { clearCompose, getState } from '../store'
+import { clearCompose, getState, setComposing } from '../store'
 import { freshIndexedDB, mountWith } from './helpers'
 
 type Answer = () => Response
@@ -19,12 +20,14 @@ let others: { url: string, method: string, body: string }[] = []
 let sendAnswers: Answer[] = []
 let saveAnswers: Answer[] = []
 let scheduled: Record<string, unknown>[] = []
+let detail: Record<string, unknown> = {}
 let target: HTMLElement
 let mounted: Record<string, unknown> | null = null
 
 beforeEach(() => {
   globalThis.indexedDB = freshIndexedDB()
   clearCompose()
+  setComposing(false)
   sends = []; saves = []; others = []; sendAnswers = []; saveAnswers = []; scheduled = []
   target = document.body.appendChild(document.createElement('div'))
   globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -34,7 +37,7 @@ beforeEach(() => {
     if (url.endsWith('/api/drafts')) { saves.push(JSON.parse(body)); return (saveAnswers.shift() ?? answer(200, { success: true, folder: 'Drafts', uid: 7 }))() }
     if (url.includes('/api/scheduled')) {
       others.push({ url, method: init.method ?? 'GET', body })
-      return answer(200, init.method ? { success: true } : { messages: scheduled })()
+      return answer(200, init.method ? { success: true } : url.endsWith('/api/scheduled') ? { messages: scheduled } : detail)()
     }
     return answer(200, { connected: true, signature: { enabled: false, text: '' } })()
   }) as typeof fetch
@@ -73,6 +76,33 @@ describe('Compose', () => {
     expect(sends.map((s) => s.resend)).toEqual([undefined, undefined, undefined, true])
     expect(new Set(sends.map((s) => s.sendId)).size).toBe(1)
     expect(sends.map((s) => typeof s.attemptedAt)).toEqual(['undefined', 'string', 'string', 'string'])
+  })
+
+  it('a refusal does not wipe the mark of an earlier attempt whose answer was lost', async () => {
+    sendAnswers = [lost, answer(500, { error: 'Nope' })]
+    compose()
+    for (let n = 1; n <= 3; n += 1) {
+      await press('Send')
+      await vi.waitFor(() => expect(sends).toHaveLength(n))
+    }
+    expect(sends[1].attemptedAt).toBeTruthy()
+    expect(sends[2].attemptedAt).toBe(sends[1].attemptedAt)
+  })
+
+  it('says so when closing the editor of a queued message could not be written down', async () => {
+    const alert = vi.fn()
+    vi.stubGlobal('alert', alert)
+    await addQueuedMessage({ to: ['anna@example.test'], subject: 'Plan', body: 'b', createdAt: new Date().toISOString() })
+    const [m] = await getQueuedMessages()
+    await holdQueuedMessage(m.id!, true)
+    openInCompose(m, { outboxId: m.id })
+    mounted = mountWith(Compose, target, { onClose: () => {} })
+    await vi.waitFor(() => expect(button('Send')).toBeTruthy())
+    const broken = vi.spyOn(FDBDatabase.prototype, 'transaction').mockImplementation(() => { throw new DOMException('quota', 'QuotaExceededError') })
+    unmount(mounted)
+    mounted = null
+    await vi.waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('quota')))
+    broken.mockRestore()
   })
 
   it('the message an offline window queues keeps the id of the attempt that was cut off', async () => {
@@ -123,7 +153,51 @@ describe('Unsent messages', () => {
   })
 })
 
+it('Edit of a queued message of an older version passes on that it may have been tried', async () => {
+  await addQueuedMessage({ to: ['anna@example.test'], subject: 'Plan', body: 'b', createdAt: new Date().toISOString() })
+  const db = await new Promise<IDBDatabase>((resolve) => { const req = indexedDB.open('leoposta-queue', 2); req.onsuccess = () => resolve(req.result) })
+  await new Promise<void>((resolve) => {
+    const tx = db.transaction('outbox', 'readwrite')
+    tx.objectStore('outbox').put({ id: 1, to: ['anna@example.test'], subject: 'Plan', body: 'b', createdAt: new Date().toISOString(), lastAttemptAt: new Date().toISOString() })
+    tx.oncomplete = () => resolve()
+  })
+  db.close()
+  mounted = mountWith(Outbox, target, { onClose: () => {} })
+  await press('Edit')
+  await vi.waitFor(() => expect(getState().composeDraft?.attemptedAt).toBe('1970-01-01T00:00:00.000Z'))
+  await holdQueuedMessage(1, false)
+})
+
 describe('Scheduled mail', () => {
+  const shown = { id: 'one', to: 'anna@example.test', cc: null, subject: 'Plan', scheduled: '2026-12-24T09:00:00Z', status: 'pending', sentAt: null, attempts: 0, lastError: null, nextAttemptAt: null, rejected: [], attachmentCount: 0 }
+  it('Edit uses the status the server has now: a mail that became unknown is not taken back, and Send asks', async () => {
+    scheduled = [shown]
+    detail = { ...shown, status: 'unknown', text: 'Body', accountId: 'erika@example.test' }
+    mounted = mountWith(ScheduledMail, target, { onClose: () => {} })
+    await press('Edit')
+    await vi.waitFor(() => expect(getState().isComposing).toBe(true))
+    expect(getState().composeDraft).toMatchObject({ scheduledId: 'one', attemptedAt: '1970-01-01T00:00:00.000Z' })
+    expect(getState().composeScheduled).toBeNull()
+    expect([others.filter((o) => o.method === 'DELETE'), saves]).toEqual([[], []])
+  })
+
+  it('Edit of a mail that went out meanwhile says so and opens nothing', async () => {
+    scheduled = [shown]
+    detail = { ...shown, status: 'sent' }
+    mounted = mountWith(ScheduledMail, target, { onClose: () => {} })
+    await press('Edit')
+    await vi.waitFor(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain('already sent'))
+    expect(getState().isComposing).toBe(false)
+  })
+
+  it('Cancel sending tells the server which status was shown', async () => {
+    scheduled = [shown]
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    mounted = mountWith(ScheduledMail, target, { onClose: () => {} })
+    await press('Cancel sending')
+    await vi.waitFor(() => expect(others.find((o) => o.method === 'DELETE')?.url).toContain('/scheduled/one?status=pending'))
+  })
+
   it('a mail with an unknown outcome can be sent again after a question, edited or discarded', async () => {
     scheduled = [{ id: 'one', to: 'anna@example.test', cc: null, subject: 'Plan', scheduled: null, status: 'unknown', sentAt: null, attempts: 1, lastError: 'ETIMEDOUT: Timeout', nextAttemptAt: null, rejected: [], attachmentCount: 0 }]
     vi.stubGlobal('confirm', vi.fn(() => true))

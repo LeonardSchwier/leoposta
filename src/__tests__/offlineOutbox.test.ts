@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { IDBDatabase as FDBDatabase } from 'fake-indexeddb'
 import { setActiveAccountEmail } from '../api'
-import { addQueuedMessage, discardQueuedMessage, flushQueue, getQueuedMessages, holdQueuedMessage, releaseHeldMessages, sendAgain, queueCount, QUEUE_CHANGED } from '../lib/offlineQueue'
+import { addQueuedMessage, discardQueuedMessage, firstTriedAt, flushQueue, getQueuedMessages, holdQueuedMessage, releaseHeldMessages, sendAgain, queueCount, QUEUE_CHANGED } from '../lib/offlineQueue'
 import { fakeLocks, freshIndexedDB, setFetch, fetchMock, type SentBody, type TestInit, parseBody } from './helpers'
 
 describe('offline outbox', () => {
@@ -403,6 +403,16 @@ describe('a message open in Compose in another window', () => {
     expect(await flushQueue()).toEqual({ sent: 1, failed: 0 })
   })
 
+  it('is free again when its editor closes, also if that could not be written, and the error is passed on', async () => {
+    const id = await idOf()
+    await other.holdQueuedMessage(id, true)
+    const broken = vi.spyOn(FDBDatabase.prototype, 'transaction').mockImplementation(() => { throw new DOMException('quota', 'QuotaExceededError') })
+    await expect(other.holdQueuedMessage(id, false)).rejects.toThrow('quota')
+    broken.mockRestore()
+    expect((await getQueuedMessages())[0].held).toBe(true)
+    expect(await flushQueue()).toEqual({ sent: 1, failed: 0 })
+  })
+
   it('cannot be opened while it is being sent', async () => {
     const id = await idOf()
     let release!: () => void
@@ -457,8 +467,18 @@ describe('a send whose answer was lost', () => {
     expect((await getQueuedMessages())[0].attemptedAt).toBeUndefined()
   })
 
-  it('a message an older version already tried is marked as tried', async () => {
-    const lastAttemptAt = '2026-01-01T00:00:00.000Z'
+  it('a refusal does not wipe the mark of an earlier attempt whose answer was lost', async () => {
+    await addQueuedMessage(item)
+    setFetch(vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    await flushQueue()
+    const [{ attemptedAt }] = await getQueuedMessages()
+    setFetch(vi.fn(async () => reply(500, { error: 'Nope' })))
+    await flushQueue()
+    expect(attemptedAt).toBeTruthy()
+    expect((await getQueuedMessages())[0].attemptedAt).toBe(attemptedAt)
+  })
+
+  it.each([['tried', { lastAttemptAt: new Date().toISOString() }], ['queued', {}]])('a message an older version %s counts as tried before any record of sends', async (_what, extra) => {
     const db = await new Promise<IDBDatabase>((resolve) => {
       const req = indexedDB.open('leoposta-queue', 2)
       req.onupgradeneeded = () => { req.result.createObjectStore('outbox', { keyPath: 'id', autoIncrement: true }) }
@@ -466,13 +486,14 @@ describe('a send whose answer was lost', () => {
     })
     await new Promise<void>((resolve) => {
       const tx = db.transaction('outbox', 'readwrite')
-      tx.objectStore('outbox').add({ ...item, lastAttemptAt })
+      tx.objectStore('outbox').add({ ...item, ...extra })
       tx.oncomplete = () => resolve()
     })
     db.close()
+    expect(firstTriedAt((await getQueuedMessages())[0])).toBe('1970-01-01T00:00:00.000Z')
     setFetch(vi.fn(async () => reply(200, { success: true })))
     await flushQueue()
-    expect(bodies()[0].attemptedAt).toBe(lastAttemptAt)
+    expect(bodies()[0].attemptedAt).toBe('1970-01-01T00:00:00.000Z')
   })
 })
 

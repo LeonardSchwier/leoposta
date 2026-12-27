@@ -3,10 +3,10 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import type { Page, Route } from '@playwright/test'
+import type { APIRequestContext, Page, Route } from '@playwright/test'
 import { test, expect, TOKEN, accountBody } from './fixtures'
 import { settled, trackRequests } from './settled'
-import { openCompose, typeRecipients, fillMessage, sendAndClose, newRecipient, waitParsed, envelopesFor, unique } from './helpers-sending'
+import { openCompose, typeRecipients, fillMessage, sendAndClose, newRecipient, waitParsed, waitSeeded, envelopesFor, unique } from './helpers-sending'
 import { openPreferences, toast } from './helpers-actions'
 import { copied } from './helpers-offline'
 
@@ -182,51 +182,167 @@ test.describe('drafts', () => {
   })
 })
 
-test.describe('the backend is killed while it sends', () => {
+test.describe('own backend', () => {
   let proc: ChildProcess | null = null
   let dir = ''
-  test.afterEach(() => {
-    proc?.kill('SIGKILL')
-    proc = null
-    if (dir) fs.rmSync(dir, { recursive: true, force: true })
-  })
-
-  test('after the restart the mail is not sent again and the user is asked', async ({ page, desktop }) => {
+  let base = ''
+  test.beforeEach(async () => {
     test.setTimeout(90_000)
-    const own = await newRecipient('killed')
-    const rcpt = await newRecipient('unanswered-')
-    const subject = unique('Killed')
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-e2e-killed-'))
     const port = await new Promise<number>((resolve) => {
       const probe = net.createServer().listen(0, '127.0.0.1', () => { const { port: free } = probe.address() as net.AddressInfo; probe.close(() => resolve(free)) })
     })
-    const base = `http://127.0.0.1:${port}`
-    const start = async () => {
-      proc = spawn(process.execPath, ['server/index.js'], {
-        env: {
-          ...process.env, PORT: String(port), HOST: '127.0.0.1', LEOPOSTA_TOKEN: TOKEN, LEOPOSTA_DATA_DIR: dir, LEOPOSTA_DIST_DIR: desktop ? 'dist-e2e-desktop' : 'dist-e2e',
-          ALLOWED_ORIGINS: base, LEOPOSTA_GOA: 'off', LEOPOSTA_KEYRING: 'off'
-        },
-        stdio: 'ignore'
-      })
-      await expect.poll(async () => (await fetch(`${base}/api/health`).catch(() => null))?.status ?? 0, { timeout: 20_000 }).toBe(200)
-    }
-    const post = (url: string, data: unknown) => fetch(`${base}/api${url}`, { method: 'POST', headers: { ...H, 'content-type': 'application/json', 'x-account': own.email }, body: JSON.stringify(data) })
-    await start()
-    expect((await post('/accounts', { ...accountBody(own.email), davUrl: undefined })).status).toBe(200)
-    expect((await post('/send', { to: [rcpt.email], subject, body: 'Once', undoDelay: 1 })).status).toBe(200)
-    await waitParsed(rcpt, 'INBOX')
+    base = `http://127.0.0.1:${port}`
+  })
+  test.afterEach(() => {
+    proc?.kill('SIGKILL')
+    proc = null
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  async function start(desktop: boolean) {
+    proc = spawn(process.execPath, ['server/index.js'], {
+      env: {
+        ...process.env, PORT: new URL(base).port, HOST: '127.0.0.1', LEOPOSTA_TOKEN: TOKEN, LEOPOSTA_DATA_DIR: dir, LEOPOSTA_DIST_DIR: desktop ? 'dist-e2e-desktop' : 'dist-e2e',
+        ALLOWED_ORIGINS: base, LEOPOSTA_GOA: 'off', LEOPOSTA_KEYRING: 'off'
+      },
+      stdio: 'ignore'
+    })
+    await expect.poll(async () => (await fetch(`${base}/api/health`).catch(() => null))?.status ?? 0, { timeout: 20_000 }).toBe(200)
+  }
+  async function stop(signal: NodeJS.Signals) {
     const ended = new Promise((resolve) => proc!.once('exit', resolve))
-    proc!.kill('SIGKILL')
+    proc!.kill(signal)
     await ended
-    await start()
+  }
+  const post = (own: string, url: string, data: unknown) => fetch(`${base}/api${url}`, { method: 'POST', headers: { ...H, 'content-type': 'application/json', 'x-account': own }, body: JSON.stringify(data) })
+  async function open(page: Page, desktop: boolean) {
     if (!desktop) await page.context().request.post(`${base}/api/session`, { headers: H })
     await page.goto(base + '/')
+  }
+
+  test('after a crash in the middle of a send the mail is not sent again and the user is asked', async ({ page, desktop }) => {
+    const own = await newRecipient('killed')
+    const rcpt = await newRecipient('unanswered-')
+    const subject = unique('Killed')
+    await start(desktop)
+    expect((await post(own.email, '/accounts', { ...accountBody(own.email), davUrl: undefined })).status).toBe(200)
+    expect((await post(own.email, '/send', { to: [rcpt.email], subject, body: 'Once', undoDelay: 1 })).status).toBe(200)
+    await waitParsed(rcpt, 'INBOX')
+    await stop('SIGKILL')
+    await start(desktop)
+    await open(page, desktop)
     const notice = page.getByTestId('delivery-review')
     await expect(notice).toContainText(`“${subject}” may already have been sent`)
     await notice.getByRole('button', { name: 'Review' }).click()
     await expect(page.getByTestId('scheduled-item').filter({ hasText: subject })).toHaveAttribute('data-status', 'unknown')
     expect(await envelopesFor(subject)).toHaveLength(1)
     expect(await rcpt.messages('INBOX')).toHaveLength(1)
+  })
+
+  test('after an update, a mail the older version may have sent waits for the user, and one it surely did not send goes out', async ({ page, desktop }) => {
+    const own = await newRecipient('updated')
+    const rcpt = await newRecipient()
+    const [unclear, harmless] = [unique('Unclear before'), unique('Harmless before')]
+    await start(desktop)
+    expect((await post(own.email, '/accounts', { ...accountBody(own.email), davUrl: undefined })).status).toBe(200)
+    await stop('SIGTERM')
+    const now = Date.now()
+    const old = (id: string, subject: string, lastError: string) => ({
+      id, from: { name: 'Erika', address: own.email }, to: rcpt.email, subject, text: 'Once', accountId: own.email, status: 'pending', scheduled: new Date(now - 60_000).toISOString(),
+      messageId: `<${id}-${now}@example.test>`, attempts: 1, firstAttemptAt: new Date(now - 50_000).toISOString(), nextAttemptAt: new Date(now + 15_000).toISOString(), lastError
+    })
+    fs.writeFileSync(path.join(dir, 'scheduled.json'), JSON.stringify([
+      old('unclear', unclear, 'ETIMEDOUT: Timeout'), old('harmless', harmless, 'ESOCKET: connect ECONNREFUSED 127.0.0.1:587')
+    ]), { mode: 0o600 })
+    await start(desktop)
+    await open(page, desktop)
+    await expect(page.getByTestId('delivery-review')).toContainText(`“${unclear}” may already have been sent`)
+    expect((await rcpt.waitFor('INBOX', (m) => (m.length ? m : null), 60_000)).map((m) => m.subject)).toEqual([harmless])
+    expect(await envelopesFor(unclear)).toHaveLength(0)
+  })
+})
+
+test.describe('mail held on the server', () => {
+  test.use({ allowApiErrors: [[/POST \/api\/send -> (409 .*send_unknown|500)/, /POST .*\/api\/send failed/, /ERR_FAILED/, /status of (409|500)/], { scope: 'test' }] })
+  const list = async (request: APIRequestContext, baseURL: string, subject: string) =>
+    ((await (await request.get(`${baseURL}/api/scheduled`, { headers: H })).json()).messages as { id: string, subject: string, status: string }[]).filter((m) => m.subject.startsWith(subject))
+
+  test('a refused replacement leaves the held version in place, and a cancelled one is really sent by the next try', async ({ app, request, baseURL }) => {
+    const rcpt = await newRecipient()
+    const subject = unique('Held once')
+    await openPreferences(app, 'General')
+    await app.getByLabel('Undo Send').selectOption({ label: '30 seconds' })
+    await app.getByRole('button', { name: 'Close preferences' }).click()
+    await write(app, rcpt.email, subject)
+    await app.route('**/api/send', async (route) => { await route.fetch(); await route.abort() }, { times: 1 })
+    await pressSend(app)
+    await expect(compose(app)).toContainText('Could not send')
+    expect(await list(request, baseURL!, subject)).toMatchObject([{ status: 'pending' }])
+
+    await app.route('**/api/send', (route) => {
+      const { undoDelay, ...now } = route.request().postDataJSON()
+      return undoDelay ? route.continue({ postData: JSON.stringify({ ...now, to: [`refused-${rcpt.email}`], subject: `${subject} changed` }) }) : route.continue()
+    }, { times: 1 })
+    await pressSend(app)
+    await expect(compose(app)).toContainText('Recipient address rejected')
+    const [held] = await list(request, baseURL!, subject)
+    expect(held).toMatchObject({ subject, status: 'pending' })
+    expect(await envelopesFor(subject)).toHaveLength(0)
+
+    expect((await request.delete(`${baseURL}/api/scheduled/${held.id}`, { headers: H })).status()).toBe(200)
+    await sendAndClose(app)
+    await app.getByRole('button', { name: 'Send Now' }).click()
+    expect((await waitParsed(rcpt, 'INBOX'))[0].subject).toBe(subject)
+    expect(await envelopesFor(subject)).toHaveLength(1)
+  })
+
+  test('Edit on a mail that became unknown while the list was open does not treat it as waiting, and Send asks', async ({ app, request, baseURL }) => {
+    const rcpt = await newRecipient('dropped-once-')
+    const subject = unique('Stale list')
+    const held = await request.post(`${baseURL}/api/send`, { headers: H, data: { to: [rcpt.email], subject, body: 'One copy is enough.', undoDelay: 60 } })
+    const { scheduledId } = await held.json()
+    await app.locator('.sidebar .folder-item', { hasText: 'Scheduled' }).click()
+    const item = app.getByTestId('scheduled-item').filter({ hasText: subject })
+    await expect(item).toHaveAttribute('data-status', 'pending')
+    expect((await request.post(`${baseURL}/api/scheduled/${scheduledId}/send-now`, { headers: H })).status()).toBe(502)
+    await item.getByRole('button', { name: `Edit "${subject}"` }).click()
+    await waitSeeded(app)
+    await pressSend(app)
+    const question = app.getByRole('dialog', { name: 'Send this message again?' })
+    await expect(question).toContainText('may already have been sent')
+    expect(await list(request, baseURL!, subject)).toMatchObject([{ status: 'unknown' }])
+    expect(await envelopesFor(subject)).toHaveLength(1)
+    await question.getByRole('button', { name: 'Send again' }).click()
+    await expect(compose(app)).toHaveCount(0)
+    expect(await envelopesFor(subject)).toHaveLength(2)
+    expect(await list(request, baseURL!, subject)).toEqual([])
+  })
+})
+
+test.describe('left by an older version', () => {
+  test.use({ allowApiErrors: [[/POST \/api\/send -> 409 .*send_unknown/, /status of 409/], { scope: 'test' }] })
+
+  test('a queued mail of an older version is not sent without asking', async ({ app }) => {
+    const rcpt = await newRecipient()
+    const subject = unique('Queued before the update')
+    await app.evaluate(([to, title]) => new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('leoposta-queue', 2)
+      req.onupgradeneeded = () => { req.result.createObjectStore('outbox', { keyPath: 'id', autoIncrement: true }) }
+      req.onerror = () => reject(req.error)
+      req.onsuccess = () => {
+        const tx = req.result.transaction('outbox', 'readwrite')
+        tx.objectStore('outbox').add({ to: [to], subject: title, body: 'Old', createdAt: new Date().toISOString() })
+        tx.oncomplete = () => { req.result.close(); resolve() }
+      }
+    }), [rcpt.email, subject])
+    await app.reload()
+    await expect(app.locator('.queue-badge')).toContainText('1 unsent')
+    await app.locator('.queue-badge').click()
+    await expect(app.getByTestId('outbox-unsure')).toContainText('may already have been sent')
+    expect(await envelopesFor(subject)).toHaveLength(0)
+    app.once('dialog', (d) => d.accept())
+    await app.getByRole('button', { name: `Send "${subject}" again` }).click()
+    expect((await waitParsed(rcpt, 'INBOX'))[0].subject).toBe(subject)
+    expect(await envelopesFor(subject)).toHaveLength(1)
   })
 })

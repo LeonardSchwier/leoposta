@@ -82,7 +82,7 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 | `POST /api/send` | Send now or, with a date, schedule; applies the undo-send delay; `from` picks a sender address of the account. `pgp` or `smime` (`{ sign, encrypt }`, not both) protects the mail; if that is not possible, nothing is sent. `sendId` (8 to 64 letters, digits or hyphens) identifies the message: the same id is delivered once and answers the same again. `attemptedAt` is the time of an earlier attempt. `409` with code `send_unknown` means that the mail may already have been sent, `already_sent` that an earlier version was; `resend: true` sends it anyway. See [send reliability](design/send-reliability.md) |
 | `GET /api/scheduled`, `GET /api/scheduled/:id` | List or read scheduled mail. `status` is `pending`, `sent`, `failed` or `unknown` (it may already have been sent) |
 | `POST /api/scheduled/:id/send-now` | Send a scheduled mail at once. A mail with status `unknown` needs the body `{ "resend": true }` |
-| `DELETE /api/scheduled/:id` | Cancel a scheduled mail |
+| `DELETE /api/scheduled/:id` | Cancel a scheduled mail. With `?status=pending` (the status that was shown) it answers `409 status_changed` if that changed |
 | `DELETE /api/deliveries/:id` | Remove a notice about a delivered mail without a copy in Sent |
 | `POST /api/drafts`, `DELETE /api/drafts/:uid` | Save or delete a draft in the Drafts folder. `saveId` identifies one save; `replaceSaves` lists earlier ones whose answer was lost, and their copies are removed |
 
@@ -91,7 +91,7 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 | Route | What it does |
 |-------|--------------|
 | `GET /api/message/:id/invitation?folder=` | The invitation in a message and its state in your calendar |
-| `POST /api/message/:id/invitation/reply` | Accept, Maybe or Decline: sends the reply mail |
+| `POST /api/message/:id/invitation/reply` | Accept, Maybe or Decline: sends the reply mail. Takes `sendId` and `resend` like `POST /api/send` |
 | `POST /api/message/:id/invitation/add` | Add the event to your calendar |
 | `POST /api/message/:id/invitation/remove` | Remove it again |
 

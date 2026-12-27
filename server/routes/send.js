@@ -14,8 +14,8 @@ import { pgpOptions, buildPgpMail, PgpSendError } from '../lib/pgpSend.js'
 import { buildSmimeMail } from '../lib/smime/send.js'
 import { SmimeError } from '../lib/smime/errors.js'
 import { queueSend, sendDeps, shouldQueueSend } from '../lib/offline/sendOps.js'
-import { accepted, deliveriesChanged, digestOf, dismissDelivery, recoverFilings, sendOnce, SendUnsure, wasSent } from '../lib/deliveries.js'
-import { afterFailedAttempt, describeSendError, newMessageId, rejectedOf } from '../lib/sendRetry.js'
+import { accepted, deliveriesChanged, digestOf, dismissDelivery, isBeingReplaced, noteDiscarded, recoverFilings, sendOnce, SendUnsure, settleReplaced, wasSent } from '../lib/deliveries.js'
+import { afterFailedAttempt, describeSendError, mayHaveBeenSent, newMessageId, rejectedOf } from '../lib/sendRetry.js'
 import { senderOf } from '../lib/sender.js'
 
 const router = Router()
@@ -52,7 +52,7 @@ export function buildMessageData(acct, { from, to, cc, bcc, subject, body, bodyH
 }
 
 const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/
-const isRequestId = (v) => typeof v === 'string' && REQUEST_ID.test(v)
+export const isRequestId = (v) => typeof v === 'string' && REQUEST_ID.test(v)
 
 async function imapDown(acct) {
   try {
@@ -103,7 +103,7 @@ router.post('/send', express.json({ limit: '35mb' }), async (req, res) => {
 
     const request = {
       id: req.body.sendId, digest: digestOf(acct, req.body), attemptedAt: req.body.attemptedAt,
-      resend: req.body.resend === true, acct, from: messageData.from.address
+      resend: req.body.resend === true, hold: !!at || hasUndo, acct, from: messageData.from.address
     }
     res.json(await sendOnce(request, (messageId) => {
       const data = { ...messageData, messageId }
@@ -128,6 +128,7 @@ function holdForUndo(messageData, undoDelay) {
     ...messageData,
     scheduled: new Date(Date.now() + undoDelay * 1000).toISOString(),
     status: 'pending',
+    tracked: true,
     undo: true
   }
   saveScheduled([...state.scheduledMessages, msg])
@@ -138,7 +139,7 @@ function holdForUndo(messageData, undoDelay) {
 
 function holdUntil(messageData, at) {
   const when = at.toISOString()
-  saveScheduled([...state.scheduledMessages, { id: randomUUID(), ...messageData, scheduled: when, status: 'pending' }])
+  saveScheduled([...state.scheduledMessages, { id: randomUUID(), ...messageData, scheduled: when, status: 'pending', tracked: true }])
   console.log(`[send] SCHEDULED for ${when} (${when <= new Date().toISOString() ? 'PAST — will fire on next 30s tick' : 'future'})`)
   return { success: true, scheduled: true }
 }
@@ -302,13 +303,19 @@ router.delete('/scheduled/:id', (req, res) => {
   const acct = resolveAccount(req)
   const idx = state.scheduledMessages.findIndex(m => m.id === req.params.id && belongsTo(m, acct))
   if (idx === -1) return res.status(404).json({ error: 'Message not found' })
-  if (state.scheduledMessages[idx].status === 'sent') {
+  const { status } = state.scheduledMessages[idx]
+  if (status === 'sent') {
     return res.status(409).json({ error: 'The message was already sent', code: 'already_sent' })
   }
   if (inFlight.has(state.scheduledMessages[idx])) {
     return res.status(409).json({ error: 'The message is already being sent', code: 'already_sending' })
   }
+  const shown = req.query?.status
+  if (shown !== undefined && shown !== status) {
+    return res.status(409).json({ error: 'The message is no longer in the state that was shown. Open Scheduled mail again.', code: 'status_changed' })
+  }
   try {
+    noteDiscarded(state.scheduledMessages[idx])
     saveScheduled(state.scheduledMessages.filter((_, index) => index !== idx))
   } catch {
     return res.status(500).json({ error: 'Cancellation failed. The message is still scheduled.' })
@@ -331,7 +338,7 @@ router.post('/scheduled/:id/send-now', async (req, res) => {
   const msg = state.scheduledMessages.find(m => m.id === req.params.id && belongsTo(m, resolveAccount(req)))
   if (!msg) return res.status(404).json({ error: 'Message not found' })
   const again = msg.status === 'unknown' && req.body?.resend === true
-  if ((msg.status !== 'pending' && !again) || inFlight.has(msg)) {
+  if ((msg.status !== 'pending' && !again) || inFlight.has(msg) || isBeingReplaced(msg)) {
     return res.status(409).json({ error: 'The message is not waiting to be sent', code: 'not_pending' })
   }
   disarmUndoTimer(msg.id)
@@ -447,8 +454,9 @@ async function markFailed(msg, err, clock) {
 function recordStart(msg, clock) {
   const earlier = { status: msg.status, recheck: msg.recheck }
   if (!msg.messageId) msg.messageId = newMessageId(msg.from && msg.from.address)
-  Object.assign(msg, { status: 'pending', sendingAt: new Date(clock()).toISOString() })
+  Object.assign(msg, { status: 'pending', tracked: true, sendingAt: new Date(clock()).toISOString() })
   delete msg.recheck
+  delete msg.replacedBy
   try {
     saveScheduled()
     return true
@@ -483,14 +491,24 @@ async function sendOne(msg, send = sendScheduledMessage, clock = Date.now) {
   }
 }
 
-function findInterrupted() {
-  const interrupted = state.scheduledMessages.filter((m) => m.status === 'pending' && m.sendingAt && !inFlight.has(m))
-  for (const msg of interrupted) {
-    Object.assign(msg, { status: 'unknown', recheck: true, lastError: 'Leoposta stopped while sending (not sent again: the server may already have received this mail)' })
+function mayBeInterrupted(m, nowMs) {
+  if (m.sendingAt) return true
+  if (m.tracked) return false
+  return m.attempts > 0 ? mayHaveBeenSent(m.lastError) || dueAtMs(m) <= nowMs : !!m.messageId
+}
+
+function findInterrupted(clock) {
+  const waiting = state.scheduledMessages.filter((m) => m.status === 'pending' && !inFlight.has(m) && (m.sendingAt || !m.tracked))
+  for (const msg of waiting) {
+    if (!mayBeInterrupted(msg, clock())) {
+      msg.tracked = true
+      continue
+    }
+    Object.assign(msg, { status: 'unknown', recheck: true, lastError: 'Leoposta stopped or lost the connection while sending (not sent again: the server may already have received this mail)' })
     delete msg.sendingAt
     delete msg.nextAttemptAt
   }
-  if (interrupted.length) {
+  if (waiting.length) {
     persistScheduled()
     deliveriesChanged()
   }
@@ -509,18 +527,21 @@ async function recheckUnknown(clock) {
 
 let recovering = null
 export function recoverDeliveries(clock = Date.now) {
-  findInterrupted()
+  findInterrupted(clock)
+  settleReplaced()
   recovering ??= Promise.all([recheckUnknown(clock), recoverFilings()])
     .catch((err) => { console.error('[send] could not check earlier sends:', err?.message) })
     .finally(() => { recovering = null })
   return recovering
 }
 
-sendDeps.keepForReview = (acct, message, { status, lastError }) => {
-  if (state.scheduledMessages.some((m) => m.messageId === message.messageId)) return
-  const at = new Date().toISOString()
-  saveScheduled([...state.scheduledMessages, { id: randomUUID(), ...message, accountId: acct.email, scheduled: at, firstAttemptAt: at, attempts: 1, status, lastError }])
-  deliveriesChanged()
+sendDeps.keepForReview = (acct, message, { status, lastError, recheck }) => {
+  if (!state.scheduledMessages.some((m) => m.messageId === message.messageId)) {
+    const at = new Date().toISOString()
+    state.scheduledMessages = [...state.scheduledMessages, { id: randomUUID(), ...message, accountId: acct.email, scheduled: at, firstAttemptAt: at, attempts: 1, status, lastError, ...(recheck ? { recheck } : {}) }]
+    deliveriesChanged()
+  }
+  saveScheduled()
 }
 
 export function processScheduledMessages(send = sendScheduledMessage, clock = Date.now) {
@@ -528,7 +549,7 @@ export function processScheduledMessages(send = sendScheduledMessage, clock = Da
   void recoverDeliveries(clock)
   if (pruneScheduled(tickMs) > 0) persistScheduled()
   const dueMessages = state.scheduledMessages.filter(
-    m => m.status === 'pending' && !inFlight.has(m) && dueAtMs(m) <= tickMs
+    m => m.status === 'pending' && !m.replacedBy && !inFlight.has(m) && dueAtMs(m) <= tickMs
   )
   for (const msg of dueMessages) {
     disarmUndoTimer(msg.id)

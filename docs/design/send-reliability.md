@@ -33,6 +33,14 @@ nothing, so the outcome stays unknown.
   answer. Other content under a delivered id answers `409 already_sent`; an
   unknown outcome answers `409 send_unknown`. `resend: true` sends it anyway, for
   one attempt, with the same Message-ID if the content is the same.
+- **A request that is only held** (Undo Send, a later time) is recorded as `held`,
+  not as sent. A retry looks at the mail in `scheduled.json`: it waits (same answer),
+  was sent (done), failed or was cancelled (not sent, so it is sent now), or is
+  unknown (the user is asked, also after the mail was discarded).
+- **A changed version** marks the held one with `replacedBy` and removes it only after
+  the new one was accepted. A marked mail is not sent. If the new version was not sent,
+  the mark is removed; if that is unknown, the old version becomes `unknown`. After a
+  crash the same rules are applied from the two files.
 - **The record is kept for 30 days.** The browser also sends the time of its first
   attempt. An attempt older than the record is unknown, not new.
 - **Scheduled and held mail** gets `sendingAt` in `scheduled.json` before SMTP. A
@@ -40,6 +48,14 @@ nothing, so the outcome stays unknown.
 - **The backend outbox** marks its operation as started and syncs the database to
   disk before SMTP. A mail it cannot deliver, or whose outcome is unknown, is also
   put into Scheduled mail, so dismissing the list of changes does not delete the text.
+  If that file cannot be written, the operation stays with its result and is tried
+  again. If the server refuses to search Sent, the mail is unknown, not waiting.
+- **Replies to invitations** use the same record. The card keeps the `sendId` until
+  the answer is confirmed.
+- **Mail from an older version** has no `tracked` mark (scheduled mail, backend
+  outbox) or no `sendId` (browser outbox). It is unknown if a send may have been
+  running: after a lost connection, with a Message-ID but no recorded attempt, or
+  when its next attempt was already due. In both outboxes it is always asked about.
 - **Drafts:** a queued draft is looked up by its Message-ID before `APPEND`. If the
   answer to Save Draft was lost, the next save names the earlier one, and the
   server removes that copy after the new one is stored.
@@ -77,5 +93,5 @@ The `sendId` still stops two windows from sending the same message twice.
 - The app does not write a missing Sent copy later: the text of a delivered
   message is no longer stored.
 - A Bcc copy of an encrypted mail that was cut off is reported as failed.
-- Invitation replies do not use this record yet.
-- A message that an older version already tried once is asked about after the update.
+- After the update the user may be asked about a mail that never went out. That is
+  the price for never sending one twice.

@@ -2,7 +2,7 @@
   import { formatDateTime } from '../lib/dateFormat'
   import { onMount, tick } from 'svelte'
   import { MailAPI } from '../api'
-  import { openInCompose, recipientList, scheduledForEdit, takeBack } from '../lib/reopenInCompose'
+  import { recipientList, takeBack } from '../lib/reopenInCompose'
 
   let { onClose }: { onClose: () => void } = $props()
 
@@ -59,9 +59,10 @@
     busy = m.id
     error = ''
     try {
-      await MailAPI.cancelScheduled(m.id)
+      await MailAPI.cancelScheduled(m.id, undefined, m.status)
       items = items.filter((x) => x.id !== m.id)
     } catch (e) {
+      await load()
       error = `"${title(m)}" could not be removed: ${describe(e)}`
     } finally {
       busy = null
@@ -93,13 +94,11 @@
     error = ''
     try {
       const full = await MailAPI.scheduledMessage(m.id)
-      const waiting = m.status === 'pending'
-      if (waiting) {
-        const notice = await takeBack(m.id, full)
-        if (notice) alert(notice)
-      } else openInCompose(scheduledForEdit(full), { scheduledId: m.id })
+      const notice = await takeBack(m.id, full)
+      if (notice) alert(notice)
       onClose()
     } catch (e) {
+      await load()
       error = `"${title(m)}" could not be opened: ${describe(e)}`
     } finally {
       busy = null

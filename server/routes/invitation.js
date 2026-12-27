@@ -1,10 +1,11 @@
 import express, { Router } from 'express'
 import { attachmentSource } from './mail.js'
-import { buildMessageData } from './send.js'
+import { buildMessageData, isRequestId } from './send.js'
 import { coveredPart } from '../lib/protectedMail.js'
 import { findCalendarPart, readInvitation, findByUid, describeStored, planAdd, planReply, planRemove, PARTSTATS } from '../lib/invitation.js'
 import { davRequest, resolveDavBase, joinDavPath, extractDataBlocks, isDavConfigured, davErrorResponse, decodeXmlText } from '../lib/dav.js'
-import { createSmtpTransporter, saveToSentFolder } from '../lib/imap.js'
+import { createSmtpTransporter } from '../lib/imap.js'
+import { accepted, digestOf, sendOnce, SendUnsure } from '../lib/deliveries.js'
 import { invalidateAccountDavCache } from '../lib/state.js'
 import { uidText, withEscapedUids } from '../lib/ics.js'
 import { targetHrefs, atUidName } from '../lib/davNames.js'
@@ -136,6 +137,8 @@ router.post('/message/:id/invitation/remove', async (req, res) => {
 router.post('/message/:id/invitation/reply', express.json({ limit: '4kb' }), async (req, res) => {
   const partstat = req.body && req.body.partstat
   if (!PARTSTATS.includes(partstat)) return res.status(400).json({ error: 'partstat must be ACCEPTED, TENTATIVE or DECLINED' })
+  const { sendId, resend } = req.body
+  if (sendId !== undefined && !isRequestId(sendId)) return res.status(400).json({ error: 'sendId must be 8 to 64 letters, digits or hyphens' })
   let ctx
   try {
     ctx = await begin(req, res, { needCalendar: false })
@@ -161,12 +164,16 @@ router.post('/message/:id/invitation/reply', express.json({ limit: '4kb' }), asy
       ...buildMessageData(acct, { to: plan.mail.to, subject: plan.mail.subject, body: plan.mail.text, inReplyTo: parsed.messageId, references: parsed.messageId ? [parsed.messageId] : undefined }),
       icalEvent: plan.mail.icalEvent
     }
-    const date = new Date()
-    const info = await createSmtpTransporter(acct).sendMail({ ...messageData, date })
-    saveToSentFolder(acct, messageData, { messageId: info.messageId, date }).catch((err) => {
-      console.error('[invitation] saveToSentFolder failed:', err && err.message)
+    const digest = digestOf(acct, { to: messageData.to, subject: messageData.subject, body: messageData.text, inReplyTo: messageData.inReplyTo })
+    await sendOnce({ id: sendId, digest, resend: resend === true, acct, from: messageData.from.address }, async (messageId) => {
+      const date = new Date()
+      const answer = { success: true, messageId }
+      await createSmtpTransporter(acct).sendMail({ ...messageData, messageId, date })
+      void accepted(acct, messageData, { messageId, date, answer })
+      return answer
     })
   } catch (err) {
+    if (err instanceof SendUnsure) return res.status(err.status).json({ error: err.message, code: err.code })
     console.error('[invitation] reply not sent:', err && err.message)
     return res.status(502).json({ error: `The reply could not be sent: ${err.message}` })
   }

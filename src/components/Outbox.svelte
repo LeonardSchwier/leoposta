@@ -2,7 +2,7 @@
   import { formatDateTime } from '../lib/dateFormat'
   import { onMount, tick } from 'svelte'
   import {
-    getQueuedMessages, discardQueuedMessage, holdQueuedMessage, flushQueue, sendAgain, QUEUE_CHANGED,
+    getQueuedMessage, getQueuedMessages, discardQueuedMessage, firstTriedAt, holdQueuedMessage, flushQueue, sendAgain, QUEUE_CHANGED,
     type QueuedMessage
   } from '../lib/offlineQueue'
   import { openInCompose } from '../lib/reopenInCompose'
@@ -85,15 +85,18 @@
 
   async function edit(m: QueuedMessage) {
     error = ''
+    let current = m
     try {
       await holdQueuedMessage(m.id!, true)
+      current = await getQueuedMessage(m.id!) ?? m
     } catch (e) {
       error = `The message could not be opened: ${describe(e)}`
       return
     }
+    const attemptedAt = firstTriedAt(current)
     openInCompose(
-      m,
-      { outboxId: m.id, ...(m.account ? { account: m.account } : {}), ...(m.sendId ? { sendId: m.sendId } : {}), ...(m.attemptedAt ? { attemptedAt: m.attemptedAt } : {}) }
+      current,
+      { outboxId: m.id, ...(current.account ? { account: current.account } : {}), ...(current.sendId ? { sendId: current.sendId } : {}), ...(attemptedAt ? { attemptedAt } : {}) }
     )
     onClose()
   }

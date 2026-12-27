@@ -1,6 +1,7 @@
 import { splitRecipients } from './recipients'
-import { MailAPI, type ScheduledFull } from '../api'
+import { ApiError, MailAPI, type ScheduledFull } from '../api'
 import type { OutboundAttachment } from './attachments'
+import { TRIED_AT_AN_UNKNOWN_TIME } from './sendId'
 import {
   clearCompose, setComposeScheduled, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject,
   setComposeBody, setComposeDraft, setComposing
@@ -64,8 +65,13 @@ export function scheduledForEdit(full: StoredScheduled): UnsentMessage {
 
 export async function takeBack(id: string, full: StoredScheduled & { accountId?: string | null }): Promise<string> {
   const account = full.accountId || undefined
-  await MailAPI.cancelScheduled(id, account)
+  if (full.status === 'sent') throw new ApiError('It was already sent.', 409)
   const m = scheduledForEdit(full)
+  if (full.status === 'failed' || full.status === 'unknown') {
+    openInCompose(m, { scheduledId: id, ...(account ? { account } : {}), ...(full.status === 'unknown' ? { attemptedAt: TRIED_AT_AN_UNKNOWN_TIME } : {}) })
+    return ''
+  }
+  await MailAPI.cancelScheduled(id, account, 'pending')
   let uid: number | undefined
   let notice = ''
   try {
