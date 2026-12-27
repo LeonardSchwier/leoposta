@@ -4,13 +4,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { openStore } from './store.js'
-import { queuePut, queueDelete, flushDavOutbox } from './davOps.js'
+import { queuePut, queueDelete, flushDavOutbox, supersedeMoves } from './davOps.js'
 import { queueSave, queueRemove } from './davQueue.js'
 import { uidHrefs } from '../davNames.js'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-davops-'))
 const acct = { id: 'a1', email: 'erika@example.test' }
 const COL = '/dav/cal/work/'
+const SOURCE_ELSEWHERE = '/dav/cal/elsewhere/n.ics'
 const ics = (uid, summary) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART:20240301T100000Z\r\nSUMMARY:${summary}\r\nEND:VEVENT\r\nEND:VCALENDAR`
 
 function seeded() {
@@ -118,9 +119,10 @@ test('an unreachable server stops the replay and keeps every change pending', as
 test('a create whose event is already on the server is done, without a second copy', async () => {
   const s = seeded()
   queuePut(s, { kind: 'calendar', collection: COL, href: `${COL}n.ics`, uid: 'n', data: ics('n', 'New'), etag: '', create: true })
-  const d = server({ [`PUT ${COL}n.ics`]: status(412) })
+  const d = live({ [`${COL}n.ics`]: { data: ics('n', 'New'), etag: 'x1' } })
   assert.deepEqual(await flushDavOutbox({ acct, store: s, dav: d }), { done: 1, failed: 0 })
-  assert.equal(d.calls.length, 1)
+  assert.deepEqual(d.calls.map((c) => c[0]), ['PUT', 'GET'])
+  assert.equal(d.files.size, 1)
   assert.equal(s.pending().length, 0)
 })
 
@@ -322,5 +324,440 @@ test('an event created and deleted offline whose UID the server refuses as a nam
   assert.deepEqual(await flushDavOutbox({ acct, store: s, dav: d }), { done: 2, failed: 0 })
   assert.deepEqual(d.calls.map((c) => [c.method, c.urlPath]), [['PUT', own], ['PUT', fallback], ['DELETE', fallback]])
   assert.equal(s.pending().length, 0)
+  s.close()
+})
+
+const vcf = (uid, name) => `BEGIN:VCARD\r\nVERSION:3.0\r\nUID:${uid}\r\nFN:${name}\r\nEND:VCARD\r\n`
+const vtodo = (uid, summary) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:${uid}\r\nSUMMARY:${summary}\r\nEND:VTODO\r\nEND:VCALENDAR\r\n`
+const MAKE = { calendar: [ics, '.ics'], task: [vtodo, '.ics'], card: [vcf, '.vcf'] }
+
+for (const [kind, [make, ext]] of Object.entries(MAKE)) {
+  const [own, fallback] = uidHrefs(COL, 'n', ext)
+  const create = (s) => queuePut(s, { kind, collection: COL, href: own, uid: 'n', data: make('n', 'Mine'), etag: '', create: true })
+
+  test(`${kind}: a create that finds another object under its name keeps both, ours under the other name`, async () => {
+    const s = seeded()
+    create(s)
+    const d = live({ [own]: { data: make('other', 'Theirs'), etag: 'x1' } })
+    assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
+    assert.equal(d.files.get(own).data, make('other', 'Theirs'))
+    assert.equal(d.files.get(fallback).data, make('n', 'Mine'))
+    assert.equal(s.pending().length, 0)
+    s.close()
+  })
+
+  test(`${kind}: a create that finds the same UID with other content keeps ours as a visible copy`, async () => {
+    const s = seeded()
+    create(s)
+    const d = live({ [own]: { data: make('n', 'Theirs'), etag: 'x1' } })
+    assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
+    assert.equal(d.files.size, 2)
+    assert.equal(d.files.get(own).data, make('n', 'Theirs'))
+    assert.ok([...d.files.values()].some((f) => f.data.includes('Mine') && f.data.includes('UID:n-offline-')))
+    assert.match(s.failedOps()[0].error, /saved as a separate copy/)
+    s.close()
+  })
+
+  test(`${kind}: a create the server stored with additions of its own is done without a copy`, async () => {
+    const s = seeded()
+    create(s)
+    const stored = make('n', 'Mine').replace(`UID:n\r\n`, 'UID:n\r\nDTSTAMP:20260101T000000Z\r\nX-SERVER-NOTE:1\r\n')
+    const d = live({ [own]: { data: stored, etag: 'x1' } })
+    assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
+    assert.equal(d.files.size, 1)
+    assert.equal(s.pending().length, 0)
+    s.close()
+  })
+}
+
+test('a create under a taken name that is not made from the UID is kept as a visible copy', async () => {
+  const s = seeded()
+  put(s, A, ics('n', 'Mine'), { create: true })
+  const d = live({ [A]: { data: ics('a', 'Planning'), etag: 'e1' } })
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
+  assert.equal(d.files.size, 2)
+  assert.match(s.failedOps()[0].error, /saved as a separate copy/)
+  s.close()
+})
+
+test('a create whose check fails stays queued, with what was queued after it for the same object', async () => {
+  const s = seeded()
+  put(s, N, ics('n', 'Mine'), { create: true })
+  del(s, N)
+  put(s, A, ics('a', 'Moved'), { etag: 'e1' })
+  const d = live({ [N]: { data: ics('n', 'Mine'), etag: 'x1' }, [A]: { data: ics('a', 'Planning'), etag: 'e1' } })
+  const request = d.request
+  d.request = async (...args) => {
+    if (args[0] === 'GET') throw status(500)
+    return request(...args)
+  }
+  assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
+  assert.deepEqual(s.pending().map((o) => [o.kind, o.payload.href]), [['dav-put', N], ['dav-delete', N]])
+  assert.match(s.pending()[0].lastError, /500/)
+  assert.equal(d.files.get(N).data, ics('n', 'Mine'))
+  d.request = request
+  assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
+  assert.equal(d.files.has(N), false)
+  s.close()
+})
+
+test('a create whose check cannot reach the server stays queued and stops the replay', async () => {
+  const s = seeded()
+  put(s, N, ics('n', 'Mine'), { create: true })
+  const d = server({ [`PUT ${N}`]: status(412), [`GET ${N}`]: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) })
+  await assert.rejects(flush(s, d), /ECONNREFUSED/)
+  assert.deepEqual(s.pending().map((o) => o.attempts), [1])
+  s.close()
+})
+
+test('a new object saved without the create mark is replayed as a create', async () => {
+  const s = seeded()
+  s.setCollections('card', [{ href: COL, name: 'People' }])
+  queueSave(s, { kind: 'card', collection: COL, uid: 'n', data: vcf('n', 'Mine') })
+  assert.equal(s.pending()[0].payload.create, true)
+  const [own] = uidHrefs(COL, 'n', '.vcf')
+  const d = live({ [own]: { data: vcf('n', 'Mine'), etag: 'x1' } })
+  assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
+  assert.equal(d.files.size, 1)
+  s.close()
+})
+
+const unreadable = (d, code = 403) => {
+  const request = d.request
+  d.request = async (...args) => {
+    if (args[0] === 'GET') throw status(code)
+    return request(...args)
+  }
+  return d
+}
+
+test('a create whose check keeps failing ends as a visible copy after a bounded number of attempts', async () => {
+  for (const code of [403, 404, 500]) {
+    const s = seeded()
+    put(s, N, ics('n', 'Mine'), { create: true })
+    const d = unreadable(live({ [N]: { data: ics('n', 'Theirs'), etag: 'x1' } }), code)
+    for (let i = 0; i < 4; i++) assert.deepEqual(await flush(s, d), { done: 0, failed: 0 })
+    assert.equal(s.pending().length, 1)
+    assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
+    assert.equal(s.pending().length, 0)
+    assert.ok([...d.files.values()].some((f) => f.data.includes('SUMMARY:Mine')))
+    assert.match(s.failedOps()[0].error, /saved as a separate copy/)
+    s.close()
+  }
+})
+
+test('a create that cannot be checked or copied fails with a reason and is marked as kept only here', async () => {
+  const s = seeded()
+  put(s, N, ics('n', 'Mine'), { create: true })
+  const d = unreadable(live({ [N]: { data: ics('n', 'Theirs'), etag: 'x1' } }))
+  const request = d.request
+  d.request = async (...args) => {
+    if (args[0] === 'PUT' && args[1] !== N) throw status(403)
+    return request(...args)
+  }
+  for (let i = 0; i < 5; i++) await flush(s, d)
+  assert.equal(s.pending().length, 0)
+  assert.match(s.failedOps()[0].error, /kept on this computer until you dismiss/)
+  assert.equal(s.failedOps()[0].payload.unsaved, true)
+  assert.match(s.failedOps()[0].payload.data, /SUMMARY:Mine/)
+  s.close()
+})
+
+const stamped = (data) => data.replace('UID:n\r\n', 'UID:n\r\nDTSTAMP:20260101T000000Z\r\nLAST-MODIFIED:20260101T000000Z\r\n')
+
+test('a create whose answer was lost, stored with time stamps and then edited, is updated in place', async () => {
+  const s = seeded()
+  put(s, N, ics('n', 'First'), { create: true })
+  put(s, N, ics('n', 'Second'))
+  const d = live({ [N]: { data: stamped(ics('n', 'First')), etag: 'x1' } })
+  assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
+  assert.equal(d.files.size, 1)
+  assert.match(d.files.get(N).data, /SUMMARY:Second/)
+  s.close()
+})
+
+test('an edit after a lost answer never overwrites a property added by someone else', async () => {
+  const s = seeded()
+  put(s, N, ics('n', 'First'), { create: true })
+  put(s, N, ics('n', 'Second'))
+  const theirs = ics('n', 'First').replace('UID:n\r\n', 'UID:n\r\nX-NOTE:theirs\r\n')
+  const d = live({ [N]: { data: theirs, etag: 'x1' } })
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
+  assert.equal(d.files.get(N).data, theirs)
+  assert.equal(d.files.size, 2)
+  s.close()
+})
+
+test('a move that finds the same event with more on it keeps the moved one as a copy, also after a further edit', async () => {
+  for (const edited of [false, true]) {
+    const s = seeded()
+    const [own] = uidHrefs(COL, 'n', '.ics')
+    queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE_ELSEWHERE })
+    if (edited) queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: own, data: ics('n', 'Moved on') })
+    const more = ics('n', edited ? 'Moved on' : 'Moved').replace('UID:n\r\n', 'UID:n\r\nLOCATION:Room 1\r\n')
+    const d = live({ [own]: { data: more, etag: 'x1' } })
+    assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
+    assert.equal(d.files.get(own).data, more)
+    assert.equal(d.files.size, 2)
+    s.close()
+  }
+})
+
+test('a move that had reached the server is done, whatever stamps the server added', async () => {
+  const s = seeded()
+  const [own] = uidHrefs(COL, 'n', '.ics')
+  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE_ELSEWHERE })
+  const d = live({ [own]: { data: stamped(ics('n', 'Moved')), etag: 'x1' } })
+  assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
+  assert.equal(d.files.size, 1)
+  s.close()
+})
+
+const OTHER = '/dav/cal/home/'
+const SOURCE = `${OTHER}n.ics`
+const TARGET = uidHrefs(COL, 'n', '.ics')[0]
+const MOVE_KEPT = 'The event could not be moved to the other calendar, so it was kept where it was.'
+
+function moving() {
+  const s = seeded()
+  s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }])
+  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE })
+  queueRemove(s, { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE, moved: true })
+  return s
+}
+
+const origin = (extra = {}) => live({ [SOURCE]: { data: ics('n', 'Moving'), etag: 'h1' }, ...extra })
+const shown = (s) => s.davObjects('calendar', OTHER).map((o) => o.href)
+const failing = (d, method, path, err) => {
+  const request = d.request
+  d.request = async (...args) => {
+    if (args[0] === method && args[1] === path) throw err
+    return request(...args)
+  }
+  return () => { d.request = request }
+}
+
+test('a move deletes the source only after the create in the target, and hides it meanwhile', async () => {
+  const s = moving()
+  assert.deepEqual(shown(s), [])
+  const d = origin()
+  assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
+  assert.deepEqual(d.calls.map((c) => c.slice(0, 2)), [['PUT', TARGET], ['DELETE', SOURCE]])
+  assert.deepEqual(shown(s), [])
+  s.close()
+})
+
+test('a refused create of a move keeps the source on the server and in the copy, and says why', async () => {
+  const s = moving()
+  const d = origin()
+  failing(d, 'PUT', TARGET, status(403))
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 2 })
+  assert.equal(d.files.has(SOURCE), true)
+  assert.deepEqual(shown(s), [SOURCE])
+  assert.deepEqual(s.failedOps().map((o) => o.kind), ['dav-put', 'dav-delete'])
+  assert.equal(s.failedOps()[1].error, MOVE_KEPT)
+  assert.equal(s.pending().length, 0)
+  s.close()
+})
+
+test('the source of a refused move is kept also when the failed entry was dismissed before the delete ran', async () => {
+  const s = moving()
+  s.failOp(s.pending()[0].id, 'refused')
+  s.dismissFailed()
+  const d = origin()
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
+  assert.equal(d.files.has(SOURCE), true)
+  assert.deepEqual(shown(s), [SOURCE])
+  s.close()
+})
+
+test('the source of a move is kept when the process stopped right after the create failed', async () => {
+  const s = moving()
+  s.failOp(s.pending()[0].id, 'refused')
+  const d = origin()
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
+  assert.equal(d.files.has(SOURCE), true)
+  s.close()
+})
+
+test('a held create of a move leaves the source in place, and releases it when it gets through', async () => {
+  const s = moving()
+  const d = origin({ [TARGET]: { data: ics('n', 'Moved'), etag: 'x1' } })
+  const restore = failing(d, 'GET', TARGET, status(500))
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 0 })
+  assert.equal(d.files.has(SOURCE), true)
+  assert.deepEqual(shown(s), [SOURCE])
+  assert.equal(s.pending().length, 2)
+  restore()
+  assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
+  assert.equal(d.files.has(SOURCE), false)
+  assert.deepEqual(shown(s), [])
+  s.close()
+})
+
+test('a move whose create is given up as a failed entry keeps the source; a saved copy lets it go', async () => {
+  for (const refused of [true, false]) {
+    const s = moving()
+    const d = origin({ [TARGET]: { data: ics('n', 'Theirs'), etag: 'x1' } })
+    failing(d, 'GET', TARGET, status(403))
+    if (refused) {
+      const request = d.request
+      d.request = async (...args) => {
+        if (args[0] === 'PUT' && args[1] !== TARGET) throw status(403)
+        return request(...args)
+      }
+    }
+    for (let i = 0; i < 5; i++) await flush(s, d)
+    assert.equal(s.pending().length, 0)
+    assert.equal(d.files.has(SOURCE), refused)
+    assert.deepEqual(shown(s), refused ? [SOURCE] : [])
+    s.close()
+  }
+})
+
+test('a move onto a different event of the same UID saves a copy and then deletes the source', async () => {
+  const s = moving()
+  const d = origin({ [TARGET]: { data: ics('n', 'Theirs'), etag: 'x1' } })
+  await flush(s, d)
+  assert.equal(d.files.has(SOURCE), false)
+  assert.equal(d.files.size, 2)
+  s.close()
+})
+
+test('a further offline edit of the moved event keeps the source delete behind the newest create', async () => {
+  for (const refused of [false, true]) {
+    const s = moving()
+    queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, data: ics('n', 'Moved on') })
+    assert.deepEqual(s.pending().map((o) => o.kind), ['dav-put', 'dav-delete'])
+    const d = origin()
+    if (refused) failing(d, 'PUT', TARGET, status(403))
+    await flush(s, d)
+    assert.equal(d.files.has(SOURCE), refused)
+    assert.equal(d.files.has(TARGET), !refused)
+    s.close()
+  }
+})
+
+test('a delete that is not part of the move is not held back by a failed one', () => {
+  const s = seeded()
+  s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }])
+  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE })
+  s.failOp(s.pending()[0].id, 'refused')
+  const remove = { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE }
+  assert.deepEqual(queueRemove(s, { ...remove, moved: true }), { conflict: MOVE_KEPT })
+  assert.deepEqual(queueRemove(s, remove), { success: true, queued: true })
+  assert.equal(s.pending()[0].payload.waitsFor, undefined)
+  s.close()
+})
+
+test('the order of a move survives a restart between queueing, create and delete', async () => {
+  const dir = tmp()
+  let s = openStore(dir)
+  s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }])
+  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE })
+  queueRemove(s, { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE, moved: true })
+  s.close()
+  const d = origin()
+  let asked = 0
+  s = openStore(dir)
+  assert.deepEqual(await flushDavOutbox({ acct, store: s, dav: d, shouldStop: () => asked++ > 0 }), { done: 1, failed: 0 })
+  assert.equal(d.files.has(SOURCE), true)
+  s.close()
+  s = openStore(dir)
+  assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
+  assert.equal(d.files.has(SOURCE), false)
+  s.close()
+})
+
+const moveAgain = (s, collection = COL) => {
+  queueSave(s, { kind: 'calendar', collection, uid: 'n', data: ics('n', 'Moved again'), from: SOURCE })
+  return queueRemove(s, { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE, moved: true })
+}
+
+test('after a refused move a new move of the same event deletes the source, with the failed entry not dismissed', async () => {
+  for (const collection of [COL, '/dav/cal/third/']) {
+    const s = moving()
+    s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }, { href: '/dav/cal/third/', name: 'Third' }])
+    const d = origin()
+    const restore = failing(d, 'PUT', TARGET, status(403))
+    await flush(s, d)
+    restore()
+    assert.deepEqual(moveAgain(s, collection), { success: true, queued: true })
+    assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
+    assert.equal(d.files.has(SOURCE), false)
+    assert.equal(d.files.size, 1)
+    s.close()
+  }
+})
+
+test('a move made again before the delete of the refused one ran takes that delete over', async () => {
+  const s = moving()
+  s.failOp(s.pending()[0].id, 'refused')
+  assert.deepEqual(moveAgain(s, '/dav/cal/work/'), { success: true, queued: true })
+  const d = origin()
+  assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
+  assert.equal(d.files.has(SOURCE), false)
+  assert.equal(s.failedOps().length, 1)
+  s.close()
+})
+
+test('a plain delete of the source of a pending move is queued, not refused, and stays behind the create', async () => {
+  for (const refused of [false, true]) {
+    const s = moving()
+    assert.deepEqual(queueRemove(s, { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE }), { success: true, queued: true })
+    assert.deepEqual(s.pending().map((o) => o.kind), ['dav-put', 'dav-delete'])
+    const d = origin()
+    if (refused) failing(d, 'PUT', TARGET, status(403))
+    await flush(s, d)
+    assert.equal(d.files.has(SOURCE), refused)
+    s.close()
+  }
+})
+
+test('a delete of a source that is not in the copy is queued behind the pending move and never runs unconditionally', async () => {
+  const s = seeded()
+  s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }])
+  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE })
+  assert.deepEqual(queueRemove(s, { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE, moved: true }), { success: true, queued: true })
+  const d = origin()
+  assert.deepEqual(await flush(s, d), { done: 1, failed: 1 })
+  assert.equal(d.files.has(SOURCE), true)
+  s.close()
+})
+
+function editedTarget() {
+  const s = seeded()
+  s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }])
+  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  s.upsertObjects('calendar', COL, [{ href: TARGET, etag: 'x1', uid: 'n', data: ics('n', 'Theirs') }])
+  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, data: ics('n', 'Edited') })
+  return s
+}
+
+test('a move onto an event with a queued edit still keeps the source until the create has succeeded', async () => {
+  for (const refused of [true, false]) {
+    const s = editedTarget()
+    queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE })
+    queueRemove(s, { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE, moved: true })
+    const d = origin({ [TARGET]: { data: ics('n', 'Theirs'), etag: 'x1' } })
+    if (refused) failing(d, 'PUT', TARGET, status(403))
+    await flush(s, d)
+    assert.equal(d.files.has(SOURCE), refused)
+    assert.deepEqual(shown(s), refused ? [SOURCE] : [])
+    s.close()
+  }
+})
+
+test('a later plain edit of a moved event keeps its source, and stays out of the way once superseded', () => {
+  const s = moving()
+  const edit = () => queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, data: ics('n', 'Moved on') })
+  edit()
+  assert.equal(s.pending()[0].payload.from, SOURCE)
+  supersedeMoves(s, SOURCE)
+  edit()
+  assert.equal(s.pending().find((o) => o.kind === 'dav-put').payload.superseded, true)
   s.close()
 })

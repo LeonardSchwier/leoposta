@@ -103,6 +103,46 @@ The copy compares listed ETags and fetches changes with multiget. Conditional
 replay can save an edit as a separate copy when a remote item was changed or
 deleted. Invitation responses require live servers.
 
+A queued create that finds an object at its name (HTTP 412) reads that object
+first. It is done when the object has the same UID and holds every property of
+the queued one (time stamps and time zone definitions aside), so a create whose
+answer was lost is not doubled. A move to another calendar is done only when the
+object holds exactly those properties, because a property removed during the
+move must not come back. When ours was edited after the lost answer, it replaces
+the object only if that one equals what was first queued, time stamps aside.
+An object with another UID keeps the name and ours is stored under the name made
+from the hash of its UID. An object with the same UID and other content stays,
+and ours is saved as a separate copy that the failed list names.
+
+Limit: a server that adds its own properties (`X-` lines, for example) or
+rewrites values makes our own create look changed once it was edited again, or
+moved. That gives a second copy. Such a line cannot be told from one somebody
+else added, so it is never overwritten.
+
+When the object cannot be read, the change stays queued, as do later changes to
+the same name. After five failed reads ours is saved as a separate copy and
+listed as failed. If the server refuses the copy too, the change is listed as
+failed and kept until it is dismissed. The sync does not replace or remove an
+object in the copy while a change to it is queued or kept that way.
+
+An offline move is a create in the target and a delete of the source. The delete
+is bound to the create (`waitsFor`, stored with the queued delete) and runs only
+after the create has reported success: written, already there, or saved as a
+copy on the server. A later edit of the moved event passes the binding on to the
+newer create. While the create is held, the source shows in the copy again. When
+the create is refused, fails, or was dismissed, the delete fails, the source
+stays on the server and in the copy, and the failed list says so. A delete of
+the source that arrives while the create is queued is queued behind it, also
+when the server can be reached by then.
+Only the create of the latest move from a source decides about it: a new move,
+queued or done with the server reachable, takes over from earlier ones, so a
+failed entry that was not dismissed blocks nothing. A further delete of a source
+whose delete is already queued is answered as queued.
+
+A copy that has listed the collections of a kind and found none answers with an
+empty list while the server cannot be reached. A copy that never listed them
+passes on the connection error.
+
 ## The user's view
 
 - Preferences > Offline: scope (Everything / last 12 months / last 3 months),

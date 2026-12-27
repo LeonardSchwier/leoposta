@@ -4,7 +4,7 @@ import {
   davRequest, resolveDavBase, extractResponseSet, extractDataBlocks, isCalendarResource, joinDavPath, calDavTimeRange,
   isDavConfigured, davErrorResponse, sameHref, DavNotConfiguredError, decodeXmlText
 } from '../lib/dav.js'
-import { expandForRange, boundToMs, splitIcsByUid, parseEvents, mergeCalendars, withEscapedUids } from '../lib/ics.js'
+import { expandForRange, boundToMs, splitIcsByUid, parseEvents, mergeCalendars, withEscapedUids, withStoredUids, hasReservedUid } from '../lib/ics.js'
 import { TTL_LONG } from '../lib/davcache.js'
 import { trimEndChar } from '../lib/trim.js'
 import { importBody } from '../lib/importBody.js'
@@ -12,7 +12,9 @@ import { missingEntries, refuseExport } from '../lib/davExport.js'
 import { listCalendars } from '../lib/davCollections.js'
 import { davFromCopy } from '../lib/offline/davFallback.js'
 import { copyCalendars, copyEvents } from '../lib/offline/read.js'
-import { queueSave, queueRemove } from '../lib/offline/davQueue.js'
+import { queueSave, queueRemove, blocksMove } from '../lib/offline/davQueue.js'
+import { supersedeMoves } from '../lib/offline/davOps.js'
+import { offline } from '../lib/offline/index.js'
 import { targetHrefs, atUidName } from '../lib/davNames.js'
 
 const router = Router()
@@ -36,6 +38,28 @@ function eventPaths(basePath, calendar, uid, href) {
 function lastSegment(href) {
   const seg = trimEndChar(String(href || ''), '/').split('/').pop() || ''
   try { return decodeURIComponent(seg) } catch { return seg }
+}
+
+async function asStored(acct, ics, path) {
+  const escaped = withEscapedUids(ics)
+  if (!path || !hasReservedUid(ics)) return escaped
+  try {
+    return withStoredUids(ics, (await davRequest('GET', path, null, null, acct)).body)
+  } catch (err) {
+    if (err.davStatus === 404) return escaped
+    throw err
+  }
+}
+
+function copyData(store, href) {
+  const objects = store.collections('calendar').flatMap((c) => store.davObjects('calendar', c.href))
+  return href ? objects.find((o) => sameHref(o.href, href))?.data : ''
+}
+
+async function forgetMoves(acct, from) {
+  await offline.withCopy(acct, (store) => store.transaction(() => {
+    for (const op of supersedeMoves(store, from)) store.completeOp(op.id)
+  })).catch((err) => console.warn('CalDAV move bookkeeping failed:', err && err.message))
 }
 
 router.get('/calendar/calendars', async (req, res) => {
@@ -106,14 +130,15 @@ router.put('/calendar/event', async (req, res) => {
     if (!parsed.length) return res.status(400).json({ error: 'ics has no VEVENT with a DTSTART' })
     const uid = req.body.uid || parsed[0].uid
     if (!uid) return res.status(400).json({ error: 'the event needs a UID' })
-    const stored = withEscapedUids(ics)
-    req.offlineQueue = (store) => queueSave(store, { kind: 'calendar', collection: calendar, uid, href, data: stored, create: req.body.create === true })
+    const create = req.body.create === true
+    const from = typeof req.body.from === 'string' && req.body.from.startsWith('/') ? req.body.from : ''
+    req.offlineQueue = (store) => queueSave(store, { kind: 'calendar', collection: calendar, uid, href, data: create ? withEscapedUids(ics) : withStoredUids(ics, copyData(store, from || href)), create, from: href ? '' : from })
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath
     const match = typeof req.body.etag === 'string' ? decodeXmlText(req.body.etag).replace(/^W\//, '').replace(/["\r\n]/g, '') : ''
-    const create = req.body.create === true
     const condition = create ? { 'If-None-Match': '*' } : match ? { 'If-Match': `"${match}"` } : {}
-    const r = await atUidName(eventPaths(basePath, calendar, uid, href), (path) => davRequest('PUT', path, stored, 'text/calendar; charset=utf-8', acct, undefined, condition))
+    const r = await atUidName(eventPaths(basePath, calendar, uid, href), async (path) => davRequest('PUT', path, await asStored(acct, ics, create ? '' : from || path), 'text/calendar; charset=utf-8', acct, undefined, condition))
     invalidateAccountDavCache(acct.id)
+    if (from && !href) await forgetMoves(acct, from)
     res.json({ success: true, uid, etag: r.headers.etag || '' })
   } catch (err) {
     if (err.davStatus === 412) {
@@ -131,7 +156,10 @@ router.delete('/calendar/event', async (req, res) => {
   try {
     const { calendar, uid, href } = req.query
     if (!calendar || (!uid && !href)) return res.status(400).json({ error: 'calendar and uid (or href) required' })
-    req.offlineQueue = (store) => queueRemove(store, { kind: 'calendar', collection: calendar, uid, href })
+    const moved = req.query.moved === '1'
+    req.offlineQueue = (store) => queueRemove(store, { kind: 'calendar', collection: calendar, uid, href, moved })
+    const queued = typeof href === 'string' && await offline.withCopy(acct, (store) => (blocksMove(store, href, moved) ? req.offlineQueue(store) : null))
+    if (queued) return queued.conflict ? res.status(409).json({ error: queued.conflict }) : res.json(queued)
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath
     await atUidName(eventPaths(basePath, calendar, uid, href), (path) => davRequest('DELETE', path, null, null, acct))
     invalidateAccountDavCache(acct.id)
@@ -179,8 +207,7 @@ router.post('/calendar/import', importBody, async (req, res) => {
     const failed = []
     for (const o of objects) {
       try {
-        const event = withEscapedUids(o.ics)
-        await atUidName(eventPaths(basePath, calendar, o.uid), (path) => davRequest('PUT', path, event, 'text/calendar; charset=utf-8', acct))
+        await atUidName(eventPaths(basePath, calendar, o.uid), async (path) => davRequest('PUT', path, await asStored(acct, o.ics, path), 'text/calendar; charset=utf-8', acct))
         imported++
       } catch (e) {
         if (davErrorResponse(e, acct).code === 'dav_unreachable') throw e

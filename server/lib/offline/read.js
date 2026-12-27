@@ -1,4 +1,5 @@
 import { readTasks } from '../todos.js'
+import { listedKey } from './davSync.js'
 import fs from 'node:fs'
 import { messageView, headOfEntry } from '../messageView.js'
 import { toFolderEntry } from '../folders.js'
@@ -85,9 +86,14 @@ function lastName(href) {
   try { return decodeURIComponent(seg) } catch { return seg }
 }
 
+function listed(store, kind) {
+  const list = store.collections(kind)
+  return list.length || store.getMeta(listedKey(kind)) ? list : null
+}
+
 export function copyCalendars(store) {
-  const list = store.collections('calendar')
-  if (!list.length) return null
+  const list = listed(store, 'calendar')
+  if (!list) return null
   return {
     configured: true,
     calendars: list.map((c) => ({ href: c.href, displayname: c.name || lastName(c.href), etag: NO_ETAG, resourcetype: ['collection', 'calendar'] })),
@@ -96,8 +102,8 @@ export function copyCalendars(store) {
 }
 
 export function copyTaskLists(store) {
-  const list = store.collections('task')
-  if (!list.length) return null
+  const list = listed(store, 'task')
+  if (!list) return null
   return { configured: true, lists: list.map((c) => ({ href: c.href, name: c.name || lastName(c.href) })), offline: true }
 }
 
@@ -107,8 +113,8 @@ export function copyTasks(store, { list }) {
 }
 
 export function copyBooks(store) {
-  const list = store.collections('card')
-  if (!list.length) return null
+  const list = listed(store, 'card')
+  if (!list) return null
   return {
     configured: true,
     addressBooks: list.map((c) => ({ href: c.href, displayname: c.name || lastName(c.href), etag: NO_ETAG, resourcetype: ['collection', 'addressbook'] })),

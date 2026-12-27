@@ -119,3 +119,30 @@ test('a stop request ends the sync between collections', async () => {
   assert.equal(r.events + r.contacts <= 3, true)
   store.close()
 })
+
+test('an object with a change that has not reached the server, or is kept only here, is not replaced or removed', async () => {
+  const col = '/dav/cal/work/'
+  const store = openStore(tmp())
+  const w = world()
+  await syncDav({ acct, store, dav: server(w) })
+  store.upsertObjects('calendar', col, [
+    { href: `${col}a.ics`, etag: '', uid: 'a', data: ics('a', 'Mine') },
+    { href: `${col}new.ics`, etag: '', uid: 'new', data: ics('new', 'Pending') },
+    { href: `${col}kept.ics`, etag: '', uid: 'kept', data: ics('kept', 'Kept here') },
+  ])
+  const put = (name, extra = {}) => store.enqueue({ kind: 'dav-put', folder: col, uid: 0, payload: { type: 'calendar', href: `${col}${name}.ics`, ...extra } })
+  put('a')
+  put('new')
+  const kept = put('kept', { unsaved: true })
+  store.failOp(kept, 'refused')
+  store.removeObjects('calendar', [`${col}b.ics`])
+  store.enqueue({ kind: 'dav-delete', folder: col, uid: 0, payload: { type: 'calendar', href: `${col}b.ics` } })
+  const summaries = () => store.davObjects('calendar', col).map((o) => /SUMMARY:(.*)/.exec(o.data)[1].trim()).sort()
+  await syncDav({ acct, store, dav: server(w) })
+  assert.deepEqual(summaries(), ['Kept here', 'Mine', 'Pending'])
+  for (const op of store.pending()) store.completeOp(op.id)
+  store.dismissFailed()
+  await syncDav({ acct, store, dav: server(w) })
+  assert.deepEqual(summaries(), ['Planning', 'Review'])
+  store.close()
+})

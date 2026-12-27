@@ -43,6 +43,10 @@ All notable changes. No tagged release has been published yet.
 - Desktop app: "Open" after a download also refuses a file whose content is a program, whatever it is called.
 
 ### Fixed
+- Offline: an event, task or contact created while the server could not be reached is no longer dropped when another object already has its file name. Both are kept: ours under another name, or as a separate copy that the failed list names. A contact whose create reached the server without an answer is no longer doubled, also when it was edited afterwards and the server added only time stamps; a server that adds other properties of its own still gives a second copy after such an edit. A change the server will not let us check is saved as a copy or listed as failed after five attempts, and stays visible offline until then.
+- Offline: a move of an event to another calendar no longer deletes it from the old one when the new one did not take it. It stays where it was and the failed list says why.
+- Offline: an account without an address book, calendar or task list shows that it has none, not a connection error.
+- Calendar: a change to an event whose UID has a comma, a semicolon or a backslash keeps the UID as the server holds it.
 - Snooze: with identical copies of a message, the time shown, "Wake Now" and the automatic wake now mean the same copy. Before, an older snooze or a mail server that renumbered the folder could wake another copy than the selected one, or take a copy that belonged to another snooze.
 - The lines between the panes can be resized with the keyboard: Tab to the line, then the left and right arrow keys (with Shift in larger steps), Home and End. A drag that is still running ends when the pane goes away.
 - A message that was snoozed, woken or found to be gone no longer comes back into the list when a refresh that started earlier answers afterwards.

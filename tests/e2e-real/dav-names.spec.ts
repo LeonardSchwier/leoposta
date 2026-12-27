@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { Dav, ymd } from './dav'
+import { Dav, ics, ymd } from './dav'
 
 const unfold = (objects: Record<string, string>) => Object.values(objects).map((s) => s.replace(/\r?\n[ \t]/g, ''))
 
@@ -53,4 +53,27 @@ test('a contact with a UID that cannot be a file name is imported once, edited a
   await app.getByRole('button', { name: 'Delete contact Erika Muster' }).click()
   await expect(app.locator('.row .nm')).toHaveCount(0)
   expect(await dav.list(book)).toEqual({})
+})
+
+test('an event whose UID has a semicolon keeps it when it is edited and moved to another calendar', async ({ app, user }) => {
+  const dav = new Dav(user)
+  const home = await dav.mkcalendar('personal', 'Personal')
+  const work = await dav.mkcalendar('work', 'Work')
+  const day = new Date(); day.setDate(14)
+  await dav.put(`${home}odd.ics`, ics('a;b@example.test', [`DTSTART;VALUE=DATE:${ymd(day)}`, 'SUMMARY:Odd']), 'text/calendar')
+  const stored = unfold(await dav.list(home))
+  const uid = /^UID:(.*?)\r?$/m.exec(stored[0])![1]
+
+  await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
+  await app.locator('.chip', { hasText: 'Odd' }).click()
+  await app.getByLabel('Title').fill('Odd edited')
+  await app.getByRole('button', { name: 'Save changes' }).click()
+  await expect(app.locator('.chip', { hasText: 'Odd edited' })).toBeVisible()
+  expect(unfold(await dav.list(home)).map((c) => /^UID:(.*?)\r?$/m.exec(c)![1])).toEqual([uid])
+
+  await app.locator('.chip', { hasText: 'Odd edited' }).click()
+  await app.getByLabel('Target calendar').selectOption({ label: 'Work' })
+  await app.getByRole('button', { name: 'Save changes' }).click()
+  await expect.poll(async () => unfold(await dav.list(home)).length).toBe(0)
+  expect(unfold(await dav.list(work)).map((c) => /^UID:(.*?)\r?$/m.exec(c)![1])).toEqual([uid])
 })
