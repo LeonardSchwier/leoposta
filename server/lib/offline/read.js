@@ -20,9 +20,9 @@ export function isUnreachable(err) {
   return CODES.has(err.code) || TEXT.test(String(err.message || ''))
 }
 
-export function copyList(store, { folder, limit, offset }) {
+export function copyList(store, { folder, limit, offset, ascending }) {
   if (!store.getFolder(folder)) return null
-  const page = store.listMessages(folder, limit, offset)
+  const page = store.listMessages(folder, limit, offset, ascending)
   return { messages: page.messages, unreadCount: page.unreadCount, ruleActions: 0, total: page.total, offline: true }
 }
 
@@ -74,8 +74,8 @@ export function copyFolders(store) {
   })
 }
 
-export function copySearch(store, { folder, q, limit }) {
-  const messages = store.searchEntries(folder, q, limit)
+export function copySearch(store, { folder, q, limit, ascending }) {
+  const messages = store.searchEntries(folder, q, limit, ascending)
   return { messages, total: messages.length, offline: true }
 }
 

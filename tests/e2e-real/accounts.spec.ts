@@ -44,6 +44,7 @@ test.describe('accounts', () => {
 
     await page.getByRole('button', { name: 'Set up an account' }).click()
     await fillAccountForm(page, mb.email, PASSWORD, 'First Person')
+    await page.getByLabel('Catch-all domains').fill('first.test\n@Second.Test\nFIRST.TEST')
     await page.locator('#sig-text').fill('Cheers\nFirst')
     await page.getByLabel('Append signature').check()
     await page.getByRole('button', { name: 'Add Account', exact: true }).click()
@@ -55,6 +56,7 @@ test.describe('accounts', () => {
     const list = await (await request.get(`${baseURL}/api/accounts`, { headers: H })).json()
     expect(list).toHaveLength(1)
     expect(list[0]).toMatchObject({ email: mb.email, name: 'First Person', imapPort: IMAP_PORT, imapTls: false, smtpPort: SMTP_PORT, smtpTls: false, signature: { enabled: true, text: 'Cheers\nFirst' } })
+    expect(list[0].catchAll).toBe('first.test\nsecond.test')
     for (const k of ['imapPass', 'smtpPass', 'davPass', 'password']) expect(list[0]).not.toHaveProperty(k)
     expect(JSON.stringify(list)).not.toContain(`"${PASSWORD}"`)
   })

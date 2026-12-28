@@ -27,3 +27,14 @@ test('a mistyped address or domain is named instead of dropped', () => {
   assert.match(senderProblem({ catchAll: '*@example.test' }), /catch-all/)
   assert.equal(senderProblem({ aliases: [{ email: 'a@example.test', name: '' }], catchAll: '' }), null)
 })
+
+test('catch-all domains are normalized together and checked individually', () => {
+  const catchAll = ' @First.Test \r\n\nsecond.test\nFIRST.test'
+  assert.equal(senderProblem({ catchAll }), null)
+  assert.equal(cleanCatchAll(catchAll), 'first.test\nsecond.test')
+  for (const address of ['one@first.test', 'two@SECOND.test']) {
+    assert.equal(senderOf({ ...acct, catchAll }, address).address, address)
+  }
+  assert.throws(() => senderOf({ ...acct, catchAll }, 'three@sub.second.test'), /sender/)
+  assert.match(senderProblem({ catchAll: 'first.test\nbad entry\nsecond.test' }), /bad entry/)
+})

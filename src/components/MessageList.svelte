@@ -18,13 +18,15 @@
   import { ownerOf, sameOwner } from '../lib/mailRef'
   import { accountColor } from '../lib/accountColor'
 
-  let { onCompose, onSelectMessage, onAction, onBulkAction, onMoveRequest, onSearch, onLoadMore, hasMore = false, loadingMore = false, searchQuery = '', isLoading = false, error = null, notice = null, subtitle = '', statusLine = null, headerStart = undefined, controlsStart = false, controlsEnd = false }: {
+  let { onCompose, onSelectMessage, onAction, onBulkAction, onMoveRequest, onSearch, ascending = false, onSort, onLoadMore, hasMore = false, loadingMore = false, searchQuery = '', isLoading = false, error = null, notice = null, subtitle = '', statusLine = null, headerStart = undefined, controlsStart = false, controlsEnd = false }: {
     onCompose?: () => void
     onSelectMessage?: (id: string, extend?: boolean, toggle?: boolean) => void
     onAction?: (id: string, action: MessageAction) => void
     onBulkAction?: (action: MessageAction, ids: string[]) => void
     onMoveRequest?: (id: string) => void
     onSearch?: (q: string) => void
+    ascending?: boolean
+    onSort?: () => void
     onLoadMore?: () => void
     hasMore?: boolean
     loadingMore?: boolean
@@ -231,6 +233,13 @@
           data-search-input
         />
       </div>
+      {#if onSort}
+        <button type="button" class="date-sort" onclick={onSort}
+          aria-label={ascending ? 'Sort by date, oldest first' : 'Sort by date, newest first'}
+          title={ascending ? 'Oldest first. Show newest first' : 'Newest first. Show oldest first'}>
+          Date <span aria-hidden="true">{ascending ? '↑' : '↓'}</span>
+        </button>
+      {/if}
     </div>
   {/if}
   
@@ -256,7 +265,7 @@
   {:else if $store.messages.length === 0}
     <StatusPage class="empty-state" compact icon={searchQuery ? 'search' : 'inbox'} title={searchQuery ? 'No Results' : 'No Messages'} />
   {:else}
-    {#key searchQuery}
+    {#key `${ascending}/${searchQuery}`}
     <div class="message-list" role="listbox" aria-label="Messages" tabindex="-1" bind:this={scrollEl} {@attach trackScroll}>
       <div class="virtual-spacer" style={`height:${virtual.paddingTop}px`}></div>
       {#each slice as message (message.id)}
@@ -352,7 +361,23 @@
     background: var(--color-surface);
   }
   
+  .date-sort {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .date-sort:hover { background: var(--color-hover); }
+  .date-sort span { font-size: 16px; line-height: 1; }
+
   .search-box {
+    min-width: 0;
     flex: 1;
   }
   

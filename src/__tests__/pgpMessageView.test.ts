@@ -103,3 +103,22 @@ describe('where the PGP status is shown', () => {
     })
   }
 })
+
+it('previews the link destination and clears it when the message closes', () => {
+  const url = 'https://dest.example.test/details'
+  show({ bodyHtml: `<a href="${url}">View details</a>` })
+  const link = target.querySelector<HTMLAnchorElement>('.html-body a')!
+  const preview = () => document.querySelector('[data-testid="link-preview"]')
+  link.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+  flushSync()
+  expect(preview()?.textContent).toBe(url)
+  link.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+  flushSync()
+  expect(preview()).toBeNull()
+  link.focus()
+  flushSync()
+  expect(preview()?.textContent).toBe(url)
+  selectMessage(null)
+  flushSync()
+  expect(preview()).toBeNull()
+})

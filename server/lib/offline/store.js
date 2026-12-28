@@ -103,6 +103,7 @@ export function openStore(dir, { check = true } = {}) {
     putMessage: db.prepare(`INSERT INTO messages (folder, uid, flags, date, size, message_id, subject, sender, recipients, has_attachment, entry)
       VALUES (@folder, @uid, @flags, @date, @size, @message_id, @subject, @sender, @recipients, @has_attachment, @entry)
       ON CONFLICT(folder, uid) DO UPDATE SET flags = @flags`),
+    pageAsc: db.prepare('SELECT uid, flags, entry FROM messages WHERE folder = ? ORDER BY date ASC, uid ASC LIMIT ? OFFSET ?'),
     page: db.prepare('SELECT uid, flags, entry FROM messages WHERE folder = ? ORDER BY uid DESC LIMIT ? OFFSET ?'),
     unread: db.prepare(`SELECT COUNT(*) AS n FROM messages WHERE folder = ? AND flags NOT LIKE '%\\\\Seen%'`),
     total: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE folder = ?'),
@@ -150,6 +151,8 @@ export function openStore(dir, { check = true } = {}) {
     ftsPut: db.prepare('INSERT INTO search (rowid, subject, sender, recipients, body) VALUES (?, ?, ?, ?, ?)'),
     withFile: db.prepare('SELECT id, folder, uid, raw_path FROM messages WHERE raw_path IS NOT NULL'),
     clearBody: db.prepare('UPDATE messages SET raw_path = NULL, raw_bytes = NULL WHERE id = ?'),
+    findInAsc: db.prepare(`SELECT m.uid, m.flags, m.entry FROM search JOIN messages m ON m.id = search.rowid
+      WHERE search MATCH ? AND m.folder = ? ORDER BY m.date ASC LIMIT ?`),
     findIn: db.prepare(`SELECT m.uid, m.flags, m.entry FROM search JOIN messages m ON m.id = search.rowid
       WHERE search MATCH ? AND m.folder = ? ORDER BY m.date DESC LIMIT ?`),
     ftsHas: db.prepare('SELECT 1 AS x FROM search WHERE rowid = ?'),
@@ -275,9 +278,9 @@ export function openStore(dir, { check = true } = {}) {
       const m = q.one.get(folder, uid)
       return m && m.entry ? asEntry(m) : null
     },
-    listMessages(folder, limit, offset = 0) {
-      const messages = q.page.all(folder, limit, offset).filter((m) => m.entry).map(asEntry)
-      messages.sort((a, b) => new Date(b.date) - new Date(a.date))
+    listMessages(folder, limit, offset = 0, ascending = false) {
+      const messages = (ascending ? q.pageAsc : q.page).all(folder, limit, offset).filter((m) => m.entry).map(asEntry)
+      messages.sort((a, b) => (ascending ? 1 : -1) * (new Date(a.date) - new Date(b.date)))
       return { messages, total: q.total.get(folder).n, unreadCount: q.unread.get(folder).n }
     },
     folderList: () => q.folderCounts.all().map((f) => ({ path: f.path, delimiter: f.delimiter, specialUse: f.special_use, messages: f.messages, unseen: f.unseen })),
@@ -361,10 +364,10 @@ export function openStore(dir, { check = true } = {}) {
       q.putFolder.run({ path: folder, delimiter: cur.delimiter ?? null, special_use: cur.special_use ?? null,
         uidvalidity, uidnext: null, highestmodseq: null, synced_at: null })
     },
-    searchEntries(folder, text, limit = 50) {
+    searchEntries(folder, text, limit = 50, ascending = false) {
       const terms = String(text).split(/\s+/).filter(Boolean).slice(0, 12).map(quote)
       if (!terms.length) return []
-      return q.findIn.all(terms.join(' '), folder, limit).filter((m) => m.entry).map(asEntry)
+      return (ascending ? q.findInAsc : q.findIn).all(terms.join(' '), folder, limit).filter((m) => m.entry).map(asEntry)
     },
     search(text, limit = 50) {
       const terms = String(text).split(/\s+/).filter(Boolean).slice(0, 12).map(quote)

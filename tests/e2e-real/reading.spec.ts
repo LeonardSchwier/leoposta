@@ -424,3 +424,41 @@ test('an attachment name with a right-to-left override is shown as it is saved',
   await expect(app.locator('.attachment-item .att-name')).toHaveText('invoicefdp.exe', { useInnerText: true })
   await expect.poll(() => app.locator('.attachment-item .att-name').textContent()).toBe('invoicefdp.exe')
 })
+
+test('hovering mail links previews their destinations at the bottom left', async ({ mailbox, app }) => {
+  const url = 'https://dest.example.test/details?item=2'
+  await mailbox.seed('INBOX', [
+    { subject: 'HTML destination', html: `<a href="${url}"><strong>View details</strong></a><p>End of mail</p>` },
+    { subject: 'Plain destination', text: 'Write to help@example.test' }
+  ])
+  const body = await openMessage(app, 'HTML destination')
+  const preview = app.getByTestId('link-preview')
+  await body.getByText('View details').hover()
+  await expect(preview).toHaveText(url)
+  await expect(preview).toHaveCSS('pointer-events', 'none')
+  expect(await preview.evaluate((el) => {
+    const rect = el.getBoundingClientRect()
+    return [rect.left, window.innerHeight - rect.bottom]
+  })).toEqual([0, 0])
+  await body.getByText('End of mail').hover()
+  await expect(preview).toHaveCount(0)
+  const plain = await openMessage(app, 'Plain destination', { reload: false })
+  await plain.getByText('help@example.test').hover()
+  await expect(preview).toHaveText('mailto:help@example.test')
+})
+
+test('inbox date order starts newest first and pages from the oldest end on demand', async ({ mailbox, app }) => {
+  await mailbox.seed('INBOX', Array.from({ length: 52 }, (_, i) => ({
+    subject: `Dated letter ${i}`, text: 'Hello', date: new Date(Date.UTC(2025, 0, i + 1))
+  })))
+  await app.reload()
+  const first = app.locator('.message-row .message-subject').first()
+  await expect(first).toHaveText('Dated letter 51')
+  const sort = app.getByRole('button', { name: 'Sort by date' })
+  await sort.click()
+  await expect(first).toHaveText('Dated letter 0')
+  await app.getByRole('button', { name: 'Load more' }).click()
+  await expect(app.locator('.message-row .message-subject').last()).toHaveText('Dated letter 51')
+  await sort.click()
+  await expect(first).toHaveText('Dated letter 51')
+})

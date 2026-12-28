@@ -166,8 +166,8 @@ export type ThreadEntry = MailMessage & { current: boolean }
 export const MailAPI = {
   status: () => api<{ damagedFiles?: DamagedFile[], lockedPasswords?: string[] }>('/status'),
   account: () => api<Partial<MailAccount>>('/account'),
-  messages: (folder: string, limit = 50, offset = 0) =>
-    api<MessageListResponse>(`/messages?folder=${enc(folder)}&limit=${limit}${offset ? `&offset=${offset}` : ''}`),
+  messages: (folder: string, limit = 50, offset = 0, ascending = false) =>
+    api<MessageListResponse>(`/messages?folder=${enc(folder)}&limit=${limit}${offset ? `&offset=${offset}` : ''}${ascending ? '&order=asc' : ''}`),
   messagesOf: (email: string, folder: string, limit: number, offset: number) =>
     api<MessageListResponse & { ruleActions?: number }>(`/messages?folder=${enc(folder)}&limit=${limit}${offset ? `&offset=${offset}` : ''}`, { headers: accountHeaders(email) }),
   message: (id: string, folder: string) => api<MailMessage>(`/message/${enc(id)}?folder=${enc(folder)}`),
@@ -175,7 +175,7 @@ export const MailAPI = {
   thread: (id: string, folder: string, signal?: AbortSignal) =>
     api<{ messages: ThreadEntry[], truncated: boolean, failed: string[] }>(`/message/${enc(id)}/thread?folder=${enc(folder)}`, { signal }),
   offlineSync: (): Promise<{ started: boolean }> => api('/offline/sync', { method: 'POST', body: '{}' }),
-  search: (query: string, folder = 'INBOX') => api<MessageListResponse>(`/search?q=${enc(query)}&folder=${enc(folder)}`),
+  search: (query: string, folder = 'INBOX', ascending = false) => api<MessageListResponse>(`/search?q=${enc(query)}&folder=${enc(folder)}${ascending ? '&order=asc' : ''}`),
   contactMail: (addresses: string[]) => api<{ messages?: MailMessage[], total?: number, failed?: string[] }>(`/contact-mail?${addresses.map((a) => `address=${enc(a)}`).join('&')}`),
   send: (data: SavePayload) => api<{ success?: boolean, rejected?: string[] }>('/send', { method: 'POST', body: JSON.stringify(data) }),
   saveDraft: (data: SavePayload, account?: string): Promise<{ success: boolean, folder: string, uid?: number, replaced?: boolean, queued?: boolean }> =>

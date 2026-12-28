@@ -49,3 +49,9 @@ test('messageRange: single message folder is still fetched', () => {
   assert.equal(r.start, 1)
   assert.equal(r.end, 1)
 })
+
+test('ascending pages start at the oldest end and stop after the final partial page', () => {
+  assert.deepEqual(messageRange(52, 50, 0, true), { empty: false, start: 1, end: 50 })
+  assert.deepEqual(messageRange(52, 50, 50, true), { empty: false, start: 51, end: 52 })
+  assert.equal(messageRange(52, 50, 52, true).empty, true)
+})

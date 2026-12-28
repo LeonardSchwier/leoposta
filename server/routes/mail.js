@@ -88,11 +88,12 @@ const answer = (res, outcome, ok) =>
 router.get('/messages', async (req, res) => {
   try {
     const { limit = 100, offset = 0 } = req.query
+    const ascending = req.query.order === 'asc'
     const folder = folderParam(req.query.folder)
     if (folder === null) return res.status(400).json({ error: INVALID_FOLDER })
     const limitN = Math.min(Math.max(1, Number(limit) || 100), 200)
     const offsetN = Math.max(0, Number(offset) || 0)
-    req.copyAnswer = (store) => copyList(store, { folder, limit: limitN, offset: offsetN })
+    req.copyAnswer = (store) => copyList(store, { folder, limit: limitN, offset: offsetN, ascending })
 
     const acct = resolveAccount(req)
     if (!acct) {
@@ -117,7 +118,7 @@ router.get('/messages', async (req, res) => {
         const unreadCount = (mailbox.unseen != null) ? mailbox.unseen
                         : (mailbox.exists && mailbox.seen != null) ? Math.max(0, mailbox.exists - mailbox.seen)
                         : (mailbox.recent || 0)
-        const range = messageRange(exists, limitN, offsetN)
+        const range = messageRange(exists, limitN, offsetN, ascending)
         if (range.empty) {
           res.json({ messages: [], unreadCount, ruleActions, total: exists })
           return
@@ -139,7 +140,7 @@ router.get('/messages', async (req, res) => {
         }
         await addSnippets(client, previews)
 
-        messages.sort((a, b) => new Date(b.date) - new Date(a.date))
+        messages.sort((a, b) => (ascending ? 1 : -1) * (new Date(a.date) - new Date(b.date)))
         res.json({ messages, unreadCount, ruleActions, total: exists })
       } finally {
         lock.release()
@@ -277,6 +278,7 @@ export function searchCriteria(q) {
 router.get('/search', async (req, res) => {
   try {
     const { q, limit = 50 } = req.query
+    const ascending = req.query.order === 'asc'
     const folder = folderParam(req.query.folder)
     if (folder === null) return res.status(400).json({ error: INVALID_FOLDER })
 
@@ -285,7 +287,7 @@ router.get('/search', async (req, res) => {
       return res.json({ messages: [], total: 0 })
     }
     const pool = getPoolFor(acct)
-    req.copyAnswer = (store) => copySearch(store, { folder, q: String(q), limit: Math.min(Math.max(1, Number(limit) || 50), 200) })
+    req.copyAnswer = (store) => copySearch(store, { folder, ascending, q: String(q), limit: Math.min(Math.max(1, Number(limit) || 50), 200) })
 
     await pool.run(async (client) => {
       const lock = await client.getMailboxLock(folder)
@@ -298,7 +300,8 @@ router.get('/search', async (req, res) => {
         }
 
         const limitN = Math.min(Math.max(1, Number(limit) || 50), 200)
-        const resultUids = [...searchUids].sort((a, b) => a - b).slice(-limitN)
+        const ordered = [...searchUids].sort((a, b) => a - b)
+        const resultUids = ascending ? ordered.slice(0, limitN) : ordered.slice(-limitN)
         const result = client.fetch(resultUids, LIST_QUERY, { op: 'FETCH', uid: true })
 
         const messages = []
@@ -310,7 +313,7 @@ router.get('/search', async (req, res) => {
         }
         await addSnippets(client, previews)
 
-        messages.sort((a, b) => new Date(b.date) - new Date(a.date))
+        messages.sort((a, b) => (ascending ? 1 : -1) * (new Date(a.date) - new Date(b.date)))
         res.json({ messages, total: searchUids.length })
       } finally {
         lock.release()

@@ -43,6 +43,7 @@
   import PgpUnlock from './PgpUnlock.svelte'
   import PdfPreview from './PdfPreview.svelte'
   import { linkify } from '../lib/linkify'
+  import { linkPreview } from '../lib/linkPreview'
 
   import { ownerOf, sameOwner } from '../lib/mailRef'
   import { hasFlag as messageHasFlag, isSpecialFolder, type MessageAction } from '../lib/messageActions'
@@ -590,7 +591,7 @@
         {#key `${$store.activeFolder}/${msg.id}/${snoozeVersion}`}<SnoozedBanner messageId={msg.id} folder={$store.activeFolder} {onWoken} onError={(m) => onProblem?.(m)} />{/key}
       {/if}
 
-      <div class="message-content" {@attach followLinks}>
+      <div class="message-content" {@attach followLinks} {@attach linkPreview}>
         <div class="pane-clamp">
         {#key `${$store.activeAccountId}/${msg.folder}/${msg.id}/${$preferences.conversationView}`}
         <Conversation id={msg.id} folder={msg.folder || $store.activeFolder} enabled={$preferences.conversationView && !onEditDraft} onSaved={announce}>

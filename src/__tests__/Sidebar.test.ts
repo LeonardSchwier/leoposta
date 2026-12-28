@@ -242,6 +242,7 @@ describe('Sidebar in the GNOME sidebar style (docs/design/native-ui.md §4.4)', 
     app = mount(Sidebar, { target, props: { ...handlers, onCompose: () => { composed++ }, folders, onFolderSelect: () => {} } })
     flushSync()
     const btn = target.querySelector('header.sidebar-headerbar button.compose-btn') as HTMLButtonElement
+    expect(target.querySelector('header.sidebar-headerbar .title')?.textContent?.trim()).toBe('')
     expect(btn).not.toBeNull()
     expect(btn.getAttribute('aria-label')).toBe('New Message')
     expect(btn.title).toMatch(/New Message/)

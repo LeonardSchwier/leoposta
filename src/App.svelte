@@ -350,6 +350,18 @@
 
   const listLoads = createListLoads(setIsLoading)
 
+  let ascending = $state(false)
+
+  function toggleDateOrder() {
+    ascending = !ascending
+    searchDebounce.cancel()
+    void loadMessages(getState().activeFolder)
+  }
+
+  function byDate(a: MailMessage, b: MailMessage) {
+    return (ascending ? 1 : -1) * (Date.parse(a.date) - Date.parse(b.date))
+  }
+
   const PAGE = 50
   let listTotal = $state(0)
   let loadingMore = $state(false)
@@ -431,14 +443,15 @@
     const current = load.current
     const epoch = actionEpoch
     try {
-      const data = await MailAPI.messages(folder, PAGE)
+      const data = await MailAPI.messages(folder, PAGE, 0, ascending)
       if (!current() || getState().activeFolder !== folder) return
       if (background && epoch !== actionEpoch) return
       if (data.messages) {
         if ((data.ruleActions ?? 0) > 0) loadFolders()
         const total = typeof data.total === 'number' ? data.total : data.messages.length
         const prev = getState().messages
-        setMessages(background ? mergeRefreshed(prev, keepOlderPages(prev, data.messages, total)) : keepLoadedBodies(prev, data.messages), background ? 'list refresh' : 'list load')
+        const rows = background ? mergeRefreshed(prev, keepOlderPages(prev, data.messages, total, ascending)) : keepLoadedBodies(prev, data.messages)
+        setMessages(rows.sort(byDate), background ? 'list refresh' : 'list load')
         listTotal = total
         const open = getState().selectedMessageId
         if (!background && open && !getState().messages.some((m) => m.id === open)) selectMessage(null)
@@ -468,11 +481,11 @@
     const epoch = actionEpoch
     let stale = false
     try {
-      const data = await MailAPI.messages(folder, PAGE, getState().messages.filter((m) => !m.outside).length)
+      const data = await MailAPI.messages(folder, PAGE, getState().messages.filter((m) => !m.outside).length, ascending)
       if (!current() || !data.messages) return
       stale = epoch !== actionEpoch
       if (stale) return
-      setMessages(appendNextPage(getState().messages, data.messages, actingOn), 'next page')
+      setMessages(appendNextPage(getState().messages, data.messages, actingOn).sort(byDate), 'next page')
       listTotal = data.messages.length === 0 ? getState().messages.length
         : typeof data.total === 'number' ? data.total : listTotal
     } catch (e) {
@@ -504,7 +517,7 @@
     const load = listLoads.begin()
     const current = load.current
     try {
-      const data = await MailAPI.search(query, getState().activeFolder)
+      const data = await MailAPI.search(query, getState().activeFolder, ascending)
       if (!current() || searchQuery !== query) return
       if (data.messages) {
         setMessages(keepLoadedBodies(getState().messages, data.messages), 'search')
@@ -1212,6 +1225,7 @@
           onBulkAction={(action, ids) => actMany(ids, action)}
           onMoveRequest={requestMove}
           onSearch={handleSearch}
+          {ascending} onSort={toggleDateOrder}
           searchQuery={searchQuery}
           hasMore={$store.unified ? inboxMore : !searchQuery && $store.messages.length < listTotal}
           {loadingMore}
