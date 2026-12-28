@@ -15,6 +15,7 @@ test('All Inboxes shows two accounts newest first and every row action acts on i
 
   await app.locator('.sidebar .folder-item', { hasText: 'All Inboxes' }).click()
   await expect(app.locator('.message-row .message-subject')).toHaveText(['Newer of the second', 'Older of the first'])
+  await expect(app.getByRole('button', { name: 'Sort by date' })).toHaveCount(0)
   await expect(row(app, 'Newer of the second').locator('.account-mark')).toHaveAttribute('title', second.email)
   await expect(row(app, 'Older of the first').locator('.account-mark')).toHaveAttribute('title', user)
 

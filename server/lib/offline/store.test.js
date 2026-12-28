@@ -97,6 +97,7 @@ test('the list comes back as the UI reads it: newest first, paged, with unread c
   s.setFolder('INBOX', { uidvalidity: 1, uidnext: 6 })
   s.putMessages('INBOX', [1, 2, 3, 4, 5].map((u) => row(u, { entry: entry(u), flags: u === 5 ? ['\\Seen'] : [] })))
   const page = s.listMessages('INBOX', 2, 0)
+  assert.equal(s.listMessages('INBOX', 2, 0, true).messages[0].offlinePageDate, row(1).date)
   assert.deepEqual(s.listMessages('INBOX', 2, 0, true).messages.map((m) => m.id), ['1', '2'])
   assert.deepEqual(page.messages.map((m) => m.id), ['5', '4'])
   assert.equal(page.total, 5)

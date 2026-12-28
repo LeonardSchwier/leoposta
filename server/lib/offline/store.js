@@ -103,7 +103,7 @@ export function openStore(dir, { check = true } = {}) {
     putMessage: db.prepare(`INSERT INTO messages (folder, uid, flags, date, size, message_id, subject, sender, recipients, has_attachment, entry)
       VALUES (@folder, @uid, @flags, @date, @size, @message_id, @subject, @sender, @recipients, @has_attachment, @entry)
       ON CONFLICT(folder, uid) DO UPDATE SET flags = @flags`),
-    pageAsc: db.prepare('SELECT uid, flags, entry FROM messages WHERE folder = ? ORDER BY date ASC, uid ASC LIMIT ? OFFSET ?'),
+    pageAsc: db.prepare('SELECT uid, flags, entry, date FROM messages WHERE folder = ? ORDER BY date ASC, uid ASC LIMIT ? OFFSET ?'),
     page: db.prepare('SELECT uid, flags, entry FROM messages WHERE folder = ? ORDER BY uid DESC LIMIT ? OFFSET ?'),
     unread: db.prepare(`SELECT COUNT(*) AS n FROM messages WHERE folder = ? AND flags NOT LIKE '%\\\\Seen%'`),
     total: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE folder = ?'),
@@ -279,7 +279,8 @@ export function openStore(dir, { check = true } = {}) {
       return m && m.entry ? asEntry(m) : null
     },
     listMessages(folder, limit, offset = 0, ascending = false) {
-      const messages = (ascending ? q.pageAsc : q.page).all(folder, limit, offset).filter((m) => m.entry).map(asEntry)
+      const messages = (ascending ? q.pageAsc : q.page).all(folder, limit, offset).filter((m) => m.entry)
+        .map((m) => ascending ? { ...asEntry(m), offlinePageDate: m.date ?? '' } : asEntry(m))
       messages.sort((a, b) => (ascending ? 1 : -1) * (new Date(a.date) - new Date(b.date)))
       return { messages, total: q.total.get(folder).n, unreadCount: q.unread.get(folder).n }
     },
