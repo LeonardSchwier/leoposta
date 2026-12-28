@@ -50,6 +50,7 @@ export interface MailMessage {
     outside?: { text: string; html: boolean }
   }
   date: string
+  offlinePageDate?: string
   flags: string[]
   attachments?: Attachment[]
   folder: string

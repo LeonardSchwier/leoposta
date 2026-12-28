@@ -23,9 +23,21 @@ export function cleanAliases(list) {
   return out
 }
 
+function parseCatchAll(value) {
+  const domains = new Set()
+  if (value != null && typeof value !== 'string') return { invalid: 'Expected one domain per line', domains }
+  for (const line of (value ?? '').split(/\r?\n/)) {
+    const entry = line.trim()
+    if (!entry) continue
+    const domain = lower(entry).replace(/^@/, '')
+    if (!DOMAIN.test(domain)) return { invalid: entry, domains: new Set() }
+    domains.add(domain)
+  }
+  return { domains }
+}
+
 export function cleanCatchAll(value) {
-  const domain = lower(value).trim().replace(/^@/, '')
-  return DOMAIN.test(domain) ? domain : ''
+  return [...parseCatchAll(value).domains].join('\n')
 }
 
 export function senderOf(acct, from) {
@@ -34,8 +46,7 @@ export function senderOf(acct, from) {
   if (!wanted || lower(wanted) === lower(acct.email)) return own
   const alias = cleanAliases(acct.aliases).find((a) => lower(a.email) === lower(wanted))
   if (alias) return { name: alias.name || own.name, address: alias.email }
-  const domain = cleanCatchAll(acct.catchAll)
-  if (domain && ADDRESS.test(wanted) && lower(wanted).endsWith(`@${domain}`)) return { name: own.name, address: wanted }
+  if (ADDRESS.test(wanted) && parseCatchAll(acct.catchAll).domains.has(lower(wanted.split('@')[1]))) return { name: own.name, address: wanted }
   throw new MailInputError('from', 'This is not one of the sender addresses of the account.', 'unknown_sender')
 }
 
@@ -46,6 +57,7 @@ export function senderProblem({ aliases, catchAll, color } = {}) {
     const bad = aliases.find((a) => !cleanAliases([a]).length)
     if (bad) return `Not a valid sender address: ${oneLine(bad?.email)}`
   }
-  if (typeof catchAll === 'string' && catchAll.trim() && !cleanCatchAll(catchAll)) return `Not a valid catch-all domain: ${oneLine(catchAll)}`
+  const { invalid } = parseCatchAll(catchAll)
+  if (invalid) return `Not a valid catch-all domain: ${oneLine(invalid)}`
   return null
 }

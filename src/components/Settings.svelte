@@ -1059,9 +1059,9 @@
           <textarea id="aliases" rows="3" bind:value={aliasLines} placeholder="Name &lt;alias@example.com&gt;" spellcheck="false"></textarea>
         </div>
         <div class="form-group">
-          <label for="catch-all">Catch-all domain</label>
-          <input id="catch-all" type="text" bind:value={catchAll} placeholder="example.com" autocomplete="off" spellcheck="false" />
-          <p class="hint">Every address of this domain reaches you. A reply goes out from the address the mail was sent to.</p>
+          <label for="catch-all">Catch-all domains, one per line</label>
+          <textarea id="catch-all" rows="3" bind:value={catchAll} placeholder="example.com&#10;example.org" autocomplete="off" spellcheck="false"></textarea>
+          <p class="hint">Enter domains where you receive mail for every address. Replies use the address the message was sent to.</p>
         </div>
       </div>
 

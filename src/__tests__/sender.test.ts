@@ -29,3 +29,11 @@ describe('sender addresses', () => {
     expect(aliasText(list)).toBe('Muster Shop <shop@example.test>\nnews@example.test')
   })
 })
+
+it('matches recipients and offers senders across multiple catch-all domains', () => {
+  const account = { ...acct, catchAll: 'first.test\nsecond.test' }
+  expect(replySender(account, { to: ['one@first.test'] })).toBe('one@first.test')
+  expect(replySender(account, { cc: ['two@SECOND.test'] })).toBe('two@SECOND.test')
+  expect(senderOptions(account, 'two@second.test')).toContain('two@second.test')
+  expect(replySender(account, { to: ['three@sub.second.test'] })).toBe('')
+})

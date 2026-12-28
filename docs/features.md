@@ -13,19 +13,22 @@ How it protects you: [SECURITY.md](../SECURITY.md).
   drag mail onto a folder. **Scheduled** (mail waiting to be sent) sits under Sent.
 - Message list with sender, subject, preview, date, unread dot and star; a virtual
   list keeps large folders fast. Click, Ctrl/Shift-click and Shift+arrow select
-  several messages; the list follows the selection.
+  several messages. Use **Date** next to Search to switch between newest first
+  (the default) and oldest first.
 - **All Inboxes** (with two or more accounts): the inboxes of all accounts in one
   list, newest first, with a colour per account (Preferences > Accounts). Every
   action works on the account of the message; search and drag onto a folder are not
   offered there.
 - Reading pane with cleaned HTML, inline images (`cid:`), attachments (save with a
   dialog, image and PDF preview), all headers, the chain of servers a message passed.
+  Hover over a link or focus it with the keyboard to see its destination in the
+  bottom-left corner.
 - Conversation view (off by default): the reading pane shows up to 30 related messages from the current folder, Inbox, Sent and Archive or All Mail,
   your replies from Sent included, matched by Message-ID and References. Needs the mail server.
 - Reply and Reply all include threading headers when a Message-ID is available. Forward starts a new thread. Quoted mail keeps supported formatting; Compose with rich text, Cc/Bcc, signature, drafts, recipient
   autocomplete from your contacts.
-- Several sender addresses per account, each with its own name, and a catch-all
-  domain; a reply goes out from the address the mail was sent to.
+- Several sender addresses per account, each with its own name, and multiple catch-all
+  domains per account. Replies use the address the mail was sent to.
 - Format with the bar above the text: bold, italic, underline, lists, links,
   text size and colour, and **Remove formatting**.
 - Paste formatted text into new mail or replies to keep emphasis, links, lists

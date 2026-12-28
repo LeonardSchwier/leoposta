@@ -7,7 +7,11 @@ const lower = (v: string) => v.toLowerCase()
 
 export function isOwnSender(account: SenderAccount, address: string): boolean {
   const a = lower(address)
-  return a === lower(account.email) || !!account.aliases?.some((x) => lower(x.email) === a) || (!!account.catchAll && a.endsWith(`@${lower(account.catchAll)}`))
+  if (a === lower(account.email) || account.aliases?.some((x) => lower(x.email) === a)) return true
+  if (!account.catchAll) return false
+  const [local, domain, extra] = a.split('@')
+  if (!local || !domain || extra !== undefined) return false
+  return lower(account.catchAll).split('\n').includes(domain)
 }
 
 export function replySender(account: SenderAccount | undefined, msg: { from?: string, fromAddress?: string, to?: string[], cc?: string[], folder?: string }): string {

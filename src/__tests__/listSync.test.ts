@@ -86,6 +86,16 @@ describe('paging', () => {
     const shown = [m(10), m(9), m(8), m(7), m(6), m(5)]
     expect(keepOlderPages(shown, [m(11), m(10), m(8)], 10).map((x) => x.id)).toEqual(['11', '10', '8', '7', '6', '5'])
   })
+  it('retains the newer pages when refreshing an ascending list', () => {
+    expect(keepOlderPages([m(1), m(2), m(3), m(4)], [m(2), m(3)], 3, true)).toEqual([m(2), m(3), m(4)])
+  })
+  it('uses the offline date and UID for ascending refresh even when the last arrival is backdated', () => {
+    const row = (id: number, day: number) => ({ ...m(id), offlinePageDate: `2026-01-0${day}` })
+    const fresh = [row(52, 1), row(49, 2)]
+    const next = [row(50, 2), row(3, 3)]
+    const previous = [row(1, 1), ...fresh, ...next]
+    expect(keepOlderPages(previous, fresh, 4, true)).toEqual([...fresh, ...next])
+  })
   it('keepOlderPages takes the refreshed list as is when it is the whole folder', () => {
     expect(keepOlderPages([m(3), m(2), m(1)], [m(3), m(1)], 2).map((x) => x.id)).toEqual(['3', '1'])
   })

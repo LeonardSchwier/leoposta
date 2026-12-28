@@ -243,7 +243,6 @@
         <Icon name="compose" />
       </button>
     {/snippet}
-    {#snippet title()}<h1 class="logo">Leoposta</h1>{/snippet}
     {#snippet end()}
       <button
         type="button"
@@ -346,16 +345,6 @@
     padding: 12px 12px 8px;
     border-bottom: 1px solid var(--color-border);
   }
-  
-  .logo {
-    font-size: 1em;
-    font-weight: 700;
-    color: var(--color-text);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  
   .compose-btn,
   .primary-menu-btn {
     display: inline-flex;

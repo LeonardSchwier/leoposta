@@ -1,3 +1,4 @@
+import { settled } from './settled'
 import { execFileSync } from 'node:child_process'
 import { test, expect, TOKEN } from './fixtures'
 import { expectList, specialItem } from './helpers-folders'
@@ -61,4 +62,35 @@ test('with the mail server stopped, folders, lists, mail, attachments and search
   await expect(app.getByText(NOTE)).toHaveCount(0)
   const live = await (await request.get(`${base}/api/message/${quarterly.uid}?folder=INBOX`, { headers: H })).json()
   expect(live.offline).toBeUndefined()
+})
+
+test('oldest first keeps later offline pages across refresh when the last arrival is backdated', async ({ app, request, baseURL, user, mailbox }) => {
+  await mailbox.seed('INBOX', Array.from({ length: 52 }, (_, i) => ({
+    subject: `Arrival ${i + 1}`, text: 'Hello', date: new Date(Date.UTC(2025, 0, i === 51 ? 1 : i + 2))
+  })))
+  await request.post(`${baseURL}/api/offline/sync`, { headers: H, data: { email: user } })
+  await copied(request, baseURL!, user, 52)
+  await app.evaluate(() => localStorage.setItem('leoposta:refreshInterval', '5m'))
+  await app.clock.install()
+  imap('stop-imap')
+  try {
+    await app.reload()
+    await expect(app.getByText(NOTE)).toBeVisible()
+    await app.getByRole('button', { name: 'Sort by date' }).click()
+    const rows = app.locator('.message-row .message-subject')
+    await expect(rows.first()).toHaveText('Arrival 52')
+    const more = app.getByRole('button', { name: 'Load more' })
+    await more.click()
+    await expect(more).toHaveCount(0)
+    await expect(rows.last()).toHaveText('Arrival 51')
+    const refresh = app.waitForResponse((res) => res.url().includes('/api/messages?') && res.url().includes('order=asc'))
+    await app.clock.fastForward('05:01')
+    expect((await (await refresh).json()).offline).toBe(true)
+    await settled(app)
+    await expect(more).toHaveCount(0)
+    await expect(rows.last()).toHaveText('Arrival 51')
+  } finally {
+    imap('start-imap')
+  }
+  expect(await mailbox.messages('INBOX')).toHaveLength(52)
 })

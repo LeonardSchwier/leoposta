@@ -63,7 +63,7 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 |-------|--------------|
 | `GET /api/folders` | Folder tree with special-use flags |
 | `POST /api/folder`, `POST /api/folder/rename`, `DELETE /api/folder` | Create, rename, delete a folder |
-| `GET /api/messages?folder=&limit=&offset=` | Message summaries, newest first |
+| `GET /api/messages?folder=&limit=&offset=` | Message summaries, newest first by default. Add `order=asc` for oldest first. |
 | `GET /api/message/:id?folder=` | One message: cleaned body, attachments, Cc/Bcc, authentication results, and `events` (bookings and dates found in the mail, each with a ready `ics`) |
 | `GET /api/message/:id/thread?folder=` | The conversation of a message: `{ messages, truncated, failed }`, oldest first, the asked one marked `current`. At most 30 messages from the current folder, inbox, Sent and Archive. `503` when the mail server cannot be reached |
 | `GET /api/message/:id/headers?folder=` | All headers |
@@ -73,7 +73,7 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 | `POST /api/message/:id/flags` | Set or clear `\Seen`, `\Flagged` and other flags |
 | `POST /api/message/:id/move` | Move to another folder (copy, check, then remove) |
 | `DELETE /api/message/:id` | Move to Trash; delete for good only inside Trash |
-| `GET /api/search?q=&folder=` | Search subject, sender, To and body |
+| `GET /api/search?q=&folder=` | Search subject, sender, To and body. Add `order=asc` for oldest first. |
 
 ## Writing and sending
 
