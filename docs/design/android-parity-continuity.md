@@ -16,6 +16,8 @@ Read the feature inventory during review. A checksum cannot identify a new behav
 
 Run the checker against fixtures for dropped features and references, partial migration, malformed catalogues and newly mapped cases. Demonstrate a comparison on a real Git base. The report still executes named Linux provider tests, the release JVM tests and selected Android device cases from one revision. Verify mapped outcomes against both IMAP layouts, including independent provider assertions where data changes.
 
+Use the [clean Android release build](../../android/README.md) for a reproducibility check. Two local builds from the same application inputs differed in one DEX file and its baseline profile after incremental Kotlin compilation. A fresh compilation in the two worktrees produced identical class files and APKs. Keep normal incremental builds available for local editing. Recheck the unsigned artifact and use the exact same binary for the separately signed installation copy.
+
 ## SMTP confirmation and restart
 
 The [launcher check](android-device-credential.md) exercises the real device lock. Extend that evidence with a separate delivery test using the same launch path on Android 10. Run only on a named disposable emulator with a fixture PIN and empty vault. Open the production activity with one synthetic mailbox, with loopback IMAP and SMTP behind a certificate trusted only in the instrumentation process. A separate process checks the mailbox and SMTP log. No changes to application trust, release signing or credentials are required.

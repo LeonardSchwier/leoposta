@@ -44,7 +44,7 @@ jobs:
           cargo test --locked --manifest-path core/Cargo.toml
           bash scripts/test-notification-core.sh
           cd android
-          ./gradlew lintRelease assembleRelease
+          ./gradlew --no-build-cache --rerun-tasks -Pkotlin.incremental=false :app:clean :app:lintRelease :app:assembleRelease
           ./verify-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Send mail in the native Android UI and verify delivery on both IMAP layouts
         timeout-minutes: 50

@@ -11,9 +11,16 @@ sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'ndk
 rustup target add aarch64-linux-android x86_64-linux-android
 cargo test --locked --manifest-path core/Cargo.toml
 cd android
-./gradlew testReleaseUnitTest lintRelease assembleRelease
+./gradlew --no-build-cache --rerun-tasks -Pkotlin.incremental=false :app:clean :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
 ./verify-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk
 ```
+
+Use a clean checkout and the command above when comparing unsigned releases.
+Incremental Kotlin compilation can change the generated Compose code and
+the baseline profile even when the final application sources match. To
+reproduce a local build, use the same SDK, JDK and Rust toolchain in another
+checkout, run the same command and compare the two unsigned APK files with
+`cmp` before signing a test copy. Keep the SHA-256 printed by `verify-apk.sh`.
 
 The Gradle build compiles both Rust targets. The wrapper verifies its Gradle distribution checksum. No signing key is needed for the release variant. Run `./gradlew connectedDebugAndroidTest` only with a clean isolated emulator or dedicated test device. These tests require an empty app profile and use fictional accounts.
 
