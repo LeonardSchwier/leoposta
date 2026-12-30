@@ -795,7 +795,9 @@
     }).finally(() => { bodyRequested.delete(key) })
   }
   let shownInPane: string | null = null
+  let startingBatch = false
   function followRemovedSelection() {
+    if (startingBatch) return
     const s = getState()
     const before = shownInPane
     const followed = !!before && before !== s.selectedMessageId && !s.messages.some((m) => m.id === before)
@@ -821,7 +823,7 @@
     const folder = getState().activeFolder
     const notes: string[] = []
     const undos: UndoMove[] = []
-    const runs = ids.map((id) => {
+    function start(id: string) {
       actionEpoch++
       return runMessageAction(id, action, {
         notify: (t, undo) => { notes.push(t); if (undo) undos.push(undo) },
@@ -830,7 +832,15 @@
         actionEpoch++
         if (listScope() === account && getState().activeFolder === folder && !getState().messages.some((m) => m.id === id)) listTotal = Math.max(0, listTotal - 1)
       }).finally(loadSelectedBody)
-    })
+    }
+    let runs: Promise<void>[]
+    startingBatch = true
+    try {
+      runs = ids.map(start)
+    } finally {
+      startingBatch = false
+      followRemovedSelection()
+    }
     void Promise.all(runs).then(() => {
       const note = batchNote(notes)
       if (!note) return
