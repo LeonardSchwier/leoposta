@@ -33,6 +33,6 @@ describe('the old browser message cache', () => {
     await seedOldDatabase()
     expect(await storeNames()).toContain('messages')
     expect(await queueCount()).toBe(0)
-    expect(await storeNames()).toEqual(['outbox'])
+    expect(await storeNames()).toEqual(['draft-cleanup', 'outbox'])
   })
 })

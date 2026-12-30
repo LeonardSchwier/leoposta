@@ -5,6 +5,7 @@ import { isDavOp } from './davOps.js'
 import { isFolderOp, runFolderOp, undoFolderOp } from './folderOps.js'
 import { isDraftOp, runDraftOp } from './draftOps.js'
 import { isSendOp, runSendOp, isSendWaiting } from './sendOps.js'
+import { isSmtpLocked } from '../credentialLocks.js'
 
 const GONE = 'The message is no longer on the server'
 
@@ -24,6 +25,8 @@ export async function flushOutbox({ client, store, acct, shouldStop = () => fals
   let failed = 0
   for (const op of store.pending().filter((o) => !isDavOp(o))) {
     if (shouldStop()) break
+    if (isDraftOp(op) && !store.hasPendingOp(op.id)) continue
+    if (isSendOp(op) && isSmtpLocked(acct)) continue
     try {
       await run(client, op, acct, store)
       store.completeOp(op.id)

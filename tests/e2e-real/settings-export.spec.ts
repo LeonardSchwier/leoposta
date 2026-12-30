@@ -31,13 +31,19 @@ test('settings are exported without secrets and imported again', async ({ app, u
 
   await api('put', '/preferences', { undoSendSeconds: 60, linkProtection: true })
   await api('put', '/rules', { rules: [] })
-  await api('put', `/accounts/${encodeURIComponent(user)}`, { signature: { enabled: false, text: '', position: 'standard' } })
+  await api('put', `/accounts/${encodeURIComponent(user)}`, { aliases: [{ email: 'alias@example.test', name: 'Alias' }], catchAll: 'example.test', signature: { enabled: false, text: '', position: 'standard' } })
 
+  file.notifications.folders = { [user.toUpperCase()]: ['INBOX'] }
+  await api('put', '/new-mail/settings', { enabled: true, folders: { [user]: ['Sent'] } })
   file.accounts.push({ ...file.accounts[0], email: 'ben@example.test', name: 'Ben', imapHost: 'imap.example.test', imapUser: 'ben', smtpUser: 'ben-out' })
   const pick = async (content: string) => panel.getByLabel('Import Settings').setInputFiles({ name: 'settings.json', mimeType: 'application/json', buffer: Buffer.from(content) })
 
   await pick('not a settings file')
   await expect(panel.getByRole('alert')).toHaveText('This is not a Leoposta settings file.')
+
+  await pick(JSON.stringify({ ...file, accounts: [{ email: user, aliases: [{ name: 'Work' }] }] }))
+  await expect(panel.getByRole('alert')).toContainText('sender addresses')
+  expect((await api('get', '/accounts'))[0].aliases).toHaveLength(1)
 
   await pick(JSON.stringify(file))
   const dialog = app.getByRole('dialog', { name: 'Import Settings' })
@@ -60,6 +66,9 @@ test('settings are exported without secrets and imported again', async ({ app, u
   const accounts = await api('get', '/accounts')
   expect(accounts.find((a: { email: string }) => a.email === user).signature.text).toBe('Kind regards, Erika')
   expect(accounts).toHaveLength(1)
+  expect(accounts[0].aliases).toEqual([])
+  expect(accounts[0].catchAll ?? '').toBe('')
+  expect((await api('get', '/new-mail/settings')).folders[user]).toEqual(['INBOX'])
 
   await dialog.getByRole('button', { name: 'Set up ben@example.test' }).click()
   await expect(app.locator('#acct-email')).toHaveValue('ben@example.test')
@@ -68,6 +77,9 @@ test('settings are exported without secrets and imported again', async ({ app, u
   await expect(app.locator('#acct-smtp-login')).toHaveValue('ben-out')
   await expect(app.locator('#acct-pass')).toHaveValue('')
   await expect(app.getByText('Your password goes to imap.example.test')).toBeVisible()
+  await app.locator('#acct-email').fill('other@different.test')
+  await expect(app.getByText(/Your password goes to imap.example.test/)).toBeVisible()
+  await expect(app.getByRole('alert').filter({ hasText: 'Outside your mail domain' })).toContainText('imap.example.test')
 })
 
 test.describe('partial import', () => {

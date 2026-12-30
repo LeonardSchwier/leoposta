@@ -111,3 +111,20 @@ test('a new task list keeps markup in its name as text', () => {
   const body = taskListBody('A </d:displayname> & <b>')
   assert.ok(body.includes('<d:displayname>A &lt;/d:displayname&gt; &amp; &lt;b&gt;</d:displayname>'))
 })
+
+test('duration gives a deadline in the start time basis', () => {
+  assert.equal(parseTodo(todo('DTSTART:20300506T090000Z', 'DURATION:PT2H')).due, '20300506T110000Z')
+  assert.equal(parseTodo(todo('DTSTART:20300506T230000', 'DURATION:PT90M')).due, '20300507T003000')
+  assert.equal(parseTodo(todo('DTSTART;TZID=Europe/Berlin:20300506T090000', 'DURATION:PT2H')).due, '20300506T090000Z')
+  assert.equal(parseTodo(todo('DTSTART;VALUE=DATE:20300506', 'DURATION:P1W')).due, '20300513')
+  assert.equal(parseTodo(todo('DTSTART:20300506T090000Z', 'DURATION:-PT1H')).due, '')
+  assert.equal(parseTodo(todo('DURATION:PT2H')).due, '')
+})
+
+test('day and week durations retain the local hour across daylight saving', () => {
+  const due = (duration) => parseTodo(todo('DTSTART;TZID=Europe/Berlin:20270327T090000', 'DURATION:' + duration)).due
+  assert.equal(due('P1D'), '20270328T070000Z')
+  assert.equal(due('PT24H'), '20270328T080000Z')
+  assert.equal(due('P1DT2H'), '20270328T090000Z')
+  assert.equal(due('P1W'), '20270403T070000Z')
+})

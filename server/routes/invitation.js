@@ -56,19 +56,21 @@ function needsConfirmation(req, res, ctx, stored) {
   return true
 }
 
-async function apply(acct, calendar, uid, plan) {
+async function apply(acct, calendar, uid, plan, stored) {
   if (!plan) return
+  const condition = !plan.href ? { 'If-None-Match': '*' } : stored?.etag ? { 'If-Match': `"${stored.etag}"` } : {}
   if (plan.op === 'delete') {
-    await davRequest('DELETE', plan.href, null, null, acct)
+    await davRequest('DELETE', plan.href, null, null, acct, undefined, condition)
   } else {
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath
-    const targets = targetHrefs(joinDavPath(basePath, calendar), uid, '.ics', plan.href)
-    await atUidName(targets, (path) => davRequest('PUT', path, plan.ics, 'text/calendar; charset=utf-8', acct))
+    const targets = plan.href ? [plan.href] : targetHrefs(joinDavPath(basePath, calendar), uid, '.ics')
+    await atUidName(targets, (path) => davRequest('PUT', path, plan.ics, 'text/calendar; charset=utf-8', acct, undefined, condition))
   }
   invalidateAccountDavCache(acct.id)
 }
 
 function davFail(res, err, acct) {
+  if (err.davStatus === 412) return res.status(409).json({ error: 'The calendar changed meanwhile. Open the invitation again.', code: 'calendar_conflict' })
   const r = davErrorResponse(err, acct, 'CalDAV')
   if (r.status >= 500) console.error('[invitation] CalDAV error:', err && err.message)
   res.status(r.status).json({ error: r.error, code: r.code })
@@ -105,7 +107,7 @@ router.post('/message/:id/invitation/add', async (req, res) => {
     if (needsConfirmation(req, res, ctx, stored)) return
     const plan = planAdd({ ics: ctx.ics, ownAddress: ctx.acct.email, stored })
     if (!plan) return res.status(400).json({ error: 'the invitation has no event to store' })
-    await apply(ctx.acct, ctx.calendar, ctx.inv.uid, plan)
+    await apply(ctx.acct, ctx.calendar, ctx.inv.uid, plan, stored)
     res.json({ success: true, stored: describe(ctx, await findStored(ctx.acct, ctx.calendar, ctx.inv)) })
   } catch (err) {
     davFail(res, err, ctx && ctx.acct)
@@ -126,7 +128,7 @@ router.post('/message/:id/invitation/remove', async (req, res) => {
       throw e
     }
     if (needsConfirmation(req, res, ctx, stored)) return
-    await apply(ctx.acct, ctx.calendar, ctx.inv.uid, plan)
+    await apply(ctx.acct, ctx.calendar, ctx.inv.uid, plan, stored)
     res.json({ success: true, stored: null })
   } catch (err) {
     davFail(res, err, ctx && ctx.acct)
@@ -178,7 +180,7 @@ router.post('/message/:id/invitation/reply', express.json({ limit: '4kb' }), asy
   }
   if (dav && !calendarError && plan.calendar) {
     try {
-      await apply(acct, calendar, inv.uid, plan.calendar)
+      await apply(acct, calendar, inv.uid, plan.calendar, stored)
       stored = plan.calendar.op === 'delete' ? null : await findStored(acct, calendar, inv)
     } catch (err) {
       calendarError = davErrorResponse(err, acct, 'CalDAV').error

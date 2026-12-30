@@ -7,7 +7,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
 const settings = { imap: { host: 'in.example.test', port: 993, tls: true }, smtp: { host: 'out.example.test', port: 465, tls: true }, username: 'erika@own.test', source: 'mx', elsewhere: ['in.example.test', 'out.example.test'] }
 
 let target: HTMLDivElement
-let component: Record<string, never>
+let component: Record<string, unknown> | undefined
 let reply: { status: number, body: unknown }
 let found: unknown[]
 let calls: number
@@ -20,7 +20,11 @@ beforeEach(() => {
   target = document.createElement('div')
   document.body.appendChild(target)
 })
-afterEach(() => { unmount(component); target.remove() })
+afterEach(() => {
+  if (component) unmount(component)
+  component = undefined
+  target.remove()
+})
 
 const open = (email: string) => { component = mountWith(ServerLookup, target, { email, onFound: (s: unknown) => { found.push(s) } }); flushSync() }
 const press = async () => { target.querySelector('button')!.click(); target.querySelector('button')!.click(); await settle() }
@@ -56,4 +60,16 @@ describe('ServerLookup', () => {
     await press()
     expect(target.querySelector('[role="alert"]')?.textContent).toContain('could not be looked up')
   })
+})
+
+it('unmounting during lookup prevents late updates and releases the form', async () => {
+  const busy: boolean[] = []
+  component = mountWith(ServerLookup, target, { email: 'erika@own.test', onFound: (s: unknown) => found.push(s), onBusy: (b: boolean) => busy.push(b) })
+  flushSync()
+  target.querySelector('button')!.click()
+  await unmount(component)
+  component = undefined
+  await settle()
+  expect(found).toEqual([])
+  expect(busy).toEqual([true, false])
 })

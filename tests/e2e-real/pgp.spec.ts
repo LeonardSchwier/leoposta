@@ -6,6 +6,7 @@ import { makeKey, inlineEncrypted, pgpMimeEncrypted, signedEntity, multipartSign
 import type { APIRequestContext, Page } from '@playwright/test'
 import { dataDir as projectDataDir } from './stateDir'
 import { newRecipient, openMessage, unique } from './helpers-sending'
+import { Dav } from './dav'
 
 const H = { 'x-leoposta-token': TOKEN }
 const PASS = 'correct horse battery staple'
@@ -108,6 +109,33 @@ test.describe('pgp', () => {
       await expect(app.locator('.message-content').getByText('The inline plaintext — ünïcode ✓')).toBeVisible()
       await resetPgp(request, baseURL!)
     })
+  })
+
+  test('locking a key hides an extracted appointment until the message is opened again', async ({ app, mailbox, request, baseURL, user }) => {
+    await resetPgp(request, baseURL!)
+    const dav = new Dav(user)
+    const cal = await dav.mkcalendar('personal', 'Personal')
+    const me = await makeKey({ email: user, passphrase: PASS })
+    expect((await request.put(baseURL + '/api/pgp', { headers: H, data: { privateAsc: me.privateKey, passphrase: PASS } })).status()).toBe(200)
+    const subject = unique('Meeting')
+    const date = '12.01.' + (new Date().getFullYear() + 1) + ' um 14 Uhr'
+    await appendRaw(mailbox, await inlineEncrypted({ from: 'alice@example.test', to: user, subject, text: 'Passt dir der ' + date + '?', publicKey: me.publicKey }))
+    await app.reload()
+    await openMessage(app, subject)
+    const event = app.getByRole('region', { name: 'Found in this message' })
+    await expect(event).toContainText(date)
+    await app.getByRole('button', { name: /Lock key/ }).click()
+    await expect(app.locator('.pgp-banner')).toContainText('cannot decrypt')
+    await expect(event).toHaveCount(0)
+    await expect(app.locator('.message-view')).not.toContainText(date)
+    await app.getByPlaceholder('Key passphrase').fill(PASS)
+    await app.getByRole('button', { name: 'Unlock', exact: true }).click()
+    await expect(event).toContainText(date)
+    const stored = await mailbox.messages('INBOX')
+    expect(stored).toHaveLength(1)
+    expect(stored[0].source?.toString()).not.toContain(date)
+    expect(await dav.list(cal)).toEqual({})
+    await resetPgp(request, baseURL!)
   })
 
   test('without a key an encrypted message explains what to do', async ({ app, mailbox, request, baseURL, user }) => {

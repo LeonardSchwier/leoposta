@@ -52,3 +52,11 @@ notifies". Event reminders will reuse the delivery part.
 
 Sender and subject appear on the screen and in the system's notification
 history. That is why the switch is off by default.
+
+## Linux integration test
+
+After `npm run tauri -- build --no-bundle --ci`, run `tests/desktop/native-notification.sh`.
+It starts the built Tauri application with a temporary profile, Xvfb, a private D-Bus session and
+an isolated mail stack (48 by default). AT-SPI activates the actual preferences checkbox. The test
+delivers mail through SMTP and verifies the notifying process ID, sender and escaped subject at
+the freedesktop notification service. The message present before opt-in must stay silent.

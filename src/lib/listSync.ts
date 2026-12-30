@@ -6,22 +6,36 @@ export interface LoadTicket {
 }
 
 export interface ListLoads {
-  begin(opts?: { foreground?: boolean }): LoadTicket
+  begin(opts?: { foreground?: boolean, paging?: boolean }): LoadTicket
+  deferRefresh(refresh: () => void): boolean
 }
 
 export function createListLoads(setLoading: (on: boolean) => void): ListLoads {
   let seq = 0
+  let paging = false
+  let deferred: (() => void) | undefined
   return {
-    begin({ foreground = false } = {}) {
+    deferRefresh(refresh) {
+      if (!paging) return false
+      deferred = refresh
+      return true
+    },
+    begin({ foreground = false, paging: nextPage = false } = {}) {
       const mine = ++seq
       let done = false
+      paging = nextPage
+      if (!paging) deferred = undefined
       if (foreground) setLoading(true)
       return {
         current: () => mine === seq,
         finish() {
-          if (done) return
+          if (done || mine !== seq) return
           done = true
-          if (mine === seq) setLoading(false)
+          paging = false
+          const refresh = deferred
+          deferred = undefined
+          setLoading(false)
+          if (mine === seq) refresh?.()
         },
       }
     },
@@ -77,8 +91,8 @@ export function appendPage<M extends Paged>(list: readonly M[], page: readonly M
   return [...list, ...page.filter((m) => !have.has(m.id))]
 }
 
-export function appendNextPage<M extends Paged & { outside?: boolean }>(list: readonly M[], page: readonly M[], acting: ReadonlySet<string>): M[] {
-  const settled = page.filter((m) => !acting.has(m.id))
+export function appendNextPage<M extends Paged & { outside?: boolean }>(list: readonly M[], page: readonly M[], acting: Pick<ReadonlySet<string>, 'has'>): M[] {
+  const settled = mergeRefreshed(list.filter((m) => m.outside), page.filter((m) => !acting.has(m.id)))
   const coming = new Set(settled.map((m) => m.id))
   return appendPage(list.filter((m) => !(m.outside && coming.has(m.id))), settled)
 }

@@ -34,7 +34,7 @@ test('a booking and a date in the text are added only when asked, once', async (
   const planning = unique('Planung')
   await appendRaw(mailbox, 'INBOX', [
     booking(user, subject, name),
-    rawMessage({ self: user, subject: planning, headers: ['Content-Type: text/plain; charset=utf-8'], body: `Passt dir der 12.01.${nextYear} um 14 Uhr?` })
+    rawMessage({ self: user, subject: planning, headers: ['Content-Type: text/plain; charset=utf-8'], body: `January 12, ${nextYear} at 14:00 -05:00\nPasst dir der 12.01.${nextYear} um 14 Uhr?` })
   ])
 
   await openMessage(app, subject)
@@ -49,6 +49,7 @@ test('a booking and a date in the text are added only when asked, once', async (
   expect(copies[0]).toContain(`DTSTART:${nextYear}0305T180000Z`)
 
   await openMessage(app, planning)
+  await expect(found(app).getByRole('button', { name: /to Calendar/ })).toHaveCount(1)
   await expect(found(app)).toContainText(`12.01.${nextYear} um 14 Uhr`)
   await found(app).getByRole('button', { name: `Add ${planning} to Calendar` }).click()
   await expect(found(app).getByRole('status')).toHaveText('Saved in Personal.')

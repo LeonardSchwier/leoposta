@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { unmount } from 'svelte'
+import TimeGrid from '../components/TimeGrid.svelte'
 import Calendar from '../components/Calendar.svelte'
 import { setFetch, mountWith } from './helpers'
 
@@ -112,4 +113,47 @@ describe('Calendar Attendees field uses shared RecipientAutocomplete', () => {
     expect(target.querySelector('.suggestions')).toBeNull()
     unmount(c)
   })
+})
+
+it('converts an existing reminder in both directions on All-day change', async () => {
+  const calendar = mountWith(Calendar, target, { showToast: () => {} })
+  await sleep(200)
+  await openEditor(target)
+  const labels = Array.from(target.querySelectorAll('label'))
+  const allDay = labels.find((l) => l.textContent.includes('All-day'))!.querySelector('input')!
+  const reminder = labels.find((l) => l.querySelector('span')?.textContent === 'Reminder')!.querySelector('select')!
+  reminder.value = '-900'
+  reminder.dispatchEvent(new Event('change', { bubbles: true }))
+  allDay.click()
+  await sleep(0)
+  expect(reminder.value).toBe('32400')
+  allDay.click()
+  await sleep(0)
+  expect(reminder.value).toBe('-900')
+  await unmount(calendar)
+})
+
+it('cancels a resize released outside the columns', async () => {
+  const onshift = vi.fn()
+  const event = { id: 'one', start: '20260310T090000', end: '20260310T103000', summary: 'Meeting' }
+  const grid = mountWith(TimeGrid, target, {
+    days: [new Date(2026, 2, 10)], eventsFor: () => [event], selected: null, keyOf: () => event.id,
+    onshift, onopen: vi.fn(), ondelete: vi.fn(), oncreate: vi.fn(), creatable: true
+  })
+  const handle = target.querySelector('.resize')!
+  const chip = target.querySelector('.chip')!
+  Object.defineProperty(chip, 'setPointerCapture', { value: vi.fn() })
+  const hits = Object.getOwnPropertyDescriptor(document, 'elementsFromPoint')
+  Object.defineProperty(document, 'elementsFromPoint', { configurable: true, value: () => [] })
+  try {
+    const down = new MouseEvent('pointerdown', { bubbles: true, button: 0 })
+    Object.defineProperty(down, 'pointerType', { value: 'mouse' })
+    handle.dispatchEvent(down)
+    chip.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientY: 48 }))
+    expect(onshift).not.toHaveBeenCalled()
+  } finally {
+    if (hits) Object.defineProperty(document, 'elementsFromPoint', hits)
+    else Reflect.deleteProperty(document, 'elementsFromPoint')
+    await unmount(grid)
+  }
 })

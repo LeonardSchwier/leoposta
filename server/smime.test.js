@@ -40,6 +40,7 @@ const unlock = () => api('POST', '/smime/unlock', { passphrase: PASS })
 const lock = () => api('POST', '/smime/lock')
 const fingerprintOf = (who) => crypto.createHash('sha256').update(who.der).digest('hex').toUpperCase()
 const trust = (ca, confirm = fingerprintOf(ca)) => api('POST', '/smime/authorities', { file: ca.der.toString('base64'), confirm })
+const addList = (file, issuer) => api('POST', '/smime/revocations', { file: file.toString('base64'), issuer: issuer?.pem.toString('base64') })
 const send = (body) => api('POST', '/send', { to: [MAX], subject: 'Betreff', body: 'geheimer Text ✓', ...body })
 
 function open(raw, { from = ME, account = ME } = {}) {
@@ -137,6 +138,19 @@ test('an imported key is stored sealed with the new passphrase, and never answer
   assert.equal((await api('GET', '/smime/status', null, MAX)).body.hasCertificate, false)
 })
 
+test('the imported account certificate suffices for encrypted mail to oneself', async () => {
+  assert.deepEqual((await api('GET', '/smime/recipients')).body.recipients, [])
+  const lookup = (account) => api('POST', '/smime/lookup', { recipients: [ME.toUpperCase()] }, account)
+  assert.deepEqual((await lookup(ME)).body, { found: [ME], missing: [] })
+  assert.deepEqual((await lookup(MAX)).body, { found: [], missing: [ME] })
+  const result = await send({ to: [ME], smime: { encrypt: true } })
+  assert.equal(result.status, 200, JSON.stringify(result.body))
+  assert.deepEqual(received.map((m) => m.to), [[ME]])
+  assert.doesNotMatch(received[0].raw.toString(), /geheimer Text/)
+  const cms = (await parseMessageSource(received[0].raw)).attachments[0].content
+  assert.match(pki.decryptCms(erika, cms).toString(), /geheimer Text/)
+})
+
 test('five wrong passphrases lock the route for a while; the right one opens the key', async () => {
   for (let i = 0; i < 5; i++) assert.equal((await api('POST', '/smime/unlock', { passphrase: `wrong ${i}` })).status, 401)
   const stopped = await unlock()
@@ -169,6 +183,26 @@ test('an authority is trusted only after its fingerprint was confirmed', async (
   assert.equal((await api('GET', '/smime/authorities')).body.authorities[0].fingerprint, asked.body.authority.fingerprint)
 })
 
+test('learning needs current lists from the root and the intermediate, without adding any trust', async () => {
+  const first = await learnFrom(max, MAX)
+  assert.deepEqual([first.pgp.verified, first.pgp.reason], [null, 'revocation_unknown'])
+  const older = pki.crl(authority)
+  const current = pki.crl(authority)
+  assert.equal((await addList(current)).status, 200)
+  assert.equal((await addList(current)).status, 200)
+  assert.equal((await addList(older)).body.code, 'smime_old_crl')
+  assert.equal((await addList(max.pem)).body.code, 'smime_bad_crl')
+  const middle = pki.crl(max.issuer)
+  assert.equal((await addList(middle, authority)).body.code, 'smime_bad_crl')
+  assert.equal((await learnFrom(max, MAX)).pgp.reason, 'revocation_unknown')
+  assert.deepEqual((await api('GET', '/smime/recipients')).body.recipients, [])
+  assert.equal((await addList(middle, max.issuer)).status, 200)
+  const lists = (await api('GET', '/smime/revocations')).body.revocations
+  assert.deepEqual(lists.map((entry) => entry.fingerprint), [fingerprintOf(authority), fingerprintOf(max.issuer)])
+  assert.ok(lists.every((entry) => !entry.list && !entry.certificate && entry.expires > Date.now()))
+  assert.equal((await api('GET', '/smime/authorities')).body.authorities.length, 1)
+})
+
 test('a verified signed mail says what was checked, and its certificate is learned', async () => {
   const raw = pki.signedMail(max, 'Hallo Erika', { from: MAX })
   const { pgp, body, attachments } = await open(raw, { from: MAX })
@@ -177,7 +211,9 @@ test('a verified signed mail says what was checked, and its certificate is learn
   assert.equal(pgp.reason, undefined)
   assert.equal(pgp.authority, 'Example Test Root')
   assert.deepEqual(pgp.signerAddresses, [MAX])
-  assert.deepEqual(pgp.notChecked, ['revocation'])
+  assert.equal(pgp.revocationChecked, true)
+  assert.ok(pgp.revocationExpires > Date.now() && pgp.revocationExpires <= Date.now() + 7 * 86400000)
+  assert.deepEqual(pgp.notChecked, [])
   assert.equal(body.trim(), 'Hallo Erika')
   assert.deepEqual(attachments, [])
   const { recipients } = (await api('GET', '/smime/recipients')).body
@@ -319,6 +355,7 @@ test('another certificate for a known address is told, each time it is used', as
   const first = await learnFrom(max, MAX)
   assert.equal(first.pgp.certificateChanged, undefined)
   const newcomer = authority.intermediate('Second Test Issuer').issue({ email: MAX, name: 'Max Muster' })
+  assert.equal((await addList(pki.crl(newcomer.issuer), newcomer.issuer)).status, 200)
   for (let i = 0; i < 2; i++) {
     const { pgp } = await learnFrom(newcomer, MAX)
     assert.equal(pgp.verified, true)
@@ -377,6 +414,20 @@ test('an account removed during an import or unlock keeps nothing', async () => 
   removeAccount(email)
 })
 
+test('an updated list stops previously learned encryption and leaves old messages readable', async () => {
+  const lookup = (address) => api('POST', '/smime/lookup', { recipients: [address] })
+  assert.deepEqual((await lookup(LINA)).body.found, [LINA])
+  const der = pki.openssl(['crl', '-outform', 'DER'], pki.crl(lina.issuer, [lina]))
+  assert.equal((await addList(der, lina.issuer)).status, 200)
+  const opened = await learnFrom(lina, LINA)
+  assert.deepEqual([opened.pgp.verified, opened.pgp.reason, opened.body.trim()], [null, 'revoked', 'Hallo'])
+  assert.deepEqual((await lookup(LINA)).body.missing, [LINA])
+  assert.equal((await send({ to: [LINA], smime: { encrypt: true } })).body.code, 'smime_missing_certificates')
+  assert.equal(received.length, 0)
+  assert.equal((await addList(pki.crl(lina.issuer), lina.issuer)).status, 200)
+  assert.deepEqual((await lookup(LINA)).body.found, [LINA])
+})
+
 test('learned certificates and authorities can be removed again', async () => {
   const { recipients } = (await api('GET', '/smime/recipients')).body
   const gone = recipients.find((r) => r.address === MAX)
@@ -388,6 +439,16 @@ test('learned certificates and authorities can be removed again', async () => {
   assert.equal((await api('DELETE', `/smime/authorities/${ca.fingerprint}`)).status, 200)
   assert.equal((await api('DELETE', `/smime/authorities/${ca.fingerprint}`)).status, 404)
   assert.deepEqual((await api('POST', '/smime/lookup', { recipients: [LINA] })).body.missing, [LINA], 'without its authority a learned certificate is not used')
+})
+
+test('a locally imported identity also respects its issuer’s list', async () => {
+  assert.equal((await addList(pki.crl(erika.issuer, [erika]), erika.issuer)).status, 200)
+  assert.deepEqual((await api('POST', '/smime/lookup', { recipients: [ME] })).body.missing, [ME])
+  assert.equal((await send({ to: [ME], smime: { encrypt: true } })).body.code, 'smime_revoked')
+  assert.equal(received.length, 0)
+  const url = '/smime/revocations/' + fingerprintOf(erika.issuer)
+  assert.equal((await api('DELETE', url)).status, 200)
+  assert.equal((await api('DELETE', url)).status, 404)
 })
 
 test('a certificate is removed alone or with its account', async () => {

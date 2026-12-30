@@ -67,3 +67,24 @@ test('a large collection is compared in one pass', () => {
   assert.deepEqual(missingEntries(listed, listed.map((href) => ({ href }))), [])
   assert.ok(performance.now() - started < 3000)
 })
+
+test('only actual zone parameters change, including mixed case and folded lines', () => {
+  const extra = ['URL:https://example.test/;TZID=Local', 'DESCRIPTION:Keep ;TZID=Local',
+    'ATTENDEE;CN="Room;TZId=Local":mailto:guest@example.test']
+  const second = at('two', 'Local').replace('DTSTART;TZID=Local', 'DTSTART;X-NAME="At: 09;30";tz\r\n id="Local"')
+    .replace('END:VEVENT', [...extra, 'END:VEVENT'].join('\r\n'))
+  const merged = mergeCalendars([wrap(zone('Local', '+0100'), at('one', 'Local')), wrap(zone('Local', '+0200'), second)])
+  assert.ok(merged.includes('DTSTART;X-NAME="At: 09;30";tzid="Local-2":'))
+  for (const line of extra) assert.ok(merged.includes(line + '\r\n'))
+})
+
+test('custom zone variants reuse their assigned name even when a suffix is occupied', () => {
+  const calendars = [wrap(zone('Lab-2', '+0100'), at('first', 'Lab-2'))]
+  for (const offset of ['+0200', '+0300', '+0400', '+0300']) {
+    calendars.push(wrap(zone('Lab', offset), at(offset, 'Lab')))
+  }
+  const merged = mergeCalendars(calendars)
+  assert.equal(count(merged, 'BEGIN:VTIMEZONE'), 4)
+  assert.equal(count(merged, 'DTSTART;TZID=Lab-3:'), 2)
+  assert.equal(count(merged, 'DTSTART;TZID=Lab-4:'), 1)
+})

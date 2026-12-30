@@ -1,11 +1,12 @@
-import { apiFetch, getActiveAccountEmail } from '../api'
+import { apiFetch, getActiveAccountEmail, MailAPI } from '../api'
 import { accountHeaders } from './accountHeader'
 import { canSeeOtherWindows, claimForEdit, endEdit, ifNotInUse } from './outboxLock'
 import { isUnsure, newSendId, TRIED_AT_AN_UNKNOWN_TIME, type UnsureCode } from './sendId'
 const DB_NAME = 'leoposta-queue'
 const OUTBOX = 'outbox'
+const DRAFT_CLEANUP = 'draft-cleanup'
 const MSGS = 'messages'
-const DB_VERSION = 2
+const DB_VERSION = 3
 
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -15,6 +16,7 @@ function openDB(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(OUTBOX)) {
         db.createObjectStore(OUTBOX, { keyPath: 'id', autoIncrement: true })
       }
+      if (!db.objectStoreNames.contains(DRAFT_CLEANUP)) db.createObjectStore(DRAFT_CLEANUP, { keyPath: 'id' })
       if (db.objectStoreNames.contains(MSGS)) db.deleteObjectStore(MSGS)
     }
     req.onsuccess = () => resolve(req.result)
@@ -22,12 +24,12 @@ function openDB(): Promise<IDBDatabase> {
   })
 }
 
-async function inOutbox<T>(mode: IDBTransactionMode, ask: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function inOutbox<T>(mode: IDBTransactionMode, ask: (store: IDBObjectStore, cleanup: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const db = await openDB()
   try {
     return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(OUTBOX, mode)
-      const req = ask(tx.objectStore(OUTBOX))
+      const tx = db.transaction([OUTBOX, DRAFT_CLEANUP], mode)
+      const req = ask(tx.objectStore(OUTBOX), tx.objectStore(DRAFT_CLEANUP))
       tx.oncomplete = () => resolve(req.result)
       tx.onerror = () => reject(tx.error)
       tx.onabort = () => reject(tx.error)
@@ -56,6 +58,7 @@ export interface QueuedMessage {
   lastAttemptAt?: string
   sentAt?: string
   held?: boolean
+  draftSaveId?: string
   sendId?: string
   attemptedAt?: string
   unsure?: UnsureCode
@@ -135,9 +138,37 @@ export async function sendAgain(id: number): Promise<void> {
   notifyChanged()
 }
 
-export async function discardQueuedMessage(id: number): Promise<void> {
-  await removeQueuedMessage(id)
+type DraftCleanup = { id: number, draftSaveId: string, account?: string }
+
+export async function discardQueuedMessage(id: number, reason: 'discard' | 'replaced' = 'discard'): Promise<void> {
+  await inOutbox('readwrite', (store, cleanup) => {
+    const req: IDBRequest<QueuedMessage | undefined> = store.get(id)
+    req.onsuccess = () => {
+      if (!req.result) return
+      const { draftSaveId, account } = req.result
+      if (draftSaveId && reason === 'discard') cleanup.put({ id, draftSaveId, account })
+      store.delete(id)
+    }
+    return req
+  })
+  endEdit(id)
   notifyChanged()
+}
+
+const finishDraftCleanup = (id: number) => inOutbox('readwrite', (_, cleanup) => cleanup.delete(id))
+
+export async function flushDiscardedDrafts(): Promise<number> {
+  const pending = await inOutbox<DraftCleanup[]>('readonly', (_, cleanup) => cleanup.getAll())
+  let failed = 0
+  for (const { id, draftSaveId, account } of pending) {
+    try {
+      await MailAPI.discardDraftSave(draftSaveId, account)
+      await finishDraftCleanup(id)
+    } catch {
+      failed++
+    }
+  }
+  return failed
 }
 
 export async function removeQueuedMessage(id: number): Promise<void> {
@@ -146,14 +177,18 @@ export async function removeQueuedMessage(id: number): Promise<void> {
 }
 
 export async function clearQueue(): Promise<void> {
-  await inOutbox('readwrite', (store) => store.clear())
+  await inOutbox('readwrite', (store, cleanup) => {
+    cleanup.clear()
+    return store.clear()
+  })
 }
 
 export function queueCount(): Promise<number> {
   return inOutbox('readonly', (store) => store.count())
 }
 
-interface FlushResult { sent: number; failed: number; unsure?: number; rejected?: string[] }
+interface FlushResult { sent: number; failed: number; unsure?: number; rejected?: string[]; draftCleanupPending?: number }
+type DeliveryTotals = Required<Omit<FlushResult, 'draftCleanupPending'>>
 
 let flushing: Promise<FlushResult> | null = null
 
@@ -169,7 +204,7 @@ export function flushQueue(): Promise<FlushResult> {
 async function doFlush(): Promise<FlushResult> {
   const messages = await getQueuedMessages()
   await releaseHeldMessages(messages).catch(() => {})
-  const total: Required<FlushResult> = { sent: 0, failed: 0, unsure: 0, rejected: [] }
+  const total: DeliveryTotals = { sent: 0, failed: 0, unsure: 0, rejected: [] }
   for (const listed of messages) {
     const id = listed.id!
     try {
@@ -179,17 +214,31 @@ async function doFlush(): Promise<FlushResult> {
     }
   }
   const { sent, failed, unsure, rejected } = total
-  return { sent, failed, ...(unsure ? { unsure } : {}), ...(rejected.length ? { rejected } : {}) }
+  const draftCleanupPending = await flushDiscardedDrafts().catch(() => 1)
+  return { sent, failed, ...(unsure ? { unsure } : {}), ...(rejected.length ? { rejected } : {}), ...(draftCleanupPending ? { draftCleanupPending } : {}) }
 }
 
-async function sendQueued(id: number, total: Required<FlushResult>): Promise<void> {
+async function sendQueued(id: number, total: DeliveryTotals): Promise<void> {
   const msg = await getQueuedMessage(id)
   if (!msg || msg.held || msg.unsure) return
   if (msg.sentAt) return removeQueuedMessage(id)
 
+  if (msg.draftSaveId) {
+    try {
+      await MailAPI.discardDraftSave(msg.draftSaveId, msg.account)
+    } catch (error) {
+      total.failed++
+      const detail = error instanceof Error ? error.message : String(error)
+      await recordFailure(id, 'Could not remove the earlier draft: ' + detail).catch(() => {})
+      return
+    }
+  }
   const sendId = msg.sendId ?? newSendId()
   const triedBefore = firstTriedAt(msg)
-  await patchQueued(id, { sendId, attemptedAt: triedBefore ?? new Date().toISOString(), resend: undefined })
+  if (!await patchQueued(id, { sendId, attemptedAt: triedBefore ?? new Date().toISOString(), resend: undefined, draftSaveId: undefined })) {
+    if (msg.draftSaveId) await finishDraftCleanup(id)
+    return
+  }
 
   let reason = 'Could not reach the server'
   let extra: Partial<QueuedMessage> = {}

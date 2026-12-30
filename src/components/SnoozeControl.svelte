@@ -3,6 +3,7 @@
   import Dialog from './Dialog.svelte'
   import Icon from './Icon.svelte'
   import { MailAPI } from '../api'
+  import { listScope } from '../store'
   import { snoozePresets, type SnoozeDraft } from '../lib/snoozeTimes'
   import type { Writable } from 'svelte/store'
   import { preferences } from '../lib/preferences'
@@ -13,7 +14,7 @@
     messageId: string
     folder: string
     draft: Writable<SnoozeDraft | null>
-    onSnoozed: (id: string, until: string, moved: boolean, folder: string) => void
+    onSnoozed: (id: string, until: string, moved: boolean, folder: string, scope: string | null) => void
     onError: (message: string) => void
   } = $props()
 
@@ -31,11 +32,12 @@
     busy = true
     const id = messageId
     const from = folder
+    const scope = listScope()
     problem = ''
     try {
       const result = await MailAPI.snooze(id, from, until.toISOString())
       draft.set(null)
-      onSnoozed(id, when(until), result.moved, from)
+      onSnoozed(id, when(until), result.moved, from, scope)
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e)
       if (choosing) problem = text

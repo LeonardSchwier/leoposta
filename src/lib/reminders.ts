@@ -75,12 +75,12 @@ export function dueAt(sources: ReminderSource[], now: number): { reminder: Remin
       if (startMs === null) continue
       const endMs = (event.end ? serverValueMs(event.end) : null) ?? startMs
       const isTask = event.dueValue !== undefined
-      if (!isTask && now > Math.max(endMs, startMs + GRACE_MS)) continue
       const shownMs = (isTask ? serverValueMs(event.dueValue ?? '') : null) ?? startMs
       for (const alarm of event.alarms ?? []) {
         const at = triggerMs(alarm, startMs, endMs, !!event.allDay)
         if (at === null || at > now || now - at > MISSED_MS) continue
-        const key = [event.uid, event.start, at].join('|')
+        if (!isTask && now > Math.max(endMs, startMs + GRACE_MS, at + GRACE_MS)) continue
+        const key = [event.uid, alarm.at ? '' : event.start, at].join('|')
         if (seen.has(key)) continue
         seen.add(key)
         out.push({ reminder: { key, uid: event.uid, title: (event.summary || '(no title)').slice(0, 200), startMs: shownMs, allDay: !!event.allDay }, triggerMs: at })

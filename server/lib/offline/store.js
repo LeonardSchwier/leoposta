@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { hrefPath } from '../dav.js'
 
 const SCHEMA_VERSION = 1
 const FTS_TEXT_LIMIT = 200000
@@ -12,6 +13,13 @@ const asEntry = (m) => ({ ...JSON.parse(m.entry), flags: JSON.parse(m.flags) })
 const quote = (term) => `"${term.replace(/"/g, '""')}"*`
 
 const SIDE_FILES = ['', '-wal', '-shm']
+
+export function hasMailCopy(dir) {
+  const file = path.join(dir, 'store.sqlite')
+  if (!fs.existsSync(file)) return false
+  const db = new DatabaseSync(file, { readOnly: true })
+  try { return !!db.prepare('SELECT 1 FROM folders LIMIT 1').get() } finally { db.close() }
+}
 
 function readableOps(file) {
   try {
@@ -110,6 +118,7 @@ export function openStore(dir, { check = true } = {}) {
     setEntry: db.prepare('UPDATE messages SET entry = ? WHERE id = ?'),
     addOp: db.prepare('INSERT INTO outbox (kind, folder, uid, uidvalidity, payload, created) VALUES (?, ?, ?, ?, ?, ?)'),
     pendingOps: db.prepare('SELECT * FROM outbox WHERE failed = 0 ORDER BY id'),
+    hasPendingOp: db.prepare('SELECT 1 FROM outbox WHERE id = ? AND failed = 0'),
     failedOps: db.prepare('SELECT * FROM outbox WHERE failed = 1 ORDER BY id'),
     doneOp: db.prepare('DELETE FROM outbox WHERE id = ?'),
     clearFailed: db.prepare('DELETE FROM outbox WHERE failed = 1'),
@@ -183,6 +192,29 @@ export function openStore(dir, { check = true } = {}) {
     } finally {
       depth = 0
     }
+  }
+
+  if (!q.getMeta.get('task-paths') && q.davCount.get('task').n) {
+    inTransaction(() => {
+      const putList = db.prepare("INSERT OR IGNORE INTO dav_collections (kind, href, name) VALUES ('task', ?, ?)")
+      const putItem = db.prepare("INSERT OR IGNORE INTO dav_objects (kind, collection, href, etag, uid, data) VALUES ('task', ?, ?, ?, ?, ?)")
+      const old = db.prepare("SELECT href, collection, etag, uid, data FROM dav_objects WHERE kind = 'task' AND (collection LIKE 'http%' OR href LIKE 'http%')")
+      const removeList = db.prepare("DELETE FROM dav_collections WHERE kind = 'task' AND href = ?")
+      for (const list of q.davCollections.all('task')) {
+        const name = hrefPath(list.href)
+        if (!name.startsWith('/') || name === list.href) continue
+        putList.run(name, list.name)
+        removeList.run(list.href)
+      }
+      for (const row of old.all()) {
+        const item = hrefPath(row.href)
+        const list = hrefPath(row.collection)
+        if (!item.startsWith('/') || !list.startsWith('/')) continue
+        q.davDelObject.run('task', row.href)
+        putItem.run(list, item, row.etag, row.uid, row.data)
+      }
+      q.putMeta.run('task-paths', '1')
+    })
   }
 
   const dropFile = (p) => { try { fs.rmSync(p, { force: true }) } catch { return undefined } }
@@ -311,6 +343,7 @@ export function openStore(dir, { check = true } = {}) {
       return Number(q.addOp.run(kind, folder, uid, f ? f.uidvalidity : null, JSON.stringify(payload), new Date().toISOString()).lastInsertRowid)
     },
     pending: () => q.pendingOps.all().map(asOp),
+    hasPendingOp: (id) => !!q.hasPendingOp.get(id),
     failedOps: () => q.failedOps.all().map(asOp),
     completeOp: (id) => { q.doneOp.run(id) },
     dismissFailed: () => Number(q.clearFailed.run().changes),

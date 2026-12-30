@@ -41,6 +41,8 @@ export interface MailMessage {
     notAfter?: string
     authority?: string
     notChecked?: string[]
+    revocationChecked?: boolean
+    revocationExpires?: number
     certificateChanged?: { issuer: string, notAfter: string }
     error?: string
     armored?: string
@@ -99,6 +101,7 @@ export interface MailAccount {
   davPass?: string
   davPlainOk?: string
   passwordLocked?: boolean
+  cachedMail?: boolean
 }
 
 export interface Folder {
@@ -118,6 +121,7 @@ export interface ComposeDraft {
   bodyHtml?: string
   uid?: string
   takenBack?: boolean
+  draftSaveId?: string
   attachments: OutboundAttachment[]
   outboxId?: number
   account?: string
@@ -299,6 +303,31 @@ export function updateMessage(id: string, updates: Partial<MailMessage>) {
     ...s,
     messages: s.messages.map(m => m.id === id ? { ...m, ...updates } : m)
   }))
+}
+export function expireSmimeChecks() {
+  store.update((s) => ({
+    ...s,
+    messages: s.messages.map((m): MailMessage => m.pgp?.kind === 'smime' && m.pgp.verified
+      ? { ...m, pgp: { ...m.pgp, verified: null, revocationChecked: false, reason: 'revocation_unknown' } }
+      : m)
+  }))
+}
+
+export function clearDecryptedMessages(kind: 'pgp' | 'smime', account: string) {
+  const target = account.toLowerCase()
+  store.update((s) => {
+    const active = s.accounts.find((a) => a.id === s.activeAccountId)?.email || ''
+    const messages = s.messages.map((m): MailMessage => {
+      if (!m.pgp?.decrypted || (m.pgp.kind ?? 'pgp') !== kind) return m
+      if ((ownerOf(m.id) || active).toLowerCase() !== target) return m
+      const pgp = { encrypted: true, decrypted: false, error: kind + '_locked' }
+      return {
+        ...m, body: '', bodyHtml: '', snippet: '', attachments: [], invitation: null, events: [],
+        pgp: kind === 'smime' ? { ...pgp, kind } : pgp
+      }
+    })
+    return { ...s, messages }
+  })
 }
 export function deleteMessages(ids: string[], { selectNext = true }: { selectNext?: boolean } = {}) {
   store.update(s => {

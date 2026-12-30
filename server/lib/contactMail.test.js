@@ -52,3 +52,30 @@ test('only plain addresses are searched', () => {
   assert.equal(addressList('a@example.test\r\nLOGOUT'), null)
   assert.equal(addressList(Array(11).fill('a@example.test')), null)
 })
+
+test('checks every batch for exact matches, including Bcc, before applying the limit', async () => {
+  const wanted = 'erika@example.test'
+  const batches = []
+  let criteria
+  const client = {
+    list: async () => [{ path: 'Sent' }],
+    getMailboxLock: async () => ({ release() {} }),
+    search: async (query) => {
+      criteria = query
+      return Array.from({ length: 202 }, (_, i) => i + 1)
+    },
+    fetch: async function * (uids) {
+      batches.push(uids.length)
+      for (const uid of uids) {
+        const from = uid === 1 ? wanted : 'j' + wanted
+        const bcc = uid === 2 ? [{ address: wanted }] : []
+        yield { uid, internalDate: new Date(uid), envelope: { from: [{ address: from }], bcc } }
+      }
+    }
+  }
+  const found = await mailWith((fn) => fn(client), [wanted])
+  assert.equal(found.total, 2)
+  assert.deepEqual(found.messages.map((m) => m.id), ['2', '1'])
+  assert.deepEqual(batches, [100, 100, 2])
+  assert.ok(criteria.or.some((q) => q.bcc === wanted))
+})

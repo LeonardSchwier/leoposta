@@ -26,7 +26,10 @@ const accountWriteLimit = rateLimit({
 function sanitize(acct) {
   const { imapPass, smtpPass, davPass, ...safe } = acct
   if (!safe.signature) safe.signature = { enabled: false, text: '', position: 'standard' }
-  if (isMailLocked(acct)) safe.passwordLocked = true
+  if (isMailLocked(acct)) {
+    safe.passwordLocked = true
+    if (offline.hasMailCopy(acct)) safe.cachedMail = true
+  }
   return safe
 }
 

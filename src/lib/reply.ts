@@ -2,7 +2,7 @@ import { formatDateTime } from './dateFormat'
 import type { MailMessage } from '../store'
 import { getState, setComposeAccount, clearCompose, setComposeTo, setComposeCc, setComposeSubject, setComposeReplyTo, setComposeForward, setComposeOriginalMessage, setComposing } from '../store'
 import { recipientAddress } from './recipients'
-import { replySender } from './sender'
+import { isOwnSender, replySender } from './sender'
 import { ownerOf } from './mailRef'
 import { AccountAPI } from '../api'
 import { cleanBody, plainHtml } from './composePaste'
@@ -119,11 +119,17 @@ async function ownAddresses(): Promise<string[]> {
 }
 
 export async function startReply(msg: MailMessage, mode: ReplyMode) {
-  const { accounts, activeAccountId } = getState()
+  const { accounts, activeAccountId, folders } = getState()
   const account = accounts.find((a) => (ownerOf(msg.id) ? a.email === ownerOf(msg.id) : a.id === activeAccountId))
   const own = mode === 'forward' ? [] : await ownAddresses()
-  const answering = mode === 'forward' ? '' : replySender(account, msg)
-  if (answering) own.push(answering)
+  if (account && mode !== 'forward') {
+    const answering = replySender(account, msg, folders)
+    if (answering) own.push(answering)
+    for (const recipient of [...msg.to, ...(msg.cc ?? [])]) {
+      const address = recipientAddress(recipient)
+      if (isOwnSender(account, address)) own.push(address)
+    }
+  }
   const { to, cc } = replyRecipients(msg, mode, own)
   clearCompose()
   setComposeAccount(account?.email ?? null)

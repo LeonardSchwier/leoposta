@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { appendRaw, rawMessage } from './helpers-reading'
 import { test, expect } from './fixtures'
 import { openMailbox, row } from './helpers-actions'
 import { fillMessage, newRecipient, openCompose, openMessage, sendAndClose, typeRecipients, unique, waitParsed, waitSeeded } from './helpers-sending'
@@ -140,4 +141,23 @@ test.describe('Undo Send', () => {
     expect(saved.html).toContain('<em>Important</em>')
     expect(await to.messages('INBOX')).toHaveLength(0)
   })
+})
+
+test('reply keeps ordered list offsets in both alternatives', async ({ app, mailbox, user }) => {
+  const from = await newRecipient()
+  const subject = unique('Steps')
+  await appendRaw(mailbox, 'INBOX', [rawMessage({
+    self: user, from: from.email, subject, headers: ['Content-Type: text/html'],
+    body: '<ol start="3"><li>Review</li><li>Submit</li></ol>'
+  })])
+  await app.reload()
+  await openMessage(app, subject)
+  await app.locator('.message-view').getByRole('button', { name: 'Reply', exact: true }).click()
+  await waitSeeded(app)
+  await expect(app.locator('#compose-body ol')).toHaveAttribute('start', '3')
+  await sendAndClose(app)
+  const [message] = await waitParsed(from, 'INBOX')
+  expect(message.html).toContain('<ol start="3">')
+  expect(message.text).toContain('3. Review')
+  expect(message.text).toContain('4. Submit')
 })

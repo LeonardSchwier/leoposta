@@ -146,3 +146,30 @@ test('an object with a change that has not reached the server, or is kept only h
   assert.deepEqual(summaries(), ['Planning', 'Review'])
   store.close()
 })
+
+test('a calendar-only home copies tasks even when address book discovery fails', async () => {
+  const store = openStore(tmp())
+  const path = '/dav/cal/work/'
+  const dav = {
+    async resolveBase(_acct, kind) {
+      if (kind === 'cards') throw new Error('DAV discovery: no addressbook-home-set on principal /user/')
+      return { basePath: '/dav/cal/' }
+    },
+    async request(method, url, body) {
+      if (method === 'PROPFIND') {
+        return { body: ms([resp('https://dav.example.test' + path, '<d:displayname>Work</d:displayname><d:resourcetype><c:calendar/></d:resourcetype><c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set>')]) }
+      }
+      assert.equal(url, path)
+      const task = body.includes('calendar-multiget') ? '<c:calendar-data>BEGIN:VTODO\r\nUID:water\r\nSUMMARY:Water plants\r\nEND:VTODO</c:calendar-data>' : ''
+      return { body: ms([resp('https://dav.example.test' + path + 'water.ics', '<d:getetag>"t1"</d:getetag>' + task)]) }
+    }
+  }
+  try {
+    await assert.rejects(syncDav({ acct, store, dav }), /no addressbook-home-set/)
+    assert.equal(store.collections('task')[0]?.href, path)
+    assert.equal(store.davObjects('task', path)[0]?.href, path + 'water.ics')
+    assert.equal(store.davObjects('task', path)[0]?.uid, 'water')
+  } finally {
+    store.close()
+  }
+})

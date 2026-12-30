@@ -1,11 +1,12 @@
 import express, { Router } from 'express'
 import { randomUUID } from 'node:crypto'
-import { state, saveScheduled, resolveAccount, getActiveAccount } from '../lib/state.js'
+import { state, saveScheduled, resolveAccount, getActiveAccount, isSmtpLocked } from '../lib/state.js'
+import { LockedPassword } from '../lib/credentialLocks.js'
 import { after, cancel } from '../lib/timers.js'
 import { createSmtpTransporter, getPoolFor } from '../lib/imap.js'
 import { isUnreachable } from '../lib/offline/read.js'
 import { offline } from '../lib/offline/index.js'
-import { queueDraftSave } from '../lib/offline/draftOps.js'
+import { discardSave, queueDraftSave, queueDraftDiscard, retireDraftSaves } from '../lib/offline/draftOps.js'
 import { buildDraftSource, ensureDraftsPath, appendDraft, discardDraft, discardEarlierSaves } from '../lib/drafts.js'
 import { MailActionError, parseUid } from '../lib/removal.js'
 import { scrubOutboundHtml } from '../lib/sanitize.js'
@@ -101,6 +102,7 @@ router.post('/send', express.json({ limit: '35mb' }), async (req, res) => {
     if (at && Number.isNaN(at.getTime())) return res.status(400).json({ error: 'scheduled is not a valid date' })
     if (req.body.sendId !== undefined && !isRequestId(req.body.sendId)) return res.status(400).json({ error: 'sendId must be 8 to 64 letters, digits or hyphens' })
 
+    if (!at && !hasUndo && isSmtpLocked(acct)) return smtpLocked(res)
     const request = {
       id: req.body.sendId, digest: digestOf(acct, req.body), attemptedAt: req.body.attemptedAt,
       resend: req.body.resend === true, hold: !!at || hasUndo, acct, from: messageData.from.address
@@ -231,6 +233,9 @@ router.post('/drafts', express.json({ limit: '35mb' }), async (req, res) => {
       }
     }
     if (replaceSaves.length) {
+      await offline.withCopy(acct, (store) => retireDraftSaves(store, replaceSaves.filter((id) => id !== body.saveId))).catch((err) => {
+        console.error('[drafts] could not retire a pending copy:', err.message)
+      })
       await pool.run((client) => discardEarlierSaves(client, saved, replaceSaves)).catch((err) => {
         console.error('[drafts] could not remove an earlier copy of the draft:', err?.message)
       })
@@ -243,6 +248,27 @@ router.post('/drafts', express.json({ limit: '35mb' }), async (req, res) => {
       if (queued) return res.json({ success: true, queued: true, folder: queued.folder })
     }
     console.error('Error saving draft:', err)
+    res.status(500).json({ error: err.message })
+  }
+})
+
+router.delete('/drafts/by-save/:saveId', async (req, res) => {
+  const { saveId } = req.params
+  if (!isRequestId(saveId)) return res.status(400).json({ error: 'invalid saveId' })
+  const acct = resolveAccount(req)
+  if (!acct) return res.status(400).json({ error: 'No account configured' })
+  try {
+    const queued = await offline.withCopy(acct, (store) => {
+      const matches = op => op.kind === 'draft-save' && op.payload.saveId === saveId
+      if (!store.pending().some(matches) && !store.failedOps().some(matches)) return false
+      queueDraftDiscard(store, saveId)
+      return true
+    })
+    if (queued) return res.json({ success: true, queued: true })
+    const result = await getPoolFor(acct).run(asOutcome((client) => discardSave(client, saveId)))
+    if (result.error) return res.status(500).json({ error: result.error })
+    res.json({ success: true, discarded: result.discarded })
+  } catch (err) {
     res.status(500).json({ error: err.message })
   }
 })
@@ -334,6 +360,11 @@ router.delete('/deliveries/:id', (req, res) => {
   }
 })
 
+function smtpLocked(res) {
+  const err = new LockedPassword('SMTP')
+  return res.status(423).json({ error: err.message, code: err.code })
+}
+
 router.post('/scheduled/:id/send-now', async (req, res) => {
   const msg = state.scheduledMessages.find(m => m.id === req.params.id && belongsTo(m, resolveAccount(req)))
   if (!msg) return res.status(404).json({ error: 'Message not found' })
@@ -341,16 +372,21 @@ router.post('/scheduled/:id/send-now', async (req, res) => {
   if ((msg.status !== 'pending' && !again) || inFlight.has(msg) || isBeingReplaced(msg)) {
     return res.status(409).json({ error: 'The message is not waiting to be sent', code: 'not_pending' })
   }
+  if (isSmtpLocked(scheduledAccount(msg))) return smtpLocked(res)
   disarmUndoTimer(msg.id)
   const outcome = await sendOne(msg)
   if (outcome.ok) return res.json({ success: true, ...(msg.rejected ? { rejected: msg.rejected } : {}) })
   res.status(502).json({ error: msg.lastError || 'The message could not be sent' })
 })
 
-export async function sendScheduledMessage(msg) {
-  const acct = msg.accountId
+function scheduledAccount(msg) {
+  return msg.accountId
     ? state.accounts.find(a => a.email.toLowerCase() === msg.accountId.toLowerCase())
     : getActiveAccount()
+}
+
+export async function sendScheduledMessage(msg) {
+  const acct = scheduledAccount(msg)
   if (!acct) throw new Error('No account configured')
 
   const messageData = {
@@ -555,6 +591,7 @@ export function processScheduledMessages(send = sendScheduledMessage, clock = Da
     m => m.status === 'pending' && !m.replacedBy && !inFlight.has(m) && dueAtMs(m) <= tickMs
   )
   for (const msg of dueMessages) {
+    if (isSmtpLocked(scheduledAccount(msg))) continue
     disarmUndoTimer(msg.id)
     void sendOne(msg, send, clock)
   }

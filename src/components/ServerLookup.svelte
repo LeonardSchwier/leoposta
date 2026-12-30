@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte'
   import { AccountAPI, type ServerSettings } from '../api'
 
   let { email, onFound, onBusy }: { email: string, onFound: (settings: ServerSettings) => void, onBusy?: (busy: boolean) => void } = $props()
@@ -9,6 +10,13 @@
   let result = $state<{ email: string, text: string, warning: string, failed: boolean } | null>(null)
   const shown = $derived(result?.email === email.trim() ? result : null)
 
+  let disposed = false
+
+  onDestroy(() => {
+    disposed = true
+    onBusy?.(false)
+  })
+
   async function lookUp() {
     const asked = email.trim()
     if (busy) return
@@ -17,7 +25,7 @@
     result = null
     try {
       const { settings } = await AccountAPI.lookup(asked)
-      if (email.trim() !== asked) return
+      if (disposed || email.trim() !== asked) return
       if (settings) onFound(settings)
       result = {
         email: asked,
@@ -26,10 +34,11 @@
         warning: settings?.elsewhere.length ? `${settings.elsewhere.join(' and ')} ${settings.elsewhere.length > 1 ? 'are' : 'is'} outside your mail domain. Check that this is your mail provider before you enter the password.` : '',
       }
     } catch (e) {
+      if (disposed || email.trim() !== asked) return
       result = { email: asked, failed: true, text: e instanceof Error ? e.message : String(e), warning: '' }
     } finally {
       busy = false
-      onBusy?.(false)
+      if (!disposed) onBusy?.(false)
     }
   }
 </script>

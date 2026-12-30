@@ -1,5 +1,5 @@
 import {
-  unfoldLines, parseProperty, blocks, parseDateValue, formatForClient, unescapeText, escapeText, readAlarm, occurrenceStarts
+  unfoldLines, parseProperty, blocks, parseDateValue, formatForClient, unescapeText, escapeText, readAlarm, occurrenceStarts, durationParts, endParts
 } from './ics.js'
 
 export const MAX_TASKS = 5000
@@ -115,12 +115,26 @@ function nextAfter(anchor, p, overrides, until) {
   return all[0] === current && at > 0 ? { next, nextCount: Number(rule.COUNT) - at } : {}
 }
 
+function durationDue(start, duration) {
+  if (!start || !duration) return null
+  const parts = durationParts(duration.value)
+  if (!parts || (start.allDay && parts.elapsed)) return null
+  const { days, elapsed } = parts
+  const total = days * DAY + elapsed
+  if (!Number.isSafeInteger(total) || total <= 0) return null
+  const date = new Date(Date.UTC(start.y, start.mo - 1, start.d + days))
+  if (!Number.isFinite(date.getTime()) || date.getUTCFullYear() > 9999) return null
+  const shifted = { ...start, y: date.getUTCFullYear(), mo: date.getUTCMonth() + 1, d: date.getUTCDate() }
+  const end = endParts(shifted, elapsed)
+  return end.y <= 9999 ? end : null
+}
+
 export function parseTodo(ics, until = Date.now() + RULE_BUDGET_MS) {
   const { master, overrides } = componentsOf(unfoldLines(ics))
   if (!master) return null
   const p = readBody(master.slice(1, -1))
-  const due = time(p.DUE)
   const start = time(p.DTSTART)
+  const due = p.DUE ? time(p.DUE) : durationDue(start, p.DURATION)
   const rrule = p.RRULE?.value.trim() || ''
   const anchor = start ?? due
   const repeat = !rrule ? {} : anchor ? nextAfter(anchor, p, overrides, until) : { next: null }

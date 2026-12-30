@@ -15,6 +15,12 @@ describe('offeredEvents', () => {
     expect(offeredEvents({ events: [event] }, false)).toEqual([event])
   })
 
+  it('hides event details until encrypted mail is open', () => {
+    expect(offeredEvents({ ...mail, pgp: { encrypted: true, decrypted: false } }, false)).toEqual([])
+    expect(offeredEvents({ ...mail, pgp: { encrypted: true } }, false)).toEqual([])
+    expect(offeredEvents({ ...mail, pgp: { encrypted: true, decrypted: true } }, false)).toEqual([event])
+  })
+
   it('offers nothing for junk or a sender that failed authentication', () => {
     expect(offeredEvents(mail, true)).toEqual([])
     expect(offeredEvents({ ...mail, flags: ['$Junk'] }, false)).toEqual([])

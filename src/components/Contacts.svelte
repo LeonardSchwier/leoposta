@@ -99,16 +99,32 @@
     return values.length ? values.map((value, at) => ({ value, was: value, at })) : [{ value: '' }]
   }
 
+  let photoRequest = 0
+  let converting = $state(false)
+
+  function closeEditor() {
+    photoRequest++
+    converting = false
+    showEditor = false
+  }
+
   async function choosePhoto(e: Event) {
     const input = e.target as HTMLInputElement
     const file = input.files?.[0]
     input.value = ''
     if (!file) return
+    const request = ++photoRequest
+    converting = true
     try {
-      busy = true
-      fPhoto = await contactPhoto(file)
+      const photo = await contactPhoto(file)
+      if (request !== photoRequest) return
+      fPhoto = photo
       photoChanged = true
-    } catch { showToast('This picture cannot be read', 5000) } finally { busy = false }
+    } catch {
+      if (request === photoRequest) showToast('This picture cannot be read', 5000)
+    } finally {
+      if (request === photoRequest) converting = false
+    }
   }
 
   function openCreate() {
@@ -146,7 +162,7 @@
 
   async function saveContact(e: SubmitEvent) {
     e.preventDefault()
-    if (busy) return
+    if (busy || converting) return
     if (!fName.trim() && ![...fEmails, ...fPhones].some((r) => r.value.trim())) { showToast('Add a name, email, or phone'); return }
     const targetUri = editingUid ? (currentBook?.uri || fBookUri) : (fBookUri || currentBook?.uri || books[0]?.uri || '')
     if (!targetUri) { showToast('No address book available'); return }
@@ -164,7 +180,7 @@
         uid,
       }, orig?.vcf)
       const saved = await ContactsAPI.saveContact(targetUri, vcf, orig?.href)
-      showEditor = false
+      closeEditor()
       await loadContacts(q)
       showToast(saved?.queued === true ? QUEUED_NOTE : editingUid ? 'Contact updated' : 'Contact created')
     } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false }
@@ -231,7 +247,7 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && showEditor && !e.defaultPrevented) { e.preventDefault(); showEditor = false } }} />
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && showEditor && !e.defaultPrevented) { e.preventDefault(); closeEditor() } }} />
 
 <section class="contacts">
   <aside class="c-side">
@@ -315,7 +331,7 @@
   {/if}
 
   {#if showEditor}
-    <Dialog label={editingUid ? 'Edit contact' : 'New contact'} showTitle={false} onClose={() => showEditor = false}>
+    <Dialog label={editingUid ? 'Edit contact' : 'New contact'} showTitle={false} onClose={closeEditor}>
       <form class="editor" onsubmit={saveContact} novalidate>
         <h4>{editingUid ? 'Edit contact' : 'New contact'}</h4>
         <label>
@@ -344,8 +360,8 @@
         <label><span>Birthday</span><input type="date" bind:value={fBirthday} /></label>
         <div class="photo-row">
           {#if fPhoto}<img class="photo" src={fPhoto} alt="Contact" />{/if}
-          <label><span>Photo</span><input type="file" accept="image/*" onchange={choosePhoto} /></label>
-          {#if fPhoto}<button type="button" class="add-row" onclick={() => { fPhoto = ''; photoChanged = initialPhoto !== '' }}>Remove photo</button>{/if}
+          <label><span>Photo</span><input type="file" accept="image/*" disabled={busy || converting} onchange={choosePhoto} /></label>
+          {#if fPhoto}<button type="button" class="add-row" disabled={busy || converting} onclick={() => { fPhoto = ''; photoChanged = initialPhoto !== '' }}>Remove photo</button>{/if}
         </div>
         <label><span>Organization</span><input type="text" bind:value={fOrg} /></label>
         <label><span>Notes</span><textarea bind:value={fNotes} rows="2" placeholder="Notes about this contact"></textarea></label>
@@ -355,10 +371,10 @@
         <label><span>State</span><input type="text" bind:value={fRegion} placeholder="State/Province" /></label>
         <label><span>ZIP / Postal code</span><input type="text" bind:value={fZip} placeholder="12345" /></label>
         <div class="actions">
-          {#if editingUid}<button type="button" class="danger" onclick={() => { showEditor = false; if (editingContact) deleteContact(editingContact) }}>Delete</button>{/if}
+          {#if editingUid}<button type="button" class="danger" onclick={() => { closeEditor(); if (editingContact) deleteContact(editingContact) }}>Delete</button>{/if}
           <span class="spacer"></span>
-          <button type="button" class="ghost" onclick={() => showEditor = false}>Cancel</button>
-          <button type="submit" class="primary" disabled={busy}>{editingUid ? 'Save changes' : 'Create'}</button>
+          <button type="button" class="ghost" onclick={closeEditor}>Cancel</button>
+          <button type="submit" class="primary" disabled={busy || converting}>{editingUid ? 'Save changes' : 'Create'}</button>
         </div>
       </form>
     </Dialog>

@@ -23,6 +23,70 @@ describe('offline outbox', () => {
     return sends
   }
 
+  it('keeps the original account and retries the draft cleanup before delivering a queued take-back', async () => {
+    const account = 'original@example.test'
+    setActiveAccountEmail('other@example.test')
+    await addQueuedMessage(draft({ account, draftSaveId: 'old-save' }))
+    const requests: string[] = []
+    setFetch(async (url, init) => {
+      requests.push([init?.method, url, init?.headers?.['x-account']].join(' '))
+      if (requests.length === 1) throw new Error('offline')
+      return { ok: true, status: 200, json: async () => ({ success: true }) }
+    })
+    const cleanup = 'DELETE /api/drafts/by-save/old-save ' + account
+    expect(await flushQueue()).toEqual({ sent: 0, failed: 1 })
+    expect(requests).toEqual([cleanup])
+    expect(await getQueuedMessages()).toMatchObject([{ account, draftSaveId: 'old-save' }])
+    expect(await flushQueue()).toEqual({ sent: 1, failed: 0 })
+    expect(requests).toEqual([cleanup, cleanup, 'POST /api/send ' + account])
+    expect(await queueCount()).toBe(0)
+  })
+
+  it('persists only the pending cleanup when a queued take-back is discarded before reconnecting', async () => {
+    const account = 'original@example.test'
+    await addQueuedMessage(draft({ account, draftSaveId: 'original-save' }))
+    const [queued] = await getQueuedMessages()
+    await discardQueuedMessage(queued.id!)
+    expect(await getQueuedMessages()).toEqual([])
+    expect(await queueCount()).toBe(0)
+    const pending = await new Promise<unknown[]>((resolve, reject) => {
+      const request = indexedDB.open('leoposta-queue')
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const tx = request.result.transaction('draft-cleanup')
+        const rows = tx.objectStore('draft-cleanup').getAll()
+        tx.oncomplete = () => { request.result.close(); resolve(rows.result) }
+        tx.onabort = () => { request.result.close(); reject(tx.error) }
+      }
+    })
+    expect(pending).toEqual([{ id: queued.id, draftSaveId: 'original-save', account }])
+    const requests: string[] = []
+    setFetch(async (url, init) => {
+      requests.push([init?.method, url, init?.headers?.['x-account']].join(' '))
+      if (requests.length === 1) throw new Error('offline')
+      return { ok: true, status: 200, json: async () => ({ success: true }) }
+    })
+    expect(await flushQueue()).toEqual({ sent: 0, failed: 0, draftCleanupPending: 1 })
+    expect(await flushQueue()).toEqual({ sent: 0, failed: 0 })
+    await flushQueue()
+    const cleanup = 'DELETE /api/drafts/by-save/original-save ' + account
+    expect(requests).toEqual([cleanup, cleanup])
+  })
+
+  it('does not send an outbox item discarded while removing its original draft', async () => {
+    await addQueuedMessage(draft({ draftSaveId: 'original-save' }))
+    const [queued] = await getQueuedMessages()
+    const methods: string[] = []
+    setFetch(async (_url, init) => {
+      methods.push(init?.method ?? '')
+      await discardQueuedMessage(queued.id!)
+      return { ok: true, status: 200, json: async () => ({ success: true }) }
+    })
+    expect(await flushQueue()).toEqual({ sent: 0, failed: 0 })
+    expect(methods).toEqual(['DELETE'])
+    expect(await queueCount()).toBe(0)
+  })
+
   it('a message held for editing in Compose is not sent by a flush until it is released', async () => {
     await addQueuedMessage(draft({ subject: 'held' }))
     await addQueuedMessage(draft({ subject: 'free' }))

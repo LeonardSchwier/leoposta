@@ -89,3 +89,18 @@ describe('loading and editing', () => {
     expect(reminderFor(false, 'keep')).toBe('keep')
   })
 })
+
+it('delivers an end alarm on the next poll', () => {
+  const end = event({ alarms: [{ fromEnd: true, offset: 0 }] })
+  expect(dueAt([end], at(11) + 4999)).toHaveLength(1)
+  expect(dueAt([end], at(12, 1))).toHaveLength(0)
+})
+
+it('shares an absolute trigger across occurrences and reloads', () => {
+  const storage = memory()
+  const alarms = [{ at: '20300506T080000Z' }]
+  const first = event({ alarms })
+  const next = event({ alarms, start: '20300507T100000Z', end: '20300507T110000Z' })
+  expect(takeNew([first, next], at(8), storage)).toHaveLength(1)
+  expect(takeNew([next], at(8, 1), storage)).toHaveLength(0)
+})

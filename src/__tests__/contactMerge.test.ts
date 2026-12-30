@@ -90,3 +90,19 @@ describe('not losing data', () => {
     expect(referencedByList([list], ['other'])).toBe(false)
   })
 })
+
+it('keeps distinct parameters on ordinary and grouped values', () => {
+  const merged = mergeCards(['HOME', 'WORK'].map((type) => card(type, 'A', [], [
+    'TEL;TYPE=' + type + ':123', 'item1.EMAIL;TYPE=' + type + ':a@example.test', 'item1.X-ABLabel:Same'
+  ])))
+  for (const type of ['HOME', 'WORK']) {
+    expect(merged.vcf).toContain('TEL;TYPE=' + type + ':123')
+    expect(merged.vcf).toContain('EMAIL;TYPE=' + type + ':a@example.test')
+  }
+})
+
+it('unfolds group properties for both detection and member protection', () => {
+  const list = card('list', 'A', [], ['item1.KIND;VALUE=text:gr\r\n oup', 'MEMBER:urn:uuid:two'])
+  expect(findDuplicates([list, card('one', 'A', [])])).toEqual([])
+  expect(referencedByList([list], ['two'])).toBe(true)
+})

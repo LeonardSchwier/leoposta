@@ -21,6 +21,7 @@ const EMAIL = 'erika@example.test'
 const LIST = '/dav/tasks/'
 const todo = (uid, summary) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:${uid}\r\nSUMMARY:${summary}\r\nEND:VTODO\r\nEND:VCALENDAR\r\n`
 const calls = []
+let absolute = false
 let answer = 201
 let dav, server, base
 
@@ -30,9 +31,13 @@ before(async () => {
     req.on('data', (c) => { body += c })
     req.on('end', () => {
       calls.push({ method: req.method, url: req.url, headers: req.headers, body })
+      if (req.method === 'PROPFIND') {
+        res.statusCode = 207
+        return res.end('<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>https://dav.example.test/dav/tasks/</d:href><d:propstat><d:prop><d:displayname>Home</d:displayname><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set></d:prop></d:propstat></d:response></d:multistatus>')
+      }
       if (req.method === 'REPORT') {
         res.statusCode = 207
-        return res.end(`<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>${LIST}a.ics</d:href><d:propstat><d:prop><d:getetag>"e1"</d:getetag><c:calendar-data>${todo('a', 'Water plants')}</c:calendar-data></d:prop></d:propstat></d:response></d:multistatus>`)
+        return res.end(`<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>${absolute ? 'https://dav.example.test' : ''}${LIST}a.ics</d:href><d:propstat><d:prop><d:getetag>"e1"</d:getetag><c:calendar-data>${todo('a', 'Water plants')}</c:calendar-data></d:prop></d:propstat></d:response></d:multistatus>`)
       }
       res.statusCode = answer
       res.setHeader('ETag', '"e2"')
@@ -45,8 +50,9 @@ before(async () => {
     { id: 'acct-down', email: 'max@example.test', imapHost: '127.0.0.1', imapPort: 1, imapTls: false, imapUser: 'max@example.test', imapPass: 'x', davUrl: 'http://127.0.0.1:1/dav/' }
   ]
   const store = openStore(path.join(DATA_DIR, 'offline', 'acct-down'))
-  store.setCollections('task', [{ href: LIST, name: 'Home' }])
-  store.upsertObjects('task', LIST, [{ href: `${LIST}a.ics`, etag: 'e1', uid: 'a', data: todo('a', 'Water plants') }])
+  const old = 'https://dav.example.test' + LIST
+  store.setCollections('task', [{ href: old, name: 'Home' }])
+  store.upsertObjects('task', old, [{ href: old + 'a.ics', etag: 'e1', uid: 'a', data: todo('a', 'Water plants') }])
   store.close()
   await new Promise((r) => { server = createApp().listen(0, '127.0.0.1', r) })
   base = `http://127.0.0.1:${server.address().port}`
@@ -56,7 +62,7 @@ after(async () => {
   await new Promise((r) => dav.close(r))
   fs.rmSync(DATA_DIR, { recursive: true, force: true })
 })
-beforeEach(() => { calls.length = 0; answer = 201 })
+beforeEach(() => { calls.length = 0; answer = 201; absolute = false })
 
 const send = async (method, url, body, account = EMAIL) => {
   const r = await fetch(`${base}${url}`, { method, headers: { 'x-leoposta-token': TOKEN, 'x-account': account, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
@@ -138,4 +144,15 @@ test('offline, the delete of a step waits for the delete of its task', async () 
   const [parent, step] = after.pending()
   after.close()
   assert.equal(step.payload.after, parent.id)
+})
+
+test('absolute list and item responses give the UI paths that open and save', async () => {
+  absolute = true
+  const result = await send('GET', '/api/tasks/lists')
+  assert.deepEqual(result.body.lists, [{ href: LIST, name: 'Home' }])
+  const list = result.body.lists[0].href
+  const opened = await send('GET', '/api/tasks?list=' + encodeURIComponent(list))
+  const [task] = opened.body.tasks
+  assert.equal((await send('PUT', '/api/tasks/item', item({ list, href: task.href }))).status, 200)
+  assert.equal(calls.at(-1).url, LIST + 'a.ics')
 })

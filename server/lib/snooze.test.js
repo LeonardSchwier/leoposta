@@ -355,3 +355,16 @@ test('a move that never arrived is made later, also when the copy got a new UID'
   await sn.api.tick(NOW + 600_000)
   assert.deepEqual([subjectsIn(s, 'INBOX'), subjectsIn(s, 'Snoozed')], [['Dropped before the move'], []])
 })
+
+test('choosing a new time after five refusals lets this copy wake again', async () => {
+  const server = mailServer({ INBOX: [mail(1)], Snoozed: [] })
+  const b = book()
+  await snooze(server, b, 'INBOX', 1)
+  b.records[0].refusals = 5
+  const { record } = await snooze(server, b, 'Snoozed', server.in('Snoozed')[0].uid, NOW + 1000)
+  assert.equal(record.refusals, 0)
+  const sn = snoozer(b.records, server)
+  await sn.api.tick(NOW + 1000)
+  assert.equal(server.in('INBOX').length, 1)
+  assert.equal(sn.store.records[0].wokenAt, NOW + 1000)
+})

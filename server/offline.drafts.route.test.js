@@ -63,3 +63,18 @@ test('an invalid replaceUid is refused and not queued', async () => {
   assert.equal((await save({ subject: 'x', replaceUid: 'abc' })).status, 400)
   inStore((s) => assert.equal(s.pending().length, 1))
 })
+
+test('discard by save ID settles only the requested offline draft', async () => {
+  const saveId = 'take-back-00000001'
+  const result = await save({ saveId, subject: 'Withdrawn', body: 'Original' })
+  assert.equal(result.body.queued, true)
+  const response = await fetch(base + '/api/drafts/by-save/' + saveId, { method: 'DELETE', headers: H })
+  assert.equal(response.status, 200)
+  inStore((store) => {
+    const ops = store.pending()
+    assert.equal(ops.length, 2)
+    assert.equal(ops[0].payload.replaceUid, 3)
+    assert.equal(ops.at(-1).kind, 'draft-discard')
+    assert.equal(ops.at(-1).payload.saveId, saveId)
+  })
+})

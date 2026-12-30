@@ -3,12 +3,11 @@ import { splitSignedPart } from '../pgp.js'
 import { normalAddress } from './address.js'
 import { SmimeError } from './errors.js'
 import { runJob } from './jobs.js'
-import { authorities, certificateChange, keepUnlocked, rememberPerson, withKeys } from './store.js'
+import { authorities, certificateChange, keepUnlocked, rememberPerson, revocations, withKeys } from './store.js'
 
 const MAX_LAYERS = 5
 const OPAQUE = /^application\/(?:x-)?pkcs7-mime$/i
 const DETACHED = /^application\/(?:x-)?pkcs7-signature$/i
-const NOT_CHECKED = ['revocation']
 
 export function findSmimePayload(parsed, source) {
   const type = parsed?.headers?.get?.('content-type')
@@ -34,9 +33,13 @@ export function senderOfMessage(parsed, shown) {
   return address === normalAddress(shown) ? address : null
 }
 
-function statusView({ verified, reason, signer, authority }) {
+function statusView({ verified, reason, signer, authority, revocationExpires }) {
   const named = signer ? { signerAddresses: signer.addresses, subject: signer.subject, issuer: signer.issuer, notAfter: signer.notAfter } : { signerAddresses: [] }
-  return { signed: true, verified, ...(reason ? { reason } : {}), ...named, ...(authority ? { authority } : {}), notChecked: NOT_CHECKED }
+  const revocationChecked = verified === true || reason === 'revoked'
+  return {
+    signed: true, verified, ...(reason ? { reason } : {}), ...named, ...(authority ? { authority } : {}),
+    revocationChecked, notChecked: revocationChecked ? [] : ['revocation'], ...(revocationExpires ? { revocationExpires } : {})
+  }
 }
 
 function outsideOf(parts) {
@@ -57,7 +60,7 @@ async function openLayer(layer, acct, context) {
 }
 
 export async function readSmime(payload, acct, from = null) {
-  const context = { authorities: authorities(), from, now: Date.now() }
+  const context = { authorities: authorities(), revocations: revocations(), from, now: Date.now() }
   const outside = []
   let layer = payload
   let status = null

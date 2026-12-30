@@ -17,6 +17,7 @@ dist-ssr
 server/account.json
 server/accounts.json
 server/scheduled.json
+server/snoozed.json
 server/sends.json
 server/.dev-token
 server/api-token
@@ -29,6 +30,7 @@ server/pgp-keys/
 server/smime-keys/
 server/smime-recipients.json
 server/smime-authorities.json
+server/smime-revocations.json
 # A state file the server set aside as damaged keeps its contents, passwords included,
 # and a save in progress when the process died leaves a temp file with the same.
 server/*.corrupt-*

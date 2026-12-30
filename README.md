@@ -129,6 +129,7 @@ What is stored where. All files live in the data directory, which is created wit
 | `pgp-keys/<account id>.asc` | The PGP private key of each account (stays passphrase protected if it was imported that way); removed with its account |
 | `smime-keys/<account id>.json` | The S/MIME certificates of each account; the private keys are encrypted with your passphrase; removed with its account |
 | `smime-recipients.json`, `smime-authorities.json` | Learned S/MIME certificates of other people, and the root certificates you added |
+| `smime-revocations.json` | Signed certificate revocation lists and their issuing CA certificates, imported through S/MIME settings |
 | `pgp_publics.asc` | Public keys of other people (one keyring for all accounts) |
 
 A state file the server cannot read (cut short by a crash, not valid JSON) is not deleted and does not stop the server from starting: it is renamed to `<name>.corrupt-<time>` and the server starts without it. That copy still holds the old settings and, from before passwords were encrypted, passwords in plain text: recover what you need from it, then delete it. Saves go through a temp file and a rename, so a crash leaves the previous file whole; a file that was cut short before this change is handled the same way.

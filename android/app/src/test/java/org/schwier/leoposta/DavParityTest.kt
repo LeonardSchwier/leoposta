@@ -114,4 +114,25 @@ class DavParityTest {
         assertFalse(subscriptionDue(100L, 3_600_099L))
         assertTrue(subscriptionDue(100L, 3_600_101L))
     }
+
+    @Test fun recurrenceUsesTheFirstInstantWhenClocksGoBack() {
+        val text = series.replace("20261201T110000", "20261023T023000")
+            .replace("20261201T120000", "20261023T024500")
+            .replace("COUNT=4", "UNTIL=20261025T011500Z")
+        val start = LocalDate.of(2026, 10, 23)
+        assertEquals(listOf(23, 24, 25), document(text).occurrences(start, start.plusWeeks(1)).map { it.dayOfMonth })
+    }
+
+    @Test fun recurrenceRespectsTheExactInclusiveCutoffInTheEventZone() {
+        fun dates(start: String, cutoff: String): List<Int> {
+            val text = series.replace("DTSTART;TZID=Europe/Berlin:20261201T110000", "DTSTART$start")
+                .replace("COUNT=4", "UNTIL=$cutoff")
+            return document(text).occurrences(first, first.plusWeeks(1)).map { it.dayOfMonth }
+        }
+        assertEquals(listOf(1, 2), dates(":20261201T090000Z", "20261203T080000Z"))
+        assertEquals(listOf(1, 2, 3), dates(":20261201T090000Z", "20261203T090000Z"))
+        assertEquals(listOf(1, 2), dates(";TZID=Europe/Berlin:20261201T110000", "20261203T095959Z"))
+        assertEquals(listOf(1, 2, 3), dates(";TZID=Europe/Berlin:20261201T110000", "20261203T100000Z"))
+        assertEquals(listOf(1, 2), dates(":20261201T090000", "20261203T085959"))
+    }
 }

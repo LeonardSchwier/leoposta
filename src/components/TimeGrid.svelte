@@ -44,9 +44,8 @@
     drag.moving = true
     const minutes = snapMinutes(e.clientY - drag.y + (grid?.scrollTop ?? 0) - drag.scroll, HOUR_PX)
     drag.minutes = drag.mode === 'move' ? Math.min(1440 - 15 - drag.top, Math.max(-drag.top, minutes)) : minutes
-    if (drag.mode === 'resize') return
     const column = document.elementsFromPoint(e.clientX, e.clientY).map((n) => n.closest<HTMLElement>('.cell[data-date]')).find((n) => !!n)
-    drag.over = column?.dataset.date ?? null
+    drag.over = column && drag.mode === 'resize' ? drag.from : column?.dataset.date ?? null
   }
 
   function dragEnd(e: PointerEvent, ev: T) {

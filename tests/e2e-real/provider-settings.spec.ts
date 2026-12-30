@@ -66,3 +66,23 @@ test('a new account gets its servers looked up by domain, and saves with what th
     return added && [added.imapUser, added.smtpUser]
   }).toEqual([mailbox, mailbox])
 })
+
+test('editing the same address during a lookup keeps its saved servers', async ({ app, user }) => {
+  await openPreferences(app, 'Accounts')
+  await app.locator('#acct-email').fill(user)
+  let resume!: () => void
+  const editing = new Promise<void>((resolve) => { resume = resolve })
+  await app.route('**/api/autoconfig', async (route) => {
+    const response = await route.fetch()
+    await editing
+    await route.fulfill({ response })
+  })
+  const finished = app.waitForResponse('**/api/autoconfig')
+  await app.getByRole('button', { name: 'Look Up Server Settings' }).click()
+  await app.getByRole('button', { name: 'Edit ' + user, exact: true }).click()
+  await expect(app.locator('#acct-email')).toBeDisabled()
+  resume()
+  await finished
+  await expect(app.locator('#imap-host')).toHaveValue('127.0.0.1')
+  await expect(app.locator('#imap-port')).toHaveValue(String(IMAP_PORT))
+})

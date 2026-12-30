@@ -175,7 +175,11 @@ export function patchTodo(ics: string, change: TodoChange): string | null {
   if (change.summary !== undefined) setProp(lines, 'SUMMARY', `SUMMARY:${escText(change.summary)}`)
   if (change.notes !== undefined) setProp(lines, 'DESCRIPTION', change.notes ? `DESCRIPTION:${escText(change.notes)}` : null)
   if (change.due !== undefined) setDue(lines, change.due)
-  if (change.rrule !== undefined) setProp(lines, 'RRULE', change.rrule ? `RRULE:${change.rrule}` : null)
+  if (change.rrule !== undefined) {
+    setProp(lines, 'RDATE', null)
+    setProp(lines, 'EXRULE', null)
+    setProp(lines, 'RRULE', change.rrule ? `RRULE:${change.rrule}` : null)
+  }
   if (change.reminder !== undefined) setAlarm(lines, change.reminder)
   if (change.rrule || change.due) anchorStart(lines)
   if (change.done !== undefined) setDone(lines, change.done)
@@ -211,7 +215,7 @@ export function advanceTodo(ics: string, anchor: Times, next: string, count?: nu
   const to = serverValueMs(next)
   if (!masterBlock(lines) || from === null || to === null) return null
   if (anchor.start) setProp(lines, 'DTSTART', timeLine('DTSTART', next, valueOf(lines, 'DTSTART')))
-  if (anchor.due) setProp(lines, 'DUE', timeLine('DUE', nextDue(anchor, next), valueOf(lines, 'DUE')))
+  if (anchor.due && !valueOf(lines, 'DURATION')) setProp(lines, 'DUE', timeLine('DUE', nextDue(anchor, next), valueOf(lines, 'DUE')))
   anchorStart(lines)
   const rule = valueOf(lines, 'RRULE')?.value
   if (rule && count !== undefined) setProp(lines, 'RRULE', `RRULE:${rule.replace(/(^|;)COUNT=\d{1,9}/i, (_, lead: string) => `${lead}COUNT=${count}`)}`)

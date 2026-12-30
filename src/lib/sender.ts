@@ -1,4 +1,6 @@
+import type { Folder } from '../store'
 import { recipientAddress } from './recipients'
+import { isSentName, sentFolder } from '../../server/lib/sentFolder.js'
 
 export interface Alias { email: string, name: string }
 export interface SenderAccount { email: string, aliases?: Alias[], catchAll?: string }
@@ -14,12 +16,14 @@ export function isOwnSender(account: SenderAccount, address: string): boolean {
   return lower(account.catchAll).split('\n').includes(domain)
 }
 
-export function replySender(account: SenderAccount | undefined, msg: { from?: string, fromAddress?: string, to?: string[], cc?: string[], folder?: string }): string {
+export function replySender(account: SenderAccount | undefined, msg: { from?: string, fromAddress?: string, to?: string[], cc?: string[], folder?: string }, folders: readonly Folder[] = []): string {
   if (!account) return ''
   const addressed = [...(msg.to ?? []), ...(msg.cc ?? [])].map((r) => recipientAddress(r)).filter(Boolean)
   const sent = msg.fromAddress || recipientAddress(msg.from ?? '')
   const listed = isOwnSender({ ...account, catchAll: '' }, sent)
-  const own = listed || (/(^|[./])sent/i.test(msg.folder ?? '') && isOwnSender(account, sent))
+  const mailbox = sentFolder(folders.filter((f) => !f.noselect))
+  const isSent = mailbox ? mailbox.id === msg.folder : !folders.some((f) => f.id === msg.folder) && isSentName(msg.folder?.replace(/^INBOX[./]/i, ''))
+  const own = listed || (isSent && isOwnSender(account, sent))
   const all = own ? [sent, ...addressed] : addressed
   if (all.some((a) => lower(a) === lower(account.email))) return ''
   return all.find((a) => isOwnSender(account, a)) ?? ''

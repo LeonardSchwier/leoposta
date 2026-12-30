@@ -1,7 +1,7 @@
 import { apiFetch } from '../api'
 import { accountHeaders } from './accountHeader'
 import { encodeBase64 } from './attachments'
-import { getState, updateMessage, type MailMessage } from '../store'
+import { getActiveAccount, clearDecryptedMessages, expireSmimeChecks, type MailMessage } from '../store'
 
 export interface SmimeCertificate {
   fingerprint: string
@@ -36,6 +36,7 @@ export interface SmimeRecipient {
 }
 
 export interface SmimeAuthority { fingerprint: string, subject: string, notAfter: string }
+export interface SmimeRevocation { fingerprint: string, issuer: string, updated: number, expires: number, number: string }
 
 type Json = { error?: string }
 
@@ -65,12 +66,9 @@ export async function smimeUnlock(passphrase: string, account?: string | null): 
 }
 
 export async function smimeLock(account?: string | null): Promise<void> {
-  await call('POST', 'lock', 'Locking the key', { account })
-  for (const m of getState().messages) {
-    if (m.pgp?.kind === 'smime' && m.pgp.decrypted) {
-      updateMessage(m.id, { body: '', bodyHtml: '', attachments: [], pgp: { kind: 'smime', encrypted: true, decrypted: false, error: 'smime_locked' } })
-    }
-  }
+  const owner = account || getActiveAccount()?.email || ''
+  await call('POST', 'lock', 'Locking the key', { account: owner })
+  clearDecryptedMessages('smime', owner)
 }
 
 async function fileText(file: File): Promise<string> {
@@ -98,8 +96,23 @@ export async function smimeAddAuthority(file: File, confirm?: string): Promise<S
   return (await call<{ authority: SmimeAuthority }>('POST', 'authorities', 'Adding the certificate authority', { body: { file: await fileText(file), confirm } })).authority
 }
 
-export const smimeRemoveAuthority = (fingerprint: string) =>
-  call('DELETE', `authorities/${encodeURIComponent(fingerprint)}`, 'Removing the certificate authority')
+export async function smimeRemoveAuthority(fingerprint: string) {
+  await call('DELETE', `authorities/${encodeURIComponent(fingerprint)}`, 'Removing the certificate authority')
+  expireSmimeChecks()
+}
+
+export const smimeRevocations = async () => (await call<{ revocations: SmimeRevocation[] }>('GET', 'revocations', 'Reading revocation lists')).revocations
+
+export async function smimeAddList(file: File, issuer?: File) {
+  const body = { file: await fileText(file), issuer: issuer && await fileText(issuer) }
+  await call('POST', 'revocations', 'Importing the revocation list', { body })
+  expireSmimeChecks()
+}
+
+export async function smimeRemoveList(fingerprint: string) {
+  await call('DELETE', `revocations/${encodeURIComponent(fingerprint)}`, 'Removing the revocation list')
+  expireSmimeChecks()
+}
 
 export const readableFingerprint = (fingerprint: string) => (fingerprint.match(/.{1,4}/g) || []).join(' ')
 
@@ -126,6 +139,8 @@ type Status = NonNullable<MailMessage['pgp']>
 
 const NOT_VERIFIED: Record<string, string> = {
   untrusted: 'signed (not verified, unknown certificate authority)',
+  revoked: 'signed (not verified, certificate revoked)',
+  revocation_unknown: 'signed (not verified, revocation status unknown). Check the lists in Settings → S/MIME.',
   address: '⚠ signed with a certificate for another address, not the sender',
   expired: 'signed (not verified, the certificate is not valid today)',
   usage: 'signed (not verified, the certificate is not made for signing mail)',
@@ -148,7 +163,10 @@ export function smimeVerdict(sig: Status, fromAddress: string | undefined): { tr
   if (sig.verified === false) return { trusted: false, label: '✕ signature invalid', who }
   const from = (fromAddress || '').trim().toLowerCase()
   if (sig.verified === true && from && sig.signerAddresses?.includes(from)) {
-    return { trusted: true, label: '✓ signature verified', who: `Signed by ${from}. ${who}, trusted through ${sig.authority}. Not signed: subject, date and recipients. Not checked: whether the certificate was revoked.` }
+    if (!sig.revocationChecked || sig.notChecked?.includes('revocation') || (sig.revocationExpires !== undefined && sig.revocationExpires <= Date.now())) {
+      return { trusted: false, label: NOT_VERIFIED.revocation_unknown, who }
+    }
+    return { trusted: true, label: '✓ signature verified', who: `Signed by ${from}. ${who}, trusted through ${sig.authority}. Checked against local revocation lists. The subject, date and recipients are unsigned.` }
   }
   return { trusted: false, label: NOT_VERIFIED[sig.verified === true ? 'address' : sig.reason || ''] || 'signed (not verified)', who }
 }

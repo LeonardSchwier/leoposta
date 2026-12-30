@@ -858,7 +858,7 @@
           <input type="text" bind:value={fSummary} placeholder="Event title" {@attach focusOnMount} onkeydown={onTitleKey} />
         </label>
         <label class="chk">
-          <input type="checkbox" bind:checked={fAllDay} onchange={() => { fReminder = reminderFor(fAllDay, fReminder) }} /> <span>All-day</span>
+          <input type="checkbox" bind:checked={fAllDay} onchange={(e) => { fReminder = reminderFor(e.currentTarget.checked, fReminder) }} /> <span>All-day</span>
         </label>
         <div class="row">
           <label><span>Start</span><input type="date" bind:value={fStart} onchange={onStartChange} /></label>

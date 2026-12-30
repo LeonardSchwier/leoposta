@@ -1,9 +1,9 @@
 {
-  "inventorySha256": "07213e608d784f67bfe911245a5cd9308f27fb4a2a659fe27534c788899d93fb",
+  "inventorySha256": "c0ad639240b91dfc45ab46b0678e2b157fa6fb2a0f7e624975f96570d9929f79",
   "evidenceScope": {
     "linux": "Selected Chromium desktop journeys against the Linux backend on the slash layout",
     "android": "Host JVM release unit tests plus Delivery on slash and dot and DavLive against Radicale",
-    "missing": "Device UI, GrapheneOS and lifecycle checks remain outstanding. A mapping names related evidence, not proof of full feature equivalence."
+    "missing": "Native delivery runs separately on an Android emulator. Full device UI, GrapheneOS and lifecycle coverage remain outstanding."
   },
   "features": [
     {"id": "account.multiple", "linux": null, "android": null},
@@ -141,13 +141,14 @@
     {"id": "smime.unlock-expiry", "linux": null, "android": null},
     {"id": "smime.sign", "linux": null, "android": null},
     {"id": "smime.encrypt", "linux": null, "android": null},
-    {"id": "smime.sign-and-encrypt", "linux": "smime.spec.ts#import, trust, learn a certificate from a signed mail, then send and read signed and encrypted mail", "android": "org.schwier.leoposta.SmimeTest.signedAndEncryptedRoundTrip"},
+    {"id": "smime.sign-and-encrypt", "linux": "smime.spec.ts#import, trust, learn a certificate from a signed mail, then send and read signed and encrypted mail", "android": "org.schwier.leoposta.SmimeTest.signedAndEncryptedRoundTrip", "partial": "The Android test covers signing and encryption separately"},
     {"id": "smime.compose-choice", "linux": null, "android": null},
     {"id": "smime.signature-check", "linux": null, "android": null},
     {"id": "smime.sender-check", "linux": null, "android": "org.schwier.leoposta.SmimeTest.noAutomaticTrustOrAddressSubstitution"},
     {"id": "smime.trust-chain", "linux": null, "android": null},
     {"id": "smime.authority-display", "linux": null, "android": null},
-    {"id": "smime.revocation-disclosure", "linux": null, "android": null},
+    {"id": "smime.revocation-disclosure", "linux": "smime.spec.ts#import, trust, learn a certificate from a signed mail, then send and read signed and encrypted mail", "android": null},
+    {"id": "smime.local-revocation-lists", "linux": "smime.spec.ts#import, trust, learn a certificate from a signed mail, then send and read signed and encrypted mail", "android": null},
     {"id": "smime.learn-certificate", "linux": null, "android": null},
     {"id": "smime.recipient-encryption", "linux": null, "android": null},
     {"id": "smime.root-fingerprint", "linux": null, "android": null},

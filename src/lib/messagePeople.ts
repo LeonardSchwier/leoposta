@@ -11,6 +11,7 @@ export function peopleOf(msg: Addressed): Person[] {
   ]
   const seen = new Set<string>()
   return all.filter((p) => {
+    if (typeof p.email !== 'string') return false
     const key = p.email.toLowerCase()
     if (!key.includes('@') || seen.has(key)) return false
     seen.add(key)

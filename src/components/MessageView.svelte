@@ -63,8 +63,8 @@
     onEditDraft?: (id: string) => void
     onReply?: () => void
     onGone?: (id: string) => void
-    onSnoozed?: (id: string, until: string, moved: boolean, folder: string) => void
-    onWoken?: (id: string) => void
+    onSnoozed?: (id: string, until: string, moved: boolean, folder: string, scope: string | null) => void
+    onWoken?: (id: string, folder: string, scope: string | null) => void
     onProblem?: (message: string) => void
     onSaved?: (file: { id: number, name: string, folder: string }) => void
     startControls?: boolean
@@ -169,9 +169,9 @@
   let headersFor = $state<{ id: string, folder: string, subject: string } | null>(null)
   let contactFrom = $state<Person[] | null>(null)
   let snoozeVersion = $state(0)
-  function snoozed(id: string, until: string, moved: boolean, folder: string) {
+  function snoozed(id: string, until: string, moved: boolean, folder: string, scope: string | null) {
     snoozeVersion++
-    onSnoozed?.(id, until, moved, folder)
+    onSnoozed?.(id, until, moved, folder, scope)
   }
   function openMore(e: MouseEvent, msg: { id: string }) {
     e.stopPropagation()
@@ -588,14 +588,14 @@
       {/if}
 
       {#if isSnoozedFolder($store.activeFolder) && onWoken}
-        {#key `${$store.activeFolder}/${msg.id}/${snoozeVersion}`}<SnoozedBanner messageId={msg.id} folder={$store.activeFolder} {onWoken} onError={(m) => onProblem?.(m)} />{/key}
+        {#key `${$store.activeAccountId}/${$store.activeFolder}/${msg.id}/${snoozeVersion}`}<SnoozedBanner messageId={msg.id} folder={$store.activeFolder} {onWoken} onError={(m) => onProblem?.(m)} />{/key}
       {/if}
 
       <div class="message-content" {@attach followLinks} {@attach linkPreview}>
         <div class="pane-clamp">
         {#key `${$store.activeAccountId}/${msg.folder}/${msg.id}/${$preferences.conversationView}`}
         <Conversation id={msg.id} folder={msg.folder || $store.activeFolder} enabled={$preferences.conversationView && !onEditDraft} onSaved={announce}>
-        {#if msg.invitation && !msg.loadError}
+        {#if msg.invitation && !msg.loadError && (!msg.pgp?.encrypted || msg.pgp.decrypted)}
           {#key `${msg.folder}/${msg.id}`}<InvitationCard messageId={msg.id} folder={msg.folder} invitation={msg.invitation} sender={msg.fromAddress || ''} />{/key}
         {/if}
         {#if found.length && !msg.loadError}

@@ -179,8 +179,12 @@ describe('Unsent messages', () => {
 })
 
 it('Edit of a queued message of an older version passes on that it may have been tried', async () => {
-  await addQueuedMessage({ to: ['anna@example.test'], subject: 'Plan', body: 'b', createdAt: new Date().toISOString() })
-  const db = await new Promise<IDBDatabase>((resolve) => { const req = indexedDB.open('leoposta-queue', 2); req.onsuccess = () => resolve(req.result) })
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open('leoposta-queue', 2)
+    req.onupgradeneeded = () => req.result.createObjectStore('outbox', { keyPath: 'id', autoIncrement: true })
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
   await new Promise<void>((resolve) => {
     const tx = db.transaction('outbox', 'readwrite')
     tx.objectStore('outbox').put({ id: 1, to: ['anna@example.test'], subject: 'Plan', body: 'b', createdAt: new Date().toISOString(), lastAttemptAt: new Date().toISOString() })

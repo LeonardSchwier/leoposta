@@ -151,3 +151,14 @@ test('the route answers the thread, 404 for a missing message, 400 for bad input
   assert.match(down.body.error, /needs the mail server/)
   pool.run = run
 })
+
+test('the last search round warns when a newly discovered id could have more replies', async () => {
+  const thread = Array.from({ length: 4 }, (_, i) => mail(i + 1, `<m${i}@example.test>`, {
+    replyTo: i ? `<m${i - 1}@example.test>` : undefined
+  }))
+  const f = fake({ INBOX: thread })
+  const r = await conversationOf(f.run, { folder: 'INBOX', uid: 1 })
+  assert.deepEqual(shown(r), ['INBOX/1', 'INBOX/2', 'INBOX/3'])
+  assert.equal(f.searches.length, LIMITS.rounds)
+  assert.equal(r.truncated, true)
+})

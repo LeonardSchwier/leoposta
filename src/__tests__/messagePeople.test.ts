@@ -16,3 +16,9 @@ describe('peopleOf', () => {
     ])
   })
 })
+
+it('skips missing addresses at group boundaries in JSON', () => {
+  expect(peopleOf(JSON.parse('{"to":[null,"ben@example.test"],"cc":[null],"bcc":[42]}'))).toEqual([
+    { role: 'To', email: 'ben@example.test', name: '' },
+  ])
+})

@@ -1,4 +1,4 @@
-import { decodeXmlText, extractAddressData, extractDataBlocks, multigetWithRetry, sameHref, hrefKey } from '../dav.js'
+import { decodeXmlText, extractAddressData, extractDataBlocks, multigetWithRetry, sameHref, hrefKey, hrefPath } from '../dav.js'
 import { calDavCollections, eventCalendars, taskLists, listAddressBooks, listObjects, realDav } from '../davCollections.js'
 import { davErrorResponse } from '../dav.js'
 
@@ -20,7 +20,7 @@ ${hrefs.join('')}
   task: {
     pick: taskLists,
     report: (hrefs) => KINDS.calendar.report(hrefs),
-    parse: (xml) => KINDS.calendar.parse(xml),
+    parse: (xml) => KINDS.calendar.parse(xml).map((o) => ({ ...o, href: hrefPath(o.href) })),
     batch: { maxBatch: 200, minBatch: 25, concurrency: 4 },
   },
   card: {
@@ -67,7 +67,7 @@ async function syncCollection({ acct, store, dav, kind, collection }) {
 export async function syncDav({ acct, store, dav = realDav, shouldStop = () => false }) {
   const failed = []
   let calDav = null
-  for (const kind of ['calendar', 'card', 'task']) {
+  for (const kind of ['calendar', 'task', 'card']) {
     if (shouldStop()) break
     const spec = KINDS[kind]
     const collections = spec.pick ? spec.pick(calDav ??= await calDavCollections(acct, dav)) : await spec.list(acct, dav)

@@ -26,6 +26,19 @@ async function pickFolder(name: string) {
 }
 
 describe('actions on several selected mails', () => {
+  it('only loads the surviving selection when deleting a range selected from the bottom up', async () => {
+    backend = fakeBackend()
+    backend.lists.INBOX = ['1', '2', '3', '4', '5'].map(id => mail(id))
+    app = await startApp()
+    await app.click(app.row('4'))
+    await app.click(app.row('1'), { shiftKey: true })
+    backend.calls.length = 0
+    await app.press('d', {}, document.body)
+    const bodies = backend.calls.filter(c => c.method === 'GET' && /^\/message\/\d+$/.test(c.path))
+    expect(bodies.map(c => c.path)).toEqual(['/message/5'])
+    expect(backend.calls.filter(c => c.method === 'DELETE')).toHaveLength(4)
+  })
+
   it('the context menu names them all and has one Move to… entry', async () => {
     await selectTwo()
     await openMenu('1')

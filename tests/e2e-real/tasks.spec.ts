@@ -61,6 +61,8 @@ test('a list, a repeating task with a step and a reminder are stored as VTODO an
   app.once('dialog', (d) => d.accept())
   await app.getByRole('button', { name: /^Water plants/ }).click()
   await editor(app).getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(editor(app)).toHaveCount(0)
+  await expect(app.getByText('No open tasks.', { exact: true })).toBeVisible()
   await expect.poll(async () => (await stored(dav, list)).length).toBe(0)
 })
 
@@ -119,4 +121,19 @@ test('a task reminder shows the banner', async ({ app, user }) => {
   await dav.put(`${list}r.ics`, todo('r', ['SUMMARY:Take out the bins', `DUE:${due}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Reminder', 'TRIGGER;RELATED=END:-PT15M', 'END:VALARM']), 'text/calendar')
   await app.reload()
   await expect(app.getByRole('region', { name: 'Reminders' })).toContainText('Take out the bins')
+})
+
+test('imported duration and custom recurrence can advance weekly', async ({ app, user }) => {
+  const dav = new Dav(user)
+  const list = await dav.mkcalendar('chores', 'Chores', 'VTODO')
+  await dav.put(`${list}plants.ics`, todo('plants', ['SUMMARY:Feed plants', `DTSTART:${compact(day(1))}T090000Z`, 'DURATION:PT2H', 'RRULE:FREQ=DAILY', `RDATE:${compact(day(3))}T090000Z`]), 'text/calendar')
+  await openTasks(app)
+  await app.getByRole('button', { name: /^Feed plants/ }).click()
+  await expect(editor(app).getByLabel('Due time')).toHaveValue('11:00')
+  await editor(app).getByRole('combobox', { name: 'Repeat', exact: true }).selectOption({ label: 'Weekly' })
+  await editor(app).getByRole('button', { name: 'Save' }).click()
+  await expect.poll(() => find(dav, list, 'Feed plants')).toContain('RRULE:FREQ=WEEKLY')
+  expect(await find(dav, list, 'Feed plants')).not.toContain('RDATE:')
+  await app.getByRole('checkbox', { name: 'Done: Feed plants' }).click()
+  await expect.poll(() => find(dav, list, 'Feed plants')).toContain(`DTSTART:${compact(day(8))}T090000Z`)
 })

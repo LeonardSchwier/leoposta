@@ -28,4 +28,11 @@ class ReplyIdentityRegressionTest {
         assertEquals("invoice@mail.example.invalid", profile.forReply(received.to, received.cc))
         assertEquals("help@another.invalid" to "external@another.invalid", replyRecipients(received, email, true, profile))
     }
+
+    @Test fun sentCatchAllReplyExcludesOwnedAddressesAndKeepsOriginalCustomers() {
+        val sent = letter.copy(from = "Shop <Invoice@mail.example.invalid>", replyTo = "invoice@mail.example.invalid",
+            to = "customer@another.invalid", cc = "another@mail.example.invalid, staff@another.invalid")
+        assertEquals("customer@another.invalid" to "", replyRecipients(sent, email, false, profile))
+        assertEquals("customer@another.invalid" to "staff@another.invalid", replyRecipients(sent, email, true, profile))
+    }
 }

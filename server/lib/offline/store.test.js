@@ -372,3 +372,26 @@ test('DAV data in SQLite is counted once in disk usage', () => {
   assert.equal(usage.total, bytes)
   store.close()
 })
+
+test('old absolute task URLs become paths when reopening, keeping any pending local edit', () => {
+  const dir = tmp()
+  let s = openStore(dir)
+  const list = '/dav/list/'
+  const before = 'https://dav.example.test' + list
+  s.setCollections('task', [{ href: before, name: 'Chores' }, { href: list, name: 'Current' }])
+  s.upsertObjects('task', before, [
+    { href: before + 'a.ics', uid: 'a', data: 'old', etag: 'a1' },
+    { href: before + 'b.ics', uid: 'b', data: 'server', etag: 'b1' },
+  ])
+  s.upsertObjects('task', list, [{ href: list + 'b.ics', uid: 'b', data: 'mine', etag: 'b1' }])
+  s.enqueue({ kind: 'dav-put', folder: list, uid: 0, payload: { type: 'task', href: list + 'b.ics', data: 'mine' } })
+  s.close()
+  s = openStore(dir)
+  try {
+    assert.deepEqual(s.collections('task').map((c) => [c.href, c.name]), [[list, 'Current']])
+    assert.deepEqual(s.davObjects('task', list).map((o) => [o.href, o.data]), [[list + 'a.ics', 'old'], [list + 'b.ics', 'mine']])
+    assert.equal(s.pending()[0].payload.data, 'mine')
+  } finally {
+    s.close()
+  }
+})

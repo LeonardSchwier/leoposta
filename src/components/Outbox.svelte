@@ -2,7 +2,7 @@
   import { formatDateTime } from '../lib/dateFormat'
   import { onMount, tick } from 'svelte'
   import {
-    getQueuedMessage, getQueuedMessages, discardQueuedMessage, firstTriedAt, holdQueuedMessage, flushQueue, sendAgain, QUEUE_CHANGED,
+    getQueuedMessage, getQueuedMessages, discardQueuedMessage, firstTriedAt, holdQueuedMessage, flushQueue, flushDiscardedDrafts, sendAgain, QUEUE_CHANGED,
     type QueuedMessage
   } from '../lib/offlineQueue'
   import { openInCompose } from '../lib/reopenInCompose'
@@ -50,6 +50,7 @@
       if (result?.rejected?.length) error = `Sent, but the server refused: ${result.rejected.join(', ')}`
       else if (result?.unsure) error = 'Some messages wait for your decision: see below why they were not sent.'
       else if (result?.failed) error = 'Some messages could not be sent. Review the outbox and try again.'
+      else if (result?.draftCleanupPending) error = 'Some discarded drafts could not be removed yet. They will be retried on reconnection.'
     } catch (e) {
       error = `Sending failed: ${describe(e)}`
     } finally {
@@ -77,6 +78,9 @@
     error = ''
     try {
       await discardQueuedMessage(m.id!)
+      if (online && m.draftSaveId && await flushDiscardedDrafts().catch(() => 1)) {
+        error = 'Discarded. The draft copy could not be removed yet. It will be retried on reconnection.'
+      }
     } catch (e) {
       error = `The message could not be discarded: ${describe(e)}`
     }
@@ -96,7 +100,13 @@
     const attemptedAt = firstTriedAt(current)
     openInCompose(
       current,
-      { outboxId: m.id, ...(current.account ? { account: current.account } : {}), ...(current.sendId ? { sendId: current.sendId } : {}), ...(attemptedAt ? { attemptedAt } : {}) }
+      {
+        outboxId: m.id,
+        ...(current.account ? { account: current.account } : {}),
+        ...(current.draftSaveId ? { draftSaveId: current.draftSaveId } : {}),
+        ...(current.sendId ? { sendId: current.sendId } : {}),
+        ...(attemptedAt ? { attemptedAt } : {})
+      }
     )
     onClose()
   }

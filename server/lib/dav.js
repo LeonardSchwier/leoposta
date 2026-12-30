@@ -1,5 +1,6 @@
 import https from 'node:https'
 import http from 'node:http'
+import { isDavLocked, LockedPassword } from './credentialLocks.js'
 import { trimEndChar, trimStartChar } from './trim.js'
 
 export const DAV_READ_TIMEOUT_MS = Number(process.env.DAV_TIMEOUT_READ_MS) || 120_000
@@ -43,6 +44,7 @@ export function isDavConfigured(acct) {
 const UNREACHABLE_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT', 'EPIPE'])
 
 export function davErrorResponse(err, acct, kind = 'DAV') {
+  if (err instanceof LockedPassword) return { status: 423, error: err.message, code: 'dav_unreachable' }
   if (err instanceof DavNotConfiguredError) return { status: 409, error: err.message, code: err.code }
   const t = resolveDavTarget(acct)
   const where = t ? `${t.hostname}:${t.port}` : 'the server'
@@ -62,6 +64,7 @@ export function davRequest(method, urlPath, body, contentType, acct, depth, extr
   return new Promise((resolve, reject) => {
     const t = resolveDavTarget(acct)
     if (!t) return reject(new DavNotConfiguredError())
+    if (isDavLocked(acct)) return reject(new LockedPassword('DAV'))
     const token = Buffer.from(`${t.user}:${t.pass}`).toString('base64')
     const opts = {
       hostname: t.hostname,

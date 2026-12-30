@@ -136,6 +136,36 @@ describe('answering a decrypted mail', () => {
     expect(sent).toHaveLength(1)
   })
 
+  it('dismisses the format menu while editing without closing compose', async () => {
+    await open()
+    plain().focus()
+    target.querySelector<HTMLButtonElement>('[aria-label="Text size"]')!.click()
+    flushSync()
+    expect(target.querySelector('.choices')).toBeTruthy()
+    plain().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    flushSync()
+    expect(target.querySelector('.choices')).toBeNull()
+    expect(target.querySelector('[role="alertdialog"]')).toBeNull()
+  })
+
+  it('removes the decrypted plaintext quote after converting to rich text', async () => {
+    await open()
+    await encryptOff()
+    type('Thanks!' + plain().value)
+    plain().setSelectionRange(0, 7)
+    target.querySelector<HTMLButtonElement>('[aria-label="Bold"]')!.click()
+    await sleep(10)
+    expect(rich().textContent).toContain(SECRET)
+    await press('Send')
+    await press('Remove quote')
+    expect(rich().textContent).toContain('Thanks!')
+    expect(rich().textContent).not.toContain(SECRET)
+    await press('Send')
+    expect(sent).toHaveLength(1)
+    expect(sent[0].body.body).toContain('Thanks!')
+    expect(JSON.stringify(sent[0].body)).not.toContain(SECRET)
+  })
+
   it('a formatted quote: asks, and removes it with an answer inside it kept', async () => {
     await open({ bodyHtml: `<p>Hello <b>Max</b></p><p>${SECRET}</p>` })
     await encryptOff()

@@ -7,6 +7,7 @@ import {
 import { engine } from './engine.js'
 import { SmimeError } from './errors.js'
 import { normalAddress } from './address.js'
+import { revocationCheck } from './revocation.js'
 import {
   OID, arrayBuffer, decodeCertificate, describe, encodeCertificate, fromPki, isRoot, keyIdentifier, loadCertificate,
   readBer, strongDigest, strongHash, trustedPath, trustedRoots, validAt
@@ -58,7 +59,7 @@ function structureProblem(signed, data) {
   return attributesHold(signer, OID.data) ? null : broken('attributes')
 }
 
-async function signatureStatus(signed, data, { authorities, from, now }) {
+async function signatureStatus(signed, data, { authorities, from, now, revocations }) {
   const problem = structureProblem(signed, data)
   if (problem) return problem
   const { certificate, status } = await signatureHolds(signed, data ? arrayBuffer(data) : undefined)
@@ -73,8 +74,10 @@ async function signatureStatus(signed, data, { authorities, from, now }) {
   const authority = describe(path.at(-1)).subject
   const address = normalAddress(from)
   if (!address || !signer.addresses.includes(address)) return { ...unproven('address', signer), authority }
+  const { reason, expires } = await revocationCheck(revocations, now)(path)
+  if (reason) return { ...unproven(reason, signer), authority }
   return {
-    verified: true, signer, authority, address,
+    verified: true, signer, authority, address, revocationExpires: expires,
     certificate: encodeCertificate(leaf), chain: path.slice(1, -1).map(encodeCertificate)
   }
 }
@@ -112,13 +115,17 @@ function keysOf(info) {
 }
 
 function findRecipient(enveloped, own) {
+  let locked = null
   for (const [index, info] of enveloped.recipientInfos.entries()) {
     for (const { rid, entry } of keysOf(info)) {
-      const mine = own.find((o) => identifies(rid, o.pki))
-      if (mine) return { index, entry, mine }
+      for (const mine of own) {
+        if (!identifies(rid, mine.pki)) continue
+        if (mine.key) return { index, entry, mine }
+        locked ??= { index, entry, mine }
+      }
     }
   }
-  return null
+  return locked
 }
 
 function useOnly(agreement, entry) {
@@ -208,13 +215,15 @@ export async function encryptFor({ data, certificates }) {
   return Buffer.from(new ContentInfo({ contentType: OID.envelopedData, content: enveloped.toSchema() }).toSchema().toBER(false))
 }
 
-export async function checkRecipients({ entries, authorities, now }) {
+export async function checkRecipients({ entries, authorities, now, revocations }) {
   const roots = trustedRoots(authorities)
+  const check = revocationCheck(revocations, now)
   const usable = []
   for (const { address, certificate, chain } of entries) {
     const leaf = decodeCertificate(certificate)
     const { canEncrypt, addresses } = describe(leaf)
-    usable.push(canEncrypt && addresses.includes(address) && !!await trustedPath(leaf, chain.map(decodeCertificate), roots, now))
+    const path = canEncrypt && addresses.includes(address) && await trustedPath(leaf, chain.map(decodeCertificate), roots, now)
+    usable.push(!!path && !(await check(path)).reason)
   }
   return usable
 }

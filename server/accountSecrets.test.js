@@ -81,6 +81,102 @@ test('only an account whose mail password cannot be read counts as locked for re
   assert.equal(boot(dir, { then: typed }).accounts[0].name, 'false')
 })
 
+test('a due send waits without consuming attempts until its own SMTP password is back', () => {
+  const dir = dataDir()
+  boot(dir)
+  loseKey(dir)
+  boot(dir, { then: `
+    const assert = (await import('node:assert/strict')).default
+    const { processScheduledMessages } = await import(new URL('../routes/send.js', ${JSON.stringify(STATE_URL)}))
+    const email = m.state.accounts[0].email
+    const msg = { id: 'later', accountId: email.toUpperCase(), status: 'pending', tracked: true, scheduled: new Date(0).toISOString(), attempts: 2 }
+    const legacy = { ...msg, accountId: undefined, id: 'legacy' }
+    const other = { ...msg, accountId: 'other@example.test', id: 'other' }
+    m.state.accounts.push({ email: other.accountId, id: 'other', smtpPass: 'available' })
+    m.state.scheduledMessages = [msg, legacy, other]
+    const calls = []
+    const send = async (item) => { calls.push(item.id); return { messageId: item.id } }
+    console.log = () => {}
+    processScheduledMessages(send)
+    await new Promise(setImmediate)
+    assert.deepEqual(calls, ['other'])
+    assert.equal(msg.status, 'pending')
+    assert.equal(msg.attempts, 2)
+    assert.equal(msg.sendingAt, undefined)
+    m.updateAccount(email, { smtpPass: 'available' })
+    processScheduledMessages(send)
+    await new Promise(setImmediate)
+    assert.deepEqual(calls, ['other', 'later', 'legacy'])
+    assert.equal(msg.status, 'sent')
+  ` })
+})
+
+test('locked mail never starts a client and a separate DAV password can be recovered independently', () => {
+  const dir = dataDir()
+  boot(dir)
+  loseKey(dir)
+  boot(dir, { then: `
+    const assert = (await import('node:assert/strict')).default
+    const { createImapClient, createSmtpTransporter } = await import(new URL('imap.js', ${JSON.stringify(STATE_URL)}))
+    const { isUnreachable } = await import(new URL('offline/read.js', ${JSON.stringify(STATE_URL)}))
+    const a = m.state.accounts[0]
+    assert.throws(() => createImapClient(a), (err) => isUnreachable(err) && /locked/.test(err.message))
+    assert.throws(() => createSmtpTransporter(a), /locked/)
+    m.updateAccount(a.email, { davPass: 'available' })
+    assert.equal(m.isMailLocked(m.state.accounts[0]), true)
+    assert.equal(m.isDavLocked(m.state.accounts[0]), false)
+  ` })
+})
+
+test('DAV and offline sends wait for their own passwords even when IMAP has been restored', () => {
+  const dir = dataDir([{ ...stored, davUrl: 'https://dav.example.test/' }])
+  boot(dir)
+  loseKey(dir)
+  boot(dir, { then: `
+    const assert = (await import('node:assert/strict')).default
+    const { createManager } = await import(new URL('offline/manager.js', ${JSON.stringify(STATE_URL)}))
+    const { openStore } = await import(new URL('offline/store.js', ${JSON.stringify(STATE_URL)}))
+    const { sendDeps, queueSend } = await import(new URL('offline/sendOps.js', ${JSON.stringify(STATE_URL)}))
+    const email = m.state.accounts[0].email
+    m.updateAccount(email, { imapPass: 'available' })
+    const store = openStore(m.DATA_DIR + '/offline/acct-1')
+    store.enqueue({ kind: 'dav-put', folder: '/cal/', uid: 0, payload: { type: 'calendar', href: '/cal/n.ics', uid: 'n', data: 'calendar', create: true } })
+    queueSend(store, { messageData: { to: ['reader@example.test'], text: 'Offline', messageId: '<one@example.test>' } })
+    store.close()
+    const calls = []
+    sendDeps.transporter = () => { calls.push('send'); throw new Error('unexpected send') }
+    const dav = {
+      request: async (method) => { calls.push(method); return { body: '', headers: { etag: '"ok"' } } },
+      resolveBase: async () => ({ basePath: '/' })
+    }
+    const manager = createManager({ dataDir: m.DATA_DIR, accounts: () => m.state.accounts, dav,
+      makeClient: () => ({ connect: async () => {}, list: async () => [] }) })
+    await manager.syncNow(email)
+    await manager.setPaused(email, true)
+    await manager.syncNow(email)
+    assert.deepEqual(calls, [])
+    const queued = () => manager.withCopy(m.state.accounts[0], (s) => s.pending().map((o) => [o.kind, o.attempts]))
+    assert.deepEqual(await queued(), [['dav-put', 0], ['send', 0]])
+    m.updateAccount(email, { davPass: 'available' })
+    await manager.syncNow(email)
+    assert.deepEqual(calls, ['PUT'])
+    assert.deepEqual(await queued(), [['send', 0]])
+    manager.stop()
+  ` })
+})
+
+test('DAV using a shared password waits for IMAP to unlock', () => {
+  const dir = dataDir([{ ...stored, davPass: undefined }])
+  boot(dir)
+  loseKey(dir)
+  boot(dir, { then: `
+    const assert = (await import('node:assert/strict')).default
+    assert.equal(m.isDavLocked(m.state.accounts[0]), true)
+    m.updateAccount(m.state.accounts[0].email, { imapPass: 'available' })
+    assert.equal(m.isDavLocked(m.state.accounts[0]), false)
+  ` })
+})
+
 test('typing the passwords again replaces the locked values', () => {
   const dir = dataDir()
   boot(dir)

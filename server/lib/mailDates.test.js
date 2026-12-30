@@ -105,3 +105,11 @@ test('quoted and forwarded text without ">" is not read', () => {
   ]) assert.deepEqual(spans(text), [], text)
   assert.equal(spans('Von: Montag an gilt:\nTreffen 12.01.2027 14:00').length, 1)
 })
+
+test('a detached negative offset is not a range', () => {
+  for (const clock of ['14:00 -05:00', '14:00 (-05:00)', '14:00 [+01:30]', '14:00-15:00 -05:00']) {
+    assert.deepEqual(spans('January 12, 2027 at ' + clock), [], clock)
+  }
+  assert.deepEqual(spans('January 12, 2027 at 14:00-15:00'), [['20270112T140000', '20270112T150000']])
+  assert.deepEqual(spans('January 12, 2027 at 14:00 - 15:00'), [['20270112T140000', '20270112T150000']])
+})

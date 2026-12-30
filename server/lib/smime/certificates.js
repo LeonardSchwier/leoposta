@@ -27,7 +27,7 @@ const EMAIL_USAGES = ['1.3.6.1.5.5.7.3.4', '2.5.29.37.0']
 const SUBJECT_EMAIL = '1.2.840.113549.1.9.1'
 const NAME_PARTS = ['2.5.4.3', '2.5.4.10', '2.5.4.11', SUBJECT_EMAIL]
 const RFC822 = 1
-const USAGE = { sign: 0xC0, encipher: 0x20, agree: 0x08, certSign: 0x04 }
+const USAGE = { sign: 0xC0, encipher: 0x20, agree: 0x08, certSign: 0x04, crlSign: 0x02 }
 const CURVES = new Set(['prime256v1', 'secp384r1', 'secp521r1'])
 const STRONG_HASHES = new Set(['SHA-256', 'SHA-384', 'SHA-512'])
 const MAX_LABEL = 200
@@ -126,6 +126,7 @@ export function keyIdentifier(pki) {
 }
 
 export const validAt = ({ x509 }, now) => x509.validFromDate.getTime() <= now && now <= x509.validToDate.getTime()
+export const canSignLists = ({ x509, pki }) => x509.ca && readableExtensions(pki) && supportedKeyOrLarger(x509.publicKey) && (usageBits(pki) & USAGE.crlSign) !== 0
 
 const selfSigned = ({ x509 }) => x509.subject === x509.issuer && x509.verify(x509.publicKey)
 

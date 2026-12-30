@@ -29,15 +29,26 @@ function parsed(link) {
   return url.protocol !== 'https:' || url.username || url.password || url.port ? null : { link, url }
 }
 
-function linksIn(texts) {
+function linksIn(texts, uris) {
   const out = []
-  for (const text of texts) {
+  for (const uri of uris.slice(0, 20)) {
+    if (!uri || uri.length > MAX_LINK || !/^https:\/\/[^\s<>"']+$/i.test(uri)) continue
+    const link = parsed(uri)
+    if (link) out.push(link)
+  }
+  const candidates = new Map()
+  for (const text of texts.slice(0, 20 - out.length)) {
     const whole = String(text || '')
     const searched = whole.slice(0, MAX_TEXT)
     for (const m of searched.matchAll(/https:\/\/[^\s<>"']+/g)) {
       const cut = whole.length > searched.length && m.index + m[0].length === searched.length
       if (cut || m[0].length > MAX_LINK) continue
-      const link = parsed(trimmed(m[0].replaceAll('&amp;', '&')))
+      const value = trimmed(m[0].replaceAll('&amp;', '&'))
+      let link = candidates.get(value)
+      if (link === undefined) {
+        link = parsed(value)
+        if (candidates.size < MAX_LINKS) candidates.set(value, link)
+      }
       if (link) out.push(link)
       if (out.length >= MAX_LINKS) return out
     }
@@ -45,8 +56,8 @@ function linksIn(texts) {
   return out
 }
 
-export function findMeeting(texts) {
-  const links = linksIn(texts.slice(0, 20))
+export function findMeeting(texts, uris = []) {
+  const links = linksIn(texts, uris)
   for (const services of [SERVICES, ANY_HOST]) {
     for (const { link, url } of links) {
       const match = services.find((s) => s.host(url.hostname) && s.path.test(url.pathname))

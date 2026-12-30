@@ -8,6 +8,12 @@ function el(html: string, opts?: { allowRemoteImages?: boolean }) {
 }
 
 describe('sanitizeHtml', () => {
+  it('keeps bounded ordered-list starts only on numbered lists', () => {
+    const result = el('<ol start="3"><li start="8">Third</li></ol><ol start="none"></ol><ol start="1234567"></ol>')
+    expect(result.querySelector('ol')?.getAttribute('start')).toBe('3')
+    expect(result.querySelectorAll('[start]')).toHaveLength(1)
+  })
+
   it('adds rel noopener noreferrer on target links', () => {
     const a = el('<a href="https://x" target="_blank">x</a>').querySelector('a')!
     expect(a.getAttribute('rel')).toBe('noopener noreferrer')

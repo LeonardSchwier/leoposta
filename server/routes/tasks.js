@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import { resolveAccount, invalidateAccountDavCache } from '../lib/state.js'
 import {
-  davRequest, resolveDavBase, extractDataBlocks, joinDavPath, hrefKey, isDavConfigured, davErrorResponse, DavNotConfiguredError, decodeXmlText
+  davRequest, resolveDavBase, extractDataBlocks, joinDavPath, hrefPath, hrefKey, isDavConfigured, davErrorResponse, DavNotConfiguredError, decodeXmlText
 } from '../lib/dav.js'
 import { listTaskLists } from '../lib/davCollections.js'
 import { parseTodo, readTasks, MAX_TASK_ICS, taskListBody } from '../lib/todos.js'
@@ -85,7 +85,7 @@ router.get('/tasks', async (req, res) => {
   if (!isList(list)) return res.status(400).json({ error: 'list param required' })
   try {
     const r = await davRequest('REPORT', `${joinDavPath('', list)}/`, TASKS_REPORT, null, acct, 1)
-    res.json(readTasks(extractDataBlocks(r.body, 'calendar-data').map((b) => ({ href: b.href, etag: b.etag, ics: decodeXmlText(b.body) }))))
+    res.json(readTasks(extractDataBlocks(r.body, 'calendar-data').map((b) => ({ href: hrefPath(b.href), etag: b.etag, ics: decodeXmlText(b.body) }))))
   } catch (err) {
     if (await davFromCopy(res, err, acct, (store) => copyTasks(store, { list }))) return
     fail(res, err, acct, 'tasks')

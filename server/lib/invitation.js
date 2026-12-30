@@ -67,7 +67,7 @@ const CONFERENCE_PROPS = ['CONFERENCE', 'URL', 'X-GOOGLE-CONFERENCE', 'X-MICROSO
 
 function meetingOf(ev) {
   const values = (names) => ev.filter((x) => names.includes(x.p.name)).map((x) => unescapeText(x.p.value))
-  const meeting = findMeeting([...values(CONFERENCE_PROPS), ...values(['LOCATION']), ...values(['DESCRIPTION'])])
+  const meeting = findMeeting([...values(['LOCATION']), ...values(['DESCRIPTION'])], values(CONFERENCE_PROPS).map((value) => value.trim()))
   return meeting ? { meeting } : {}
 }
 
@@ -355,10 +355,14 @@ function comparable({ name, value, params }) {
 }
 
 function contentKeys(ics) {
-  return split(ics).parts.filter(isEvent).map((c) => ownProps(c)
-    .filter(({ p }) => !VOLATILE.has(p.name))
-    .map(({ p }) => `${p.name}:${comparable(p)}`)
-    .sort().join('\n'))
+  return split(ics).parts.filter(isEvent).map((component) => {
+    const properties = ownProps(component)
+    const top = new Set(properties.map(({ index }) => index))
+    const nested = component.lines.slice(1, -1).filter((_, i) => !top.has(i + 1))
+    const stable = properties.filter(({ p }) => !VOLATILE.has(p.name))
+      .map(({ p }) => `${p.name}:${comparable(p)}`).sort()
+    return JSON.stringify([stable, nested])
+  })
 }
 
 function changesNothing(inv, ics, storedIcs) {

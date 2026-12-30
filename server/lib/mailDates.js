@@ -183,12 +183,17 @@ function otherZone(tokens, i) {
   return REGIONS.has(t) || word(tokens[i + 1]) === 'time'
 }
 
+function numericZone(tokens, i) {
+  if (!signAt(tokens[i]) || !digitsAfter(tokens[i + 1])) return false
+  return tokens[i].t === '+' || tokens[i + 1].t.length === 4 || (glued(tokens[i + 2], ':') && digitsAfter(tokens[i + 3]))
+}
+
 function zoneAt(tokens, i) {
   const bracket = tokens[i]?.t === '(' || tokens[i]?.t === '['
   const j = bracket ? i + 1 : i
   const tok = tokens[j]
   if (!tok) return { offset: null }
-  if (signAt(tok) && digitsAfter(tokens[j + 1]) && (tok.t === '+' || tokens[j + 1].t.length === 4)) return { foreign: true }
+  if (numericZone(tokens, j)) return { foreign: true }
   if (tok.t === 'Z' && tok.glued) return { offset: 0 }
   const base = ZONE_OFFSETS.get(word(tok))
   if (base === undefined) return otherZone(tokens, j) ? { foreign: true } : { offset: null }
@@ -212,7 +217,10 @@ function timeAt(tokens, i) {
   if (!from) return null
   let to = null
   let next = from.next
-  if (RANGE.has(word(tokens[next]))) {
+  const separator = tokens[next]
+  const detachedMinus = separator?.t === '-' && !separator.glued
+  if (detachedMinus && numericZone(tokens, next)) return null
+  if (RANGE.has(word(separator))) {
     const second = clockAt(tokens, next + 1, german)
     if (second?.marked) {
       to = second

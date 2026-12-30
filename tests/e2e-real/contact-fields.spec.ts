@@ -66,3 +66,29 @@ test('a photo on a version 4 card survives saving and a later edit', async ({ ap
   await app.locator('.sidebar').getByRole('button', { name: /Contacts/ }).click()
   await expect.poll(() => shown.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
 })
+
+test('cancelling a slow photo does not attach it to the next card', async ({ app, user }) => {
+  const dav = new Dav(user)
+  const book = await dav.mkaddressbook('people', 'People')
+  await app.locator('.sidebar').getByRole('button', { name: /Contacts/ }).click()
+  const create = app.getByRole('button', { name: '+ New contact' })
+  await create.click()
+  const dialog = app.getByRole('dialog', { name: 'New contact' })
+  const png = await app.evaluate(() => {
+    const decode = window.createImageBitmap
+    window.createImageBitmap = async (...args: unknown[]) => {
+      await new Promise<void>((resolve) => window.addEventListener('decode-photo', () => resolve(), { once: true }))
+      return Reflect.apply(decode, window, args)
+    }
+    return document.createElement('canvas').toDataURL().split(',')[1]
+  })
+  await dialog.getByLabel('Photo').setInputFiles({ name: 'face.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await create.click()
+  await dialog.getByLabel('Name').fill('Next Contact')
+  await expect(dialog.getByRole('button', { name: 'Create' })).toBeEnabled()
+  await app.evaluate(() => window.dispatchEvent(new Event('decode-photo')))
+  await dialog.getByRole('button', { name: 'Create' }).click()
+  await expect.poll(async () => Object.values(await dav.list(book)).length).toBe(1)
+  expect(Object.values(await dav.list(book))[0]).not.toContain('PHOTO')
+})

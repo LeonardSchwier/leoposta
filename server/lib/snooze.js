@@ -83,8 +83,9 @@ export async function snoozeMessage(client, { folder, uid, until, account, book 
       for (const [copy, record] of held) book.update(record.id, { snoozedUid: copy, validity })
       const current = held.get(uid)
       if (current) {
-        book.update(current.id, { until })
-        return { record: { ...current, until }, moved: false }
+        const schedule = { until, refusals: 0, moving: false }
+        book.update(current.id, schedule)
+        return { record: { ...current, ...schedule }, moved: false }
       }
     }
     const record = { id: randomUUID(), accountId: account.id, accountEmail: account.email, messageId, subject: found.envelope.subject || '', folder: inSnoozed ? 'INBOX' : path, until }

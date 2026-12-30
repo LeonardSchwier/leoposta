@@ -180,6 +180,8 @@ export const MailAPI = {
   send: (data: SavePayload) => api<{ success?: boolean, rejected?: string[] }>('/send', { method: 'POST', body: JSON.stringify(data) }),
   saveDraft: (data: SavePayload, account?: string): Promise<{ success: boolean, folder: string, uid?: number, replaced?: boolean, queued?: boolean }> =>
     api('/drafts', { ...asAccount(account), method: 'POST', body: JSON.stringify(data) }),
+  discardDraftSave: (saveId: string, account?: string): Promise<{ success: boolean }> =>
+    api('/drafts/by-save/' + enc(saveId), { ...asAccount(account), method: 'DELETE' }),
   discardDraft: (uid: string, account?: string): Promise<{ success: boolean, discarded: boolean }> =>
     api(`/drafts/${enc(uid)}`, { ...asAccount(account), method: 'DELETE' }),
   delete: (id: string, folder: string): Promise<{ success: boolean, trashed: boolean, folder: string, uid?: number }> =>
