@@ -42,6 +42,26 @@ describe('offline outbox', () => {
     expect(await queueCount()).toBe(0)
   })
 
+  it('persists only the pending cleanup when a queued take-back is discarded before reconnecting', async () => {
+    const account = 'original@example.test'
+    await addQueuedMessage(draft({ account, draftSaveId: 'original-save' }))
+    const [queued] = await getQueuedMessages()
+    await discardQueuedMessage(queued.id!)
+    expect(await getQueuedMessages()).toEqual([])
+    expect(await queueCount()).toBe(0)
+    const requests: string[] = []
+    setFetch(async (url, init) => {
+      requests.push([init?.method, url, init?.headers?.['x-account']].join(' '))
+      if (requests.length === 1) throw new Error('offline')
+      return { ok: true, status: 200, json: async () => ({ success: true }) }
+    })
+    expect(await flushQueue()).toEqual({ sent: 0, failed: 0, draftCleanupPending: 1 })
+    expect(await flushQueue()).toEqual({ sent: 0, failed: 0 })
+    await flushQueue()
+    const cleanup = 'DELETE /api/drafts/by-save/original-save ' + account
+    expect(requests).toEqual([cleanup, cleanup])
+  })
+
   it('does not send an outbox item discarded while removing its original draft', async () => {
     await addQueuedMessage(draft({ draftSaveId: 'original-save' }))
     const [queued] = await getQueuedMessages()

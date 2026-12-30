@@ -697,7 +697,7 @@
     settled = true
     if (!draft) return
     try {
-      if (draft.outboxId !== undefined) await discardQueuedMessage(draft.outboxId)
+      if (draft.outboxId !== undefined) await discardQueuedMessage(draft.outboxId, 'replaced')
       if (draft.scheduledId) await MailAPI.cancelScheduled(draft.scheduledId, account || undefined).catch((err) => {
         if (!(err instanceof ApiError && err.status === 404)) throw err
       })

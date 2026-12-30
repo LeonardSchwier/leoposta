@@ -24,10 +24,11 @@ async function write(app: Page, to: string, subject: string) {
 test.describe('browser outbox', () => {
   test.use({ allowApiErrors: [[/ERR_INTERNET_DISCONNECTED/, /Failed to fetch/, /Failed to load/], { scope: 'test' }] })
 
-  test('the browser outbox settles a taken-back draft even if IMAP recovered before the browser', async ({ app, context, request, baseURL, mailbox, user }) => {
+  for (const action of ['deliver', 'discard']) test('the browser outbox settles a taken-back draft even if IMAP recovered before the browser on ' + action, async ({ app, context, request, baseURL, mailbox, user }) => {
     test.setTimeout(150_000)
     const rcpt = await newRecipient()
     const subject = unique('Before take-back')
+    const revised = unique('Revised')
     const sync = () => request.post(baseURL + '/api/offline/sync', { headers: H, data: { email: user } })
     await mailbox.createFolder('Drafts')
     await mailbox.seed('INBOX', [{ subject: 'Anchor', text: 'Anchor' }])
@@ -46,10 +47,16 @@ test.describe('browser outbox', () => {
       await toast(app).getByRole('button', { name: 'Undo' }).click()
       await expect(compose(app)).toBeVisible()
       expect((await offlineStatus(request, baseURL!, user)).changes.pending).toBe(1)
-      await compose(app).locator('#compose-subject').fill('Revised')
+      await compose(app).locator('#compose-subject').fill(revised)
       await context.setOffline(true)
       await pressSend(app)
       await expect(app.locator('.queue-badge')).toContainText('1 queued')
+      if (action === 'discard') {
+        await app.locator('.queue-badge').click()
+        app.once('dialog', d => d.accept())
+        await app.getByRole('button', { name: 'Discard "' + revised + '"' }).click()
+        await expect(app.locator('.queue-badge')).toHaveCount(0)
+      }
     } finally {
       stack('start-imap')
     }
@@ -57,10 +64,14 @@ test.describe('browser outbox', () => {
     await mailbox.waitFor('Drafts', m => m.some(d => d.subject === subject) ? true : null)
     await context.setOffline(false)
     await expect(app.locator('.queue-badge')).toHaveCount(0)
-    const [received] = await waitParsed(rcpt, 'INBOX')
-    expect(received.subject).toBe('Revised')
+    if (action === 'deliver') {
+      const [received] = await waitParsed(rcpt, 'INBOX')
+      expect(received.subject).toBe(revised)
+    }
     await sync()
-    expect(await mailbox.messages('Drafts')).toHaveLength(0)
+    await expect.poll(async () => (await mailbox.messages('Drafts')).length).toBe(0)
+    expect(await envelopesFor(revised)).toHaveLength(action === 'deliver' ? 1 : 0)
+    expect(await envelopesFor(subject)).toHaveLength(0)
   })
 
   test('a queued mail open in one window is not sent by another one that starts, and is recovered when the first is gone', async ({ app, context, desktop }) => {
@@ -397,6 +408,11 @@ test.describe('left by an older version', () => {
   test('a queued mail of an older version is not sent without asking', async ({ app }) => {
     const rcpt = await newRecipient()
     const subject = unique('Queued before the update')
+    await app.evaluate(() => new Promise<void>((resolve, reject) => {
+      const reset = indexedDB.deleteDatabase('leoposta-queue')
+      reset.onsuccess = () => resolve()
+      reset.onerror = () => reject(reset.error)
+    }))
     await app.evaluate(([to, title]) => new Promise<void>((resolve, reject) => {
       const req = indexedDB.open('leoposta-queue', 2)
       req.onupgradeneeded = () => { req.result.createObjectStore('outbox', { keyPath: 'id', autoIncrement: true }) }
