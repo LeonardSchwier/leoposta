@@ -61,6 +61,13 @@ echo "bundled production node_modules ($(du -sh "$OUT/node_modules" | awk '{prin
 rsync -a --exclude='*.test.js' \
   "$SRC/server/index.js" "$SRC/server/lib" "$SRC/server/routes" "$OUT/server/"
 
+if command -v rustc >/dev/null && [[ -d "$(rustc --print target-libdir --target wasm32-unknown-unknown)" ]]; then
+  (cd "$SRC" && cargo build --locked --manifest-path core/Cargo.toml --release --target wasm32-unknown-unknown &&
+    cp "${CARGO_TARGET_DIR:-core/target}/wasm32-unknown-unknown/release/leoposta_core.wasm" "$OUT/server/lib/")
+else
+  echo "Rust wasm target absent, using tested JavaScript notification fallback" >&2
+fi
+
 (cd "$SRC" && npm run build:desktop >/dev/null)
 cp -R "$SRC/dist-desktop" "$OUT/dist"
 

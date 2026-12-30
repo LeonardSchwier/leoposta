@@ -430,25 +430,25 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
 
 ## Later (P2)
 
-- [ ] **Android app (APK)** (user-requested, 2026-12-25; postponed by the user
-  the same day, together with the home-screen widget). Leoposta as an
-  installable APK, built for Android and GrapheneOS, not the PWA in a wrapper.
-  - Scope: the features Leoposta has today (`docs/features.md`), not a larger set.
-    (Read from the request as "navigation like FairEmail, features as Leoposta
-    has now"; confirm with the owner before the design is written.)
-  - Navigation: as easy as FairEmail's on a phone. One hand, a folder drawer,
-    list to message to back, swipe to the next message, swipe actions on rows,
-    actions at the thumb. The look stays Leoposta's own; no copied design.
-  - GrapheneOS: works without Google Play services (no Firebase Cloud Messaging;
-    new mail through a connection the app keeps itself), no proprietary
-    dependency, no tracker, only the permissions it needs, a signed APK that can
-    be installed and updated without a store, screen lock with the system's
-    biometric or PIN prompt.
-  - Open decisions for `docs/design/android.md` (brainstorm first, AGENTS.md
-    workflow): where the IMAP/SMTP/DAV code runs on the phone (the backend is
-    Node today), how much of the Svelte UI is shared, where mail and keys are
-    stored, how battery and data use are kept low, the lowest Android version.
-  - Not started. No code, no design document yet.
+- [ ] **Android app (APK)** (resumed 2026-12-29). The first native Kotlin and Compose
+  [development build](android/README.md) targets Android 10+ and GrapheneOS,
+  with direct provider connections, an unsigned APK and IMAP IDLE without Google services.
+  The home-screen widget remains postponed.
+  - Scope confirmed as Linux feature parity for the first distributed APK and
+    future features. See [design](docs/design/android.md), [plan](docs/plans/android.md)
+    and [capability catalogue](docs/android-parity.json). Keep this item open until
+    all platform journeys pass together and reviewed exceptions are documented.
+  - The second development build adds folder monitoring, delayed and scheduled
+    delivery, filter rules, text protection, bulk actions, offline snapshots and
+    DAV editing. Android and Linux share the Rust notification decision when
+    the Linux bundle includes WebAssembly.
+  - The third build adds mandatory STARTTLS, sender identities, contact suggestions,
+    delayed return of snoozed mail, offline read and star replay, attachment
+    previews, recurring event edits and public calendar subscriptions.
+  - Remaining work includes broader offline replay, device tests, key workflows,
+    complete provider and calendar support and more shared rules.
+  - The release APK must stay unsigned. Sign a separate copy for installation
+    and updates. Keep signing keys outside the build and repository.
 
 - **Taken over from FairEmail** (user-requested, 2026-12-25; chosen from a
   comparison of its feature list with `docs/features.md` and the code). Each is
