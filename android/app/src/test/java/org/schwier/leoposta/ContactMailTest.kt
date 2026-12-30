@@ -73,6 +73,37 @@ class ContactMailTest {
         assertEquals((150L downTo 101L).flatMap { listOf(it, it) }, result.hits.map { it.letter.uid })
     }
 
+    @Test fun candidateLimitDiscardsOnlyTheIncompleteFolderAtFiftyThousandAndOne() {
+        val result = collectContactMail(listOf(inbox, archive), {}) { folder, emit ->
+            val count = if (folder == inbox) 50_001 else 50_000
+            scanContactRanges(count, {}, { first, last ->
+                assertTrue(last - first in 0..499)
+                (first..last).toList()
+            }) { values ->
+                assertTrue(values.size in 1..100)
+                values.forEach { emit(letter(it.toLong())) }
+            }
+        }
+        assertEquals(50_000, result.total)
+        assertEquals(listOf("INBOX"), result.failed)
+        assertEquals((50_000L downTo 49_901L).toList(), result.hits.map { it.letter.uid })
+        assertTrue(result.hits.all { it.folder == "Archive" })
+    }
+
+    @Test fun sparseMatchesVisitTheOldestPartialBlockAndAllowCancellation() {
+        val found = mutableListOf<Int>()
+        scanContactRanges(60_001, {}, { first, last ->
+            listOf(1, 60_001).filter { it in first..last }
+        }) { found.addAll(it) }
+        assertEquals(listOf(60_001, 1), found)
+        var batches = 0
+        assertThrows(CancellationException::class.java) {
+            scanContactRanges(700, { if (batches == 1) throw CancellationException() },
+                { first, last -> (first..last).toList() }) { batches++ }
+        }
+        assertEquals(1, batches)
+    }
+
     @Test fun physicalFoldersStillCountWhenVirtualDeduplicationCannotStayBounded() {
         val result = collectContactMail(listOf(all, inbox, archive), {}) { folder, emit ->
             if (folder.virtual) fail("Virtual copies cannot be identified completely")

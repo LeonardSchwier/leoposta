@@ -66,6 +66,28 @@ private class ContactSearchFolder(source: IMAPFolder) :
     }
 }
 
+internal fun <T> scanContactRanges(
+    count: Int,
+    active: () -> Unit,
+    find: (Int, Int) -> List<T>,
+    consume: (List<T>) -> Unit
+) {
+    var remaining = 50_000
+    var end = count
+    while (end > 0) {
+        active()
+        val start = maxOf(1, end - 499)
+        val found = find(start, end)
+        remaining -= found.size
+        check(remaining >= 0)
+        for (batch in found.chunked(100)) {
+            active()
+            consume(batch)
+        }
+        end = start - 1
+    }
+}
+
 private fun ContactSearchFolder.findContactMail(
     query: SearchTerm,
     addresses: Set<String>,
@@ -76,16 +98,8 @@ private fun ContactSearchFolder.findContactMail(
     try {
         active()
         val profile = FetchProfile().apply { add(FetchProfile.Item.ENVELOPE) }
-        var remaining = 50_000
-        var end = messageCount
-        while (end > 0) {
-            active()
-            val start = maxOf(1, end - 499)
-            val found = findRange(query, start, end)
-            remaining -= found.size
-            check(remaining >= 0)
-            for (messages in found.chunked(100)) consumeContactBatch(messages) { batch ->
-                active()
+        scanContactRanges(messageCount, active, { start, end -> findRange(query, start, end) }) { messages ->
+            consumeContactBatch(messages) { batch ->
                 fetch(batch.toTypedArray(), profile)
                 requireStable()
                 active()
@@ -93,7 +107,6 @@ private fun ContactSearchFolder.findContactMail(
                 Mail.summaries(this, exact.toTypedArray()).forEach(accept)
                 requireStable()
             }
-            end = start - 1
         }
     } finally {
         close(false)
