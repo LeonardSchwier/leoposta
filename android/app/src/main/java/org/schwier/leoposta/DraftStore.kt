@@ -84,12 +84,28 @@ internal class DraftStore(private val context: Context, private val slot: String
         persist(a, "senders", JSONArray().put(profile.name).put(profile.aliases).put(profile.domains).toString().toByteArray())
     }
 
-    fun signature(a: Account): String = synchronized(lock) {
-        val target = file(a, "signature")
-        if (!target.baseFile.exists()) return@synchronized ""
+    private fun text(a: Account, kind: String): String? {
+        val target = file(a, kind)
+        if (!target.baseFile.exists()) return null
         val bytes = target.readFully()
-        cipher(a, bytes.copyOfRange(0, 12), "signature")
+        return cipher(a, bytes.copyOfRange(0, 12), kind)
             .doFinal(bytes, 12, bytes.size - 12).decodeToString()
+    }
+
+    fun signature(a: Account): String = synchronized(lock) { text(a, "signature").orEmpty() }
+
+    fun color(a: Account): AccountColor? = synchronized(lock) {
+        text(a, COLOR)?.let { checkNotNull(AccountColor.parse(it)) }
+    }
+
+    fun setColor(a: Account, value: AccountColor?) = synchronized(lock) {
+        if (value == null) {
+            val target = file(a, COLOR)
+            target.delete()
+            check(!target.baseFile.exists())
+        } else {
+            persist(a, COLOR, value.id.toByteArray())
+        }
     }
 
     fun setSignature(a: Account, text: String) = synchronized(lock) {
@@ -153,6 +169,7 @@ internal class DraftStore(private val context: Context, private val slot: String
     }
 
     private companion object {
+        const val COLOR = "account-color"
         val lock = Any()
     }
 }

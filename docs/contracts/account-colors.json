@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "settings": {
+    "format": "leoposta-settings",
+    "version": 1,
+    "accounts": [
+      {
+        "email": "one@example.test", "color": "teal", "name": "First",
+        "imapHost": "imap.example.test", "imapUser": "one@example.test", "imapPort": 993, "imapTls": true,
+        "smtpHost": "smtp.example.test", "smtpUser": "one@example.test", "smtpPort": 465, "smtpTls": true
+      },
+      {
+        "email": "ONE@EXAMPLE.TEST", "color": "red", "name": "Second",
+        "imapHost": "other-in.example.test", "imapUser": "ONE@EXAMPLE.TEST", "imapPort": 10993, "imapTls": true,
+        "smtpHost": "other-out.example.test", "smtpUser": "ONE@EXAMPLE.TEST", "smtpPort": 10465, "smtpTls": true
+      }
+    ]
+  },
+  "palette": [
+    { "id": "blue", "rgb": "#3584e4" },
+    { "id": "green", "rgb": "#2e9e58" },
+    { "id": "orange", "rgb": "#e66100" },
+    { "id": "purple", "rgb": "#9141ac" },
+    { "id": "red", "rgb": "#d0303b" },
+    { "id": "teal", "rgb": "#1a8f9c" },
+    { "id": "pink", "rgb": "#d5588f" },
+    { "id": "brown", "rgb": "#986a44" }
+  ],
+  "cases": [
+    { "position": 1, "chosen": "blue", "expected": "blue" },
+    { "position": 2, "chosen": "green", "expected": "green" },
+    { "position": 3, "chosen": "orange", "expected": "orange" },
+    { "position": 4, "chosen": "purple", "expected": "purple" },
+    { "position": 5, "chosen": "red", "expected": "red" },
+    { "position": 6, "chosen": "teal", "expected": "teal" },
+    { "position": 7, "chosen": "pink", "expected": "pink" },
+    { "position": 0, "chosen": "brown", "expected": "brown" },
+    { "position": 8, "chosen": "", "expected": "blue" },
+    { "position": 11, "chosen": "RED", "expected": "purple" },
+    { "position": 5, "chosen": " pink ", "expected": "teal" },
+    { "position": 7, "chosen": "#3584e4", "expected": "brown" },
+    { "position": -1, "chosen": "", "expected": "blue" }
+  ]
+}

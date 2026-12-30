@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.compose.ui.test.*
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import javax.net.ssl.SSLContext
 import org.junit.Assume.assumeTrue
@@ -51,10 +52,22 @@ class CredentialLaunchTest {
             compose.onNodeWithContentDescription("Zurück").performClick()
             compose.waitUntil(180_000) { compose.onNodeWithText("Schreiben").isDisplayed() && message.isDisplayed() }
 
-            background(monitor.lastActivity as MainActivity)
+            val activity = monitor.lastActivity as MainActivity
+            val imports = compose.runOnUiThread { ViewModelProvider(activity)[AccountImportState::class.java] }
+            val saved = Vault.accounts(context).single()
+            check(saved.email == account && !imports.warning.value)
+            var stopped = false
+            imports.saveColor(AccountAddition(saved, AccountColor.Pink)) { _, _ ->
+                background(activity)
+                stopped = true
+                throw java.io.IOException("Test fixture unavailable")
+            }
+            check(stopped && imports.warning.value)
             context.startActivity(start)
             device.cancelCredential(ui)
             message.assertDoesNotExist()
+            val warning = "Kontofarbe nicht gespeichert"
+            compose.onNodeWithText(warning).assertDoesNotExist()
             compose.onNodeWithText("Entsperren").performClick()
             val retryWindow = device.credentialWindow(ui)
             val prior = monitor.lastActivity
@@ -65,8 +78,16 @@ class CredentialLaunchTest {
                     next != null && next !== prior && next.lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)
                 }
             }
-            device.confirmPin(ui, pin, "Schreiben", retryWindow)
+            device.confirmPin(ui, pin, warning, retryWindow)
+            compose.onNodeWithText(warning).assertIsDisplayed()
+            compose.onNodeWithText("Verstanden").performClick()
+            compose.waitUntil(90_000) { compose.onNodeWithText("Schreiben").isDisplayed() }
+            compose.onNodeWithText(warning).assertDoesNotExist()
+            check(!imports.warning.value && Vault.accounts(context) == listOf(saved))
             compose.waitUntil(180_000) { message.isDisplayed() }
+            instrumentation.sendStatus(0, Bundle().apply {
+                putString(Instrumentation.REPORT_KEY_STREAMRESULT, "\nColor warning stayed private until unlock $run\n")
+            })
             instrumentation.sendStatus(0, Bundle().apply {
                 putString(Instrumentation.REPORT_KEY_STREAMRESULT, "\nCredential retry and recreation passed $run\n")
             })

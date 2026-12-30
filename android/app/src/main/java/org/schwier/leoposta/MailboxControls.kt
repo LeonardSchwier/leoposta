@@ -1,10 +1,6 @@
 package org.schwier.leoposta
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -13,10 +9,6 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.*
 
 @Composable
 internal fun FolderEditor(s: UiSession, folder: String? = null) {
@@ -96,38 +88,4 @@ internal fun sameThread(first: Letter, second: Letter): Boolean {
     fun ids(m: Letter) = Regex("<[^<>\\s]+>").findAll(m.messageId + " " + m.references)
         .map { it.value }.toSet()
     return ids(first).intersect(ids(second)).isNotEmpty()
-}
-
-@Composable
-internal fun CombinedInbox(accounts: List<Account>, close: () -> Unit, open: (Account, Letter) -> Unit) {
-    BackHandler { close() }
-    val cache = Offline(LocalContext.current.applicationContext)
-    var rows by remember { mutableStateOf(emptyList<Pair<Account, Letter>>()) }
-    var info by remember { mutableStateOf("Posteingänge werden geladen …") }
-    LaunchedEffect(accounts) {
-        var unavailable = 0
-        for (account in accounts) {
-            try {
-                val snapshot = withContext(Dispatchers.IO) { cache.list(account, "INBOX") }
-                if (snapshot.cached) unavailable++
-                rows = (rows + snapshot.value.map { account to it }).sortedByDescending { it.second.date }
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { unavailable++ }
-        }
-        info = if (unavailable > 0) "$unavailable Konten offline oder nicht erreichbar" else "${rows.size} Nachrichten"
-    }
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        TextButton(close) { Text("Zurück") }
-        Text("Alle Posteingänge", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.headlineSmall)
-        Text(info, Modifier.padding(16.dp))
-        LazyColumn {
-            items(rows) { (account, letter) ->
-                ListItem(modifier = Modifier.clickable { open(account, letter) },
-                    overlineContent = { Text(account.email, color = MaterialTheme.colorScheme.primary) },
-                    headlineContent = { Text(letter.from, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = { Text(letter.subject, maxLines = 2, overflow = TextOverflow.Ellipsis) })
-                HorizontalDivider()
-            }
-        }
-    }
 }

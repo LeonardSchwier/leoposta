@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val request by viewModels<UnlockRequest>()
+    private val imports by viewModels<AccountImportState>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
             DavFilePickers()
             SmimePickers(accounts != null)
             val current = accounts
+            AccountColorWarning(imports, current != null && !writing)
             if (current == null || writing) {
                 MaterialTheme {
                     Surface(Modifier.fillMaxSize()) {
@@ -61,7 +63,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else {
-                Leoposta(current, { a -> update(current.filterNot { it.email == a.email } + a) },
+                Leoposta(current, { addition -> update(current + addition.account, addition) },
                     { a -> update(current - a) }, monitoring, ::toggle)
             }
         }
@@ -160,12 +162,17 @@ class MainActivity : ComponentActivity() {
 
     private fun notice(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
-    private fun update(next: List<Account>) {
+    private fun update(next: List<Account>, addition: AccountAddition? = null) {
         if (writing) return
+        if (addition != null && accounts.orEmpty().any { it.email.equals(addition.account.email, true) }) {
+            notice("Dieses Konto ist bereits eingerichtet.")
+            return
+        }
         writing = true
         lifecycleScope.launch {
             try {
                 val removed = accounts.orEmpty() - next.toSet()
+                val importState = imports
                 withContext(Dispatchers.IO) {
                     Outbox.replaceAccounts(applicationContext, next)
                     removed.forEach { a ->
@@ -178,10 +185,14 @@ class MainActivity : ComponentActivity() {
                         MailRules.remove(applicationContext, a)
                         DraftStore(applicationContext).delete(a)
                         DraftStore(applicationContext).deleteSignature(a)
+                        DraftStore(applicationContext).setColor(a, null)
                         DraftStore(applicationContext, "senders").delete(a)
                         Snooze.remove(applicationContext, a)
                         Dav.remove(applicationContext, a, false)
                         Dav.remove(applicationContext, a, true)
+                    }
+                    importState.saveColor(addition) { account, color ->
+                        DraftStore(applicationContext).setColor(account, color)
                     }
                 }
                 if (accounts != null) accounts = next

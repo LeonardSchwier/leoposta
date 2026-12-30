@@ -91,7 +91,7 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private fun restore(a: Account) {
+    private fun restore(a: Account, wanted: InboxOpen? = null) {
         restoring = true
         val version = generation
         viewModelScope.launch {
@@ -102,7 +102,7 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
                 signature = savedSignature
                 senders = identities
                 if (draft == null) {
-                    refresh()
+                    refresh(wanted)
                 } else {
                     sender = draft.sender
                     to = draft.to
@@ -270,12 +270,11 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun switchTo(next: Account?, wanted: Letter? = null) {
+    fun switchTo(next: Account?, wanted: Letter? = null, inboxLimit: Int = 100) {
         if (sending) return
         undoToken = null
         headerText = null
-        pendingLetter = wanted
-        limit = 100
+        limit = inboxLimit.coerceIn(100, 5000)
         serverQuery = ""
         navigate(if (next == null) Page.Setup else Page.Inbox)
         generation++
@@ -295,14 +294,13 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         content = ""
         letters = emptyList()
         clearDraft()
-        if (next != null) restore(next)
+        if (next != null) restore(next, wanted?.let { InboxOpen(next, it.uid) })
     }
 
     var headerText by mutableStateOf<String?>(null)
     var oldest by mutableStateOf(false)
     var limit by mutableIntStateOf(100)
     var serverQuery by mutableStateOf("")
-    var pendingLetter: Letter? = null
 
     fun editFolder(source: String?, name: String?) {
         val a = account ?: return
@@ -369,7 +367,9 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun refresh() {
+    fun refresh() = refresh(null)
+
+    private fun refresh(wanted: InboxOpen?) {
         val a = account ?: return
         val source = folder
         val size = limit
@@ -388,10 +388,8 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
             if (ruleFailure) feedback = "Filter konnten nicht vollständig angewendet werden."
             serverQuery = ""
             letters = it.value
-            val wanted = pendingLetter
-            pendingLetter = null
-            if (wanted != null) {
-                val row = letters.find { item -> item.uid == wanted.uid }
+            if (wanted != null && page == Page.Inbox && a == account && folder == source) {
+                val row = wanted.resolve(account, source, letters)
                 if (row != null) open(row) else feedback = "Nachricht nicht mehr im Posteingang"
                 return@runMail
             }
@@ -644,8 +642,8 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
 }
 
 @Composable
-fun Leoposta(
-    accounts: List<Account>, save: (Account) -> Unit, remove: (Account) -> Unit,
+internal fun Leoposta(
+    accounts: List<Account>, save: (AccountAddition) -> Unit, remove: (Account) -> Unit,
     monitoring: Boolean, toggle: () -> Unit
 ) {
     val session = viewModel<UiSession>()
@@ -658,10 +656,10 @@ fun Leoposta(
     MaterialTheme(colorScheme = colors) {
         Surface(Modifier.fillMaxSize()) {
             if (tools) {
-                AccountTools(accounts, { tools = false; save(it); session.switchTo(it) }, { tools = false })
+                AccountTools(accounts, { tools = false; save(it); session.switchTo(it.account) }, { tools = false })
             } else if (session.page == Page.Setup || accounts.isEmpty()) {
                 Setup(accounts, { session.navigate(Page.Inbox) }, { tools = true }) {
-                    save(it)
+                    save(AccountAddition(it))
                     session.switchTo(it)
                 }
             } else {
@@ -784,9 +782,9 @@ internal fun Mailbox(
 ) {
     var combined by remember { mutableStateOf(false) }
     if (combined) {
-        CombinedInbox(accounts, { combined = false }) { owner, row ->
+        CombinedInbox(accounts, { combined = false }) { owner, row, window ->
             combined = false
-            s.switchTo(owner, row)
+            s.switchTo(owner, row, window)
         }
         return
     }

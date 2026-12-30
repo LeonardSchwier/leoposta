@@ -28,7 +28,8 @@ The Gradle build compiles both Rust targets. The wrapper verifies its Gradle dis
 
 - Android 10 or later, ARM64 or x86-64. Configure a system screen lock before launch. Android 10 uses the system PIN, pattern or password screen. Later versions offer device credentials or biometrics. After leaving the app, unlock again on return. Canceling keeps the mailbox locked until you retry. FLAG_SECURE limits screenshots and recent-app previews.
 - Use the full address as login. Enter settings manually or explicitly look up the domain in the Thunderbird provider database. Review the hosts before signing in. IMAP and SMTP each support implicit TLS or mandatory STARTTLS. OAuth and separate SMTP passwords are pending.
-- Browse a combined inbox or individual folders. Search the server, change sort direction, select multiple rows, swipe, archive, undo supported moves, flag, mark unread and manage folders. Moving requires IMAP MOVE. Reversible moves also require UIDPLUS.
+- In an individual folder, search the server, change sort direction, select multiple rows, swipe, archive, undo supported moves, flag, mark unread and manage folders. Moving requires IMAP MOVE. Reversible moves also require UIDPLUS.
+- With at least two accounts, open **Konten und Ordner** and **Alle Posteingänge**. Each row shows the account address and colour. Tap the star on one row or long press and select across accounts to change read status or stars. The result separates confirmed changes, queued changes and failures. Reopen or refresh the list for new mail. A restored draft takes precedence over opening a message.
 - The reader presents a restricted HTML subset without a WebView or remote images. It supports conversation lookup, explicit local image and PDF previews, and a destination prompt for links. Raw messages are limited to 2 MiB. A manual encrypted offline snapshot covers up to 5,000 headers per chosen folder, with a choice of date range for message bodies and attachments. It stops on leaving the screen. Refresh the snapshot manually after changes. Offline read and star changes are queued for synchronization. Snooze deadlines are local to the scheduling device and may be delayed by Android.
 - Compose with aliases, catch-all domains, CardDAV suggestions, To, Cc, Bcc, reply all, forwarding, signatures, formatted paste, optional Markdown formatting and up to eight attachments totalling 1 MiB. Each account has one encrypted local draft. The default undo window is 30 seconds. Android may defer scheduled delivery. Check Sent manually after an uncertain submission. A provider might also file its own Sent copy.
 - Enable monitoring under Konten & Ordner. A visible foreground service maintains direct IMAP IDLE connections. Choose folders per account. A persisted Android job requests periodic checks every 15 minutes. Android power management, network loss and force-stop can interrupt or delay notifications. Alerts omit sender and subject. Reopen the app to resume continuous monitoring after interruption.
@@ -48,6 +49,22 @@ Open the connected address book or calendar and choose **VCF-Datei** or **ICS-Da
 An Android file can contain up to 2 MiB, with up to 500 new records and 64 KiB per contact. Calendar import accepts personal events, groups exceptions by UID and excludes scheduling requests and non-display alarms. Use the tasks view for tasks. Unsupported structures or ambiguous time zones may prevent a transfer.
 
 Export reads the full collection from the server and checks the listing against the records and their versions. It requires a reachable server, strong ETags and complete responses within the size limit. Choose a trusted destination. The exported file is unencrypted. If a provider fails after creating the destination, an empty or incomplete file may remain.
+
+## Account colours and combined inboxes
+
+Open **Konto hinzufügen**, then **Import, Export & Kontostatus** to choose a
+colour for an existing account. **Automatisch** uses the account position.
+An explicit choice is stored encrypted and exported as a palette name.
+The [shared examples](../docs/contracts/account-colors.json) define the Linux
+and Android colours and how to resolve duplicate addresses. Each platform
+takes the first supported entry per address. The Android importer previews
+the choice and adds new accounts only. It never replaces stored accounts.
+
+The [combined list](../docs/design/android-inboxes.md) orders the loaded
+messages by date, starting with 100 headers per account. Request older mail
+in steps of 100 up to 5,000 per account. Unreachable accounts and cached
+inboxes are identified separately. Use the individual folders to search or
+file mail. Cross-account filing and undo remain open.
 
 ## Release status
 
@@ -105,6 +122,14 @@ the runner adds another unread message. It requires the same connection to
 receive EXISTS and checks Android for a notification with secret visibility,
 a generic title and no mail text. Use a fresh test profile and keep personal
 credentials out of the runner.
+
+The launcher journey also delays a simulated colour write until the activity
+stops. The failure must stay hidden on cancellation and be shown once after
+the next successful confirmation. The [two-account test](../tests/e2e-real/android-inboxes.device.ts)
+checks two inboxes and an archive with matching numeric UIDs. It covers
+switching folders during a refresh, keeping a restored draft, encrypted
+colour choices and selection across accounts. Playwright checks the
+messages and their flags on Dovecot independently.
 
 The [delivery and recovery test](../docs/design/android-parity-continuity.md)
 launches the same activity in two separate app processes. The first sends one

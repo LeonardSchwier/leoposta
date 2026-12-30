@@ -23,6 +23,7 @@ test('Android 10 unlocks once, reads the selected message and notifies in the ba
     args: ['-e', 'unlockRun', run, '-e', 'unlockPin', pin], observe: proof
   })
   expect(output).toContain('Credential retry and recreation passed ' + run)
+  expect(output).toContain('Color warning stayed private until unlock ' + run)
   await proof.verify()
   expect(output).toContain('Private IDLE notification passed ' + run)
   const after = await box.messages('INBOX')

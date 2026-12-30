@@ -96,7 +96,13 @@ function withoutCredentials(url: string): string {
 }
 
 function uniqueByEmail(accounts: FileAccount[]): FileAccount[] {
-  return [...new Map(accounts.map((a) => [a.email.toLowerCase(), a])).values()]
+  const seen = new Set<string>()
+  return accounts.filter((account) => {
+    const key = account.email.toLowerCase()
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
 }
 
 const portable = (preferences: unknown) => Object.fromEntries(Object.entries(isObject(preferences) ? preferences : {}).filter(([k]) => !MACHINE_BOUND.has(k)))

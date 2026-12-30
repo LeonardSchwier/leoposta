@@ -30,6 +30,27 @@ test('reader, composition, search and mailbox checks distinguish Android host te
   }
 })
 
+test('multi-account actions pair the two live equal-UID journeys and keep limits visible', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const byId = new Map(features.map(row => [row.id, row]))
+  const linux = 'unified-inbox.spec.ts#All Inboxes applies read and unread to both selected accounts with equal UIDs and keeps stars local'
+  const device = 'android-inboxes.device.ts#Android All Inboxes keeps equal UIDs separate when starring the older message and reading the newer one'
+  for (const id of ['account.multiple', 'list.multi-select', 'combined.newest-first', 'combined.account-colours',
+    'combined.action-routing', 'combined.disable-search', 'combined.disable-drag']) {
+    const row = byId.get(id)
+    assert.equal(row.linux, linux, id)
+    assert.equal(row.androidDevice, device, id)
+    if (['list.multi-select', 'combined.newest-first', 'combined.action-routing', 'combined.disable-drag'].includes(id)) {
+      assert.ok(row.partial, id)
+    }
+  }
+  const settings = byId.get('app.account-settings')
+  assert.equal(settings.linux, 'settings-export.spec.ts#duplicate accounts keep the first name and colour after confirmation')
+  assert.equal(settings.android, 'org.schwier.leoposta.AccountColorTest.duplicateSettingsUseTheFirstSupportedAccount')
+  assert.ok(settings.partial)
+})
+
 test('native immediate delivery and recovery use the real launcher alongside the existing provider evidence', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
