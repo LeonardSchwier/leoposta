@@ -11,7 +11,8 @@ export interface DuplicateGroup<T extends MergeCard> {
   sameAddress: boolean
 }
 
-const isList = (vcf: string) => /^(?:[\w-]+\.)?(?:KIND:group|X-ADDRESSBOOKSERVER-KIND:group)\s*$/im.test(vcf)
+const isList = (vcf: string) => parse(vcf).lines.some((line) =>
+  (line.name === 'KIND' || line.name === 'X-ADDRESSBOOKSERVER-KIND') && line.value.trim().toLowerCase() === 'group')
 const nameKey = (name = '') => name.toLowerCase().replace(/[.,]/g, ' ').split(/\s+/).filter(Boolean).sort().join(' ')
 
 function joiner(size: number) {
@@ -88,11 +89,12 @@ const readable = (line: Line) => line.value.split(/(?<!\\);/).map(unescape).map(
 
 function same(line: Line): string {
   const value = line.value.trim()
-  if (line.name === 'EMAIL') return `EMAIL ${value.replace(/^mailto:/i, '').toLowerCase()}`
-  if (line.name === 'TEL') return `TEL ${value.replace(/^tel:/i, '').replace(/[\s()/.-]/g, '').toLowerCase()}`
+  const head = line.name + line.head.slice(line.name.length)
+  if (line.name === 'EMAIL') return `${head} ${value.replace(/^mailto:/i, '').toLowerCase()}`
+  if (line.name === 'TEL') return `${head} ${value.replace(/^tel:/i, '').replace(/[\s()/.-]/g, '').toLowerCase()}`
   let end = value.length
   while (end > 0 && value[end - 1] === ';') end--
-  return `${line.name} ${value.slice(0, end)}`
+  return `${head} ${value.slice(0, end)}`
 }
 
 const signature = (lines: Line[]) => lines.map(same).sort().join('\n')
@@ -112,6 +114,15 @@ function fold(line: string): string {
   return out.join('\r\n ')
 }
 
+export function previewFields(vcf: string): string[] {
+  return parse(vcf).lines.map((line) => {
+    const field = LABELS[line.name] ?? line.name
+    const params = line.head.slice(line.name.length)
+    const value = BINARY.has(line.name) ? 'Included' : readable(line)
+    return field + params + ': ' + value
+  })
+}
+
 export interface Merged<T extends MergeCard> {
   keep: T
   remove: T[]
@@ -125,7 +136,7 @@ export function mergeCards<T extends MergeCard>(cards: T[]): Merged<T> {
   const size = (p: typeof parsed[number]) => p.lines.length + (p.lines.some((l) => l.name === 'PHOTO') ? 100 : 0)
   const [first, ...rest] = [...parsed].sort((a, b) => size(b) - size(a))
   const lines = [...first.lines]
-  const notes = lines.filter((l) => l.name === 'NOTE' && !l.group).map((l) => unescape(l.value))
+  const notes = lines.filter((l) => l.name === 'NOTE' && !l.group && !l.head.includes(';')).map((l) => unescape(l.value))
   const addNote = (text: string) => { if (!notes.join('\n').includes(text)) notes.push(text) }
   const have = new Set(lines.filter((l) => !l.group).map(same))
   const lost: string[] = []
@@ -148,12 +159,15 @@ export function mergeCards<T extends MergeCard>(cards: T[]): Merged<T> {
         lines.push(...unit.map((l) => ({ ...l, group: name })))
         continue
       }
-      if (line.name === 'NOTE') { addNote(unescape(line.value)); continue }
+      if (line.name === 'NOTE' && !line.head.includes(';')) { addNote(unescape(line.value)); continue }
       if (have.has(same(line))) continue
       const mine = lines.find((l) => l.name === line.name)
       if (BINARY.has(line.name) && mine) { lost.push(line.name.toLowerCase()); continue }
       if (SINGLE.has(line.name) && mine) {
-        if (readable(line).toLowerCase() === readable(mine).toLowerCase()) continue
+        if (readable(line).toLowerCase() === readable(mine).toLowerCase()) {
+          if (line.head.slice(line.name.length) !== mine.head.slice(mine.name.length)) lost.push(line.name.toLowerCase() + ' parameters')
+          continue
+        }
         if (LABELS[line.name]) addNote(`${LABELS[line.name]}: ${readable(line)}`)
         else lost.push(line.name.toLowerCase())
         continue
@@ -162,7 +176,7 @@ export function mergeCards<T extends MergeCard>(cards: T[]): Merged<T> {
       lines.push(line)
     }
   }
-  const out = lines.filter((l) => l.name !== 'NOTE' || l.group).map((l) => `${l.group ? `${l.group}.` : ''}${l.head}:${l.value}`)
+  const out = lines.filter((l) => l.name !== 'NOTE' || l.group || l.head.includes(';')).map((l) => `${l.group ? `${l.group}.` : ''}${l.head}:${l.value}`)
   if (notes.length) out.push(`NOTE:${escape(notes.join('\n'))}`)
   const vcf = ['BEGIN:VCARD', `VERSION:${first.version}`, `UID:${first.uid || first.card.uid}`, ...out, 'END:VCARD'].map(fold).join('\r\n') + '\r\n'
   let blocked = parsed.find((p) => p.problem)?.problem ?? ''

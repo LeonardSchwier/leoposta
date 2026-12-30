@@ -22,8 +22,8 @@ export interface FileAccount {
   davUrl: string
   davUser: string
   signature: Signature | null
-  aliases: Alias[]
-  catchAll: string
+  aliases?: Alias[]
+  catchAll?: string
   color: string
   calendar: string
   addressBook: string
@@ -46,6 +46,22 @@ function signatureOf(v: unknown): Signature | null {
   return { enabled: v.enabled === true, text: text(v.text), position: v.position === 'after_quote' ? 'after_quote' : 'standard' }
 }
 
+const ADDRESS = /^[^\s@<>,;:"()[\]\\]{1,64}@[^\s@<>,;:"()[\]\\]{1,190}$/
+
+function aliasesOf(value: unknown): Alias[] | undefined {
+  if (value === undefined) return undefined
+  const error = new Error('Invalid sender addresses in the settings file.')
+  if (!Array.isArray(value) || value.length > 30) throw error
+  const seen = new Set<string>()
+  return value.map((entry) => {
+    if (!isObject(entry) || (entry.name !== undefined && typeof entry.name !== 'string')) throw error
+    const email = text(entry.email).trim()
+    if (!ADDRESS.test(email) || seen.has(email.toLowerCase())) throw error
+    seen.add(email.toLowerCase())
+    return { email, name: text(entry.name) }
+  })
+}
+
 function accountOf(v: unknown): FileAccount | null {
   if (!isObject(v) || !text(v.email).includes('@')) return null
   const port = (p: unknown, fallback: number) => (Number.isInteger(p) && Number(p) > 0 && Number(p) < 65536 ? Number(p) : fallback)
@@ -59,8 +75,8 @@ function accountOf(v: unknown): FileAccount | null {
     smtpPort: port(v.smtpPort, 465),
     smtpTls: v.smtpTls !== false,
     signature: signatureOf(v.signature),
-    aliases: (Array.isArray(v.aliases) ? v.aliases : []).filter(isObject).map((a) => ({ email: text(a.email), name: text(a.name) })).filter((a) => a.email.includes('@')),
-    catchAll: text(v.catchAll),
+    aliases: aliasesOf(v.aliases),
+    catchAll: typeof v.catchAll === 'string' ? v.catchAll : undefined,
     color: ACCOUNT_COLORS.find((c) => c === v.color) ?? '',
     calendar: text(v.calendar),
     addressBook: text(v.addressBook),
@@ -93,7 +109,7 @@ export function buildSettingsFile(data: { preferences: object, rules: unknown[],
     preferences: portable(data.preferences),
     rules: data.rules,
     notifications: data.notifications,
-    accounts: data.accounts.map((a) => accountOf({ ...a, ...data.defaults[(a as { email: string }).email] })),
+    accounts: data.accounts.map((a) => accountOf({ aliases: [], catchAll: '', ...a, ...data.defaults[(a as { email: string }).email] })),
   }, null, 2)
 }
 

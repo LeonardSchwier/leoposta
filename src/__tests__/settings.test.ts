@@ -218,3 +218,53 @@ describe('Preferences: a failed save puts the control back', () => {
     await unmount(c)
   })
 })
+
+it('replacing the email in a single event drops the old domain lookup', async () => {
+  const component = await open()
+  setFetch(async () => jsonResponse(200, { settings: {
+    imap: { host: 'in.example.test', port: 993, tls: true },
+    smtp: { host: 'out.example.test', port: 465, tls: true },
+    username: 'one@example.test', source: 'mx', elsewhere: []
+  } }))
+  await type('#acct-email', 'one@example.test')
+  byText('Look Up Server Settings').click()
+  await settle()
+  expect(q<HTMLInputElement>('#imap-host').value).toBe('in.example.test')
+  await type('#acct-email', 'one@another.test')
+  expect(q<HTMLInputElement>('#imap-host').value).toBe('imap.example.com')
+  await unmount(component)
+})
+
+it('imports folder choices under the local spelling and keeps edited destinations visible', async () => {
+  const component = await open('general')
+  setFetch(async (input, init) => {
+    const url = String(input)
+    if (init?.method === 'PUT') puts.push({ url, body: JSON.parse(String(init.body)) })
+    if (url.includes('/smime')) return jsonResponse(404, {})
+    if (url.includes('/api/accounts')) return jsonResponse(200, accounts)
+    if (url.includes('/new-mail/settings')) return jsonResponse(200, { enabled: true, folders: { 'one@example.test': ['Sent'] } })
+    if (url.includes('/rules')) return jsonResponse(200, { rules: [] })
+    return jsonResponse(200, {})
+  })
+  const file = {
+    format: 'leoposta-settings', version: 1,
+    notifications: { enabled: true, folders: { 'ONE@example.test': ['Archive'] } },
+    accounts: [{ email: 'ONE@example.test', aliases: [], catchAll: '' }, { email: 'two@example.test', imapHost: 'imap.example.test', smtpHost: 'smtp.example.test' }]
+  }
+  const input = q<HTMLInputElement>('input[aria-label="Import Settings"]')
+  Object.defineProperty(input, 'files', { value: [{ size: 300, text: async () => JSON.stringify(file) }] })
+  input.dispatchEvent(new Event('change', { bubbles: true }))
+  await settle()
+  byText('Import').click()
+  await settle()
+  const restored = puts.find((p) => p.url.includes('/new-mail/settings'))
+  const update = puts.find((p) => p.url.includes('/accounts/'))
+  byText('Set Up').click()
+  await settle()
+  await type('#acct-email', 'one@another.test')
+  expect(target.textContent).toContain('Outside your mail domain: imap.example.test')
+  expect(restored?.body.folders).toEqual({ 'one@example.test': ['Archive'] })
+  expect(update?.url).toContain('one%40example.test')
+  expect(update?.body).toMatchObject({ aliases: [], catchAll: '' })
+  await unmount(component)
+})

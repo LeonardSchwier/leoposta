@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { unmount, flushSync } from 'svelte'
+import * as picture from '../lib/contactPhoto'
+import { ContactsAPI } from '../api'
+import MergeContacts from '../components/MergeContacts.svelte'
 import Contacts from '../components/Contacts.svelte'
 import { setFetch, mountWith, jsonResponse } from './helpers'
 
@@ -108,4 +111,62 @@ describe('Contacts', () => {
     await vi.waitFor(() => expect(toasts).toEqual(['Imported 1 of 3 contact(s), 2 rejected: card #2: too large']))
     await unmount(c)
   })
+})
+
+it('a cancelled picture conversion cannot update another editor', async () => {
+  let complete!: (value: string) => void
+  const convert = vi.spyOn(picture, 'contactPhoto').mockReturnValue(new Promise((resolve) => { complete = resolve }))
+  const c = await open()
+  byText('+ New contact').click()
+  flushSync()
+  const file = target.querySelector<HTMLInputElement>('input[accept="image/*"]')!
+  Object.defineProperty(file, 'files', { value: [new File(['picture'], 'face.png')] })
+  file.dispatchEvent(new Event('change', { bubbles: true }))
+  flushSync()
+  byText('Cancel').click()
+  flushSync()
+  byText('+ New contact').click()
+  flushSync()
+  expect(byText('Create').disabled).toBe(false)
+  complete('data:image/jpeg;base64,AAAA')
+  await sleep(20)
+  flushSync()
+  expect(target.querySelector('img.photo')).toBeNull()
+  convert.mockRestore()
+  await unmount(c)
+})
+
+const card = (uid: string, lines: string[]) => ({
+  uid, href: uid + '.vcf', name: 'Erika', emails: ['erika@example.test'], phones: [],
+  vcf: ['BEGIN:VCARD', 'VERSION:3.0', 'UID:' + uid, 'FN:Erika', ...lines, 'END:VCARD'].join('\r\n')
+})
+
+it.each([true, false])('rechecks references and describes pending deletions (listed: %s)', async (listed) => {
+  const contacts = [card('one', ['ORG:Alpha', 'NOTE:first']), card('two', ['ORG:Beta'])]
+  const fresh = listed ? contacts.concat(card('friends', ['KIND:gr\r\n oup', 'MEMBER:urn:uuid:two'])) : contacts
+  vi.spyOn(ContactsAPI, 'contacts').mockResolvedValueOnce({ contacts }).mockResolvedValueOnce({ contacts: fresh })
+  const save = vi.spyOn(ContactsAPI, 'saveContact').mockResolvedValue({ success: true })
+  const remove = vi.spyOn(ContactsAPI, 'deleteContact').mockResolvedValue({ success: true, queued: true })
+  const component = mountWith(MergeContacts, target, { book: 'people', onClose: () => {}, onChanged: () => {} })
+  try {
+    await sleep(50)
+    flushSync()
+    const preview = target.querySelector('.result')!.textContent
+    target.querySelector<HTMLButtonElement>('.suggested')!.click()
+    await sleep(50)
+    flushSync()
+    if (listed) {
+      expect(save).not.toHaveBeenCalled()
+      expect(remove).not.toHaveBeenCalled()
+      expect(target.textContent).toContain('distribution list')
+    } else {
+      expect(target.textContent).toContain('1 deletion pending')
+      expect(target.textContent).not.toContain('1 duplicate card deleted')
+      expect(preview).toContain('Organization: Beta')
+      expect(preview).toContain('Alpha')
+    }
+  } finally {
+    await unmount(component)
+    vi.restoreAllMocks()
+  }
 })

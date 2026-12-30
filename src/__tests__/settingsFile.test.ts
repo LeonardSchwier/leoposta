@@ -23,6 +23,7 @@ describe('settings file', () => {
   it('reads back what it wrote', () => {
     const read = parseSettingsFile(buildSettingsFile(data, new Date()))
     expect(read.preferences).toEqual({ undoSendSeconds: 10, linkProtection: false })
+    expect(read.accounts[0]).toMatchObject({ aliases: [], catchAll: '' })
     expect(read.rules).toEqual(data.rules)
     expect(read.notifications).toEqual(data.notifications)
     expect(read.accounts[0]).toMatchObject({ email: 'erika@example.test', imapUser: 'erika', imapPort: 993, calendar: '/c/', addressBook: '/a/', signature: account.signature })
@@ -55,4 +56,21 @@ describe('settings file', () => {
     expect(read.accounts[0]).toMatchObject({ email: 'ben@example.test', imapPort: 993, smtpPort: 465, signature: null })
     expect(read.accounts[0]).not.toHaveProperty('imapPass')
   })
+})
+
+it('distinguishes omitted sender settings from a request to clear them', () => {
+  const parsed = parseSettingsFile(JSON.stringify({ format: 'leoposta-settings', version: 1, accounts: [
+    { email: 'one@example.test', aliases: [], catchAll: '' },
+    { email: 'two@example.test' }
+  ] }))
+  expect(parsed.accounts[0]).toMatchObject({ aliases: [], catchAll: '' })
+  expect(parsed.accounts[1].aliases).toBeUndefined()
+  expect(parsed.accounts[1].catchAll).toBeUndefined()
+})
+
+it('rejects invalid sender entries instead of clearing a working list', () => {
+  for (const aliases of [[{ name: 'Work' }], [null], [{ email: 'two@example.test' }, { email: 'TWO@example.test' }], [{ email: 'ok@example.test' }, { email: 'bad' }], '']) {
+    const file = { format: 'leoposta-settings', version: 1, accounts: [{ email: 'new@example.test', aliases }] }
+    expect(() => parseSettingsFile(JSON.stringify(file))).toThrow(/sender addresses/)
+  }
 })

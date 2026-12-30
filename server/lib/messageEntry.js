@@ -11,7 +11,7 @@ export function listEntry(msg, folder) {
   const from = parseFromAddr(msg.from?.[0] || msg.envelope?.from?.[0])
   const to = (msg.to || msg.envelope?.to || []).map((t) => t.address)
   const cc = (msg.cc || msg.envelope?.cc || []).map((c) => c.address)
-  const bcc = (msg.bcc || []).map((b) => b.address)
+  const bcc = (msg.bcc || msg.envelope?.bcc || []).map((b) => b.address)
   const attachments = bodyStructureAttachments(msg.bodyStructure)
   const inReplyTo = msg['in-reply-to'] || msg['In-Reply-To'] || ''
   const references = msg.references || msg.References || ''

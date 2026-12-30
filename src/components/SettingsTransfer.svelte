@@ -22,6 +22,7 @@
   let report = $state<{ done: string[], failed: string[] } | null>(null)
 
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+  const localEmail = (email: string) => $store.accounts.find((x) => same(x.email, email))?.email ?? email
   const known = $derived((data?.accounts ?? []).filter((a) => $store.accounts.some((x) => same(x.email, a.email))))
   const missing = $derived((data?.accounts ?? []).filter((a) => !$store.accounts.some((x) => same(x.email, a.email))))
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -91,13 +92,15 @@
     if (parts.rules && rules) await step('Mail rules', () => RulesAPI.save(rules))
     if (parts.notifications && notifications) await step('Notifications', async () => {
       const current = await NewMailAPI.settings()
-      newMailSwitch.set((await NewMailAPI.save({ enabled: notifications.enabled, folders: { ...current.folders, ...notifications.folders } })).enabled)
+      const imported = Object.fromEntries(Object.entries(notifications.folders).map(([email, folders]) => [localEmail(email), folders]))
+      newMailSwitch.set((await NewMailAPI.save({ enabled: notifications.enabled, folders: { ...current.folders, ...imported } })).enabled)
     })
     if (parts.accounts) {
       for (const a of known) {
         await step(`Account ${a.email}`, async () => {
-          await AccountAPI.update(a.email, { ...(a.name ? { name: a.name } : {}), ...(a.signature ? { signature: a.signature } : {}), ...(a.aliases.length ? { aliases: a.aliases } : {}), ...(a.catchAll ? { catchAll: a.catchAll } : {}), ...(a.color ? { color: a.color } : {}) })
-          if (a.calendar || a.addressBook) await DefaultsAPI.set({ ...(a.calendar ? { calendar: a.calendar } : {}), ...(a.addressBook ? { addressBook: a.addressBook } : {}) }, a.email)
+          const email = localEmail(a.email)
+          await AccountAPI.update(email, { ...(a.name ? { name: a.name } : {}), ...(a.signature ? { signature: a.signature } : {}), aliases: a.aliases, catchAll: a.catchAll, ...(a.color ? { color: a.color } : {}) })
+          if (a.calendar || a.addressBook) await DefaultsAPI.set({ ...(a.calendar ? { calendar: a.calendar } : {}), ...(a.addressBook ? { addressBook: a.addressBook } : {}) }, email)
         })
       }
     }

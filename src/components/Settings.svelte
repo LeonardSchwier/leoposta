@@ -73,16 +73,16 @@
     login = s.username === email.trim() ? { email: '', name: '' } : { email: email.trim(), name: s.username }
   }
 
-  let fromFile = $state<{ email: string, servers: string[] } | null>(null)
+  let fromFile = $state('')
   let smtpLogin = $state('')
   let transfers = $state(0)
-  const fileShown = $derived(!!fromFile && fromFile.email === email.trim())
+  const fileShown = $derived(!!fromFile && fromFile === email.trim())
+  const hostOf = (url: string) => { try { return new URL(url).hostname } catch { return '' } }
+  const destinations = $derived([...new Set([imapHost, smtpHost, hostOf(davUrl)].filter(Boolean))])
   const foreignServers = $derived.by(() => {
     const domain = domainOf(email)
-    return fileShown ? (fromFile?.servers ?? []).filter((h) => h !== domain && !h.endsWith(`.${domain}`)) : []
+    return fromFile ? destinations.filter((h) => h !== domain && !h.endsWith(`.${domain}`)) : []
   })
-
-  const hostOf = (url: string) => { try { return new URL(url).hostname } catch { return '' } }
 
   function imported(replacedRules: boolean) {
     if (replacedRules) {
@@ -106,11 +106,11 @@
     if (a.smtpUser && a.smtpUser !== (a.imapUser || a.email)) smtpLogin = a.smtpUser
     useSignature(a.signature ?? undefined)
     aliasLines = aliasText(a.aliases); catchAll = a.catchAll || ''; color = a.color || ''
-    fromFile = { email: a.email, servers: [...new Set([a.imapHost, a.smtpHost, hostOf(a.davUrl)].filter(Boolean))] }
+    fromFile = a.email
   }
 
-  function dropForeignServers() {
-    if (editingId || !lookedUp || domainOf(email) === lookedUp.domain) return
+  function dropForeignServers(e: Event & { currentTarget: HTMLInputElement }) {
+    if (editingId || !lookedUp || domainOf(e.currentTarget.value) === lookedUp.domain) return
     setServers(withoutLookup(servers(), lookedUp.filled, lookedUp.before))
     lookedUp = null
   }
@@ -130,7 +130,7 @@
     password = ''; editingId = null; error = ''
     login = { email: '', name: '' }
     lookedUp = null
-    fromFile = null
+    fromFile = ''
     smtpLogin = ''
     useSignature()
     aliasLines = ''; catchAll = ''; color = ''
@@ -141,7 +141,7 @@
     editingId = a.id
     syncPgpAccount()
     lookedUp = null
-    fromFile = null
+    fromFile = ''
     smtpLogin = ''
     email = a.email
     accountName = a.name
@@ -958,10 +958,10 @@
          <label for="acct-email">Email Address</label>
           <input id="acct-email" type="email" bind:value={email} placeholder="you@example.com" disabled={!!editingId} oninput={dropForeignServers} />
        </div>
-       {#if !editingId && fileShown}
-         <p class="hint" role="status">Filled in from a settings file. Your password goes to {fromFile?.servers.join(', ')}. Check them, then enter the password.</p>
+       {#if !editingId && fromFile}
+         <p class="hint" role="status">Filled in from a settings file. Your password goes to {destinations.join(', ')}. Check them, then enter the password.</p>
          {#if foreignServers.length}<p class="hint from-file-warning" role="alert">Outside your mail domain: {foreignServers.join(', ')}. Continue only if you know these servers.</p>{/if}
-         {#if smtpLogin}
+         {#if fileShown && smtpLogin}
            <div class="form-group">
              <label for="acct-smtp-login">SMTP user name</label>
              <input id="acct-smtp-login" type="text" bind:value={smtpLogin} autocomplete="off" />
