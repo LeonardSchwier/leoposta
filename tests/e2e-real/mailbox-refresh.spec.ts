@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 import { openMailbox, openRow, contextAction, row } from './helpers-actions'
-import { settled, watchIdleReady, idleStreamReady } from './settled'
+import { settled } from './settled'
 import { Dav } from './dav'
 
 async function holdResponse(app: Page, pattern: string) {
@@ -26,14 +26,15 @@ async function snooze(app: Page, subject: string) {
 
 test('releasing an old inbox refresh after snoozing cannot restore the moved row', async ({ app, mailbox }) => {
   await mailbox.seed('INBOX', [{ subject: 'Stale row', text: 'Read once', flags: ['\\Seen'] }])
-  await watchIdleReady(app)
+  await app.evaluate(() => localStorage.setItem('leoposta:refreshInterval', '5m'))
+  await app.clock.install()
   await app.reload()
-  await idleStreamReady(app)
   await expect(row(app, 'Stale row')).toBeVisible()
   await settled(app)
   const pending = await holdResponse(app, '**/api/messages?**')
   try {
     await mailbox.seed('INBOX', [{ subject: 'New arrival' }])
+    await app.clock.fastForward('05:01')
     await pending.wait()
     await snooze(app, 'Stale row')
     await mailbox.waitFor('Snoozed', m => m.some(x => x.subject === 'Stale row'))

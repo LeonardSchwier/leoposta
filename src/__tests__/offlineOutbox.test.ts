@@ -49,6 +49,17 @@ describe('offline outbox', () => {
     await discardQueuedMessage(queued.id!)
     expect(await getQueuedMessages()).toEqual([])
     expect(await queueCount()).toBe(0)
+    const pending = await new Promise<unknown[]>((resolve, reject) => {
+      const request = indexedDB.open('leoposta-queue')
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const tx = request.result.transaction('draft-cleanup')
+        const rows = tx.objectStore('draft-cleanup').getAll()
+        tx.oncomplete = () => { request.result.close(); resolve(rows.result) }
+        tx.onabort = () => { request.result.close(); reject(tx.error) }
+      }
+    })
+    expect(pending).toEqual([{ id: queued.id, draftSaveId: 'original-save', account }])
     const requests: string[] = []
     setFetch(async (url, init) => {
       requests.push([init?.method, url, init?.headers?.['x-account']].join(' '))
