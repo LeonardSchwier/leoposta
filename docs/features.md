@@ -77,9 +77,9 @@ the passphrase is forgotten. Details: [design](design/key-publish.md).
 Import your certificate as a PKCS#12 file (.p12, .pfx) per account. The private key is
 stored encrypted with a passphrase you choose; an unlock lasts 15 minutes. Sign, encrypt,
 or both, for each mail; Compose offers S/MIME next to OpenPGP once a certificate is there.
-A signature is "verified" only when the signature, the sender's address and the chain to a
-trusted certificate authority are checked. The header names the authority and says that
-revocation is not checked. The certificate of a sender is learned from a verified signed
+A verified signature requires the sender's address, a valid signature and a trusted certificate
+chain with current local revocation lists. Import the lists for each issuing authority in
+Settings → Accounts → S/MIME. The certificate of a sender is learned from a verified signed
 mail and then used to encrypt to them. You can add the root certificate of a company or
 school after you compare its fingerprint. Limits: [design](design/smime.md).
 

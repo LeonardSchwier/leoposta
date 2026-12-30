@@ -85,6 +85,7 @@ The backend serves a JSON API under `/api`. The set of routes is pinned by
 | `DELETE /api/scheduled/:id` | Cancel a scheduled mail. With `?status=pending` (the status that was shown) it answers `409 status_changed` if that changed |
 | `DELETE /api/deliveries/:id` | Remove a notice about a delivered mail without a copy in Sent |
 | `POST /api/drafts`, `DELETE /api/drafts/:uid` | Save or delete a draft in the Drafts folder. `saveId` identifies one save; `replaceSaves` lists earlier ones whose answer was lost, and their copies are removed |
+| `DELETE /api/drafts/by-save/:saveId` | Discard a draft by its original save ID while the IMAP UID is unknown. A queued save is retired and any already delivered copy is removed on sync. |
 
 ## Invitations
 
@@ -145,11 +146,13 @@ When the mail server cannot be reached (connection refused, timeout, DNS failure
 ## S/MIME
 
 The `pgp` object of an S/MIME message has `kind: "smime"`. `verified` is `true` only when the
-signature, the certificate chain and the From address were checked, `false` for an invalid
+signature, the certificate chain, local revocation lists and the From address were checked, `false` for an invalid
 signature, and `null` with a `reason` (`untrusted`, `address`, `expired`, `usage`,
 `weak_algorithm`, `no_certificate`, `outside_encryption`, `several_signers`, `no_signer`,
-`too_many_certificates`, `unsupported`, `not_checked`) in every other case. `notChecked` lists
-what was not checked (`revocation`). `certificateChanged` (`{ issuer, notAfter }` of the earlier
+`too_many_certificates`, `revoked`, `revocation_unknown`, `unsupported`, `not_checked`) in every other case.
+`revocationChecked` records a conclusive check. A verified result includes `revocationExpires`, its
+earliest expiry in Unix milliseconds. `notChecked` includes `revocation` for inconclusive checks.
+`certificateChanged` (`{ issuer, notAfter }` of the earlier
 one) stands when another certificate was known for the address before. `subject`, `issuer`, `notAfter`, `signerAddresses` and
 `authority` describe the certificate. A message that cannot be opened has `decrypted: false`
 and an `error` code. No route returns a private key.
@@ -162,6 +165,8 @@ and an `error` code. No route returns a private key.
 | `DELETE /api/smime/certificates/:fingerprint` | Remove an own certificate with its key |
 | `POST /api/smime/lookup` | Body `{ "recipients" }`. Answers `{ found, missing }`: who has a certificate that is valid now |
 | `GET /api/smime/recipients`, `DELETE /api/smime/recipients/:address/:fingerprint` | Certificates learned from verified signed mail |
+| `GET /api/smime/revocations`, `DELETE /api/smime/revocations/:fingerprint` | List local CRL metadata or remove one by the issuing CA's SHA-256 fingerprint |
+| `POST /api/smime/revocations` | Import a current signed CRL as base64 `file` and optionally its issuing certificate as base64 `issuer`. Each file can be DER or PEM up to 256 KB. Returns 409 for conflicting or older lists. See [revocation lists](design/smime.md#revocation-lists). |
 | `GET /api/smime/authorities`, `POST /api/smime/authorities`, `DELETE /api/smime/authorities/:fingerprint` | Root certificates you trust. `POST` with `{ "file" }` only describes the certificate; with `"confirm"` set to its SHA-256 fingerprint, as that answer names it, it is trusted (`409` if it is another one) |
 
 ## OpenPGP
