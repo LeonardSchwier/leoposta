@@ -3,14 +3,25 @@ import { signatureVerdict } from '../lib/pgp'
 import { imagesStayBlocked, smimeSendProblem, type SmimeStatus } from '../lib/smime'
 
 const ERIKA = 'erika@example.test'
-const good = { kind: 'smime' as const, signed: true, verified: true, signerAddresses: [ERIKA], subject: 'Erika Muster', issuer: 'Example Test Issuer', authority: 'Example Test Root', notChecked: ['revocation'] }
+const good = { kind: 'smime' as const, signed: true, verified: true, signerAddresses: [ERIKA], subject: 'Erika Muster', issuer: 'Example Test Issuer', authority: 'Example Test Root', revocationChecked: true }
 
 describe('S/MIME signature text', () => {
   it('is trusted only when verified for the sender, and says what was not checked', () => {
     const v = signatureVerdict(good, 'Erika@Example.test')
     expect(v.trusted).toBe(true)
     expect(v.label).toBe('✓ signature verified')
-    expect(v.who).toBe('Signed by erika@example.test. Certificate of Erika Muster (erika@example.test), issued by Example Test Issuer, trusted through Example Test Root. Not signed: subject, date and recipients. Not checked: whether the certificate was revoked.')
+    expect(v.who).toBe('Signed by erika@example.test. Certificate of Erika Muster (erika@example.test), issued by Example Test Issuer, trusted through Example Test Root. Checked against local revocation lists. The subject, date and recipients are unsigned.')
+  })
+
+  it('does not trust an old cached positive result without a revocation check', () => {
+    const expired = { ...good, revocationExpires: Date.now() - 1 }
+    expect(signatureVerdict(expired, ERIKA).trusted).toBe(false)
+    for (const revocationChecked of [undefined, false]) {
+      const old = { ...good, revocationChecked, notChecked: ['revocation'] }
+      const result = signatureVerdict(old, ERIKA)
+      expect(result.trusted).toBe(false)
+      expect(result.label).toContain('revocation status unknown')
+    }
   })
 
   it('is never trusted for another, a missing or an unknown sender', () => {
@@ -21,7 +32,7 @@ describe('S/MIME signature text', () => {
     }
   })
 
-  it.each(['untrusted', 'address', 'expired', 'usage', 'weak_algorithm', 'no_certificate', 'outside_encryption', 'several_signers', 'no_signer', 'not_checked', 'something new', undefined])('reason %s is not called verified', (reason) => {
+  it.each(['untrusted', 'address', 'expired', 'revoked', 'revocation_unknown', 'usage', 'weak_algorithm', 'no_certificate', 'outside_encryption', 'several_signers', 'no_signer', 'not_checked', 'something new', undefined])('reason %s is not called verified', (reason) => {
     const v = signatureVerdict({ ...good, verified: null, reason }, ERIKA)
     expect(v.trusted).toBe(false)
     expect(v.label).not.toMatch(/✓|signature verified/)

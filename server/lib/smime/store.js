@@ -10,6 +10,7 @@ import { runJob } from './jobs.js'
 export const SMIME_DIR = path.join(DATA_DIR, 'smime-keys')
 const PEOPLE_FILE = path.join(DATA_DIR, 'smime-recipients.json')
 const AUTHORITIES_FILE = path.join(DATA_DIR, 'smime-authorities.json')
+const REVOCATIONS_FILE = path.join(DATA_DIR, 'smime-revocations.json')
 const KEY_TTL_MS = 15 * 60 * 1000
 const MAX_PEOPLE = 5000
 const MAX_PER_ADDRESS = 3
@@ -17,7 +18,7 @@ const MAX_AUTHORITIES = 50
 const MAX_OWN = 40
 const unlocked = new Map()
 
-removeStaleTempFiles(DATA_DIR, [path.basename(PEOPLE_FILE), path.basename(AUTHORITIES_FILE)])
+removeStaleTempFiles(DATA_DIR, [PEOPLE_FILE, AUTHORITIES_FILE, REVOCATIONS_FILE].map((file) => path.basename(file)))
 try {
   removeStaleTempFiles(SMIME_DIR, fs.readdirSync(SMIME_DIR).map((n) => /^(.+\.json)\.\d+\.tmp$/.exec(n)?.[1]).filter(Boolean))
 } catch { }
@@ -46,6 +47,8 @@ export const ownCertificates = (acct) => (acct ? readList(ownFile(acct), isOwn) 
 export const people = () => readList(PEOPLE_FILE, isPerson)
 const authorityList = () => readList(AUTHORITIES_FILE, isEntry)
 export const authorities = () => authorityList().map((a) => a.certificate)
+export const revocations = () => readList(REVOCATIONS_FILE, (e) => !!e && isText(e.fingerprint) && isText(e.certificate) &&
+  isText(e.issuer) && isText(e.list) && isText(e.number) && /^\d{1,49}$/.test(e.number) && Number.isFinite(e.updated) && Number.isFinite(e.expires))
 
 function unlockedKey(fingerprint) {
   const held = unlocked.get(fingerprint)
@@ -194,5 +197,30 @@ export function removeAuthority(fingerprint) {
   const left = known.filter((a) => a.fingerprint !== fingerprint)
   if (left.length === known.length) return false
   writeList(AUTHORITIES_FILE, left)
+  return true
+}
+
+const publicList = ({ fingerprint, issuer, updated, expires, number }) => ({ fingerprint, issuer, updated, expires, number })
+export const listRevocations = () => revocations().map(publicList)
+
+export async function addRevocationList(file, issuer) {
+  const entry = await runJob('readRevocationList', { file, issuer, authorities: authorities(), now: Date.now() })
+  const current = revocations()
+  const prior = current.find((e) => e.fingerprint === entry.fingerprint)
+  if (prior?.list === entry.list) return publicList(prior)
+  if (prior && (entry.updated < prior.updated || BigInt(entry.number) <= BigInt(prior.number))) throw new SmimeError('smime_old_crl')
+  const next = [...current.filter((e) => e !== prior), entry]
+  if (next.length > MAX_AUTHORITIES || JSON.stringify(next).length > 4 * 1024 * 1024) {
+    throw new SmimeError('smime_bad_crl', 'The local revocation list store is full. Remove unused lists first')
+  }
+  writeList(REVOCATIONS_FILE, next)
+  return publicList(entry)
+}
+
+export function removeRevocationList(fingerprint) {
+  const current = revocations()
+  const left = current.filter((e) => e.fingerprint !== fingerprint)
+  if (current.length === left.length) return false
+  writeList(REVOCATIONS_FILE, left)
   return true
 }

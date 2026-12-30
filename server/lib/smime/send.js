@@ -1,19 +1,28 @@
 import { addressesOf, assemble, buildEntity, contentOnly, newMessageId, PgpSendError } from '../pgpSend.js'
 import { normalAddress } from './address.js'
 import { runJob } from './jobs.js'
-import { authorities, certificateFor, isCurrent, keyOf, ownCertificates, people } from './store.js'
+import { authorities, certificateFor, isCurrent, keyOf, ownCertificates, people, revocations } from './store.js'
 
 const OPAQUE_TYPE = 'application/pkcs7-mime; smime-type=enveloped-data; name="smime.p7m"'
 const SIGNED_TYPE = 'multipart/signed; micalg=sha-256; protocol="application/pkcs7-signature"'
 
-export async function recipientCertificates(addresses) {
+async function ownProblem(own, lists) {
+  if (!own || !lists.length) return null
+  return runJob('checkOwn', { certificate: own.certificate, chain: own.chain, revocations: lists, now: Date.now() })
+}
+
+export async function recipientCertificates(addresses, acct, self = acct && certificateFor(acct, 'canEncrypt'), lists = revocations()) {
   const wanted = addressesOf(addresses)
-  const known = people().filter((p) => p.canEncrypt === true && isCurrent(p))
-  const asked = wanted.flatMap((address) => known.filter((p) => p.address === normalAddress(address)).map((p) => ({ ...p, wanted: address })))
-  const usable = asked.length
-    ? await runJob('checkRecipients', { entries: asked.map(({ address, certificate, chain }) => ({ address, certificate, chain })), authorities: authorities(), now: Date.now() })
-    : []
   const byAddress = new Map()
+  const owner = self && normalAddress(acct.email)
+  if (owner && !await ownProblem(self, lists)) {
+    for (const address of wanted) if (normalAddress(address) === owner) byAddress.set(address, self.certificate)
+  }
+  const known = people().filter((p) => p.canEncrypt === true && isCurrent(p))
+  const asked = wanted.filter((address) => normalAddress(address) !== owner).flatMap((address) => known.filter((p) => p.address === normalAddress(address)).map((p) => ({ ...p, wanted: address })))
+  const usable = asked.length
+    ? await runJob('checkRecipients', { entries: asked.map(({ address, certificate, chain }) => ({ address, certificate, chain })), authorities: authorities(), revocations: lists, now: Date.now() })
+    : []
   asked.forEach((p, i) => { if (usable[i] && !byAddress.has(p.wanted)) byAddress.set(p.wanted, p.certificate) })
   return { certificates: byAddress, found: wanted.filter((a) => byAddress.has(a)), missing: wanted.filter((a) => !byAddress.has(a)) }
 }
@@ -57,7 +66,14 @@ export async function buildSmimeMail(acct, messageData, { sign, encrypt }, { dat
     throw new PgpSendError('smime_locked', `Your S/MIME key for ${acct.email} is locked. Enter its passphrase to sign.`, { status: 423 })
   }
   const self = encrypt ? ownFor(acct, 'canEncrypt') : null
-  const found = encrypt ? await recipientCertificates([...toCc, ...bcc]) : null
+  const lists = revocations()
+  const identities = new Map([signer, self].filter(Boolean).map((entry) => [entry.fingerprint, entry]))
+  for (const own of identities.values()) {
+    const problem = await ownProblem(own, lists)
+    if (problem === 'revoked') throw new PgpSendError('smime_revoked', 'Your S/MIME certificate or its issuer was revoked. Import a new certificate in Settings.')
+    if (problem) throw new PgpSendError('smime_revocation_unknown', 'Update the revocation lists in Settings before using your S/MIME certificate.')
+  }
+  const found = encrypt ? await recipientCertificates([...toCc, ...bcc], acct, self, lists) : null
   if (found?.missing.length) {
     throw new PgpSendError('smime_missing_certificates',
       `No valid S/MIME certificate for ${found.missing.join(', ')}. Leoposta learns it when you open a signed mail from them, or send without encryption.`,

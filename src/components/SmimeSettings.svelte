@@ -2,8 +2,8 @@
   import { onMount } from 'svelte'
   import {
     readableFingerprint, smimeAddAuthority, smimeAuthorities, smimeImport, smimeLock, smimeRecipients, smimeRemove,
-    smimeRemoveAuthority, smimeRemoveRecipient, smimeStatus, smimeUnlock,
-    type SmimeAuthority, type SmimeCertificate, type SmimeRecipient, type SmimeStatus
+    smimeRemoveAuthority, smimeRemoveRecipient, smimeStatus, smimeUnlock, smimeRevocations, smimeAddList, smimeRemoveList,
+    type SmimeAuthority, type SmimeCertificate, type SmimeRecipient, type SmimeRevocation, type SmimeStatus
   } from '../lib/smime'
 
   let { accounts }: { accounts: string[] } = $props()
@@ -14,6 +14,11 @@
   let status = $state<SmimeStatus | null>(null)
   let recipients = $state<SmimeRecipient[]>([])
   let authorities = $state<SmimeAuthority[]>([])
+  let lists = $state<SmimeRevocation[]>([])
+  let crl = $state<File | null>(null)
+  let issuerInput = $state<HTMLInputElement>()
+  let crlInput = $state<HTMLInputElement>()
+  let refreshId = 0
   let file = $state<File | null>(null)
   let fileInput = $state<HTMLInputElement>()
   let filePassword = $state('')
@@ -30,10 +35,14 @@
 
   async function refresh() {
     const asked = account
-    const [own, people, trusted] = await Promise.allSettled([smimeStatus(asked), smimeRecipients(), smimeAuthorities()])
+    const id = ++refreshId
+    const [own, people, trusted, revocations] = await Promise.allSettled([smimeStatus(asked), smimeRecipients(), smimeAuthorities(), smimeRevocations()])
+    if (id !== refreshId) return
     if (own.status === 'fulfilled' && asked === account) status = own.value
     if (people.status === 'fulfilled') recipients = people.value || []
     if (trusted.status === 'fulfilled') authorities = trusted.value || []
+    if (revocations.status === 'fulfilled') lists = revocations.value || []
+    else if (!error) error = 'Could not load revocation lists. Reopen Settings to try again.'
   }
 
   onMount(() => { void refresh() })
@@ -105,6 +114,23 @@
   function distrust(a: SmimeAuthority) {
     if (!confirm(`Stop trusting ${a.subject}? Signatures and certificates it confirmed are then not verified.`)) return
     void run(async () => { await smimeRemoveAuthority(a.fingerprint); return 'Certificate authority removed' })
+  }
+
+  function importList() {
+    const chosen = crl
+    if (!chosen) return
+    void run(async () => {
+      await smimeAddList(chosen, issuerInput?.files?.[0])
+      crl = null
+      if (crlInput) crlInput.value = ''
+      if (issuerInput) issuerInput.value = ''
+      return 'Revocation list updated. Reopen the message to check its signature.'
+    })
+  }
+
+  function removeList(item: SmimeRevocation) {
+    if (!confirm(`Remove the revocation list for ${item.issuer}? Mail signed under this authority can no longer be verified.`)) return
+    void run(async () => { await smimeRemoveList(item.fingerprint); return 'Revocation list removed' })
   }
 
   function stateOf(c: SmimeCertificate): string {
@@ -183,7 +209,7 @@
 
   <div class="list" data-testid="smime-authorities">
     <div class="title">Certificate authorities you trust</div>
-    <p class="hint">The public authorities built into Leoposta are always trusted. Add the root certificate of your company or school only if you know its fingerprint. Leoposta does not check whether a certificate was revoked.</p>
+    <p class="hint">Add the root certificate of your company or school only if you know its fingerprint. Public roots are already included.</p>
     {#each authorities as a (a.fingerprint)}
       <div class="row">
         <span class="who">{a.subject} · valid until {day(a.notAfter)}<br /><code>{readableFingerprint(a.fingerprint)}</code></span>
@@ -195,6 +221,31 @@
     <label for="smime-authority">Add a root certificate</label>
     <input id="smime-authority" type="file" accept=".crt,.cer,.pem,.der" disabled={busy} onchange={(e) => void addAuthority(e)} />
   </div>
+
+  <div class="list" data-testid="smime-revocations">
+    <div class="title">Revocation lists</div>
+    <p class="hint">To verify signatures and encrypt to other people, import a current list from each issuing authority, including the root. Checks run locally. Replace each list before it expires.</p>
+    {#each lists as item (item.fingerprint)}
+      <div class="row">
+        <span class="who">{item.issuer} · {item.expires <= Date.now() ? 'expired' : 'expires'} {new Date(item.expires).toLocaleString()}<br /><code>{readableFingerprint(item.fingerprint)}</code></span>
+        <button type="button" class="btn-tiny btn-tiny-danger" disabled={busy} onclick={() => removeList(item)} aria-label={`Remove revocation list for ${item.issuer}`}>Remove</button>
+      </div>
+    {/each}
+  </div>
+  <div class="form-group">
+    <label for="smime-crl">Complete revocation list (.crl, DER or PEM)</label>
+    <input id="smime-crl" type="file" accept=".crl,.der,.pem,application/pkix-crl" disabled={busy} bind:this={crlInput} onchange={(e) => { crl = e.currentTarget.files?.[0] ?? null }} />
+  </div>
+  {#if crl}
+    <div class="form-group">
+      <label for="smime-crl-issuer">Issuing CA certificate (optional for trusted roots)</label>
+      <input id="smime-crl-issuer" type="file" accept=".crt,.cer,.pem,.der" disabled={busy} bind:this={issuerInput} />
+      <p class="hint">This verifies the list only. It does not add a trusted root.</p>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn-secondary" disabled={busy} onclick={importList}>Import revocation list</button>
+    </div>
+  {/if}
 
   <div role="status">
     {#if error}<span class="err">{error}</span>{/if}

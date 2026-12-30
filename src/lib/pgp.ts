@@ -1,6 +1,6 @@
 import { apiFetch, ApiError, MailAPI } from '../api'
 import { accountHeaders } from './accountHeader'
-import { getState, updateMessage, type MailMessage } from '../store'
+import { getActiveAccount, clearDecryptedMessages, updateMessage, type MailMessage } from '../store'
 import { smimeVerdict } from './smime'
 
 export interface PgpOwnKey {
@@ -57,13 +57,10 @@ export async function pgpUnlock(passphrase: string, account?: string | null): Pr
 }
 
 export async function pgpLock(account?: string | null): Promise<void> {
-  const r = await apiFetch(`${API_BASE}/api/pgp/lock`, { method: 'POST', headers: forAccount(account) })
+  const owner = account || getActiveAccount()?.email || ''
+  const r = await apiFetch(`${API_BASE}/api/pgp/lock`, { method: 'POST', headers: forAccount(owner) })
   if (!r.ok) throw new Error(`Lock failed (${r.status})`)
-  for (const m of getState().messages) {
-    if (m.pgp?.decrypted && m.pgp.kind !== 'smime') {
-      updateMessage(m.id, { body: '', bodyHtml: '', attachments: [], pgp: { encrypted: true, decrypted: false, error: 'pgp_locked' } })
-    }
-  }
+  clearDecryptedMessages('pgp', owner)
 }
 
 export async function pgpPublicKeys(): Promise<PgpPublicKey[]> {
@@ -124,7 +121,7 @@ export async function reloadMessage(id: string, folder: string, onGone?: (id: st
     if (onGone && e instanceof ApiError && e.status === 404) { onGone(id); return }
     throw e
   }
-  if (data) updateMessage(id, { body: data.body, bodyHtml: data.bodyHtml, pgp: data.pgp, attachments: data.attachments, cc: data.cc, bcc: data.bcc, invitation: data.invitation ?? null })
+  if (data) updateMessage(id, { body: data.body, bodyHtml: data.bodyHtml, pgp: data.pgp, attachments: data.attachments, cc: data.cc, bcc: data.bcc, invitation: data.invitation ?? null, events: data.events ?? [] })
 }
 
 export async function pgpRemoveOwnKey(fingerprint: string, account?: string | null): Promise<void> {

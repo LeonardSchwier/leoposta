@@ -4,6 +4,8 @@ import Compose from '../components/Compose.svelte'
 import MessageView from '../components/MessageView.svelte'
 import ThreadMessage from '../components/ThreadMessage.svelte'
 import SmimeSettings from '../components/SmimeSettings.svelte'
+import { smimeLock } from '../lib/smime'
+import { pgpLock } from '../lib/pgp'
 import { clearCompose, getState, selectMessage, setActiveFolder, setComposeTo, setMessages, type MailMessage } from '../store'
 
 const ERIKA = 'erika@example.test'
@@ -160,12 +162,12 @@ describe('reading S/MIME mail', () => {
     await show(MessageView as Component<Record<string, unknown>>, {})
   }
   const opened = { kind: 'smime' as const, encrypted: true, decrypted: true }
-  const trusted = { signed: true, verified: true, signerAddresses: [MAX], subject: 'Max', issuer: 'I', authority: 'Example Test Root' }
+  const trusted = { signed: true, verified: true, revocationChecked: true, signerAddresses: [MAX], subject: 'Max', issuer: 'I', authority: 'Example Test Root' }
 
   it('names the check, the authority and what was not checked', async () => {
     await read({ pgp: { kind: 'smime', ...trusted } })
     expect(text('.pgp-chip.verified')).toBe('✓ signature verified')
-    expect(text('[data-testid="pgp-signer"]')).toContain('trusted through Example Test Root. Not signed: subject, date and recipients. Not checked: whether the certificate was revoked.')
+    expect(text('[data-testid="pgp-signer"]')).toContain('trusted through Example Test Root. Checked against local revocation lists. The subject, date and recipients are unsigned.')
   })
 
   it('says that encrypted mail without a signature is not proven unchanged, and never loads its images', async () => {
@@ -208,6 +210,19 @@ describe('reading S/MIME mail', () => {
     expect(text('.message-content')).toContain('This S/MIME message is not open. The protected part is attached below as smime.p7m')
   })
 
+  for (const kind of ['smime', 'pgp'] as const) {
+    it('locking ' + kind + ' in All Inboxes only clears the decrypted content for its own account', async () => {
+      serve(() => [200, { ok: true }])
+      const event = { uid: 'e1', kind: 'date' as const, title: 'Private event', location: 'Here', context: 'Context', start: '20270101T120000', end: '', allDay: false, ics: 'BEGIN:VCALENDAR' }
+      const pgp = kind === 'smime' ? opened : { encrypted: true, decrypted: true }
+      const rows = [ERIKA, MAX].map((email) => message({ id: '1~' + email, pgp, bodyHtml: '<p>Text</p>', events: [event] }))
+      setMessages(rows)
+      await (kind === 'smime' ? smimeLock : pgpLock)(ERIKA.toUpperCase())
+      expect(getState().messages[0]).toMatchObject({ body: '', bodyHtml: '', events: [], invitation: null, pgp: { decrypted: false } })
+      expect(getState().messages[1]).toEqual(rows[1])
+    })
+  }
+
   it('unlocks with the S/MIME passphrase and locks again without touching OpenPGP mail', async () => {
     await read({ body: '', pgp: { kind: 'smime', encrypted: true, decrypted: false, error: 'smime_locked' } }, ({ url }) => {
       if (url.includes('/api/smime/')) return [200, { ok: true }]
@@ -233,6 +248,7 @@ describe('S/MIME settings', () => {
     if (url.includes('/smime/status')) return [200, status]
     if (url.includes('/smime/recipients') && method === 'GET') return [200, { recipients: [{ ...CERT, address: MAX, fingerprint: 'CD'.repeat(32), changed: { issuer: 'Old Issuer', notAfter: CERT.notAfter } }] }]
     if (url.includes('/smime/authorities') && method === 'GET') return [200, { authorities: [] }]
+    if (url.includes('/smime/revocations') && method === 'GET') return [200, { revocations: [] }]
     if (url.includes('/smime/authorities')) return [200, { trusted: !!body.confirm, authority: { fingerprint: '12'.repeat(32), subject: 'Example Test Root', notAfter: CERT.notAfter } }]
     if (url.includes('/smime/import')) return body.password === 'right' ? [200, { success: true, state: READY }] : [400, { error: 'Wrong password for this certificate file, or the file is damaged' }]
     return [200, { success: true }]

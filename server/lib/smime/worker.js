@@ -1,6 +1,7 @@
 import { parentPort } from 'node:worker_threads'
 import { SmimeError } from './errors.js'
 import { importPkcs12, openKey } from './pkcs12.js'
+import { checkOwn, readRevocationList } from './revocation.js'
 import { checkRecipients, encryptFor, openCms, readAuthority, signDetached, verifyDetached } from './cms.js'
 
 const jobs = {
@@ -13,6 +14,8 @@ const jobs = {
   signDetached,
   encryptFor,
   checkRecipients,
+  checkOwn,
+  readRevocationList,
   readAuthority
 }
 

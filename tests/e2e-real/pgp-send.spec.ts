@@ -44,7 +44,7 @@ async function decryptWith(raw: string, privateArmored: string, verifyArmored: s
     expectSigned: true
   })
   await signatures[0].verified
-  return simpleParser(Buffer.from(String(data)))
+  return simpleParser(Buffer.from(String(data)), { skipHtmlToText: true })
 }
 
 async function decryptWithGnupg(raw: string, privateArmored: string, signerArmored: string): Promise<string> {
@@ -184,6 +184,7 @@ test.describe('pgp send', () => {
     expect(smtpLog()[before].raw).not.toContain('secret formatting')
     const source = await waitSource(to, 'INBOX', subject)
     const mail = await decryptWith(source, them.privateKey, me.publicKey)
+    expect(mail.text?.trim()).toBe('secret formatting')
     expect(mail.html).toContain('<strong>secret formatting</strong>')
     const inside = await decryptWithGnupg(source, them.privateKey, me.publicKey)
     expect(inside).toMatch(/Content-Type: text\/plain/i)

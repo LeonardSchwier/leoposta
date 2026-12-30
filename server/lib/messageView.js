@@ -88,7 +88,7 @@ export async function messageView({ head, source, flags, acct, folder, uid }) {
   const finalBody = bound ? text : (locked ? '' : body)
   const finalHtml = bound ? html : (locked ? '' : bodyHtml)
   const finalAttachments = bound ? mergePgpAttachments(attachments, pgpAttachments) : (locked && pgp.kind === 'smime' ? everything : attachments)
-  const events = invitation ? [] : findMailEvents({
+  const events = invitation || locked ? [] : findMailEvents({
     html: finalHtml, text: finalBody, subject: head.subject, messageDate: head.date,
     messageId: messageId || `${folder}/${uid}`, sender: head.fromAddress, bulk
   })

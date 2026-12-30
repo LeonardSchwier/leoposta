@@ -15,6 +15,8 @@ const MESSAGES = {
   smime_key_type: [400, 'This key type is not supported. Use RSA with 2048 to 8192 bits, or an elliptic curve key (P-256, P-384, P-521)'],
   smime_bad_authority: [400, 'This is not the certificate of a root certificate authority'],
   smime_other_authority: [409, 'The confirmed fingerprint is not the one of this certificate'],
+  smime_bad_crl: [400, 'Choose a current, complete, signed revocation list and its issuing CA certificate'],
+  smime_old_crl: [409, 'A newer or conflicting revocation list for this issuer is already stored'],
   smime_account_gone: [409, 'This account was removed in the meantime'],
   bad_passphrase: [401, 'bad_passphrase']
 }

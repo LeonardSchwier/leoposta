@@ -26,12 +26,34 @@ All of these must hold. Otherwise the message says "not verified" with the reaso
 3. A chain of at most 6 certificates leads to a trusted root. Each link is checked for its signature, dates, CA flag, path length, key usage, a SHA-2 signature algorithm, name constraints and unknown critical extensions. pkijs checks the same path again. Constraints on the trusted root count too. A certificate in the path, the root included, is refused when an extension Leoposta relies on, or any critical one, cannot be read. If any certificate above has name constraints, the sender's certificate must hold exactly one address, in the alternative names, and it must be readable.
 4. An address in a certificate counts only if it is plain ASCII with one `@` and a strict host name. A From address with an international domain is compared in its ASCII form; characters that only fold to ASCII letters are refused. The certificate names the address of the From header. The mail has one From header with one address, and it is the address that is shown.
 5. The signature is inside the encryption, if the mail is encrypted. A signature around the ciphertext could be added by anyone.
+6. Every non-root certificate in the chain passes the local revocation check.
 
 The dates are compared with today, not with the time the mail claims, because that time comes from the sender. So an old mail stops being verified when the certificate expires.
 
+## Revocation lists
+
+Obtain the complete X.509 certificate revocation list (CRL) from each issuing CA, including the root.
+In Settings → Accounts → S/MIME, choose the list and, for an intermediate, its CA certificate.
+Import one list at a time and replace it before the displayed expiry. Both files may be PEM or DER,
+up to 256 KB each. Adding an issuer here only authenticates its list. Trusting a root requires the
+separate fingerprint confirmation. Leoposta never contacts a URL in a certificate or sends queries to OCSP.
+
+Following [RFC 8550 §2.1](https://www.rfc-editor.org/rfc/rfc8550.html#section-2.1) and the
+[CRL validation procedure in RFC 5280 §6.3](https://www.rfc-editor.org/rfc/rfc5280.html#section-6.3),
+Leoposta supports a limited set of lists. It accepts numbered, complete, direct lists signed by
+the issuing CA, with a SHA-2 signature, a valid signing usage and a current update interval.
+Delta, indirect, scoped and critical extensions outside this profile are unsupported. Replacing a
+list requires a higher number and a nondecreasing issuance time. A missing, unsupported or expired
+list leaves the signature unverified and prevents learning or encrypting to the recipient.
+The app repeats these checks on lookup and send, including for previously learned addresses.
+
+Importing a personal PKCS#12 file explicitly selects a local identity for signing, self-addressed
+mail and the Sent copy. This identity works without a CRL but respects any applicable imported
+list. It gives no authority to verify incoming signatures. Old encrypted messages remain readable
+with their private key. Reopen messages after updating lists to refresh their signature status.
+
 ## What is not checked
 
-- **Revocation** (CRL, OCSP). It would need network requests that tell others which mail is read. The message says so next to every verified signature.
 - The built-in roots are the Mozilla list for web servers that Node.js ships. Leoposta does not know which of them Mozilla trusts for mail.
 - The subject, date and recipients. They are neither signed nor encrypted.
 
@@ -54,6 +76,7 @@ CMS, certificates, PKCS#12 and their cryptography are handled in one worker thre
 
 - `smime-keys/<account id>.json` (0600, directory 0700): certificate, chain and the private key as PKCS#8 with PBES2 (PBKDF2-HMAC-SHA-256, 600,000 rounds, AES-256-CBC). Removed with the account.
 - `smime-recipients.json`: at most 3 certificates per address. `smime-authorities.json`: added roots.
+- `smime-revocations.json` stores up to 50 issuing certificates with their signed lists, with a total limit of 4 MiB.
 - The unlocked key is only in memory, of the server and of the worker while it uses it. No route returns a key. The settings export and the offline copy hold none; the offline copy keeps the mail encrypted, as the server sent it.
 
 ## Not supported

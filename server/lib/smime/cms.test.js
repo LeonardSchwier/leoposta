@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import tls from 'node:tls'
-import { base64, decryptCms, encryptCms, openssl, pkcs12, root, signCms, temp } from '../../fixtures/smimePki.js'
+import { base64, crl, decryptCms, encryptCms, openssl, pkcs12, root, signCms, temp } from '../../fixtures/smimePki.js'
 import { checkRecipients, encryptFor, openCms, readAuthority, signDetached, verifyDetached } from './cms.js'
 import { loadCertificate, readableExtensions } from './certificates.js'
 import { importPkcs12, openKey } from './pkcs12.js'
@@ -16,7 +16,17 @@ let ca, middle, erika, erikaEc, other
 
 const keyOf = (who) => crypto.createPrivateKey(fs.readFileSync(who.key))
 const own = (who, key = keyOf(who)) => ({ certificate: base64(who), key })
-const context = (more = {}) => ({ authorities: [base64(ca)], from: FROM, now: Date.now(), ...more })
+function list(issuer, revoked = []) {
+  const fingerprint = crypto.createHash('sha256').update(issuer.der).digest('hex').toUpperCase()
+  const der = openssl(['crl', '-outform', 'DER'], crl(issuer, revoked))
+  return { fingerprint, certificate: base64(issuer), list: der.toString('base64') }
+}
+const lists = new Map()
+const listsFor = (...issuers) => [...new Set(issuers)].map((issuer) => {
+  if (!lists.has(issuer)) lists.set(issuer, list(issuer))
+  return lists.get(issuer)
+})
+const context = (more = {}) => ({ authorities: [base64(ca)], revocations: listsFor(ca, middle), from: FROM, now: Date.now(), ...more })
 const verify = (signature, more = {}) => verifyDetached({ signature, data: DATA, ...context(more) })
 const code = (wanted) => (err) => err.code === wanted
 
@@ -26,6 +36,32 @@ before(() => {
   erika = middle.issue({ email: FROM })
   erikaEc = middle.issue({ email: FROM, key: 'ec' })
   other = root('Somebody Else Root')
+})
+
+test('revoked senders and intermediates cannot verify mail or receive encrypted replies', async () => {
+  const signature = signCms(erika, DATA)
+  const entries = [{ address: FROM, certificate: base64(erika), chain: [base64(middle)] }]
+  for (const revocations of [[list(ca), list(middle, [erika])], [list(ca, [middle]), list(middle)]]) {
+    const result = await verify(signature, { revocations })
+    assert.deepEqual([result.verified, result.reason], [null, 'revoked'])
+    assert.deepEqual(await checkRecipients({ entries, ...context({ revocations }) }), [false])
+  }
+})
+
+test('every issuer must supply a current, authentic complete revocation list', async () => {
+  const signature = signCms(erika, DATA)
+  const entries = [{ address: FROM, certificate: base64(erika), chain: [base64(middle)] }]
+  const [rootList, leafList] = listsFor(ca, middle)
+  const wrongIssuer = { ...leafList, list: list(other).list }
+  for (const more of [{ revocations: [] }, { revocations: [leafList] }, { revocations: [rootList] },
+    { revocations: [rootList, wrongIssuer] }, { now: Date.now() + 8 * DAY }]) {
+    const result = await verify(signature, more)
+    assert.deepEqual([result.verified, result.reason], [null, 'revocation_unknown'])
+    assert.deepEqual(await checkRecipients({ entries, ...context(more) }), [false])
+  }
+  const issuer = ca.intermediate('No list signing', [], ['basicConstraints=critical,CA:TRUE', 'keyUsage=critical,keyCertSign'])
+  const out = await verify(signCms(issuer.issue({ email: FROM }), DATA), { revocations: listsFor(ca, issuer) })
+  assert.equal(out.reason, 'revocation_unknown')
 })
 
 test('a signature is verified only with signature, chain and address', async () => {
@@ -74,15 +110,15 @@ test('an expired or not yet valid certificate is not verified', async () => {
 test('an ordinary certificate cannot issue others, and the path length limit holds', async () => {
   const below = erika.issue({ email: 'boss@example.test' })
   assert.equal((await verify(signCms(below, DATA, { certificates: [erika, middle] }), { from: 'boss@example.test' })).reason, 'untrusted')
-  const limited = ca.intermediate('Limited CA', [], ['basicConstraints=critical,CA:TRUE,pathlen:0', 'keyUsage=critical,keyCertSign'])
-  assert.equal((await verify(signCms(limited.issue({ email: FROM }), DATA))).verified, true)
+  const limited = ca.intermediate('Limited CA', [], ['basicConstraints=critical,CA:TRUE,pathlen:0', 'keyUsage=critical,keyCertSign,cRLSign'])
+  assert.equal((await verify(signCms(limited.issue({ email: FROM }), DATA), { revocations: listsFor(ca, limited) })).verified, true)
   const tooDeep = limited.intermediate('Too Deep CA').issue({ email: FROM })
   assert.equal((await verify(signCms(tooDeep, DATA))).reason, 'untrusted')
 })
 
 test('name constraints, wrong usages and weak algorithms are not verified', async () => {
   const constrained = ca.intermediate('Constrained CA', ['nameConstraints=critical,permitted;email:company.test'])
-  assert.equal((await verify(signCms(constrained.issue({ email: 'erika@company.test' }), DATA), { from: 'erika@company.test' })).verified, true)
+  assert.equal((await verify(signCms(constrained.issue({ email: 'erika@company.test' }), DATA), { from: 'erika@company.test', revocations: listsFor(ca, constrained) })).verified, true)
   assert.equal((await verify(signCms(constrained.issue({ email: FROM }), DATA))).reason, 'untrusted')
   assert.equal((await verify(signCms(constrained.issue({ email: ['erika@company.test', FROM] }), DATA))).reason, 'untrusted')
   assert.equal((await verify(signCms(ca.issue({ email: FROM, extended: 'serverAuth' }), DATA))).reason, 'usage')
@@ -92,7 +128,7 @@ test('name constraints, wrong usages and weak algorithms are not verified', asyn
 })
 
 const VICTIM = 'ceo@victim.test'
-const trusts = async (authority, who) => (await verify(signCms(who, DATA), { from: VICTIM, authorities: [base64(authority)] })).verified === true
+const trusts = async (authority, who) => (await verify(signCms(who, DATA), { from: VICTIM, authorities: [base64(authority)], revocations: listsFor(...who.chain) })).verified === true
 
 test('a constrained authority cannot confirm an address outside its domain, however the name is written', async () => {
   const limits = ['nameConstraints=critical,permitted;email:evil.test,permitted;email:.evil.test']
@@ -104,7 +140,7 @@ test('a constrained authority cannot confirm an address outside its domain, howe
   ]
   for (const [authority, issuer] of [[ca, middleLimited], [rootLimited, rootLimited]]) {
     for (const email of forms) assert.equal(await trusts(authority, issuer.issue({ email })), false, `${authority === ca ? 'middle' : 'root'}: ${email}`)
-    const honest = await verify(signCms(issuer.issue({ email: 'x@evil.test' }), DATA), { from: 'x@evil.test', authorities: [base64(authority)] })
+    const honest = await verify(signCms(issuer.issue({ email: 'x@evil.test' }), DATA), { from: 'x@evil.test', authorities: [base64(authority)], revocations: listsFor(authority, issuer) })
     assert.equal(honest.verified, true)
   }
 })
@@ -213,6 +249,16 @@ test('mail encrypted by OpenSSL is opened (RSA, RSA-OAEP, EC, AES-128, 3DES, sev
   }
 })
 
+test('with a renewal, either unlocked certificate opens a message sent to both', async () => {
+  const renewed = middle.issue({ email: FROM })
+  const cms = encryptCms([erika, renewed], DATA)
+  for (const [locked, ready] of [[erika, renewed], [renewed, erika]]) {
+    const result = await openCms({ cms, own: [own(locked, null), own(ready)], ...context() })
+    assert.deepEqual(result.content, DATA)
+  }
+  await assert.rejects(openCms({ cms, own: [own(erika, null), own(renewed, null)], ...context() }), code('smime_locked'))
+})
+
 test('mail encrypted here is opened by OpenSSL, by every recipient', async () => {
   const cms = await encryptFor({ data: DATA, certificates: [erika, erikaEc].map(base64) })
   assert.equal(cms.includes(Buffer.from('Genuine')), false)
@@ -265,7 +311,7 @@ test('a recipient certificate is used only for its address and while its chain h
   const address = FROM
   const entries = [{ address, certificate: base64(erika), chain: [base64(middle)] }, { address, certificate: base64(erika), chain: [] }, { address, certificate: base64(middle), chain: [] }]
   assert.deepEqual(await checkRecipients({ entries: [{ ...entries[0], address: VICTIM }], authorities: [base64(ca)], now: Date.now() }), [false])
-  assert.deepEqual(await checkRecipients({ entries, authorities: [base64(ca)], now: Date.now() }), [true, false, false])
+  assert.deepEqual(await checkRecipients({ entries, ...context() }), [true, false, false])
   assert.deepEqual(await checkRecipients({ entries, authorities: [], now: Date.now() }), [false, false, false])
   assert.deepEqual(await checkRecipients({ entries, authorities: [base64(ca)], now: Date.now() + 400 * DAY }), [false, false, false])
 })

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
+import fs from 'node:fs'
 import * as openpgp from 'openpgp'
 import { test, expect, TOKEN } from './fixtures'
 import { openPreferences } from './helpers-actions'
@@ -113,6 +114,38 @@ test.describe('GnuPG keys of this computer', () => {
     await openMail(app, 'GnuPG only two')
     await expect(app.locator('.message-content').getByText('Zweite ohne Rückfrage ✓')).toBeVisible()
     await expect(app.getByTestId('gnupg-consent')).toHaveCount(0)
+
+    await test.step('the final signer address in a GnuPG user ID determines the signature badge', async () => {
+      const sender = 'max@example.test'
+      const other = 'erika@example.test'
+      gpg('--passphrase', '', '--allow-freeform-uid', '--quick-add-uid', fpr, 'Max (work: mail) <erika@example.test>> <Max@Example.test>')
+      gpg('--passphrase', '', '--allow-freeform-uid', '--quick-add-uid', fpr, 'Max <erika@example.test> Team')
+      const file = path.join(home, 'signed.txt')
+      fs.writeFileSync(file, 'Signed order')
+      const text = gpg('--trust-model', 'always', '--armor', '--sign', '--encrypt', '--local-user', fpr, '--recipient', fpr, '--output', '-', file)
+      await mailbox.seed('INBOX', [
+        { from: sender, to: user, subject: 'Signed by Max', text },
+        { from: other, to: user, subject: 'Other sender', text }
+      ])
+      await app.reload()
+      for (const subject of ['Signed by Max', 'Other sender']) {
+        const response = app.waitForResponse(r => /\/api\/message\/\d+\?/.test(r.url()) && r.request().method() === 'GET')
+        await openMail(app, subject)
+        const message = await (await response).json()
+        expect(message.subject).toBe(subject)
+        expect(message.pgp).toMatchObject({ via: 'gnupg', decrypted: true, signed: true, verified: true })
+        expect(message.pgp.signerAddresses.sort()).toEqual([sender, user].sort())
+        await expect(app.locator('.message-content').getByText('Signed order')).toBeVisible()
+        const badge = app.locator('.view-header .pgp-chip')
+        if (subject === 'Signed by Max') {
+          await expect(badge).toContainText('signature verified')
+          await expect(app.getByTestId('pgp-signer')).toHaveText('Signed by ' + sender)
+        } else {
+          await expect(badge).toContainText('not by the sender')
+          await expect(badge).not.toContainText('signature verified')
+        }
+      }
+    })
 
     await openPreferences(app)
     const toggle = app.getByTestId('pgp-gnupg').getByRole('checkbox')

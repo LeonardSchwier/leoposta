@@ -5,7 +5,8 @@ import { checkNewPassphrase } from '../lib/pgp.js'
 import { SmimeError } from '../lib/smime/errors.js'
 import { recipientCertificates } from '../lib/smime/send.js'
 import {
-  addAuthority, importOwn, listAuthorities, listPeople, lockOwn, ownCertificates, removeAuthority, removeOwn, removePerson, smimeState, unlockOwn
+  addAuthority, addRevocationList, importOwn, listAuthorities, listPeople, listRevocations, lockOwn, ownCertificates,
+  removeAuthority, removeOwn, removePerson, removeRevocationList, smimeState, unlockOwn
 } from '../lib/smime/store.js'
 
 const router = Router()
@@ -73,7 +74,7 @@ router.post('/smime/lookup', async (req, res) => {
   const list = req.body?.recipients
   if (!Array.isArray(list) || list.length > 500) return res.status(400).json({ error: 'recipients must be a list' })
   try {
-    const { found, missing } = await recipientCertificates(list.map(String))
+    const { found, missing } = await recipientCertificates(list.map(String), resolveAccount(req))
     res.json({ found, missing })
   } catch (err) {
     fail(res, err)
@@ -101,6 +102,24 @@ router.post('/smime/authorities', async (req, res) => {
 
 router.delete('/smime/authorities/:fingerprint', (req, res) => {
   if (!removeAuthority(req.params.fingerprint)) return res.status(404).json({ error: 'certificate_not_found' })
+  res.json({ success: true })
+})
+
+router.get('/smime/revocations', (req, res) => res.json({ revocations: listRevocations() }))
+
+router.post('/smime/revocations', async (req, res) => {
+  try {
+    const file = fileOf(req.body)
+    const issuer = req.body?.issuer === undefined ? undefined : fileOf({ file: req.body.issuer })
+    if (!file || issuer === null) throw new SmimeError('smime_bad_crl')
+    res.json({ revocation: await addRevocationList(file, issuer) })
+  } catch (err) {
+    fail(res, err)
+  }
+})
+
+router.delete('/smime/revocations/:fingerprint', (req, res) => {
+  if (!FINGERPRINT.test(req.params.fingerprint) || !removeRevocationList(req.params.fingerprint)) return res.status(404).json({ error: 'revocation_list_not_found' })
   res.json({ success: true })
 })
 

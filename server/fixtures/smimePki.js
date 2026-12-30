@@ -56,6 +56,17 @@ function issue(issuer, { email, name = 'Erika Muster', key = 'rsa', usage, exten
   return entity(files, issuer)
 }
 
+export function crl(issuer, revoked = []) {
+  const configFile = temp([
+    '[ca]', 'default_ca=issuer', '[issuer]', 'database=' + temp(''), 'certificate=' + issuer.cert,
+    'private_key=' + issuer.key, 'default_md=sha256', 'default_crl_days=7',
+    'crlnumber=' + temp(count.toString(16).padStart(8, '0') + '\n'), ''
+  ].join('\n'), 'cnf')
+  const args = ['ca', '-batch', '-config', configFile]
+  for (const who of revoked) openssl([...args, '-revoke', who.cert])
+  return openssl([...args, '-gencrl'])
+}
+
 export function pkcs12(who, password, extra = []) {
   const out = temp(undefined, 'p12')
   const chain = temp(who.chain.map((c) => c.pem).join('\n') || '', 'pem')
