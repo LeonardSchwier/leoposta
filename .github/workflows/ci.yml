@@ -49,7 +49,7 @@ jobs:
 
   factory:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,9 +72,24 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gir1.2-webkit2-4.1 gir1.2-gtk-3.0 python3-gi python3-gi-cairo xvfb xdotool imagemagick rsync
 
+      - name: Prepare runners for changed Android and native desktop tests
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if ! git diff --quiet "$BASE_SHA"...HEAD -- android/app/src/test; then
+            echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+            rustup target add aarch64-linux-android x86_64-linux-android
+          fi
+          if ! git diff --quiet "$BASE_SHA"...HEAD -- tests/desktop/native-notification.py; then
+            sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libblkid-dev gir1.2-atspi-2.0 at-spi2-core dbus-x11
+          fi
+          cp scripts/test-files.sh "$RUNNER_TEMP/leoposta-test-files.sh"
+
       - uses: LeonardSchwier/agentic-pdlc@v1
         with:
-          fix-proof-test-command: bash scripts/test-files.sh {files}
+          fix-proof-test-command: bash "$RUNNER_TEMP/leoposta-test-files.sh" {files}
 
   # The app against a real Dovecot / Radicale / SMTP sink (tests/stack/),
   # both IMAP layouts, both the PWA and the desktop build.
@@ -137,7 +152,7 @@ jobs:
   # blank white window from the 403'd crossorigin module script).
   desktop-webkit-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -162,6 +177,12 @@ jobs:
 
       - name: WebKitGTK desktop smoke (xvfb)
         run: tests/desktop/run-desktop-smoke.sh
+
+      - name: Native Tauri notification over a private D-Bus session
+        run: |
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libblkid-dev gir1.2-atspi-2.0 at-spi2-core dbus-x11
+          npm run tauri -- build --no-bundle --ci
+          tests/desktop/native-notification.sh
 
       - name: Upload smoke artifacts
         if: always()

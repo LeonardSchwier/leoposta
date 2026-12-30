@@ -36,7 +36,7 @@ stop_pid_file() {
   [[ -f "$1" ]] || return 0
   local pid; pid="$(cat "$1")"
   if grep -qaE 'tcp-proxy\.mjs|smtp-sink\.mjs' "/proc/$pid/cmdline" 2>/dev/null && kill "$pid" 2>/dev/null; then
-    tail --pid="$pid" -f /dev/null
+    node tests/stack/wait-exit.mjs "$pid"
   fi
   rm -f "$1"
 }
