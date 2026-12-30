@@ -19,7 +19,7 @@ The Gradle build compiles both Rust targets. The wrapper verifies its Gradle dis
 
 ## What the development build covers
 
-- Android 10 or later, ARM64 or x86-64. Configure a system screen lock before launch. The app asks for system authentication after returning from the background. FLAG_SECURE limits screenshots and recent-app previews.
+- Android 10 or later, ARM64 or x86-64. Configure a system screen lock before launch. Android 10 uses the system PIN, pattern or password screen. Later versions offer device credentials or biometrics. After leaving the app, unlock again on return. Canceling keeps the mailbox locked until you retry. FLAG_SECURE limits screenshots and recent-app previews.
 - Use the full address as login. Enter settings manually or explicitly look up the domain in the Thunderbird provider database. Review the hosts before signing in. IMAP and SMTP each support implicit TLS or mandatory STARTTLS. OAuth and separate SMTP passwords are pending.
 - Browse a combined inbox or individual folders. Search the server, change sort direction, select multiple rows, swipe, archive, undo supported moves, flag, mark unread and manage folders. Moving requires IMAP MOVE. Reversible moves also require UIDPLUS.
 - The reader presents a restricted HTML subset without a WebView or remote images. It supports conversation lookup, explicit local image and PDF previews, and a destination prompt for links. Raw messages are limited to 2 MiB. A manual encrypted offline snapshot covers up to 5,000 headers per chosen folder, with a choice of date range for message bodies and attachments. It stops on leaving the screen. Refresh the snapshot manually after changes. Offline read and star changes are queued for synchronization. Snooze deadlines are local to the scheduling device and may be delayed by Android.
@@ -34,13 +34,13 @@ Leoposta reads and writes the selected remote collections directly. Confirm the 
 
 ## Release status
 
-See [the parity catalogue](../docs/android-parity.json) and [design](../docs/design/android.md). Null mappings indicate missing evidence. The branch workflow runs desktop and Android host tests at the same revision. Host tests do not establish device parity. Offline changes beyond flag updates, provider discovery beyond the database, invitation handling, key workflows, search and device coverage remain incomplete.
+See [the parity catalogue](../docs/android-parity.json) and [design](../docs/design/android.md). The branch workflow compares desktop tests with Android host and selected device results from the same commit. A feature can name a host test in `android`, a device journey in `androidDevice`, or both. Each named test is required. Full device parity remains open. Offline changes beyond flag updates, provider discovery beyond the database, invitation handling, key workflows, search and device coverage remain incomplete.
 
 Android loads the Rust notification decision through JNI. For the Linux desktop bundle install the Rust target with `rustup target add wasm32-unknown-unknown`. The bundle script compiles the same code to WebAssembly when available. Run `bash scripts/test-notification-core.sh` to check the packaged implementation against the standalone JavaScript fallback.
 
 ## Local transport integration
 
-After the release compile, run `android/integration/run.sh slash` and `android/integration/run.sh dot` from the repository root with Node 22, npm dependencies, Docker, Java 17 and OpenSSL available. The runner uses isolated test stack 76, two loopback TLS listeners and a temporary certificate trusted only by the JVM for that test. It exercises the compiled mail transport against Dovecot and the SMTP sink. It does not exercise the Android UI or service lifecycle.
+After the release compile, run `android/integration/run.sh slash` and `android/integration/run.sh dot` from the repository root with Node 22, npm dependencies, Docker, Java 17 and OpenSSL available. The runner uses isolated test stack 76 and loopback TLS and STARTTLS listeners. First, IMAP and SMTP must reject the untrusted test certificate. A separate JVM then trusts that temporary certificate and exercises the compiled mail transport against Dovecot and the SMTP sink. It checks recipient rejection, a lost final SMTP response and a missing Sent folder by counting the resulting messages. It also checks attachment limits and the headers linking a reply to its parent. The Android UI and service lifecycle require separate device tests.
 
 Run `android/integration/dav.sh` after the JVM tests to check collection discovery, HTTPS writes and stale-delete rejection against isolated Radicale stack 87.
 
@@ -63,3 +63,15 @@ Android Keystore, opens the native mailbox, composes a message, disables the sen
 taps Send. An independent host process checks the SMTP envelope and reads both the recipient
 Inbox and the sender's Sent folder over IMAP. Both copies must carry the same Message-ID,
 addresses, subject and body. Full device parity and GrapheneOS release validation remain open.
+
+## Device lock and launcher
+
+The [Android 10 launcher test](../docs/design/android-device-credential.md) starts
+MainActivity on an isolated emulator with a disposable PIN. It opens a seeded
+message and verifies the read flag on Dovecot. It also checks relocking after
+backgrounding, cancellation, manual retry and recreation during confirmation.
+When the app is in the background and Dovecot has acknowledged IMAP IDLE,
+the runner adds another unread message. It requires the same connection to
+receive EXISTS and checks Android for a notification with secret visibility,
+a generic title and no mail text. Use a fresh test profile and keep personal
+credentials out of the runner.

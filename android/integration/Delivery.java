@@ -1,11 +1,103 @@
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 import java.util.UUID;
 import org.schwier.leoposta.*;
 
 public class Delivery {
     static Account account() {
-        return new Account(UUID.randomUUID() + "@example.test", "pass", "localhost", "localhost", 19893, 19465);
+        return account("");
+    }
+
+    static Account account(String prefix) {
+        return new Account(prefix + UUID.randomUUID() + "@example.test", "pass", "localhost", "localhost", 19893, 19465);
+    }
+
+    static void copies(Account account, String folder, int expected) {
+        int actual = Mail.INSTANCE.list(account, folder).size();
+        if (actual != expected) throw new AssertionError(folder + " expected " + expected + ", got " + actual);
+    }
+
+    static void rejectUploads(Account sender, Account target, List<Upload> uploads) {
+        try {
+            Mail.INSTANCE.send(sender, target.getEmail(), "Over limit", "test", null, null, null, uploads);
+            throw new AssertionError("Over-limit uploads accepted");
+        } catch (IllegalArgumentException expected) {
+            copies(target, "INBOX", 0);
+            copies(sender, Mailboxes.INSTANCE.special(sender, "Sent"), 0);
+        }
+    }
+
+    static void deliveryOutcomes() throws Exception {
+        Mail mail = Mail.INSTANCE;
+        Account sender = account();
+        Account refused = account("refused-");
+        Account dropped = account("dropped-once-");
+        Account unfiled = account();
+        String sent = Mailboxes.INSTANCE.special(sender, "Sent");
+        try {
+            mail.send(sender, refused.getEmail(), "Rejected", "test");
+            throw new AssertionError("SMTP refusal ignored");
+        } catch (Exception failure) {
+            if (!(failure instanceof javax.mail.SendFailedException)) throw failure;
+        }
+        copies(refused, "INBOX", 0);
+        copies(sender, sent, 0);
+        try {
+            mail.send(sender, dropped.getEmail(), "Lost acknowledgement", "test");
+            throw new AssertionError("Missing SMTP confirmation ignored");
+        } catch (Exception failure) {
+            if (!(failure instanceof javax.mail.MessagingException)) throw failure;
+        }
+        copies(dropped, "INBOX", 1);
+        copies(sender, sent, 0);
+        if (mail.send(sender, unfiled.getEmail(), "Copy failure", "test", null, null, "Missing" + UUID.randomUUID())) {
+            throw new AssertionError("Missing Sent folder reported as filed");
+        }
+        copies(unfiled, "INBOX", 1);
+        copies(sender, sent, 0);
+        System.out.println("PASS: SMTP refusal, lost acknowledgement and missing Sent folder");
+
+        Account target = account();
+        rejectUploads(sender, target, List.of(new Upload("size.bin", new byte[1048577])));
+        rejectUploads(sender, target, Collections.nCopies(9, new Upload("nine.txt", new byte[]{0})));
+        byte[] bytes = new byte[1048576];
+        new Random(11).nextBytes(bytes);
+        var uploads = new ArrayList<Upload>();
+        int part = bytes.length / 8;
+        for (int i = 0; i < 8; i++) {
+            uploads.add(new Upload("part-" + i + ".bin", Arrays.copyOfRange(bytes, i * part, (i + 1) * part)));
+        }
+        String body = "Grüße aus dem lokalen Testpostfach – 📩";
+        if (!mail.send(sender, target.getEmail(), "Anhang", body, null, null, null, uploads)) {
+            throw new AssertionError("Attachment filing");
+        }
+        copies(sender, sent, 1);
+        copies(target, "INBOX", 1);
+        long uid = mail.list(target, "INBOX").get(0).getUid();
+        if (!mail.read(target, "INBOX", uid).trim().equals(body)) throw new AssertionError("Unicode body");
+        if (mail.attachments(target, "INBOX", uid).size() != 8) throw new AssertionError("Attachment count");
+        var downloaded = new ByteArrayOutputStream();
+        for (int i = 0; i < 8; i++) mail.download(target, "INBOX", uid, i, downloaded);
+        if (!Arrays.equals(bytes, downloaded.toByteArray())) throw new AssertionError("Attachment bytes");
+        System.out.println("PASS: attachment limits, eight files totaling 1 MiB and Unicode body");
+
+        String parent = header(target, "INBOX", "Message-ID");
+        if (!mail.send(target, sender.getEmail(), "Re: Anhang", "Danke", "INBOX", uid)) {
+            throw new AssertionError("Reply filing");
+        }
+        copies(sender, "INBOX", 1);
+        copies(target, Mailboxes.INSTANCE.special(target, "Sent"), 1);
+        if (parent.isBlank() || !header(sender, "INBOX", "In-Reply-To").equals(parent)
+            || !header(sender, "INBOX", "References").contains(parent)) throw new AssertionError("Reply threading");
+        copies(refused, "INBOX", 0);
+        copies(dropped, "INBOX", 1);
+        copies(unfiled, "INBOX", 1);
+        copies(sender, sent, 1);
+        System.out.println("PASS: valid reply threading and no duplicate deliveries");
     }
 
     static String header(Account account, String folder, String name) throws Exception {
@@ -135,5 +227,6 @@ public class Delivery {
         System.out.println("PASS: UID mapping, partial read, bulk star, reversible archive");
         System.out.println("PASS: folder create/rename/delete, unread, move, archive, search, trash");
         System.out.println("PASS: IMAP IDLE, TLS delivery, Sent copy, read, star, download");
+        deliveryOutcomes();
     }
 }

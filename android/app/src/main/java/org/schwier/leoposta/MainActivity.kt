@@ -1,9 +1,11 @@
 package org.schwier.leoposta
 
 import android.Manifest
+import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.Bundle
@@ -13,6 +15,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -33,6 +36,8 @@ class MainActivity : ComponentActivity() {
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it && !accounts.isNullOrEmpty()) monitor(true) else notice("Benachrichtigungen sind deaktiviert.")
     }
+
+    private val request by viewModels<UnlockRequest>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,57 +66,95 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() {
-        super.onStart()
-        unlock()
-    }
-
     override fun onResume() {
         super.onResume()
         monitoring = Vault.monitoring(this)
+        if (request.resume()) unlock()
     }
 
     override fun onStop() {
         accounts = null
+        request.stop()
         prompt?.cancel()
         prompt = null
         loading?.cancel()
         super.onStop()
     }
 
-    @Suppress("DEPRECATION")
     private fun unlock() {
-        if (prompt != null || loading?.isActive == true || writing) return
-        if (!getSystemService(KeyguardManager::class.java).isDeviceSecure) {
+        if (accounts != null || prompt != null || loading?.isActive == true || writing) return
+        val lock = getSystemService(KeyguardManager::class.java)
+        if (!lock.isDeviceSecure) {
             status = "Gerätesperre einrichten und erneut versuchen"
+            return
+        }
+        status = "Entsperren"
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            confirmDeviceCredential(lock)
             return
         }
         val signal = CancellationSignal()
         prompt = signal
-        BiometricPrompt.Builder(this).setTitle("Leoposta entsperren")
-            .setDeviceCredentialAllowed(true).build()
-            .authenticate(signal, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationError(code: Int, message: CharSequence) {
-                    if (prompt === signal) prompt = null
-                }
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    if (prompt !== signal) return
-                    prompt = null
-                    loading = lifecycleScope.launch {
-                        try {
-                            accounts = withContext(Dispatchers.IO) {
-                                runCatching { Snooze.schedule(applicationContext) }
-                                Vault.accounts(applicationContext)
-                            }
-                            if (monitoring && !accounts.isNullOrEmpty()) monitor(true)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            status = "Konten nicht lesbar · Erneut versuchen"
-                        }
+        try {
+            BiometricPrompt.Builder(this).setTitle("Leoposta entsperren")
+                .setAllowedAuthenticators(Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL)
+                .build().authenticate(signal, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationError(code: Int, message: CharSequence) {
+                        if (prompt === signal) prompt = null
                     }
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        if (prompt !== signal) return
+                        prompt = null
+                        if (lock.isDeviceSecure) loadAccounts()
+                    }
+                })
+        } catch (_: RuntimeException) {
+            prompt = null
+            status = "Entsperren fehlgeschlagen · Erneut versuchen"
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun confirmDeviceCredential(lock: KeyguardManager) {
+        val code = request.begin() ?: return
+        val launched = try {
+            val intent = lock.createConfirmDeviceCredentialIntent("Leoposta entsperren", null)
+            if (intent != null) startActivityForResult(intent, code)
+            intent != null
+        } catch (_: RuntimeException) {
+            false
+        }
+        if (launched) return
+        request.finish(code, confirmed = false, secure = false)
+        status = "Entsperren fehlgeschlagen · Erneut versuchen"
+    }
+
+    @Deprecated("Only the Android 10 device credential flow uses platform request codes")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || request.pending != requestCode) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val secure = getSystemService(KeyguardManager::class.java).isDeviceSecure
+        if (request.finish(requestCode, resultCode == Activity.RESULT_OK, secure)) loadAccounts()
+    }
+
+    private fun loadAccounts() {
+        loading = lifecycleScope.launch {
+            try {
+                accounts = withContext(Dispatchers.IO) {
+                    runCatching { Snooze.schedule(applicationContext) }
+                    Vault.accounts(applicationContext)
                 }
-            })
+                monitoring = Vault.monitoring(this@MainActivity)
+                if (monitoring && !accounts.isNullOrEmpty()) monitor(true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                status = "Konten nicht lesbar · Erneut versuchen"
+            }
+        }
     }
 
     private fun notice(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()

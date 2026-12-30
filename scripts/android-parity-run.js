@@ -10,13 +10,17 @@ export function verifyRevision(expected, actual) {
 }
 
 export function desktopCases(report) {
+  return playwrightCases(report, 'desktop')
+}
+
+function playwrightCases(report, project) {
   if (report.errors?.length || !Array.isArray(report.suites)) throw Error('Invalid Playwright run')
   const cases = []
   function visit(suite, file) {
     for (const spec of suite.specs ?? []) {
       if (!file || !spec.title || spec.tests.length !== 1) throw Error('Ambiguous Playwright case')
       const [run] = spec.tests
-      if (run.projectName !== 'desktop') throw Error('Unexpected Playwright project')
+      if (run.projectName !== project) throw Error('Unexpected Playwright project')
       const ok = run.expectedStatus === 'passed' && run.results.length === 1 && run.results[0].status === 'passed'
       cases.push({ id: basename(file) + '#' + spec.title, status: ok ? 'passed' : 'failed' })
     }
@@ -50,18 +54,24 @@ export function gradleCases(files) {
 }
 
 const delivery = [
+  'PASS: IMAP rejected the untrusted test certificate',
+  'PASS: SMTP rejected the untrusted test certificate',
   'PASS: certificate name mismatch rejected',
   'PASS: STARTTLS for submission and IMAP filing',
   'PASS: configured sender alias delivered',
   'PASS: UID mapping, partial read, bulk star, reversible archive',
   'PASS: folder create/rename/delete, unread, move, archive, search, trash',
-  'PASS: IMAP IDLE, TLS delivery, Sent copy, read, star, download'
+  'PASS: IMAP IDLE, TLS delivery, Sent copy, read, star, download',
+  'PASS: SMTP refusal, lost acknowledgement and missing Sent folder',
+  'PASS: attachment limits, eight files totaling 1 MiB and Unicode body',
+  'PASS: valid reply threading and no duplicate deliveries'
 ]
 
 export function integrationCases(output) {
   for (const layout of ['slash', 'dot']) {
     const lines = output[layout].split(/\r?\n/)
-    if (!delivery.every(line => lines.includes(line))) throw Error('Missing Delivery assertions: ' + layout)
+    const missing = delivery.filter(line => !lines.includes(line))
+    if (missing.length) throw Error('Missing Delivery assertions: ' + layout + ' ' + missing.join(', '))
   }
   const cases = [{ id: 'Delivery.main', status: 'passed' }]
   for (const kind of ['Contact', 'Event', 'Task']) {
@@ -87,21 +97,32 @@ export function desktopArgs(features) {
   return ['--project=desktop', '--reporter=json', ...files, '--grep', '(?:' + [...titles].join('|') + ')$']
 }
 
-export function requireMappedCases(features, reports) {
-  for (const platform of ['linux', 'android']) {
-    const seen = new Set()
-    for (const result of reports[platform]) {
-      if (!result.id || result.status !== 'passed' || seen.has(result.id)) {
-        throw Error(platform + ': failed, skipped or ambiguous case')
-      }
-      seen.add(result.id)
+function requireCases(features, platform, results) {
+  const seen = new Set()
+  for (const result of results) {
+    if (!result.id || result.status !== 'passed' || seen.has(result.id)) {
+      throw Error(platform + ': failed, skipped or ambiguous case')
     }
-    for (const feature of features) {
-      if (feature[platform] !== null && !seen.has(feature[platform])) {
-        throw Error(feature.id + ': mapped ' + platform + ' case did not run')
-      }
+    seen.add(result.id)
+  }
+  for (const feature of features) {
+    if (feature[platform] !== null && !seen.has(feature[platform])) {
+      throw Error(feature.id + ': mapped ' + platform + ' case did not run')
     }
   }
+}
+
+export function requireMappedCases(features, reports) {
+  for (const platform of ['linux', 'android']) requireCases(features, platform, reports[platform])
+}
+
+export function deviceEvidence(report, features, sha) {
+  verifyRevision(sha, report?.config?.metadata?.revision)
+  const cases = playwrightCases(report, 'android-device')
+  const mapped = features.filter(feature => 'androidDevice' in feature)
+  if (!mapped.length || mapped.some(feature => !feature.androidDevice)) throw Error('Missing device mappings')
+  requireCases(mapped, 'androidDevice', cases)
+  return { sha, cases }
 }
 
 function execute(command, args, extra = {}) {
@@ -122,6 +143,9 @@ function run() {
   }
   verify()
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const deviceFile = process.env.ANDROID_DEVICE_REPORT
+  const device = deviceFile ? deviceEvidence(JSON.parse(readFileSync(deviceFile, 'utf8')), features, sha) : undefined
+  if (device) console.log('Android emulator: ' + device.cases.length + ' passed (selected device journeys only)')
   const temp = mkdtempSync(join(tmpdir(), 'android-parity-'))
   try {
     const json = join(temp, 'desktop.json')
@@ -148,7 +172,8 @@ function run() {
       dav: execute('bash', ['android/integration/dav.sh'])
     })
     verify()
-    const android = { sha, scope: 'host JVM unit and provider integration only', device: false, cases: [...units, ...integration] }
+    const android = { sha, scope: 'host JVM unit and provider integration only', device: false,
+      deviceEvidence: device, cases: [...units, ...integration] }
     requireMappedCases(features, { linux: linux.cases, android: android.cases })
     for (const [platform, report] of Object.entries({ linux, android })) {
       if (!report.cases.length) throw Error(platform + ': empty run')

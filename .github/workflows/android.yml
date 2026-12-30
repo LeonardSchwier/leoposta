@@ -22,7 +22,7 @@ jobs:
           npx playwright install --with-deps chromium
           docker pull docker.io/dovecot/dovecot:latest
           docker pull docker.io/tomsquest/docker-radicale:latest
-      - run: node --test scripts/android-parity*.test.js server/lib/davContract.test.js
+      - run: node --test scripts/android-idle.test.js scripts/android-parity*.test.js server/lib/davContract.test.js
       - name: Prepare Android and Rust toolchains
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
@@ -39,6 +39,7 @@ jobs:
         timeout-minutes: 30
         env:
           ANDROID_SERIAL: emulator-5580
+          ANDROID_DEVICE_REPORT: ${{ runner.temp }}/android-device.json
         run: |
           android/gradlew -p android :app:assembleDebug :app:assembleDebugAndroidTest
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
@@ -55,10 +56,30 @@ jobs:
           android/integration/native-ui.sh slash
           android/integration/native-ui.sh dot
           echo 'Native Compose delivery verified on an Android 10 emulator with slash and dot mailboxes.' >> "$GITHUB_STEP_SUMMARY"
+          (
+            export LEOPOSTA_TEST_AVD=NativeDelivery E2E_STACK_ID=77 E2E_LAYOUT=slash
+            device=(adb -s "$ANDROID_SERIAL")
+            kill -0 "$emulator_pid"
+            [[ "$("${device[@]}" emu avd name | head -1 | tr -d '\r')" == "$LEOPOSTA_TEST_AVD" ]]
+            [[ "$("${device[@]}" shell getprop ro.kernel.qemu)" == 1 ]]
+            [[ "$("${device[@]}" shell getprop ro.build.version.sdk)" == 29 ]]
+            LEOPOSTA_TEST_PIN="$(node -p 'require("node:crypto").randomInt(100000, 1000000)')"
+            echo "::add-mask::$LEOPOSTA_TEST_PIN"
+            export LEOPOSTA_TEST_PIN
+            "${device[@]}" shell svc power stayon true
+            "${device[@]}" shell wm dismiss-keyguard
+            "${device[@]}" shell locksettings set-pin "$LEOPOSTA_TEST_PIN" >/dev/null
+            "${device[@]}" shell input keyevent KEYCODE_HOME
+            trap 'tests/stack/stack.sh down' EXIT
+            tests/stack/stack.sh up "$E2E_LAYOUT"
+            npx playwright test -c playwright.android.config.ts
+          )
+          echo 'Android 10 launcher, relocking, retry, activity recreation, read status and private IMAP IDLE notification verified.' >> "$GITHUB_STEP_SUMMARY"
       # Only catalogue gaps are informational on porting branches. A failed
       # provider, test command or revision check always fails this job.
-      - name: Execute matching desktop and host-JVM evidence and check gaps
+      - name: Match device, desktop and host JVM evidence and check gaps
         env:
+          ANDROID_DEVICE_REPORT: ${{ runner.temp }}/android-device.json
           ANDROID_PARITY_REPORT_ONLY: ${{ github.ref_type == 'branch' && github.event_name != 'workflow_dispatch' && vars.ANDROID_PARITY_REQUIRED != 'true' }}
         run: |
           set -o pipefail
@@ -67,7 +88,7 @@ jobs:
       - name: Summarize parity scope
         if: always()
         run: |
-          echo 'The parity catalogue covers desktop Chromium and the Android host JVM. Native delivery runs separately. Full device coverage remains required for release.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'The catalogue checks desktop Chromium, the Android host JVM and selected Android device journeys. Native delivery runs separately. Full device coverage remains required for release.' >> "$GITHUB_STEP_SUMMARY"
           if test -f "$RUNNER_TEMP/parity.txt"; then
             sed -n '1,30p' "$RUNNER_TEMP/parity.txt" >> "$GITHUB_STEP_SUMMARY"
           fi

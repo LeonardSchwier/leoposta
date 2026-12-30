@@ -31,7 +31,11 @@ export function check(catalogue, linuxResults, androidResults, sha) {
   if (!Array.isArray(catalogue) || !catalogue.length) return ['empty catalogue']
   if (typeof sha !== 'string' || !/^[a-f0-9]{40}$/.test(sha)) return ['invalid revision']
   const failures = []
-  if (androidResults?.device !== true) failures.push('android: device execution missing (host JVM only)')
+  const selected = androidResults?.deviceEvidence
+  if (androidResults?.device !== true) failures.push(selected
+    ? 'android: incomplete device coverage (selected journeys only)'
+    : 'android: device execution missing (host JVM only)')
+  const deviceCases = selected ? passingCases('android device', selected, sha, failures) : new Set()
   const platforms = {
     linux: passingCases('linux', linuxResults, sha, failures),
     android: passingCases('android', androidResults, sha, failures)
@@ -49,8 +53,12 @@ export function check(catalogue, linuxResults, androidResults, sha) {
     if ('equivalent' in feature && (!named(feature.equivalent) || !named(feature.review))) {
       failures.push(id + ': unreviewed equivalent')
     }
+    if ('androidDevice' in feature && (!named(feature.androidDevice) || !deviceCases.has(feature.androidDevice))) {
+      failures.push(id + ': android device missing or not passed')
+    }
     for (const [platform, passed] of Object.entries(platforms)) {
       const scenario = feature[platform]
+      if (platform === 'android' && scenario === null && 'androidDevice' in feature) continue
       if (!named(scenario)) failures.push(id + ': ' + platform + ' unmapped')
       else if (!passed.has(scenario)) failures.push(id + ': ' + platform + ' missing or not passed')
     }
