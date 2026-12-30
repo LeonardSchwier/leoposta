@@ -87,6 +87,31 @@ test('a new snooze time replaces an earlier choice and the selected message can 
 
 const more = Array.from({ length: 50 }, (_, i) => ({ subject: `Later row ${i}`, from: 'other@example.test' }))
 
+test('a refresh during Load more shows both the requested page and new mail', async ({ app, mailbox }) => {
+  await mailbox.seed('INBOX', [{ subject: 'Earlier page', date: new Date(Date.UTC(2020, 0, 1)) }, ...more])
+  await app.evaluate(() => localStorage.setItem('leoposta:refreshInterval', '5m'))
+  await app.clock.install()
+  await app.reload()
+  const load = app.getByRole('button', { name: 'Load more' })
+  await expect(load).toBeVisible()
+  await settled(app)
+  const pending = await holdResponse(app, '**/api/messages?*offset=50*')
+  try {
+    await load.click()
+    await pending.wait()
+    await mailbox.seed('INBOX', [{ subject: 'Arrived while loading', date: new Date(Date.UTC(2035, 0, 1)) }])
+    const refreshed = app.waitForResponse(r => r.url().endsWith('/api/folders'))
+    await app.clock.fastForward('05:01')
+    await refreshed
+  } finally { pending.release() }
+  await settled(app)
+  await expect(row(app, 'Earlier page')).toBeAttached()
+  await expect(load).toHaveCount(0)
+  await app.getByRole('listbox', { name: 'Messages' }).evaluate(el => el.scrollTo(0, 0))
+  await expect(row(app, 'Arrived while loading')).toBeVisible()
+  expect(await mailbox.messages('INBOX')).toHaveLength(52)
+})
+
 test('an inbox flag request does not hide a matching UID on the next Archive page', async ({ app, mailbox }) => {
   await mailbox.seed('INBOX', [{ subject: 'Star this' }])
   await mailbox.seed('Archive', [{ subject: 'Earlier archived mail' }, ...more])

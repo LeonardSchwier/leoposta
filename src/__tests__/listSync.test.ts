@@ -2,6 +2,32 @@ import { describe, it, expect } from 'vitest'
 import { appendPage, appendNextPage, createListLoads, keepOlderPages, mergeRefreshed } from '../lib/listSync'
 
 describe('createListLoads', () => {
+  it('coalesces background refreshes until the latest page attempt finishes', () => {
+    const calls: string[] = []
+    const loads = createListLoads(() => {})
+    expect(loads.deferRefresh(() => calls.push('idle'))).toBe(false)
+    const first = loads.begin({ paging: true })
+    expect(loads.deferRefresh(() => calls.push('first'))).toBe(true)
+    expect(loads.deferRefresh(() => calls.push('latest'))).toBe(true)
+    const retry = loads.begin({ paging: true })
+    first.finish()
+    expect(calls).toEqual([])
+    retry.finish()
+    retry.finish()
+    expect(calls).toEqual(['latest'])
+  })
+
+  it('drops the deferred refresh when a foreground navigation replaces the page', () => {
+    const loads = createListLoads(() => {})
+    const page = loads.begin({ paging: true })
+    let refreshed = false
+    loads.deferRefresh(() => { refreshed = true })
+    const other = loads.begin({ foreground: true })
+    page.finish()
+    other.finish()
+    expect(refreshed).toBe(false)
+  })
+
   it('only the newest load may apply, whatever order responses arrive in', async () => {
     const loads = createListLoads(() => {})
     const list: string[] = []

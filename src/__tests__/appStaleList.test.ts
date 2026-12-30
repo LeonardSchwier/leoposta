@@ -125,6 +125,33 @@ it('a wake response after switching folders cannot remove the new row with the s
   expect(app.row('1')).toBeTruthy()
 })
 
+it('refreshes after a pending page without dropping either the old or the new rows', async () => {
+  const backend = fakeBackend()
+  vi.stubGlobal('EventSource', ListeningEventSource)
+  listeners.length = 0
+  let release!: () => void
+  let arrived = false
+  backend.answer = async c => {
+    if (c.path !== '/messages') return
+    if (c.query.get('offset') === '2') {
+      await new Promise<void>(r => { release = r })
+      return { messages: [mail('1')], total: 3 }
+    }
+    return arrived ? { messages: [mail('4'), mail('3')], total: 4 } : { messages: [mail('3'), mail('2')], total: 3 }
+  }
+  const app = await startApp()
+  stop = app.stop
+  await app.click(app.all('.load-more')[0])
+  await app.until(() => expect(release).toBeTypeOf('function'))
+  arrived = true
+  for (const run of listeners) run()
+  release()
+  await app.until(() => expect(app.row('4')).toBeTruthy())
+  await app.settle()
+  expect(app.row('1')).toBeTruthy()
+  expect(app.all('.load-more')).toHaveLength(0)
+})
+
 it('an in-flight flag change only filters pagination in its original folder', async () => {
   const backend = fakeBackend()
   let release!: () => void

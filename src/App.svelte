@@ -379,7 +379,10 @@
   let inboxNote = $state<string | null>(null)
 
   async function loadAllInboxes(page: InboxPage) {
-    const load = listLoads.begin({ foreground: page === 'first' })
+    if (page === 'refresh' && listLoads.deferRefresh(() => {
+      if (getState().unified) void loadAllInboxes('refresh')
+    })) return
+    const load = listLoads.begin({ foreground: page === 'first', paging: page === 'next' })
     if (page === 'first') {
       inboxShown = new Set()
       inboxes = []
@@ -444,6 +447,10 @@
     if (getState().unified) return loadAllInboxes(background ? 'refresh' : 'first')
     if (mailUnavailable(mailAccount())) return
     if (searchQuery) return runSearch(searchQuery)
+    const scope = listScope()
+    if (background && listLoads.deferRefresh(() => {
+      if (listScope() === scope && getState().activeFolder === folder) void loadMessages(folder, { background: true })
+    })) return
     const load = listLoads.begin({ foreground: !background })
     const current = load.current
     const epoch = actionEpoch
@@ -480,7 +487,7 @@
     if (getState().unified) return loadMoreInboxes()
     if (loadingMore || searchQuery) return
     const folder = getState().activeFolder
-    const load = listLoads.begin()
+    const load = listLoads.begin({ paging: true })
     const current = load.current
     loadingMore = true
     const epoch = actionEpoch
@@ -497,8 +504,8 @@
       if (current()) setError(e instanceof Error ? e.message : String(e))
     } finally {
       loadingMore = false
-      load.finish()
       if (stale) void loadMore()
+      load.finish()
     }
   }
 
