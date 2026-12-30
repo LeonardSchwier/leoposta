@@ -30,6 +30,8 @@ Check the app outbox and Android's pending delivery jobs after submission, after
 
 ## Device storage evidence
 
+The Linux DAV fixture must confirm the complete offline data for its scenario before disconnecting Radicale. A previous sync can report all calendar names while a new event still needs to be copied. First synchronize the empty calendars for a move test. Then create the source event and wait for the exact number of copied events as well as collections. Keep the existing UI and server checks after the outage.
+
 The host test for offline MIME previously parsed a simple HTML message. Add a multipart attachment and verify the actual offline cache on the emulator. Store one isolated message, open it from a new cache instance during a simulated network outage, and compare the headers, body and attachment bytes. Confirm separation across folders, mailbox generations and account removal. Keep authentication and TLS failures visible. Check the same outcomes through the Linux message viewer and the downloaded attachment while Dovecot is stopped.
 
 Run the standalone instrumentation classes on the same named emulator before the recovery test. Parse AndroidJUnitRunner's individual start and finish results. Every required method must start and finish once, and the runner must report success for its full count. Reject skips, failures, duplicate results and missing methods. These tests cover local state, queue ownership, drafts, offline data and setup. They complement the live mail and DAV cases. Keep any behaviour outside these assertions explicitly partial in the catalogue.

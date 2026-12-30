@@ -26,6 +26,8 @@ Follow the [continuity rule](../design/android-parity-continuity.md). Start with
 
 ## Device storage and scheduling checks
 
+In `tests/e2e-real/offline-dav-create.spec.ts`, reproduce an already listed pair of calendars with a newly created event. The previous condition accepted two calendars and zero events. Keep a first sync with empty calendars before adding the event. Rename `listed` to `copiedDavFixtures` and require the expected event count along with the calendar and address book counts, a successful trigger and a completed DAV pass without errors. Apply this to all call sites including the second offline move. Repeat the two cases with the real stack and run the complete suite for both layouts. Do not change wait limits.
+
 1. In `scripts/android-parity-local.test.js` require individual class, method, count and result markers. Use successful, failed, skipped, duplicate and incomplete runs. Compare with a real device result that lacks the new checks.
 2. Implement the parser in `scripts/android-parity-local.js` and call it from an isolated Android Playwright test. Keep remote-provider tests in their existing individual journeys. Use a separate device case that deliberately queues a delayed duplicate and proves the recovery check detects it.
 3. Exercise the encrypted MIME cache across re-opening, loss of network and invalidation on a disposable account. Check body, attachment and headers. Extend the Linux offline viewer test to show the matching raw headers while Dovecot is stopped.
