@@ -7,7 +7,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Process
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import javax.net.ssl.SSLContext
 import org.junit.Assume.assumeTrue
@@ -22,7 +21,7 @@ internal fun requireEmptyOutbox(context: Context, account: Account) {
 }
 
 class RecoveryDeliveryTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = deviceActivityRule()
 
     @Test fun recoverUnconfirmedDelivery() {
         val args = InstrumentationRegistry.getArguments()
