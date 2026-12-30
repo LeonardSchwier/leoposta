@@ -51,7 +51,7 @@ export async function sendAndClose(app: Page) {
 
 export async function waitParsed(mb: Mailbox, folder: string, count = 1, timeout = 20_000): Promise<ParsedMail[]> {
   const msgs = await mb.waitFor(folder, (m) => (m.length >= count ? m : null), timeout)
-  return Promise.all(msgs.map((m) => simpleParser(m.source ?? '')))
+  return Promise.all(msgs.map((m) => simpleParser(m.source ?? '', { skipHtmlToText: true })))
 }
 
 export async function sentPath(mb: Mailbox): Promise<string> {

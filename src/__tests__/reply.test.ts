@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { prefixSubject, replyRecipients, quoteOriginal, quoteOriginalHtml, threadHeaders, formatAddress, htmlToText, type Original } from '../lib/reply'
+import { textAlternative } from '../lib/composePaste'
+import { getState, setAccounts, clearCompose, type MailAccount } from '../store'
+import { startReply, prefixSubject, replyRecipients, quoteOriginal, quoteOriginalHtml, threadHeaders, formatAddress, htmlToText, type Original } from '../lib/reply'
 
 const base: Original = {
   id: '7', from: 'Erika Muster', fromAddress: 'erika@x.test', to: ['me@x.test', 'other@x.test'],
@@ -20,6 +22,19 @@ describe('prefixSubject', () => {
 })
 
 describe('replyRecipients', () => {
+  it('omits all catch-all recipients regardless of the chosen sender', async () => {
+    const { accounts, activeAccountId } = getState()
+    setAccounts([{ id: 'main', email: 'me@x.test', catchAll: 'shop.test' } as MailAccount], 'main')
+    try {
+      await startReply({ ...base, folder: 'INBOX', headers: {}, flags: [], to: [...base.to, 'Shop <one@shop.test>'], cc: ['two@shop.test', 'cc@x.test'] }, 'replyAll')
+      expect(getState().composeTo).toEqual(['Erika Muster <erika@x.test>', 'other@x.test'])
+      expect(getState().composeCc).toEqual(['cc@x.test'])
+    } finally {
+      clearCompose()
+      setAccounts(accounts, activeAccountId)
+    }
+  })
+
   it('reply goes to the sender with the display name', () => {
     expect(replyRecipients(base, 'reply', own)).toEqual({ to: ['Erika Muster <erika@x.test>'], cc: [] })
   })
@@ -49,6 +64,12 @@ describe('formatAddress', () => {
 })
 
 describe('quoteOriginal', () => {
+  it('quotes the starting number in the HTML and text', () => {
+    const html = quoteOriginalHtml({ ...base, bodyHtml: '<ol start="3"><li>Review</li></ol>' }, 'reply')
+    expect(html).toContain('<ol start="3">')
+    expect(textAlternative(html)).toContain('3. Review')
+  })
+
   it('reply: attribution line and "> " lines', () => {
     const q = quoteOriginal(base, 'reply')
     expect(q).toMatch(/^On .+, Erika Muster <erika@x\.test> wrote:\n> Line one\n> Line two$/)

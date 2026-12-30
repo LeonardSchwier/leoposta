@@ -74,7 +74,9 @@
   }
 </script>
 
-<div class="format-bar" role="toolbar" tabindex="-1" aria-label="Formatting" onkeydown={onBarKeydown}>
+<svelte:document onkeydown={onBarKeydown} />
+
+<div class="format-bar" role="toolbar" tabindex="-1" aria-label="Formatting">
   {#each BUTTONS as b (b.command)}
     <button type="button" title={b.label} aria-label={b.label} onmousedown={(e) => e.preventDefault()} onclick={() => onFormat(b.command)}><Icon name={b.icon} /></button>
   {/each}

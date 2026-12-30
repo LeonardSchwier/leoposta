@@ -12,6 +12,7 @@
 
   function overWindow(node: HTMLElement) {
     document.body.appendChild(node)
+    return () => node.remove()
   }
 </script>
 

@@ -118,6 +118,8 @@ export function safeView(html: string): string {
       if (a) target = parent.appendChild(a)
     } else if (KEEP.has(tag) || (TABLE_PARTS.has(tag) && data)) {
       target = parent.appendChild(document.createElement(tag))
+      const start = child.getAttribute('start')
+      if (tag === 'ol' && start && /^\d{1,6}$/.test(start)) target.setAttribute('start', start)
     } else if (TABLE_PARTS.has(tag) || BLOCKS.has(tag)) {
       target = parent.appendChild(document.createElement('div'))
       if (CELLS.has(tag)) parent.appendChild(document.createTextNode(' '))

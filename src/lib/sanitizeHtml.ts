@@ -20,6 +20,8 @@ const USES_VARIABLE = /var\s*\(/i
 const LOCAL_IMAGE = /^(?:cid:|data:)/i
 
 purify.addHook('afterSanitizeAttributes', (node: Element) => {
+  const start = node.getAttribute?.('start')
+  if (start != null && (node.tagName !== 'OL' || !/^\d{1,6}$/.test(start))) node.removeAttribute('start')
   if (node.tagName === 'A') {
     node.setAttribute('rel', 'noopener noreferrer')
     if (node.hasAttribute('href')) node.setAttribute('target', '_blank')
@@ -54,6 +56,7 @@ const CONFIG: Config = {
     'src','start','style','summary','target','title','valign','width','data-remote-src','hidden'
   ],
   ADD_ATTR: ['target', 'rel'],
+  ADD_URI_SAFE_ATTR: ['start'],
   FORBID_ATTR: ['srcset'],
   ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|tel:|cid:)\S*$/i
 }

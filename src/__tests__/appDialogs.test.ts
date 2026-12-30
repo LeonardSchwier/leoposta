@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, unmount, flushSync, createRawSnippet } from 'svelte'
+import FocusedDialog from './FocusedDialog.svelte'
 import Dialog from '../components/Dialog.svelte'
 import ShortcutsDialog from '../components/ShortcutsDialog.svelte'
 import AboutDialog from '../components/AboutDialog.svelte'
@@ -33,6 +34,14 @@ const press = (key: string) => {
 const body = createRawSnippet(() => ({ render: () => '<p><button type="button" class="inner">Inner</button></p>' }))
 
 describe('Dialog', () => {
+  it('keeps focus on a child that focuses itself and restores the opener', () => {
+    const c = mount(FocusedDialog, { target })
+    flushSync()
+    expect(document.activeElement).toBe(target.querySelector('input'))
+    unmount(c)
+    expect(document.activeElement).toBe(opener)
+  })
+
   it('is a labelled modal dialog that takes the focus and gives it back on close', () => {
     const c = mount(Dialog, { target, props: { label: 'Test Dialog', onClose: vi.fn(), children: body } })
     flushSync()
