@@ -8,9 +8,9 @@ import { fileURLToPath } from 'node:url'
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 
 const STORED_IN_OLD_CHECKOUTS = [
-  '.dev-token', 'api-token', 'secret.key', 'accounts.json', 'account.json', 'scheduled.json', 'sends.json', 'rules.json', 'rule-cursors.json',
+  '.dev-token', 'api-token', 'secret.key', 'accounts.json', 'account.json', 'scheduled.json', 'snoozed.json', 'sends.json', 'rules.json', 'rule-cursors.json',
   'ui-state.json', 'pgp_private.asc', 'pgp_publics.asc', 'pgp_passphrase.txt', 'pgp-keys/key.asc', 'smime-keys/account.json', 'smime-recipients.json', 'smime-authorities.json', 'offline/mail.db',
-  'accounts.json.corrupt-1', 'accounts.json.tmp',
+  'smime-revocations.json', 'accounts.json.corrupt-1', 'accounts.json.tmp',
 ].map(name => `server/${name}`)
 
 const dockerPatterns = fs.readFileSync(path.join(root, '.dockerignore'), 'utf-8').split('\n').map(l => l.trim()).filter(Boolean)

@@ -8,6 +8,7 @@ src-tauri
 server/account*.json
 server/accounts.json
 server/scheduled.json
+server/snoozed.json
 server/sends.json
 server/.dev-token
 server/api-token
@@ -20,6 +21,7 @@ server/pgp-keys
 server/smime-keys
 server/smime-recipients.json
 server/smime-authorities.json
+server/smime-revocations.json
 server/pgp_passphrase.txt
 server/*.corrupt-*
 server/*.tmp
