@@ -74,3 +74,23 @@ test.describe('an empty collection', () => {
     expect(downloads).toBe(0)
   })
 })
+
+test('an exported custom zone stays with its own meeting and leaves link text alone', async ({ app, user }) => {
+  const dav = new Dav(user)
+  const cal = await dav.mkcalendar('personal', 'Personal')
+  for (const offset of ['+0100', '+0300']) {
+    const zone = [
+      'BEGIN:VTIMEZONE', 'TZID:Workshop', 'BEGIN:STANDARD', 'DTSTART:19700101T000000',
+      'TZOFFSETFROM:' + offset, 'TZOFFSETTO:' + offset, 'END:STANDARD', 'END:VTIMEZONE'
+    ].join('\r\n')
+    const entry = ics('visit-' + offset, ['SUMMARY:Visit', 'DTSTART;tzid=Workshop:20270112T090000', 'URL:https://example.test/;TZID=Workshop'])
+    await dav.put(cal + 'visit-' + offset.slice(1) + '.ics', entry.replace('BEGIN:VEVENT', zone + '\r\nBEGIN:VEVENT'), 'text/calendar')
+  }
+  await open(app, 'Calendar')
+  const download = app.waitForEvent('download')
+  await app.getByRole('button', { name: 'Export Personal as .ics' }).click()
+  const text = (await read(await download)).replace(/\r?\n[ \t]/g, '')
+  expect(count(text, 'BEGIN:VTIMEZONE')).toBe(2)
+  expect(text).toMatch(/DTSTART;TZID=Workshop-2:/i)
+  expect(count(text, 'URL:https://example.test/;TZID=Workshop\r\n')).toBe(2)
+})

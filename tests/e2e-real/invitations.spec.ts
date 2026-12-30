@@ -2,6 +2,7 @@ import { test, expect, TOKEN } from './fixtures'
 import { Dav } from './dav'
 import { appendRaw, openMessage, rawMessage } from './helpers-reading'
 import { envelopesFor, newRecipient, waitParsed, unique } from './helpers-sending'
+import { specialItem } from './helpers-folders'
 import { openPreferences } from './helpers-actions'
 import type { Page } from '@playwright/test'
 
@@ -124,6 +125,40 @@ test('a newer version of an invitation offers Update in Calendar and keeps the e
   expect(copy).toContain('SEQUENCE:2')
   expect(copy).toMatch(/PARTSTAT=TENTATIVE[^\r\n]*:mailto:/i)
   expect(await envelopesFor(`Tentative: ${title}`)).toHaveLength(1)
+})
+
+test('adding an invitation with a reserved UID keeps the existing calendar file intact', async ({ app, user, mailbox }) => {
+  const dav = new Dav(user)
+  const cal = await dav.mkcalendar('personal', 'Personal')
+  const uid = 'uid-' + 'a'.repeat(32)
+  const existing = invitationIcs(user, 'existing@example.test', { summary: 'Existing plan' }).replace(/METHOD:REQUEST\r\n/, '')
+  await dav.put(cal + uid + '.ics', existing, 'text/calendar')
+  const title = unique('Planning')
+  await appendRaw(mailbox, 'INBOX', [invitationMail(user, title, invitationIcs(user, uid, { summary: title }))])
+  await openMessage(app, title)
+  await card(app).getByRole('button', { name: 'Add to Calendar' }).click()
+  await expect(card(app).getByTestId('invitation-status')).toHaveText('In your calendar · Personal')
+  const events = await stored(dav, cal)
+  expect(events).toHaveLength(2)
+  expect(events).toEqual(expect.arrayContaining([expect.stringContaining('SUMMARY:Existing plan'), expect.stringContaining('SUMMARY:' + title)]))
+})
+
+test('an occupied invitation target returns a conflict and leaves the other event intact', async ({ app, user, mailbox, request, baseURL }) => {
+  const dav = new Dav(user)
+  const cal = await dav.mkcalendar('personal', 'Personal')
+  const uid = 'planning-now'
+  const title = unique('External plan')
+  await appendRaw(mailbox, 'INBOX', [invitationMail(user, title, invitationIcs(user, uid, { summary: title }))])
+  await openMessage(app, title)
+  await expect(card(app).getByTestId('invitation-status')).toHaveText('Not in your calendar · Personal')
+  const other = invitationIcs(user, 'other@example.test', { summary: 'Existing plan' }).replace(/METHOD:REQUEST\r\n/, '')
+  await dav.put(cal + uid + '.ics', other, 'text/calendar')
+  const id = (await mailbox.messages('INBOX')).find(m => m.subject === title)!.uid
+  const result = await request.post(baseURL + '/api/message/' + id + '/invitation/add?folder=INBOX&calendar=' + encodeURIComponent(cal),
+    { headers: { 'x-leoposta-token': TOKEN, 'x-account': user } })
+  expect(result.status()).toBe(409)
+  expect(await result.json()).toMatchObject({ code: 'calendar_conflict' })
+  expect(await stored(dav, cal)).toEqual([expect.stringContaining('SUMMARY:Existing plan')])
 })
 
 test('an invitation whose UID cannot be a file name is added once, updated and removed', async ({ app, user, mailbox }) => {
@@ -267,6 +302,8 @@ test.describe('one date of a series that is already in the calendar', () => {
     await openMessage(app, `Moved: ${title}`)
     await card(app).getByRole('button', { name: 'Update in Calendar' }).click()
     await expect(card(app).getByRole('status').filter({ hasText: 'Saved in Personal.' })).toBeVisible()
+    await expect(card(app).getByTestId('invitation-status')).not.toContainText('Newer than your calendar copy')
+    await expect(card(app).getByRole('button', { name: 'Update in Calendar' })).toHaveCount(0)
     let copies = await stored(dav, cal)
     expect(copies).toHaveLength(1)
     expect(copies[0]).toContain('RRULE:FREQ=WEEKLY;COUNT=3')
@@ -332,6 +369,11 @@ test('a mail that names a known event of another organizer changes the calendar 
   await expect(replace).toContainText(`organized by ${ORGANIZER}. This mail names eve@example.test.`)
   await replace.getByRole('button', { name: 'Cancel' }).click()
   await expect(replace).toHaveCount(0)
+  await card(app).getByRole('button', { name: 'Accept' }).click()
+  await expect(replace).toBeVisible()
+  await specialItem(app, 'Inbox').evaluate(el => (el as HTMLElement).click())
+  await expect(replace).toHaveCount(0)
+  await expect(replace).toHaveCount(0)
   expect((await stored(dav, cal))[0]).toContain(`SUMMARY:${title}\r\n`)
   expect(await envelopesFor(`Accepted: ${title} (fake)`)).toHaveLength(0)
 
@@ -369,4 +411,20 @@ test.describe('the mail server does not confirm the answer', () => {
     expect(sent[0].parsed.messageId).toBe(sent[1].parsed.messageId)
     expect((await waitParsed(mailbox, 'Sent')).map((m) => m.subject)).toEqual([`Accepted: ${title}`])
   })
+})
+
+test('a calendar reminder needs confirmation before an older invitation removes it', async ({ app, user, mailbox }) => {
+  const dav = new Dav(user)
+  const cal = await dav.mkcalendar('personal', 'Personal')
+  const title = unique('Planning')
+  const invite = invitationIcs(user, unique('meeting'), { summary: title })
+  const copy = invite.replace('METHOD:REQUEST\r\n', '').replace('SEQUENCE:0', 'SEQUENCE:2').replace('END:VEVENT', 'BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Call\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\nEND:VEVENT')
+  await dav.put(`${cal}meeting.ics`, copy, 'text/calendar')
+  await appendRaw(mailbox, 'INBOX', [invitationMail(user, title, invite)])
+  await openMessage(app, title)
+  await card(app).getByRole('button', { name: 'Accept' }).click()
+  const replace = app.getByRole('dialog', { name: 'Replace this event in your calendar?' })
+  await expect(replace).toContainText('This mail is older than the event in your calendar.')
+  await replace.getByRole('button', { name: 'Cancel' }).click()
+  expect((await stored(dav, cal))[0]).toContain('TRIGGER:-PT15M')
 })

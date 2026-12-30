@@ -1,13 +1,17 @@
 import { createHash } from 'node:crypto'
 import { sameHref } from './dav.js'
+import { uidText } from './ics.js'
 import { trimEndChar } from './trim.js'
 
 const LONG_NAME = 240
 
 export function uidHrefs(collection, uid, ext) {
   const base = trimEndChar(String(collection), '/')
-  const digest = createHash('sha256').update(String(uid)).digest('hex').slice(0, 32)
-  return [`${base}/${encodeURIComponent(uid)}${ext}`, `${base}/uid-${digest}${ext}`]
+  const identity = ext === '.ics' ? uidText(uid) : String(uid)
+  const digest = createHash('sha256').update(identity).digest('hex').slice(0, 32)
+  const fallback = `${base}/uid-${digest}${ext}`
+  if (/^uid-[a-f0-9]{32}$/i.test(identity)) return [fallback]
+  return [`${base}/${encodeURIComponent(uid)}${ext}`, fallback]
 }
 
 export function targetHrefs(collection, uid, ext, href) {

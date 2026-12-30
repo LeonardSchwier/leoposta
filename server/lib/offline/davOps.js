@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { isDavLocked } from '../credentialLocks.js'
 import { davErrorResponse, sameHref } from '../dav.js'
 import { realDav } from '../davCollections.js'
 import { uidHrefs, refusesName } from '../davNames.js'
@@ -98,20 +99,26 @@ async function putCopy({ acct, store, dav, op }) {
 }
 
 const VOLATILE = /^(PRODID|VERSION|CALSCALE)[;:]/i
-const fingerprint = (data) => String(data).replace(/\r?\n[ \t]/g, '').split(/\r?\n/).filter((line) => line && !VOLATILE.test(line)).sort().join('\n')
+const fingerprint = (data) => unfoldLines(String(data)).filter((line) => line && !VOLATILE.test(line)).join('\n')
 const sameObject = (a, b) => fingerprint(a) === fingerprint(b)
 
 const STAMPS = new Set(['PRODID', 'VERSION', 'CALSCALE', 'DTSTAMP', 'CREATED', 'LAST-MODIFIED', 'SEQUENCE', 'REV'])
+const SINGLE_TEXT = new Set(['UID', 'FN', 'NOTE', 'SUMMARY', 'LOCATION', 'DESCRIPTION', 'TITLE', 'ROLE'])
 
 function facts(data) {
   const out = []
+  const components = [0]
+  let serial = 0
   let inZone = false
   for (const line of unfoldLines(data)) {
     if (/^(BEGIN|END):VTIMEZONE/i.test(line)) { inZone = /^BEGIN/i.test(line); continue }
     const p = !inZone && parseProperty(line)
     if (!p || STAMPS.has(p.name)) continue
-    const params = Object.entries(p.params).map(([name, value]) => `${name}=${value}`).sort()
-    out.push([p.name, ...params, unescapeText(p.value)].join(';'))
+    const params = Object.entries(p.params).sort(([a], [b]) => a.localeCompare(b))
+    const value = SINGLE_TEXT.has(p.name) ? unescapeText(p.value) : p.value
+    if (p.name === 'BEGIN') components.push(++serial)
+    out.push(JSON.stringify([components.at(-1), p.name, params, value]))
+    if (p.name === 'END' && components.length > 1) components.pop()
   }
   return out
 }
@@ -156,7 +163,7 @@ async function sendPut({ acct, store, dav, op }, headers) {
 function renamed({ store, op }) {
   const { type, href, data, etag, uid } = op.payload
   const [own, fallback] = uidHrefs(href.slice(0, href.lastIndexOf('/')), uid, KINDS[type].ext)
-  if (!uid || !sameHref(href, own)) return null
+  if (!uid || !fallback || !sameHref(href, own)) return null
   store.transaction(() => {
     if (store.davObjects(type, op.folder).some((o) => o.href === href)) {
       store.removeObjects(type, [href])
@@ -280,6 +287,7 @@ function failDependents(store, id) {
 
 export async function flushDavOutbox({ acct, store, dav = realDav, shouldStop = () => false }) {
   const counts = { done: 0, failed: 0 }
+  if (isDavLocked(acct)) return counts
   const held = new Set()
   const waits = (op) => held.has(op.payload.href) || store.pending().some((o) => o.id === op.payload.after || o.id === op.payload.waitsFor)
   for (const { id } of store.pending().filter(isDavOp)) {

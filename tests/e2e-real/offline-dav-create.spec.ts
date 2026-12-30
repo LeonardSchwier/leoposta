@@ -162,6 +162,44 @@ test('after a lost answer a later edit updates the contact in place, and a move 
   expect(events.find((o) => !o.text.includes('LOCATION:Old room'))!.text).toContain('UID:move-1-offline-')
 })
 
+test('a concurrent change to organization fields keeps the remote contact and the local edit', async ({ app, request, baseURL, user }) => {
+  test.setTimeout(120_000)
+  const dav = new Dav(user)
+  const book = await dav.mkaddressbook('people', 'People')
+  await dav.mkcalendar('personal', 'Personal')
+  await listed(request, baseURL!, user, { calendars: 1, books: 1 })
+  let first: Record<string, string>
+  davCmd('stop-dav')
+  try {
+    await app.reload()
+    await app.locator('.sidebar').getByRole('button', { name: /Contacts/ }).click()
+    await app.locator('.c-item', { hasText: 'People' }).click()
+    await app.getByRole('button', { name: '+ New contact' }).click()
+    await app.getByLabel('Name').fill('Erika Muster')
+    await app.getByLabel('Organization').fill('Studio;Desk')
+    first = await sent(app, '/api/contact', () => app.getByRole('button', { name: 'Create', exact: true }).click())
+    await app.getByRole('button', { name: 'Edit contact Erika Muster' }).click()
+    await app.getByLabel('Email').fill('local@example.test')
+    await app.getByRole('button', { name: 'Save changes' }).click()
+    await expect(app.locator('.row .d1', { hasText: 'local@example.test' })).toBeVisible()
+  } finally {
+    davCmd('start-dav')
+  }
+  const uid = uidOf(first.vcf)
+  expect(first.vcf).toContain('ORG:Studio\\;Desk')
+  const remote = first.vcf.replace('ORG:Studio\\;Desk', 'ORG:Studio;Desk')
+  await dav.put(book + objectName(uid, '.vcf'), remote, 'text/vcard')
+  await request.post(baseURL + '/api/offline/sync', { headers: H, data: { email: user } })
+  await expect.poll(async () => (await offlineStatus(request, baseURL!, user)).changes.pending, { timeout: 30_000 }).toBe(0)
+  const cards = unfold(await dav.list(book))
+  expect(cards).toHaveLength(2)
+  const original = cards.find((o) => uidOf(o.text) === uid)!.text
+  expect(original).toContain('ORG:Studio;Desk')
+  expect(original).not.toContain('local@example.test')
+  expect(cards.find((o) => uidOf(o.text).startsWith(uid + '-offline-'))!.text).toContain('local@example.test')
+  expect((await offlineStatus(request, baseURL!, user)).changes.failedList.map((f) => f.error)).toEqual([CHANGED])
+})
+
 test('a move the target calendar refuses leaves the event where it was and says why, also after the failed entry is dismissed', async ({ app, request, baseURL, user }) => {
   test.setTimeout(150_000)
   const base = baseURL!

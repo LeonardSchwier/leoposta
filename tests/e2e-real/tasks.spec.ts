@@ -120,3 +120,18 @@ test('a task reminder shows the banner', async ({ app, user }) => {
   await app.reload()
   await expect(app.getByRole('region', { name: 'Reminders' })).toContainText('Take out the bins')
 })
+
+test('imported duration and custom recurrence can advance weekly', async ({ app, user }) => {
+  const dav = new Dav(user)
+  const list = await dav.mkcalendar('chores', 'Chores', 'VTODO')
+  await dav.put(`${list}plants.ics`, todo('plants', ['SUMMARY:Feed plants', `DTSTART:${compact(day(1))}T090000Z`, 'DURATION:PT2H', 'RRULE:FREQ=DAILY', `RDATE:${compact(day(3))}T090000Z`]), 'text/calendar')
+  await openTasks(app)
+  await app.getByRole('button', { name: /^Feed plants/ }).click()
+  await expect(editor(app).getByLabel('Due time')).toHaveValue('11:00')
+  await editor(app).getByRole('combobox', { name: 'Repeat', exact: true }).selectOption({ label: 'Weekly' })
+  await editor(app).getByRole('button', { name: 'Save' }).click()
+  await expect.poll(() => find(dav, list, 'Feed plants')).toContain('RRULE:FREQ=WEEKLY')
+  expect(await find(dav, list, 'Feed plants')).not.toContain('RDATE:')
+  await app.getByRole('checkbox', { name: 'Done: Feed plants' }).click()
+  await expect.poll(() => find(dav, list, 'Feed plants')).toContain(`DTSTART:${compact(day(8))}T090000Z`)
+})

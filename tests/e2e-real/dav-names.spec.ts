@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { test, expect } from './fixtures'
 import { Dav, ics, ymd } from './dav'
 
@@ -15,9 +16,16 @@ test('importing events whose UIDs cannot be file names stores each once, also wh
   await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
   await expect(app.locator('.cal-item', { hasText: 'Personal' })).toBeVisible()
   const input = app.locator('input[type=file][accept*=".ics"]')
-  for (const round of [1, 2]) {
+  let contents = Buffer.from(file)
+  for (const round of [1, 2, 3]) {
+    if (round === 3) {
+      const download = app.waitForEvent('download')
+      await app.getByRole('button', { name: 'Export Personal as .ics' }).click()
+      contents = await readFile(await (await download).path())
+      expect(contents.toString()).toContain('UID:a\\,b@example.test')
+    }
     const done = app.waitForResponse((r) => r.url().includes('/api/calendar/import'))
-    await input.setInputFiles({ name: `events-${round}.ics`, mimeType: 'text/calendar', buffer: Buffer.from(file) })
+    await input.setInputFiles({ name: `events-${round}.ics`, mimeType: 'text/calendar', buffer: contents })
     expect(await (await done).json()).toMatchObject({ imported: uids.length, failed: [] })
     await expect(app.getByTestId('toast')).toContainText(`Imported ${uids.length} of ${uids.length}`)
     const copies = unfold(await dav.list(cal))

@@ -1,5 +1,5 @@
 import {
-  davRequest, resolveDavBase, extractResponseSet, isCalendarResource, sameHref, joinDavPath
+  davRequest, resolveDavBase, extractResponseSet, isCalendarResource, sameHref, joinDavPath, hrefPath
 } from './dav.js'
 import { trimEndChar } from './trim.js'
 
@@ -81,7 +81,7 @@ export async function calDavCollections(acct, dav = realDav) {
 
 export const eventCalendars = (found) => found.filter((c) => !c.components || c.components.has('VEVENT')).map((c) => c.entry)
 
-export const taskLists = (found) => found.filter((c) => c.components?.has('VTODO')).map((c) => c.entry)
+export const taskLists = (found) => found.filter((c) => c.components?.has('VTODO')).map(({ entry }) => ({ ...entry, href: hrefPath(entry.href) }))
 
 export async function listCalendars(acct, dav = realDav) {
   return eventCalendars(await calDavCollections(acct, dav))
@@ -109,6 +109,6 @@ export async function listObjects(acct, kind, collection, dav = realDav) {
   const etags = extractEtags(r.body)
   const entries = extractResponseSet(r.body)
     .filter((e) => !sameHref(e.href, urlPath) && !e.resourcetype.includes('collection'))
-    .map((e) => ({ ...e, etag: etags.get(e.href) || e.etag }))
+    .map((e) => ({ ...e, href: kind === 'task' ? hrefPath(e.href) : e.href, etag: etags.get(e.href) || e.etag }))
   return { urlPath, entries }
 }

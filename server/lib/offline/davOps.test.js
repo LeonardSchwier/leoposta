@@ -279,6 +279,40 @@ test('no unconditional delete is sent without a recorded ETag', async () => {
   s.close()
 })
 
+const alarms = (a, b) => ics('a', 'Plan').replace('END:VEVENT', [
+  'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Pack', 'TRIGGER:' + a, 'END:VALARM',
+  'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Leave', 'TRIGGER:' + b, 'END:VALARM', 'END:VEVENT'
+].join('\r\n'))
+
+test('regrouping alarm triggers after a PUT with no ETag keeps the newer calendar data', async () => {
+  const s = seeded()
+  put(s, A, alarms('-PT30M', '-PT10M'), { etag: 'e1' })
+  del(s, A, 'e1')
+  const d = live({ [A]: { data: ics('a', 'Planning'), etag: 'e1' } })
+  const request = d.request
+  d.request = async (...args) => {
+    const result = await request(...args)
+    if (args[0] !== 'PUT') return result
+    d.files.set(A, { data: alarms('-PT10M', '-PT30M'), etag: 'e3' })
+    return { headers: {} }
+  }
+  await flush(s, d)
+  assert.equal(d.files.get(A)?.data, alarms('-PT10M', '-PT30M'))
+  assert.equal(s.failedOps().length, 1)
+  s.close()
+})
+
+test('an uncertain create followed by delete respects the boundaries of each alarm', async () => {
+  const s = seeded()
+  put(s, N, alarms('-PT30M', '-PT10M'), { create: true, uid: 'a' })
+  del(s, N)
+  const d = live({ [N]: { data: alarms('-PT10M', '-PT30M'), etag: 'e2' } })
+  await flush(s, d)
+  assert.equal(d.files.get(N)?.data, alarms('-PT10M', '-PT30M'))
+  assert.equal(s.failedOps().length, 1)
+  s.close()
+})
+
 test('a PUT without an ETag cannot authorize deleting an intervening edit', async () => {
   const s = seeded()
   put(s, A, ics('a', 'Mine'), { etag: 'e1' })
@@ -487,6 +521,28 @@ test('an edit after a lost answer never overwrites a property added by someone e
   assert.equal(d.files.size, 2)
   s.close()
 })
+
+for (const [original, changed] of [
+  ['N:Muster;Erika;;;', 'N:Muster\\;Erika;;;'],
+  ['ORG:Studio\\;Desk', 'ORG:Studio;Desk'],
+  ['CATEGORIES:Work,Planning', 'CATEGORIES:Work\\,Planning'],
+  ['ADR:;;Park;Town;;;', 'ADR:;;Park\\;Town;;;'],
+]) {
+  test('a change in ' + original.split(':')[0] + ' boundaries keeps both contacts after a lost reply', async () => {
+    const s = seeded()
+    const href = COL + 'n.vcf'
+    const card = (field, name) => ['BEGIN:VCARD', 'VERSION:3.0', 'UID:n', 'FN:' + name, field, 'END:VCARD', ''].join('\r\n')
+    const remote = card(changed, 'Erika')
+    const d = live({ [href]: { data: remote, etag: 'x1' } })
+    put(s, href, card(original, 'Erika'), { kind: 'card', create: true })
+    put(s, href, card(original, 'Local'), { kind: 'card' })
+    assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
+    assert.equal(d.files.get(href).data, remote)
+    assert.equal(d.files.size, 2)
+    assert.ok([...d.files.values()].some((file) => file.data.includes('FN:Local')))
+    s.close()
+  })
+}
 
 test('a move that finds the same event with more on it keeps the moved one as a copy, also after a further edit', async () => {
   for (const edited of [false, true]) {

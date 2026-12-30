@@ -92,6 +92,24 @@ test('a UID the server refuses in a path is stored under a name made from its ha
   }
 })
 
+test('calendar export and reimport keep the same resource when the UID becomes escaped', async () => {
+  for (const uid of ['a,b@example.test', 'a\\,b@example.test']) {
+    calls = []
+    const result = await call('POST', '/api/calendar/import', { calendar: CAL, ics: event(uid) })
+    assert.equal(result.body.imported, 1)
+    assert.deepEqual(calls.at(-1), ['PUT', CAL + safe('a,b@example.test') + '.ics'])
+  }
+})
+
+test('a literal UID in the reserved filename range gets a separate resource', async () => {
+  const uid = 'uid-' + 'a'.repeat(32)
+  for (const [what, run, method, collection, ext] of actions(uid)) {
+    calls = []
+    assert.equal((await run()).status, 200, what)
+    assert.deepEqual(calls, [[method, collection + safe(uid) + ext]], what)
+  }
+})
+
 test('a UID conflict reported for the refused name still leads to the object under the other name', async () => {
   conflictFirst = true
   for (const uid of ['series/2027@example.test', '.hidden@example.test', `${'long'.repeat(70)}@example.test`]) {
