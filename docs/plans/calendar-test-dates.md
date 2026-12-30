@@ -1,0 +1,8 @@
+# Calendar fixture dates
+
+Use the [calendar test dates design](../design/calendar-test-dates.md) and the existing synthetic mail and calendar providers.
+
+1. With the current tree, run `TZ=UTC npx playwright test -c playwright.real.config.ts day-agenda.spec.ts` while the test host and the browser are on different calendar dates. Record the missing Planning chip on the previous date and check the actual day displayed.
+2. Add `src/__tests__/calendarFixture.test.ts` against `calendarDate(instant: Date)` in `tests/e2e-real/calendar-day.ts`. Check winter and summer midnight, leap day, Monday and New Year with explicit UTC instants. Reproduce the incorrect results with the original host date in a UTC process. Resolve the parts with `Intl.DateTimeFormat` in the shared `calendarZone` and construct a local date at noon. Run the tests in UTC, Europe/Berlin and America/Los_Angeles.
+3. In `tests/e2e-real/day-agenda.spec.ts` run the original journey and a second case using a fixed instant at 23:30 UTC on 31 December 2023. Assert the browser day is 1 January 2024. Retain every existing placement, overlap, creation, navigation, provider and agenda check. Verify the UTC failure is fixed on slash and dot.
+4. Use the same zone and date helper in `tests/e2e-real/calendar.spec.ts`, `tests/e2e-real/drag-events.spec.ts`, `tests/e2e-real/occurrence.spec.ts`, `tests/e2e-real/offline-dav-create.spec.ts` and `tests/e2e-real/offline-dav-edit.spec.ts` where a civil date selects the opening view. Leave explicit instants and recurrence arithmetic intact. Run the targeted calendar cases and then both complete browser suites. Compare the inventory and the production tree to the base, review and run the repository verification gates.
