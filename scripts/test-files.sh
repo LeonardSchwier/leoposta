@@ -28,7 +28,7 @@ if (( ${#unknown[@]} )); then
   exit 2
 fi
 if (( ${#unit[@]} )); then npx vitest run "${unit[@]}"; fi
-if (( ${#server[@]} )); then LEOPOSTA_GNUPG=off node --test "${server[@]}"; fi
+if (( ${#server[@]} )); then LEOPOSTA_KEYRING=off LEOPOSTA_GNUPG=off node --test "${server[@]}"; fi
 if (( ${#mock_e2e[@]} )); then npx playwright test "${mock_e2e[@]}"; fi
 if (( ${#real_e2e[@]} )); then bash tests/stack/run-e2e.sh "${real_e2e[@]}"; fi
 if (( desktop_smoke )); then bash tests/desktop/run-desktop-smoke.sh; fi
