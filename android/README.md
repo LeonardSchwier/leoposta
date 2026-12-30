@@ -48,6 +48,19 @@ See [the parity catalogue](../docs/android-parity.json) and [design](../docs/des
 
 Android loads the Rust notification decision through JNI. For the Linux desktop bundle install the Rust target with `rustup target add wasm32-unknown-unknown`. The bundle script compiles the same code to WebAssembly when available. Run `bash scripts/test-notification-core.sh` to check the packaged implementation against the standalone JavaScript fallback.
 
+## Adding a feature
+
+Update the [feature inventory](../docs/features.md) and review the [catalogue](../docs/android-parity.json) together. Give new capabilities stable IDs. Include a Linux Playwright test and an Android test on the JVM or device for each new ID. Add a review reference for a platform-specific equivalent. Name the real cases, including their expected effects on the server. An incomplete new feature remains open until both implementations and tests are ready.
+
+The [comparison](../docs/design/android-parity-continuity.md) runs on pull requests, merge groups and pushes to main. It rejects deleted IDs and lost Linux, Android host or device references. An existing reference may point to a renamed test. The normal workflow requires each mapped test to pass on the proposed revision. Reviewers still check the scope of each case and identify missing entries.
+
+To check a local branch against an up-to-date main, run the following from the repository root.
+
+```sh
+node scripts/android-parity-continuity.js "$(git merge-base HEAD origin/main)"
+node --test scripts/android-parity*.test.js
+```
+
 ## Local transport integration
 
 After the release compile, run `android/integration/run.sh slash` and `android/integration/run.sh dot` from the repository root with Node 22, npm dependencies, Docker, Java 17 and OpenSSL available. The runner uses isolated test stack 76 and loopback TLS and STARTTLS listeners. First, IMAP and SMTP must reject the untrusted test certificate. A separate JVM then trusts that temporary certificate and exercises the compiled mail transport against Dovecot and the SMTP sink. It checks recipient rejection, a lost final SMTP response and a missing Sent folder by counting the resulting messages. It also checks attachment limits and the headers linking a reply to its parent. The Android UI and service lifecycle require separate device tests.
