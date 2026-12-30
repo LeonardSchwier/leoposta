@@ -163,6 +163,15 @@ describe('Compose with a reopened unsent message', () => {
 })
 
 describe('Outbox → Edit', () => {
+  it('carries a queued take-back into a second edit', async () => {
+    queue.items = [{ id: 8, to: ['anna@example.test'], subject: 'Restored', body: 'Text', draftSaveId: 'original-save', createdAt: '2026-12-01T10:00:00Z' }]
+    const { c, target } = mountIt(Outbox, { online: true, onClose: () => {} })
+    await vi.waitFor(() => expect(target.querySelector('.outbox-edit')).toBeTruthy())
+    target.querySelector<HTMLButtonElement>('.outbox-edit')!.click()
+    await vi.waitFor(() => expect(getState().composeDraft).toMatchObject({ outboxId: 8, draftSaveId: 'original-save' }))
+    unmount(c)
+  })
+
   it('opens the refused message in Compose and closes the panel; the record is not discarded yet', async () => {
     queue.items = [{ id: 9, to: ['anna@example.test'], cc: [], bcc: ['b@example.test'], subject: 'Refused', body: 'Body', attachments: [ATT], account: 'erika@example.test', createdAt: '2026-12-01T10:00:00Z', lastError: '550 no such user' }]
     const onClose = vi.fn()
@@ -346,6 +355,31 @@ describe('Edit keeps the scheduled time', () => {
 })
 
 describe('taking a message back', () => {
+  it.each(['Send', 'Save Draft', 'Discard'])('settles an offline take-back on %s', async (action) => {
+    scheduled = [{ id: 's3', to: ['anna@example.test'], subject: 'Team', text: 'Notes' }]
+    const inner = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const result = await inner(input, init)
+      return String(input).endsWith('/api/drafts') && init.method === 'POST'
+        ? new Response(JSON.stringify({ success: true, queued: true, folder: 'Drafts' })) : result
+    }) as typeof fetch
+    await takeBack('s3', { ...(scheduled[0] as object), accountId: 'erika@example.test' } as never)
+    const { c, target } = mountIt(Compose, { onClose: () => {} })
+    await sleep(60)
+    if (action === 'Discard') {
+      target.querySelector<HTMLButtonElement>('[aria-label="Close compose (Esc)"]')!.click()
+      flushSync()
+    }
+    button(target, action).click()
+    await sleep(60)
+    const requests = calls.filter(x => x.url.includes('/api/drafts'))
+    const { saveId } = requests[0].body as { saveId: string }
+    expect(saveId).toBeTruthy()
+    if (action === 'Save Draft') expect(requests[1].body).toMatchObject({ replaceSaves: [saveId] })
+    else expect(requests[1]).toMatchObject({ method: 'DELETE', url: '/api/drafts/by-save/' + saveId })
+    unmount(c)
+  })
+
   it('says that a copy still appears in Drafts when the mail server cannot be reached', async () => {
     scheduled = [{ id: 's1', to: ['anna@example.test'], subject: 'Plan', text: 'Text' }]
     const inner = globalThis.fetch

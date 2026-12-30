@@ -23,6 +23,14 @@ describe('the unified inbox', () => {
     expect(hasMoreMessages(next.sources)).toBe(false)
   })
 
+  it('includes a locked account when the local copy can answer', async () => {
+    const result = await loadInboxes([{ email: A, passwordLocked: true, cachedMail: true }], [], 'first',
+      async (email, offset) => ({ ...await paged(email, offset), offline: true }))
+    expect(ids(visibleMessages(result.sources))).toEqual([`4~${A}`, `3~${A}`])
+    expect(result.sources[0].offline).toBe(true)
+    expect(inboxProblems(result.sources)).toBe('')
+  })
+
   it('names a failing or locked account and still shows the others', async () => {
     const result = await loadInboxes([{ email: A }, { email: B }, { email: 'locked@example.test', passwordLocked: true }], [], 'first', async (email, offset) => {
       if (email === A) throw new Error('refused')
@@ -54,4 +62,15 @@ describe('the unified inbox', () => {
     const list = [{ email: A }, { email: B, color: 'pink' }]
     expect([accountColor(list, A), accountColor(list, B)]).toEqual(['var(--account-blue)', 'var(--account-pink)'])
   })
+})
+
+it('a failed source retains its rows and warning but cannot block healthy older mail', async () => {
+  const { sources } = await loadInboxes(accounts, [], 'first', paged)
+  const next = await loadInboxes(accounts, sources, 'next', async () => { throw new Error('offline') })
+  expect(inboxProblems(next.sources)).toContain(A)
+  expect(ids(visibleMessages(next.sources))).toEqual([`4~${A}`, `2~${B}`, `3~${A}`, `1~${B}`])
+  expect(hasMoreMessages(next.sources)).toBe(false)
+  const retry = await loadInboxes(accounts, next.sources, 'refresh', paged)
+  expect(inboxProblems(retry.sources)).toBe('')
+  expect(hasMoreMessages(retry.sources)).toBe(true)
 })

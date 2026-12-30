@@ -8,7 +8,7 @@ import { test, expect, TOKEN, accountBody } from './fixtures'
 import { settled, trackRequests } from './settled'
 import { openCompose, typeRecipients, fillMessage, sendAndClose, newRecipient, waitParsed, waitSeeded, envelopesFor, unique } from './helpers-sending'
 import { openPreferences, toast } from './helpers-actions'
-import { copied } from './helpers-offline'
+import { copied, offlineStatus } from './helpers-offline'
 
 const H = { 'x-leoposta-token': TOKEN }
 const stack = (cmd: string) => execFileSync('bash', ['tests/stack/stack.sh', cmd], { stdio: 'pipe' })
@@ -23,6 +23,45 @@ async function write(app: Page, to: string, subject: string) {
 
 test.describe('browser outbox', () => {
   test.use({ allowApiErrors: [[/ERR_INTERNET_DISCONNECTED/, /Failed to fetch/, /Failed to load/], { scope: 'test' }] })
+
+  test('the browser outbox settles a taken-back draft even if IMAP recovered before the browser', async ({ app, context, request, baseURL, mailbox, user }) => {
+    test.setTimeout(150_000)
+    const rcpt = await newRecipient()
+    const subject = unique('Before take-back')
+    const sync = () => request.post(baseURL + '/api/offline/sync', { headers: H, data: { email: user } })
+    await mailbox.createFolder('Drafts')
+    await mailbox.seed('INBOX', [{ subject: 'Anchor', text: 'Anchor' }])
+    await sync()
+    await copied(request, baseURL!, user, 1)
+    await app.reload()
+    await openPreferences(app, 'General')
+    await app.getByLabel('Undo Send').selectOption({ label: '30 seconds' })
+    await app.getByRole('button', { name: 'Close preferences' }).click()
+    await write(app, rcpt.email, subject)
+    await pressSend(app)
+    await expect(toast(app)).toContainText('in 30 s')
+    await settled(app)
+    stack('stop-imap')
+    try {
+      await toast(app).getByRole('button', { name: 'Undo' }).click()
+      await expect(compose(app)).toBeVisible()
+      expect((await offlineStatus(request, baseURL!, user)).changes.pending).toBe(1)
+      await compose(app).locator('#compose-subject').fill('Revised')
+      await context.setOffline(true)
+      await pressSend(app)
+      await expect(app.locator('.queue-badge')).toContainText('1 queued')
+    } finally {
+      stack('start-imap')
+    }
+    await sync()
+    await mailbox.waitFor('Drafts', m => m.some(d => d.subject === subject) ? true : null)
+    await context.setOffline(false)
+    await expect(app.locator('.queue-badge')).toHaveCount(0)
+    const [received] = await waitParsed(rcpt, 'INBOX')
+    expect(received.subject).toBe('Revised')
+    await sync()
+    expect(await mailbox.messages('Drafts')).toHaveLength(0)
+  })
 
   test('a queued mail open in one window is not sent by another one that starts, and is recovered when the first is gone', async ({ app, context, desktop }) => {
     const rcpt = await newRecipient()

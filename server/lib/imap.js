@@ -1,7 +1,9 @@
 import { ImapFlow } from 'imapflow'
+import { isMailLocked, isSmtpLocked, LockedPassword } from './credentialLocks.js'
 import { pause } from './timers.js'
 import { composeMail, smtpTransport } from './mailBuild.js'
 import { uidsWithMessageId } from './messageIdSearch.js'
+import { sentFolder } from './sentFolder.js'
 
 const pools = new Map()
 
@@ -20,6 +22,7 @@ function safeLogout(c) {
 }
 
 export function createImapClient(acct, { qresync = false } = {}) {
+  if (isMailLocked(acct)) throw new LockedPassword('IMAP')
   const isIP = /^[0-9.]+$/.test(acct.imapHost)
   const servername = isIP ? 'imap.example.com' : acct.imapHost
   const client = new ImapFlow({
@@ -134,6 +137,7 @@ export function dropPool(email) {
 }
 
 export function createSmtpTransporter(acct) {
+  if (isSmtpLocked(acct)) throw new LockedPassword('SMTP')
   return smtpTransport({
     host: acct.smtpHost,
     port: acct.smtpPort,
@@ -146,7 +150,6 @@ export function createSmtpTransporter(acct) {
   })
 }
 
-const SENT_NAMES = ['sent', 'sent items', 'sent messages', 'gesendet', 'gesendete objekte']
 const selectable = (m) => !(m.flags && m.flags.has && (m.flags.has('\\Noselect') || m.flags.has('\\NonExistent')))
 
 export async function buildSentSource(messageData, { messageId, date } = {}) {
@@ -160,9 +163,7 @@ export async function buildSentSource(messageData, { messageId, date } = {}) {
 }
 
 export function findSentPath(boxes) {
-  const flagged = boxes.find((m) => m.specialUse === '\\Sent')
-  if (flagged) return flagged.path
-  return boxes.find((m) => SENT_NAMES.includes(String(m.name || m.path).toLowerCase()))?.path ?? null
+  return sentFolder(boxes)?.path ?? null
 }
 
 export async function findOrCreateSentPath(client) {
@@ -217,6 +218,8 @@ function describeError(e) {
 }
 
 export async function verifyAccount(acct, deps = {}) {
+  if (isMailLocked(acct)) throw new LockedPassword('IMAP')
+  if (isSmtpLocked(acct)) throw new LockedPassword('SMTP')
   const makeImap = deps.makeImap || ((a) => new ImapFlow({
     host: a.imapHost, port: a.imapPort, secure: a.imapTls,
     doSTARTTLS: mustStartTls(a.imapTls, a.imapHost) ? true : undefined,

@@ -77,8 +77,8 @@ export function appendPage<M extends Paged>(list: readonly M[], page: readonly M
   return [...list, ...page.filter((m) => !have.has(m.id))]
 }
 
-export function appendNextPage<M extends Paged & { outside?: boolean }>(list: readonly M[], page: readonly M[], acting: ReadonlySet<string>): M[] {
-  const settled = page.filter((m) => !acting.has(m.id))
+export function appendNextPage<M extends Paged & { outside?: boolean }>(list: readonly M[], page: readonly M[], acting: Pick<ReadonlySet<string>, 'has'>): M[] {
+  const settled = mergeRefreshed(list.filter((m) => m.outside), page.filter((m) => !acting.has(m.id)))
   const coming = new Set(settled.map((m) => m.id))
   return appendPage(list.filter((m) => !(m.outside && coming.has(m.id))), settled)
 }

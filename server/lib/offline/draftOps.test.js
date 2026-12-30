@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { openStore } from './store.js'
 import { flushOutbox } from './outbox.js'
-import { queueDraftSave } from './draftOps.js'
+import { queueDraftSave, queueDraftDiscard, retireDraftSaves } from './draftOps.js'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-draftops-'))
 const SOURCE = Buffer.from('From: erika@example.test\r\nSubject: Plan\r\n\r\nhalf-written')
@@ -132,5 +132,67 @@ test('a queued draft removes the copies of its earlier saves whose answer was lo
   client.search = async () => [3, 9]
   assert.deepEqual(await flushOutbox({ client, store }), { done: 1, failed: 0 })
   assert.deepEqual(client.calls.filter((c) => c[0] === 'delete'), [['delete', '3']])
+  store.close()
+})
+
+test('a save retired during the preceding operation is skipped by the running sync', async () => {
+  const store = seeded()
+  queueDraftSave(store, { source: SOURCE })
+  queueDraftSave(store, { source: Buffer.from('Message-ID: <take-back-00000003@example.test>\r\n\r\nSuperseded') })
+  const client = server()
+  const append = client.append
+  client.append = async (...args) => {
+    retireDraftSaves(store, ['take-back-00000003'])
+    return append(...args)
+  }
+  client.search = async () => []
+  await flushOutbox({ client, store })
+  assert.deepEqual(client.calls.filter(([kind]) => kind === 'append').map(call => call[3]), [SOURCE.toString()])
+  store.close()
+})
+
+test('an online replacement cleans up an earlier append that completes after its search', async () => {
+  const store = seeded()
+  queueDraftSave(store, { source: Buffer.from('Message-ID: <take-back-00000004@example.test>\r\n\r\nSuperseded') })
+  const client = server()
+  let arrived = false
+  client.search = async () => arrived ? [9] : []
+  client.append = async (target) => {
+    retireDraftSaves(store, ['take-back-00000004'])
+    arrived = true
+    return { destination: target, uid: 9 }
+  }
+  await flushOutbox({ client, store })
+  await flushOutbox({ client, store })
+  assert.deepEqual(client.calls.filter(([kind]) => kind === 'delete'), [['delete', '9']])
+  assert.deepEqual(store.outboxCounts(), { pending: 0, failed: 0 })
+  store.close()
+})
+
+test('discard retires its queued copy and clears a copy that arrived during a lost response', async () => {
+  const store = seeded()
+  const source = Buffer.from('Message-ID: <take-back-00000001@example.test>\r\n\r\nOriginal')
+  queueDraftSave(store, { source })
+  queueDraftSave(store, { source: SOURCE })
+  queueDraftDiscard(store, 'take-back-00000001')
+  const client = server()
+  client.search = async query => {
+    assert.equal(query.header['message-id'], '<take-back-00000001@')
+    return [13]
+  }
+  assert.deepEqual(await flushOutbox({ client, store }), { done: 2, failed: 0 })
+  assert.deepEqual(client.calls.filter(([kind]) => kind === 'delete'), [['delete', '13']])
+  assert.deepEqual(client.calls.filter(([kind]) => kind === 'append').map(call => call[3]), [SOURCE.toString()])
+  store.close()
+})
+
+test('an offline replacement retires the queued take-back without appending its original', async () => {
+  const store = seeded()
+  queueDraftSave(store, { source: Buffer.from('Message-ID: <take-back-00000002@example.test>\r\n\r\nOriginal') })
+  queueDraftSave(store, { source: SOURCE, replaceSaves: ['take-back-00000002'] })
+  const client = server()
+  client.search = async () => []
+  assert.deepEqual(await flushOutbox({ client, store }), { done: 1, failed: 0 })
+  assert.deepEqual(client.calls.filter(([kind]) => kind === 'append').map(call => call[3]), [SOURCE.toString()])
   store.close()
 })

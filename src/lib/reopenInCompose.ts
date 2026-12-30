@@ -1,7 +1,7 @@
 import { splitRecipients } from './recipients'
 import { ApiError, MailAPI, type ScheduledFull } from '../api'
 import type { OutboundAttachment } from './attachments'
-import { TRIED_AT_AN_UNKNOWN_TIME } from './sendId'
+import { newSendId, TRIED_AT_AN_UNKNOWN_TIME } from './sendId'
 import {
   clearCompose, setComposeScheduled, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject,
   setComposeBody, setComposeDraft, setComposing
@@ -21,7 +21,7 @@ export interface UnsentMessage {
   from?: string
 }
 
-export function openInCompose(m: UnsentMessage, source: { outboxId?: number, scheduledId?: string, account?: string, uid?: string, takenBack?: boolean, sendId?: string, attemptedAt?: string }): void {
+export function openInCompose(m: UnsentMessage, source: { outboxId?: number, scheduledId?: string, account?: string, uid?: string, draftSaveId?: string, takenBack?: boolean, sendId?: string, attemptedAt?: string }): void {
   clearCompose()
   setComposeTo(m.to)
   setComposeCc(m.cc ?? [])
@@ -73,16 +73,23 @@ export async function takeBack(id: string, full: StoredScheduled & { accountId?:
   }
   await MailAPI.cancelScheduled(id, account, 'pending')
   let uid: number | undefined
+  let draftSaveId: string | undefined
   let notice = ''
   try {
     const { scheduled, ...kept } = m
-    const saved = await MailAPI.saveDraft(scheduled ? { ...kept, scheduled } : kept, account)
+    const saveId = newSendId()
+    const saved = await MailAPI.saveDraft({ ...kept, ...(scheduled ? { scheduled } : {}), saveId }, account)
     uid = saved.uid
-    if (saved.queued) notice = 'The mail server cannot be reached. A copy will appear in Drafts later: delete it there if you discard or send this message.'
-    else if (!uid) notice = 'A copy is in Drafts: delete it there if you discard or send this message.'
+    if (!uid) draftSaveId = saveId
+    if (saved.queued) notice = 'The mail server cannot be reached. A copy will appear in Drafts later unless you discard or send this message.'
   } catch (e) {
     notice = `The message is open, but no copy could be saved to Drafts: ${e instanceof Error ? e.message : String(e)}`
   }
-  openInCompose(m, { ...(account ? { account } : {}), ...(uid ? { uid: String(uid), takenBack: true } : {}) })
+  openInCompose(m, {
+    ...(account ? { account } : {}),
+    ...(uid ? { uid: String(uid) } : {}),
+    ...(draftSaveId ? { draftSaveId } : {}),
+    ...(uid || draftSaveId ? { takenBack: true } : {})
+  })
   return notice
 }

@@ -1,11 +1,14 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { test, expect, TOKEN, accountBody } from './fixtures'
 import { openPreferences } from './helpers-actions'
-import { newRecipient } from './helpers-sending'
+import { newRecipient, waitParsed } from './helpers-sending'
+import { copied, davCopied, offlineStatus } from './helpers-offline'
+import { Dav } from './dav'
 
 const SECRET = 'not-a-real-password-42'
 
@@ -23,10 +26,99 @@ async function freePort(): Promise<number> {
 test.describe('damaged state file', () => {
   let proc: ChildProcess | null = null
   let dataDir = ''
-  test.afterEach(() => {
-    proc?.kill()
+  async function stop() {
+    if (proc && proc.exitCode === null && proc.signalCode === null) {
+      const exited = once(proc, 'exit')
+      proc.kill()
+      await exited
+    }
     proc = null
+  }
+  test.afterEach(async ({ page }) => {
+    await page.close()
+    await stop()
     if (dataDir) fs.rmSync(dataDir, { recursive: true, force: true })
+  })
+
+  test('a locked account can search and read its copy and resumes queued work after unlocking', async ({ page, desktop, request }) => {
+    test.setTimeout(150_000)
+    const mailbox = await newRecipient('cached')
+    const receiver = await newRecipient('later')
+    const dav = new Dav(mailbox.email)
+    const book = await dav.mkaddressbook('people', 'People')
+    await dav.mkcalendar('personal', 'Personal')
+    await mailbox.seed('INBOX', [
+      { subject: 'Already copied', text: 'Apricot picking' },
+      { subject: 'Other message', text: 'Lunch on Tuesday' }
+    ])
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-e2e-cached-'))
+    const file = path.join(dataDir, 'accounts.json')
+    const account = { id: 'acct-cache', ...accountBody(mailbox.email) }
+    fs.writeFileSync(file, JSON.stringify([account]), { mode: 0o600 })
+    const headers = { 'x-leoposta-token': TOKEN, 'x-account': mailbox.email }
+    const port = await freePort()
+    const base = 'http://127.0.0.1:' + port
+    const start = async () => {
+      proc = spawn(process.execPath, ['server/index.js'], {
+        env: {
+          ...process.env, PORT: String(port), HOST: '127.0.0.1', LEOPOSTA_TOKEN: TOKEN, LEOPOSTA_DATA_DIR: dataDir,
+          LEOPOSTA_DIST_DIR: desktop ? 'dist-e2e-desktop' : 'dist-e2e', ALLOWED_ORIGINS: base,
+          LEOPOSTA_GOA: 'off', LEOPOSTA_KEYRING: 'off', LEOPOSTA_OFFLINE: '1'
+        },
+        stdio: 'ignore'
+      })
+      await expect.poll(async () => (await fetch(base + '/api/health').catch(() => null))?.status ?? 0, { timeout: 20_000 }).toBe(200)
+    }
+    await start()
+    await copied(request, base, mailbox.email, 2)
+    await davCopied(request, base, mailbox.email, { events: 0, contacts: 0 })
+    const schedule = await request.post(base + '/api/send', {
+      headers, data: { to: [receiver.email], subject: 'Mail for later', body: 'Ready to send', scheduled: new Date(Date.now() + 3600000).toISOString() }
+    })
+    expect(schedule.status()).toBe(200)
+    const pending = async () => (await (await request.get(base + '/api/scheduled', { headers })).json()).messages
+    const id = (await pending())[0].id
+    const toggle = (action: string) => execFileSync('bash', ['tests/stack/stack.sh', action], { stdio: 'pipe' })
+    toggle('stop-dav')
+    try {
+      const vcf = ['BEGIN:VCARD', 'VERSION:3.0', 'UID:queued', 'FN:Erika Muster', 'N:Muster;Erika;;;', 'END:VCARD', ''].join('\r\n')
+      const queued = await request.put(base + '/api/contact', { headers, data: { book, vcf } })
+      expect(await queued.json()).toMatchObject({ success: true, queued: true })
+      expect((await offlineStatus(request, base, mailbox.email)).changes.pending).toBe(1)
+      await stop()
+    } finally { toggle('start-dav') }
+    const lost = 'enc:v1:00000000:' + Buffer.alloc(40).toString('base64')
+    fs.writeFileSync(file, JSON.stringify([{ ...account, imapPass: lost, smtpPass: lost }]), { mode: 0o600 })
+    await mailbox.seed('INBOX', [{ subject: 'Only on the server' }])
+    await start()
+    await page.goto(base + '/')
+    const warning = page.getByRole('alert').filter({ hasText: 'stored password' })
+    await expect(warning).toContainText(mailbox.email)
+    await expect(page.locator('.message-row')).toHaveCount(2)
+    await expect(page.locator('.message-row', { hasText: 'Only on the server' })).toHaveCount(0)
+    await page.locator('[data-search-input]').fill('apricot')
+    await expect(page.locator('.message-row')).toHaveCount(1)
+    await page.locator('.message-row', { hasText: 'Already copied' }).click()
+    await expect(page.locator('.message-content')).toContainText('Apricot picking')
+    expect((await offlineStatus(request, base, mailbox.email)).changes).toMatchObject({ failed: 0, pending: 2 })
+    expect(await dav.list(book)).toEqual({})
+    const sendNow = () => request.post(base + '/api/scheduled/' + id + '/send-now', { headers })
+    expect((await sendNow()).status()).toBe(423)
+    expect(await pending()).toMatchObject([{ status: 'pending', attempts: 0 }])
+    expect(await receiver.messages('INBOX')).toHaveLength(0)
+    await page.locator('[data-search-input]').fill('')
+    await openPreferences(page)
+    await page.getByRole('button', { name: 'Edit ' + mailbox.email }).click()
+    await page.locator('#acct-pass').fill(account.imapPass)
+    await page.locator('.modal-footer .btn-primary').click()
+    await expect(page.locator('.settings-modal')).toHaveCount(0)
+    await expect(warning).toHaveCount(0)
+    await expect(page.locator('.message-row', { hasText: 'Only on the server' })).toBeVisible()
+    await expect.poll(async () => (await offlineStatus(request, base, mailbox.email)).changes, { timeout: 30_000 }).toMatchObject({ failed: 0, pending: 0 })
+    expect(Object.values(await dav.list(book))).toEqual([expect.stringContaining('FN:Erika Muster')])
+    expect((await sendNow()).status()).toBe(200)
+    expect((await waitParsed(receiver, 'INBOX')).map((m) => m.subject)).toEqual(['Mail for later'])
+    expect(await pending()).toMatchObject([{ status: 'sent' }])
   })
 
   test('the server starts without a damaged accounts.json and the app says where the file was kept', async ({ page, desktop }) => {

@@ -6,6 +6,8 @@ import { resolveDataDir } from './dataDir.js'
 import { loadToken, allowedOrigins } from './token.js'
 import { readJsonFile, removeStaleTempFiles, writeFileAtomic } from './jsonFile.js'
 import { createSecrets, isSealed } from './secrets.js'
+import { secretContext, preservePassword, preservedPassword, forgetPassword, isLocked } from './credentialLocks.js'
+export { isMailLocked, isDavLocked, isSmtpLocked } from './credentialLocks.js'
 
 export { resolveDataDir }
 
@@ -44,14 +46,9 @@ export function invalidateAccountDavCache(acctId) {
 
 const SECRET_FIELDS = ['imapPass', 'smtpPass', 'davPass']
 const secrets = createSecrets({ dataDir: DATA_DIR })
-const lockedValues = new Map()
-const secretContext = (acct, field) => `${acct.id || acct.email}:${field}`
-const lockedKey = (acct, field) => `${String(acct.email).toLowerCase()}:${secretContext(acct, field)}`
-
-export const isMailLocked = (acct) => acct.imapPass === undefined && lockedValues.has(lockedKey(acct, 'imapPass'))
 
 export const lockedPasswords = () =>
-  state.accounts.filter((a) => SECRET_FIELDS.some((f) => a[f] === undefined && lockedValues.has(lockedKey(a, f)))).map((a) => a.email)
+  state.accounts.filter((a) => SECRET_FIELDS.some((f) => isLocked(a, f))).map((a) => a.email)
 
 function unsealAccounts(accounts) {
   let hadPlain = false
@@ -61,7 +58,7 @@ function unsealAccounts(accounts) {
       if (isSealed(acct[field])) {
         const plain = secrets.open(acct[field], secretContext(acct, field))
         if (plain === undefined) {
-          lockedValues.set(lockedKey(acct, field), acct[field])
+          preservePassword(acct, field)
           delete acct[field]
         } else {
           acct[field] = plain
@@ -78,12 +75,11 @@ function unsealAccounts(accounts) {
 function sealAccount(acct) {
   const sealed = { ...acct }
   for (const field of SECRET_FIELDS) {
-    const locked = lockedKey(acct, field)
     if (sealed[field] === undefined) {
-      if (lockedValues.has(locked)) sealed[field] = lockedValues.get(locked)
+      if (isLocked(acct, field)) sealed[field] = preservedPassword(acct, field)
       continue
     }
-    lockedValues.delete(locked)
+    forgetPassword(acct, field)
     if (sealed[field]) sealed[field] = secrets.seal(sealed[field], secretContext(acct, field))
   }
   return sealed
@@ -311,7 +307,7 @@ export function removeAccount(email) {
   if (state.accounts.length !== before) saveAccounts()
   for (const a of gone) {
     invalidateAccountDavCache(a.id)
-    for (const field of SECRET_FIELDS) lockedValues.delete(lockedKey(a, field))
+    for (const field of SECRET_FIELDS) forgetPassword(a, field)
   }
   return state.accounts.length !== before
 }

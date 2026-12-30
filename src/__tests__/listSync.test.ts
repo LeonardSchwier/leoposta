@@ -118,3 +118,10 @@ describe('the next page of a list', () => {
     expect(ids(appendNextPage(list, [{ id: '3' }, { id: '2' }], new Set()))).toEqual(['9', '3', '2'])
   })
 })
+
+it('merges an outside row into its regular page without losing the loaded body', () => {
+  const prior = { id: '2', folder: 'INBOX', outside: true, body: 'Already open', bodyLoaded: true, flags: [] as string[] }
+  const header = { id: '2', folder: 'INBOX', flags: ['\\Seen'], body: '' }
+  const page = appendNextPage([prior], [header], new Set())
+  expect(page).toEqual([{ ...header, body: prior.body, bodyLoaded: true }])
+})

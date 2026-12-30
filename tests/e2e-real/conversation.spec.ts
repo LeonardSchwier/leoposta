@@ -39,3 +39,16 @@ test('the whole conversation is shown, with the own reply from Sent, and each pa
   await expect(compose.locator('#compose-to')).toHaveValue('Erika Muster <erika@example.test>')
   await expect(compose.locator('#compose-subject')).toHaveValue('Re: Trip plan')
 })
+
+test('the reader warns about a chain of replies beyond the search limit', async ({ app, mailbox }) => {
+  await mailbox.seed('INBOX', Array.from({ length: 4 }, (_, i) => ({
+    subject: `Single link ${i}`, text: `Part ${i}`, messageId: `<part${i}@example.test>`,
+    inReplyTo: i ? `<part${i - 1}@example.test>` : undefined,
+    date: new Date(Date.UTC(2026, 0, i + 1))
+  })))
+  await app.reload()
+  await openRow(app, 'Single link 0')
+  await expect(app.getByTestId('conversation-item')).toHaveCount(2)
+  await expect(app.locator('.message-view')).toContainText('Only part of it is shown.')
+  expect(await mailbox.messages('INBOX')).toHaveLength(4)
+})

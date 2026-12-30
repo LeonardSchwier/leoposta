@@ -97,3 +97,56 @@ describe('a list answer that was asked for before a message left the folder', ()
     expect(app.row('1')).toBeUndefined()
   })
 })
+
+it('a wake response after switching folders cannot remove the new row with the same UID', async () => {
+  const backend = fakeBackend()
+  backend.folders.push({ id: 'Snoozed', name: 'Snoozed' })
+  backend.lists.Snoozed = [mail('1', { folder: 'Snoozed' })]
+  backend.lists.Archive = [mail('1', { folder: 'Archive' })]
+  let release!: () => void
+  backend.answer = async c => {
+    if (c.path.endsWith('/snooze')) return { snoozed: { id: 'r1', until: Date.UTC(2040, 0, 1) } }
+    if (c.path.endsWith('/wake')) {
+      await new Promise<void>(r => { release = r })
+      return { success: true }
+    }
+  }
+  const app = await startApp()
+  stop = app.stop
+  await app.click(app.all('.sidebar button').find(b => b.textContent!.trim() === 'Snoozed')!)
+  await app.click(app.row('1'))
+  const wake = () => app.all('.message-view button').find(b => b.textContent!.trim() === 'Wake Now')!
+  await app.until(() => expect(wake()).toBeTruthy())
+  await app.click(wake())
+  await app.click(app.sidebar('Archive'))
+  await app.until(() => expect(app.row('1')).toBeTruthy())
+  release()
+  await app.settle()
+  expect(app.row('1')).toBeTruthy()
+})
+
+it('an in-flight flag change only filters pagination in its original folder', async () => {
+  const backend = fakeBackend()
+  let release!: () => void
+  backend.answer = async c => {
+    if (c.path.endsWith('/flags')) {
+      await new Promise<void>(r => { release = r })
+      return { success: true }
+    }
+    if (c.path === '/messages' && c.query.get('folder') === 'Archive') {
+      return { messages: [mail(c.query.get('offset') === '1' ? '1' : '5', { folder: 'Archive' })], total: 2 }
+    }
+  }
+  const app = await startApp()
+  stop = app.stop
+  app.row('1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+  await app.settle()
+  await app.click(app.all('.item-label').find(l => l.textContent === 'Star')!)
+  await app.until(() => expect(release).toBeTypeOf('function'))
+  await app.click(app.sidebar('Archive'))
+  await app.click(app.all('.load-more')[0])
+  const included = !!app.row('1')
+  release()
+  await app.settle()
+  expect(included).toBe(true)
+})

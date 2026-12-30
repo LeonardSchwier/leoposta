@@ -1,4 +1,4 @@
-import { apiFetch, getActiveAccountEmail } from '../api'
+import { apiFetch, getActiveAccountEmail, MailAPI } from '../api'
 import { accountHeaders } from './accountHeader'
 import { canSeeOtherWindows, claimForEdit, endEdit, ifNotInUse } from './outboxLock'
 import { isUnsure, newSendId, TRIED_AT_AN_UNKNOWN_TIME, type UnsureCode } from './sendId'
@@ -56,6 +56,7 @@ export interface QueuedMessage {
   lastAttemptAt?: string
   sentAt?: string
   held?: boolean
+  draftSaveId?: string
   sendId?: string
   attemptedAt?: string
   unsure?: UnsureCode
@@ -187,9 +188,19 @@ async function sendQueued(id: number, total: Required<FlushResult>): Promise<voi
   if (!msg || msg.held || msg.unsure) return
   if (msg.sentAt) return removeQueuedMessage(id)
 
+  if (msg.draftSaveId) {
+    try {
+      await MailAPI.discardDraftSave(msg.draftSaveId, msg.account)
+    } catch (error) {
+      total.failed++
+      const detail = error instanceof Error ? error.message : String(error)
+      await recordFailure(id, 'Could not remove the earlier draft: ' + detail).catch(() => {})
+      return
+    }
+  }
   const sendId = msg.sendId ?? newSendId()
   const triedBefore = firstTriedAt(msg)
-  await patchQueued(id, { sendId, attemptedAt: triedBefore ?? new Date().toISOString(), resend: undefined })
+  if (!await patchQueued(id, { sendId, attemptedAt: triedBefore ?? new Date().toISOString(), resend: undefined, draftSaveId: undefined })) return
 
   let reason = 'Could not reach the server'
   let extra: Partial<QueuedMessage> = {}

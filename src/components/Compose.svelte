@@ -303,15 +303,28 @@
     confirmClose = true
   }
 
+  async function removeSourceDraft() {
+    if (draft?.draftSaveId) await MailAPI.discardDraftSave(draft.draftSaveId, account || undefined)
+    else if (draft?.uid) await MailAPI.discardDraft(draft.uid, account || undefined)
+  }
+
+  async function discardAfterSend() {
+    try { await removeSourceDraft() } catch (err) {
+      alert('The message was sent, but its draft could not be removed from Drafts: ' + (err instanceof Error ? err.message : String(err)))
+    }
+  }
+
   let discarding = $state(false)
   async function discard() {
     if (discarding || sending || savingDraft) return
-    if (draft?.takenBack && draft.uid) {
+    if (draft?.takenBack && (draft.uid || draft.draftSaveId)) {
       discarding = true
       try {
-        await MailAPI.discardDraft(draft.uid, account || undefined)
+        await removeSourceDraft()
       } catch (err) {
+        discarding = false
         alert('The draft could not be removed from Drafts: ' + (err instanceof Error ? err.message : String(err)))
+        return
       }
       onSent?.()
     }
@@ -423,7 +436,7 @@
     if (!protectedQuote) return
     if (rich) {
       if (hasQuoteNodes(editor)) removeQuoteNodes(editor, protectedQuote)
-      else editor.innerHTML = plainHtml(protectedQuote.withoutQuote(editor.innerText))
+      else editor.innerHTML = plainHtml(protectedQuote.withoutQuote(editor.innerText ?? textAlternative(editor.innerHTML)))
       updateRich()
     } else {
       bodyInput = protectedQuote.withoutQuote(bodyInput)
@@ -463,8 +476,8 @@
   const senderAccount = $derived($store.accounts.find((a) => a.email.toLowerCase() === account.toLowerCase()))
   const replyTo = getState().composeOriginalMessage
   let pickedFrom = $state<string | null>(draft?.from ?? null)
-  const fromValue = $derived(pickedFrom ?? (replyTo ? replySender(senderAccount, replyTo) : ''))
-  const suggested = $derived(draft?.from ?? (replyTo ? replySender(senderAccount, replyTo) : ''))
+  const fromValue = $derived(pickedFrom ?? (replyTo ? replySender(senderAccount, replyTo, $store.folders) : ''))
+  const suggested = $derived(draft?.from ?? (replyTo ? replySender(senderAccount, replyTo, $store.folders) : ''))
   const senders = $derived([...new Set([...senderOptions(senderAccount, suggested), ...senderOptions(senderAccount, fromValue)])])
   const lostSender = $derived(senderAccount && draft?.from && !isOwnSender(senderAccount, draft.from) ? draft.from : '')
   const chosenSender = () => senders.find((s) => s.toLowerCase() === fromValue.toLowerCase() && s.toLowerCase() !== senderAccount?.email.toLowerCase())
@@ -637,6 +650,7 @@
           createdAt: new Date().toISOString()
         }
         if (files.length) queued.attachments = files
+        if (draft?.draftSaveId) queued.draftSaveId = draft.draftSaveId
         try {
           await addQueuedMessage(queued)
         } catch (qerr) {
@@ -650,11 +664,7 @@
       const data = await res.json().catch(() => ({ error: `${res.status} ${res.statusText}`.trim(), incomplete: true }))
       if (!data.success && !data.incomplete && !isUnsure(data.code)) attemptedAt = triedBefore
       if (res.ok && data.success) {
-        if (draft?.uid) {
-          try { await MailAPI.discardDraft(draft.uid, account || undefined) } catch (err) {
-            alert('The message was sent, but its draft could not be removed from Drafts: ' + (err instanceof Error ? err.message : String(err)))
-          }
-        }
+        if (draft?.uid || draft?.draftSaveId) await discardAfterSend()
         if (Array.isArray(data.bccFailed) && data.bccFailed.length) {
           alert('The message was sent, but the encrypted copy to these Bcc recipients failed: ' + data.bccFailed.join(', '))
         }
@@ -721,7 +731,8 @@
     if (draft?.uid) payload.replaceUid = draft.uid
     const saveId = newSendId()
     payload.saveId = saveId
-    if (lostSaves.length) payload.replaceSaves = lostSaves.slice(-20)
+    const earlier = draft?.draftSaveId ? [draft.draftSaveId, ...lostSaves.slice(-19)] : lostSaves.slice(-20)
+    if (earlier.length) payload.replaceSaves = earlier
     try {
       const data = await MailAPI.saveDraft(payload, account || undefined).catch((err) => {
         lostSaves = [...lostSaves, saveId]

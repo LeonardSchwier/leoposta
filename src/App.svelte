@@ -51,7 +51,7 @@
   import { loadMessageBody, keepLoadedBodies } from './lib/openMessage'
   import { ApiError, MailAPI, NewMailAPI } from './api'
   import MovePicker from './components/MovePicker.svelte'
-  import { runMessageAction, QUEUED_NOTE, hasFlag, type MessageAction, type UndoMove } from './lib/messageActions'
+  import { runMessageAction, isBusy, QUEUED_NOTE, hasFlag, type MessageAction, type UndoMove } from './lib/messageActions'
   import { batchNote, undoNote } from './lib/undo'
   import { encodeBase64, type OutboundAttachment } from './lib/attachments'
   import { flushQueue, releaseHeldMessages, queueCount, QUEUE_CHANGED } from './lib/offlineQueue'
@@ -59,7 +59,7 @@
   import { specialFolderPath } from './lib/specialFolders'
   import { isSameOrBelow, movedPath } from './lib/folderTree'
   import { ownerOf, sameOwner } from './lib/mailRef'
-  import { loadInboxes, syncSources, visibleMessages, hasMoreMessages, inboxNotice, inboxProblems, type InboxPage, type InboxSource } from './lib/unifiedInbox'
+  import { mailUnavailable, loadInboxes, syncSources, visibleMessages, hasMoreMessages, inboxNotice, inboxProblems, type InboxPage, type InboxSource } from './lib/unifiedInbox'
   import { appendNextPage, createListLoads, keepOlderPages, mergeRefreshed } from './lib/listSync'
 
   let activeView = $state('')
@@ -325,15 +325,16 @@
     loadMessages(real)
   }
 
-  function activeMailLocked(): boolean {
+  function mailAccount() {
     const s = getState()
-    return !!s.accounts.find((a) => a.id === s.activeAccountId)?.passwordLocked
+    return s.accounts.find((a) => a.id === s.activeAccountId)
   }
 
-  const activeAccountKey = () => `${getState().activeAccountId}|${activeMailLocked()}`
+  const activeMailLocked = () => !!mailAccount()?.passwordLocked
+  const activeAccountKey = () => `${getState().activeAccountId}|${activeMailLocked()}|${!!mailAccount()?.cachedMail}`
 
   async function loadFolders() {
-    if (activeMailLocked()) return
+    if (mailUnavailable(mailAccount())) return
     const account = getState().activeAccountId
     try {
       const data = await MailAPI.folders()
@@ -391,7 +392,7 @@
       const prev = getState().messages
       const present = new Set(prev.map((m) => m.id))
       inboxes = syncSources(data.sources, inboxShown, prev, true)
-        .map((s) => ({ ...s, messages: s.messages.filter((m) => present.has(m.id) || !actingOn.has(m.id)) }))
+        .map((s) => ({ ...s, messages: s.messages.filter((m) => present.has(m.id) || !isBusy(m.id)) }))
       const visible = visibleMessages(inboxes)
       const failed = inboxes.every((s) => s.error) && visible.length === 0
       setMessages(page === 'first' ? keepLoadedBodies(prev, visible) : mergeRefreshed(prev, visible), 'all inboxes')
@@ -437,7 +438,7 @@
 
   async function loadMessages(folder: string, { background = false } = {}) {
     if (getState().unified) return loadAllInboxes(background ? 'refresh' : 'first')
-    if (activeMailLocked()) return
+    if (mailUnavailable(mailAccount())) return
     if (searchQuery) return runSearch(searchQuery)
     const load = listLoads.begin({ foreground: !background })
     const current = load.current
@@ -485,7 +486,7 @@
       if (!current() || !data.messages) return
       stale = epoch !== actionEpoch
       if (stale) return
-      setMessages(appendNextPage(getState().messages, data.messages, actingOn).sort(byDate), 'next page')
+      setMessages(appendNextPage(getState().messages, data.messages, { has: isBusy }).sort(byDate), 'next page')
       listTotal = data.messages.length === 0 ? getState().messages.length
         : typeof data.total === 'number' ? data.total : listTotal
     } catch (e) {
@@ -513,7 +514,7 @@
   }
 
   async function runSearch(query: string) {
-    if (activeMailLocked()) return
+    if (mailUnavailable(mailAccount())) return
     const load = listLoads.begin()
     const current = load.current
     try {
@@ -716,13 +717,15 @@
     loadFolders()
   }
 
-  function messageSnoozed(id: string, until: string, moved: boolean, folder: string) {
-    if (moved && getState().activeFolder === folder) dropMoved(id)
+  function messageSnoozed(id: string, until: string, moved: boolean, folder: string, scope: string | null) {
+    if (listScope() !== scope || getState().activeFolder !== folder) return
+    if (moved) dropMoved(id)
     showToast(`Snoozed until ${until}`)
     loadFolders()
   }
 
-  function messageWoken(id: string) {
+  function messageWoken(id: string, folder: string, scope: string | null) {
+    if (listScope() !== scope || getState().activeFolder !== folder) return
     dropMoved(id)
     showToast('Moved back')
     loadFolders()
@@ -799,11 +802,10 @@
     shownInPane = s.selectedMessageId
     if (followed) loadSelectedBody()
   }
-  const actingOn = new Set<string>()
   function loadSelectedBody() {
     const s = getState()
     const m = s.selectedMessageId ? s.messages.find((x) => x.id === s.selectedMessageId) : undefined
-    if (!m || m.bodyLoaded || m.loadError || actingOn.has(m.id) || isDraftsFolder(s.activeFolder)) return
+    if (!m || m.bodyLoaded || m.loadError || isBusy(m.id) || isDraftsFolder(s.activeFolder)) return
     const key = bodyKey(s.activeFolder, m.id)
     if (bodyRequested.has(key)) return
     bodyRequested.add(key)
@@ -816,9 +818,9 @@
   let moveUndo: ToastAction | null = null
   function actMany(ids: string[], action: MessageAction) {
     const account = listScope()
+    const folder = getState().activeFolder
     const notes: string[] = []
     const undos: UndoMove[] = []
-    for (const id of ids) actingOn.add(id)
     const runs = ids.map((id) => {
       actionEpoch++
       return runMessageAction(id, action, {
@@ -826,8 +828,8 @@
         changed: () => { loadFolders() },
       }).then(() => {
         actionEpoch++
-        if (listScope() === account && !getState().messages.some((m) => m.id === id)) listTotal = Math.max(0, listTotal - 1)
-      }).finally(() => { actingOn.delete(id); loadSelectedBody() })
+        if (listScope() === account && getState().activeFolder === folder && !getState().messages.some((m) => m.id === id)) listTotal = Math.max(0, listTotal - 1)
+      }).finally(loadSelectedBody)
     })
     void Promise.all(runs).then(() => {
       const note = batchNote(notes)
@@ -1055,7 +1057,7 @@
       setMessages([])
       selectMessage(null)
       setError(null)
-      return
+      if (mailUnavailable(mailAccount())) return
     }
     loadFolders()
     loadMessages('INBOX')
@@ -1227,7 +1229,7 @@
           onSearch={handleSearch}
           {ascending} onSort={toggleDateOrder}
           searchQuery={searchQuery}
-          hasMore={$store.unified ? inboxMore : !searchQuery && $store.messages.length < listTotal}
+          hasMore={$store.unified ? inboxMore : !searchQuery && $store.messages.filter(m => !m.outside).length < listTotal}
           {loadingMore}
           onLoadMore={loadMore}
           isLoading={$store.isLoading}

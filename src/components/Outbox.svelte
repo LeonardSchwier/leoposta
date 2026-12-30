@@ -96,7 +96,13 @@
     const attemptedAt = firstTriedAt(current)
     openInCompose(
       current,
-      { outboxId: m.id, ...(current.account ? { account: current.account } : {}), ...(current.sendId ? { sendId: current.sendId } : {}), ...(attemptedAt ? { attemptedAt } : {}) }
+      {
+        outboxId: m.id,
+        ...(current.account ? { account: current.account } : {}),
+        ...(current.draftSaveId ? { draftSaveId: current.draftSaveId } : {}),
+        ...(current.sendId ? { sendId: current.sendId } : {}),
+        ...(attemptedAt ? { attemptedAt } : {})
+      }
     )
     onClose()
   }

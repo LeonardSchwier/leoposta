@@ -102,7 +102,7 @@ export async function conversationOf(run, { folder, uid }, stopped = () => false
 
   const [current, ...others] = members.map((m) => m.entry)
   others.sort((a, b) => new Date(b.date) - new Date(a.date))
-  if (others.length >= LIMITS.messages) truncated = true
+  if (others.length >= LIMITS.messages || known.size > searched.size) truncated = true
   const messages = [current, ...others.slice(0, LIMITS.messages - 1)].sort((a, b) => new Date(a.date) - new Date(b.date))
   return { messages, truncated, failed: [...failed] }
 }

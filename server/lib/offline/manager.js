@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { openStore } from './store.js'
+import { openStore, hasMailCopy } from './store.js'
+import { isMailLocked, isDavLocked } from '../credentialLocks.js'
 import { checkStore } from './check.js'
 import { syncAccount, DEFAULT_MAX_BYTES } from './sync.js'
 import { flushOutbox } from './outbox.js'
@@ -108,6 +109,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     let client
     try {
       store = await openForRun(acct, dirOf(acct))
+      if (isMailLocked(acct)) { e.state = 'idle'; return }
       client = makeClient(acct)
       await client.connect()
       await flushOutbox({ client, store, acct, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
@@ -168,7 +170,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     let client
     try {
       store = await openForRun(acct, dir)
-      if (store.outboxCounts().pending > 0) {
+      if (store.outboxCounts().pending > 0 && !isMailLocked(acct)) {
         client = makeClient(acct)
         await client.connect()
         await flushOutbox({ client, store, acct, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
@@ -187,7 +189,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
   }
 
   async function runDav(acct, store, e, flushOnly = false) {
-    if (!isDavConfigured(acct)) { e.dav = { ...e.dav, state: 'off' }; return }
+    if (!isDavConfigured(acct) || isDavLocked(acct)) { e.dav = { ...e.dav, state: 'off', error: '' }; return }
     e.dav = { ...e.dav, state: 'syncing', error: '' }
     try {
       await flushDavOutbox({ acct, store, dav, shouldStop: () => stopped || cancelled.has(keyOf(acct.email)) })
@@ -245,6 +247,9 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
   const syncAll = () => Promise.all(accounts().map((a) => syncNow(a.email)))
 
   const api = {
+    hasMailCopy(acct) {
+      try { return hasMailCopy(dirOf(acct)) } catch { return false }
+    },
     subscribe(listener) {
       listeners.add(listener)
       return () => { listeners.delete(listener) }

@@ -11,7 +11,8 @@ export interface InboxSource {
   error: string
 }
 
-export interface InboxAccount { email: string, passwordLocked?: boolean }
+export interface InboxAccount { email: string, passwordLocked?: boolean, cachedMail?: boolean }
+export const mailUnavailable = (account?: InboxAccount) => !!account?.passwordLocked && !account.cachedMail
 
 export type FetchInbox = (email: string, offset: number) => Promise<{ messages?: MailMessage[], total?: number, offline?: boolean, ruleActions?: number }>
 
@@ -23,8 +24,10 @@ const time = (m: MailMessage) => Date.parse(m.date) || 0
 
 const oldest = (s: InboxSource) => s.messages.reduce((min, m) => Math.min(min, time(m)), Infinity)
 
+const canPage = (s: InboxSource) => s.more && !s.error
+
 function horizon(sources: readonly InboxSource[]): number {
-  return Math.max(-Infinity, ...sources.filter((s) => s.more && s.messages.length).map(oldest))
+  return Math.max(-Infinity, ...sources.filter((s) => canPage(s) && s.messages.length).map(oldest))
 }
 
 export function visibleMessages(sources: readonly InboxSource[]): MailMessage[] {
@@ -32,7 +35,7 @@ export function visibleMessages(sources: readonly InboxSource[]): MailMessage[] 
   return sources.flatMap((s) => s.messages).filter((m) => time(m) >= from).sort((a, b) => time(b) - time(a))
 }
 
-export const hasMoreMessages = (sources: readonly InboxSource[]) => sources.some((s) => s.more)
+export const hasMoreMessages = (sources: readonly InboxSource[]) => sources.some(canPage)
 
 export function syncSources(sources: readonly InboxSource[], shown: ReadonlySet<string>, current: readonly MailMessage[], keepFresh = false): InboxSource[] {
   const now = new Map(current.map((m) => [m.id, m]))
@@ -47,7 +50,7 @@ export function syncSources(sources: readonly InboxSource[], shown: ReadonlySet<
 }
 
 async function loadSource(account: InboxAccount, previous: InboxSource, page: InboxPage, fetch: FetchInbox): Promise<{ source: InboxSource, ruleActions: number }> {
-  if (account.passwordLocked) return { source: { ...emptySource(account.email), error: 'the password is locked' }, ruleActions: 0 }
+  if (mailUnavailable(account)) return { source: { ...emptySource(account.email), error: 'the password is locked' }, ruleActions: 0 }
   try {
     const data = await fetch(account.email, page === 'next' ? previous.messages.length : 0)
     const fresh = (data.messages ?? []).map((m) => ({ ...m, id: rowId(m.id, account.email) }))
@@ -67,7 +70,7 @@ export async function loadInboxes(accounts: readonly InboxAccount[], sources: re
   const limit = horizon(sources)
   const results = await Promise.all(accounts.map((account) => {
     const previous = sources.find((s) => s.email === account.email)
-    if (page === 'next' && previous && !(previous.more && oldest(previous) >= limit)) return { source: previous, ruleActions: 0 }
+    if (page === 'next' && previous && !(canPage(previous) && oldest(previous) >= limit)) return { source: previous, ruleActions: 0 }
     return loadSource(account, previous ?? emptySource(account.email), previous ? page : 'first', fetch)
   }))
   return { sources: results.map((r) => r.source), ruleActions: results.reduce((n, r) => n + r.ruleActions, 0) }
