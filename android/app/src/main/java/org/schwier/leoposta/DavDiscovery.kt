@@ -20,7 +20,7 @@ internal object DavDiscovery {
     private val listing = """<d:propfind xmlns:d="DAV:" xmlns:c="$CAL">
         <d:prop><d:resourcetype/><d:displayname/><c:supported-calendar-component-set/></d:prop></d:propfind>"""
 
-    private class Element(val ns: String, val name: String, val component: String?) {
+    internal class Element(val ns: String, val name: String, val component: String?) {
         val children = mutableListOf<Element>()
         val text = StringBuilder()
         fun matches(namespace: String, property: String) = ns == namespace && name == property
@@ -33,7 +33,7 @@ internal object DavDiscovery {
         }
     }
 
-    private fun responses(xml: String): List<Element> {
+    internal fun responses(xml: String, documents: Boolean = false): List<Element> {
         require(xml.length <= LIMIT && !xml.contains("<!DOCTYPE", ignoreCase = true))
         val parser = XmlPullParserFactory.newInstance().apply { isNamespaceAware = true }.newPullParser()
         require(!parser.getFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL))
@@ -55,9 +55,11 @@ internal object DavDiscovery {
                 XmlPullParser.END_TAG -> stack.removeAt(stack.lastIndex)
                 XmlPullParser.TEXT, XmlPullParser.CDSECT, XmlPullParser.ENTITY_REF -> {
                     val text = requireNotNull(parser.text)
-                    if (text.isNotBlank() || stack.last().name in setOf("href", "displayname", "status")) {
-                        val buffer = stack.last().text
-                        require(buffer.length + text.length <= 8192)
+                    val node = stack.last()
+                    val data = documents && (node.matches(CARD, "address-data") || node.matches(CAL, "calendar-data"))
+                    if (data || text.isNotBlank() || node.name in setOf("href", "displayname", "status")) {
+                        val buffer = node.text
+                        require(buffer.length + text.length <= if (data) LIMIT else 8192)
                         buffer.append(text)
                     }
                 }
@@ -65,11 +67,19 @@ internal object DavDiscovery {
         }
         val root = top.children.singleOrNull()
         require(root != null && root.matches(DAV, "multistatus") && stack.size == 1)
-        return root.named(DAV, "response").also { require(it.size <= 2000) }
+        val entries = root.named(DAV, "response")
+        if (documents) require(entries.size == root.children.size)
+        return entries.also { require(it.size <= 2000) }
     }
 
     private fun asDirectory(url: HttpUrl) =
         if (url.encodedPath.endsWith('/')) url else url.newBuilder().addPathSegment("").build()
+
+    fun forCollection(login: DavLogin): DavLogin {
+        val directory = asDirectory(Dav.endpoint(login.url)).toString()
+        require(directory.length <= 4096)
+        return login.copy(url = directory)
+    }
 
     private fun resolve(base: HttpUrl, href: String): HttpUrl {
         require(href.isNotBlank() && href.length <= 4096 && !href.startsWith("//"))

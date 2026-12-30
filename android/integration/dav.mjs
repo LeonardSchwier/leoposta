@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:tls'
+import { createServer as serveHttps } from 'node:https'
 import { connect } from 'node:net'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -26,8 +27,31 @@ for (const [kind, component] of [['Contact', ''], ['Event', 'VEVENT'], ['Task', 
   const response = await fetch(root + kind + '/', { method, headers, body, redirect: 'error' })
   if (!response.ok) throw Error(kind + ' setup failed ' + response.status)
 }
+const attempts = { PUT: 0, DELETE: 0 }
+const busy = serveHttps(tls, async (request, response) => {
+  request.resume()
+  await once(request, 'end')
+  if (request.method === 'PUT' || request.method === 'DELETE') {
+    attempts[request.method]++
+    response.writeHead(503, { 'Retry-After': '0' }).end()
+    return
+  }
+  const self = '<d:response><d:href>/files/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>'
+  response.writeHead(207, { 'Content-Type': 'application/xml' }).end(
+    '<d:multistatus xmlns:d="DAV:">' + (request.method === 'PROPFIND' ? self : '') + '</d:multistatus>')
+})
+busy.listen(0, '127.0.0.1')
+await once(busy, 'listening')
 const test = spawn('java', ['-Djava.net.preferIPv4Stack=true', '-Djavax.net.ssl.trustStore=' + dir + '/trust',
-  '-Djavax.net.ssl.trustStorePassword=fixture', '-cp', process.argv[3], 'android/integration/davLive.java'], { stdio: 'inherit' })
+  '-Djavax.net.ssl.trustStorePassword=fixture', '-cp', process.argv[3], 'android/integration/davLive.java',
+  String(busy.address().port)], { stdio: 'inherit' })
 const [status] = await once(test, 'exit')
+busy.close()
 server.close()
+if (status === 0) {
+  if (attempts.PUT !== 2 || attempts.DELETE !== 1) {
+    throw Error('Unexpected DAV writes after 503: PUT=' + attempts.PUT + ' DELETE=' + attempts.DELETE)
+  }
+  console.log('Conditional DAV writes stop on HTTP 503 with Retry-After zero')
+}
 process.exitCode = status ?? 1

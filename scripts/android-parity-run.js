@@ -74,11 +74,21 @@ export function integrationCases(output) {
     if (missing.length) throw Error('Missing Delivery assertions: ' + layout + ' ' + missing.join(', '))
   }
   const cases = [{ id: 'Delivery.main', status: 'passed' }]
+  const davLines = new Set(output.dav.split(/\r?\n/))
+  if (!davLines.has('Conditional DAV writes stop on HTTP 503 with Retry-After zero')) {
+    throw Error('Missing Radicale assertions: no automatic mutation retries')
+  }
   for (const kind of ['Contact', 'Event', 'Task']) {
-    if (!output.dav.split(/\r?\n/).includes(kind + ' create, edit, stale deletion rejection and delete passed')) {
+    if (!davLines.has(kind + ' create, edit, stale deletion rejection and delete passed')) {
       throw Error('Missing Radicale assertions: ' + kind)
     }
     cases.push({ id: 'DavLive.main.' + kind, status: 'passed' })
+  }
+  for (const kind of ['Contact', 'Event']) {
+    if (!davLines.has(kind + ' live file import, re-export and duplicate prevention passed')) {
+      throw Error('Missing Radicale assertions: files ' + kind)
+    }
+    cases.push({ id: 'DavLive.main.files.' + kind, status: 'passed' })
   }
   return cases
 }

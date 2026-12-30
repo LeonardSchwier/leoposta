@@ -32,6 +32,16 @@ The Gradle build compiles both Rust targets. The wrapper verifies its Gradle dis
 
 Leoposta reads and writes the selected remote collections directly. Confirm the DAV server before listing collections and review the destination URL before saving credentials. A server requiring a redirect needs its final HTTPS DAV URL. Reload to see other clients' changes. This build has no DAVx⁵ dependency, reads no other app's accounts and requests no device contacts or calendar permissions. It does not publish collections to other Android apps.
 
+Direct setup shows the full collection address with its final slash before connecting. For an older saved address that lacks the slash, choose **Sammlungsadresse prüfen** and check the proposed destination before confirming. Canceling leaves the saved address unchanged.
+
+### Moving contact and calendar files
+
+Open the connected address book or calendar and choose **VCF-Datei** or **ICS-Datei**. To bring in data from another app, select a standard UTF-8 vCard 3.0/4.0 or iCalendar file with the system picker. Check the destination, the number of new entries and the reasons for any rejections before confirming. Import creates new entries. It skips existing UIDs, so it cannot update those records. If interrupted, reload the collection to check what arrived. Distinct UIDs can still describe the same person.
+
+An Android file can contain up to 2 MiB, with up to 500 new records and 64 KiB per contact. Calendar import accepts personal events, groups exceptions by UID and excludes scheduling requests and non-display alarms. Use the tasks view for tasks. Unsupported structures or ambiguous time zones may prevent a transfer.
+
+Export reads the full collection from the server and checks the listing against the records and their versions. It requires a reachable server, strong ETags and complete responses within the size limit. Choose a trusted destination. The exported file is unencrypted. If a provider fails after creating the destination, an empty or incomplete file may remain.
+
 ## Release status
 
 See [the parity catalogue](../docs/android-parity.json) and [design](../docs/design/android.md). The branch workflow compares desktop tests with Android host and selected device results from the same commit. A feature can name a host test in `android`, a device journey in `androidDevice`, or both. Each named test is required. Full device parity remains open. Offline changes beyond flag updates, provider discovery beyond the database, invitation handling, key workflows, search and device coverage remain incomplete.
@@ -75,3 +85,16 @@ the runner adds another unread message. It requires the same connection to
 receive EXISTS and checks Android for a notification with secret visibility,
 a generic title and no mail text. Use a fresh test profile and keep personal
 credentials out of the runner.
+
+The same Playwright configuration runs two [DAV document journeys](../docs/design/android-dav-files.md)
+on the emulator. The contact test checks the direct setup and correction dialogs,
+including cancellation for a previously saved address. It opens the system document picker, recreates
+the calling activity and cancels the picker. It checks that the new activity
+receives the cancellation and allows another selection.
+
+The file transfers use temporary MediaStore documents. A test activity result
+registry supplies their URIs to the Compose actions. The tests verify the
+preview, confirmation, repeated import, contents of the exported file and a
+server change made after preview. Playwright independently checks the resulting
+resources on Radicale. Selecting a file with a third-party provider and use on
+a physical device still require separate testing.
