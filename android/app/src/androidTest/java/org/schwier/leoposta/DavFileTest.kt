@@ -15,10 +15,18 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import java.security.KeyStore
@@ -46,7 +54,9 @@ class DavFileTest {
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val resumed = AtomicReference<Thread>()
+        val scroll = ScrollState(0)
         compose.setContent {
+            Spacer(Modifier.testTag("thread-scroll").height(80.dp).verticalScroll(scroll).height(240.dp))
             LaunchedEffect(Unit) {
                 withContext(Dispatchers.IO) {
                     entered.complete(Unit)
@@ -62,6 +72,8 @@ class DavFileTest {
         check(resumed.get() === Looper.getMainLooper().thread) {
             "Compose resumed on " + resumed.get().name + " after background work"
         }
+        compose.onNodeWithTag("thread-scroll").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 20f) }
+        compose.runOnIdle { check(scroll.value > 0) { "Scroll still queued after idle" } }
         InstrumentationRegistry.getArguments().getString("davRun")?.let { run ->
             require(run.matches(Regex("[a-f0-9]{16}")))
             InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {

@@ -33,6 +33,8 @@ Follow the [file contract](../design/android-dav-files.md) and [Android plan](an
 
 10. In `DavFileTest.kt`, suspend a UI effect inside background work, wait for the UI to become idle and then release it. Compare the thread after resumption with Android's main thread. Verify the failure with the original rule. Route the device tests through the shared Compose rules in `ComposeRules.kt` and require both the thread and file checks in each live DAV run. Repeat the other affected device journeys.
 
+11. The device test stopped in `ScreensJourneyTest.kt` on the first `performScrollTo()` call after switching to a standard dispatcher. Reproduce the missing scroll in `DavFileTest.kt` with one bounded semantics action and verify the resulting scroll offset after idle. In `ComposeRules.kt`, run tasks due now on the UI thread during idle checks. Preserve Compose's frame clock, the test timeout and all existing scroll assertions. Run the focused regression, the original setup test and the complete device suite.
+
 ## Review and release checks
 
 Update `docs/android-parity.json` with the exact executed cases. Wire the device check into `.github/workflows/android.yml` and document local execution in `android/README.md`. Bump the development version in `android/app/build.gradle.kts`. Retain the full parity block. Verify the unsigned APK, run the matched parity command and all repository gates on a clean revision, then obtain independent review. Keep the Android roadmap entry open.
