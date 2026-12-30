@@ -1,0 +1,41 @@
+# Leoposta Android development build
+
+This is a work in progress. Do not use a production mailbox for testing. The APK has no release signature. Android requires signing before installation. Use a disposable test key on a separate copy for device testing. Keep signing keys outside this repository.
+
+## Build on Linux x86_64
+
+Install JDK 17, Rust stable with Cargo, Android SDK command-line tools and set ANDROID_HOME. After accepting the applicable SDK terms, run from the project root.
+
+```sh
+sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+rustup target add aarch64-linux-android x86_64-linux-android
+cargo test --locked --manifest-path core/Cargo.toml
+cd android
+./gradlew testReleaseUnitTest lintRelease assembleRelease
+./verify-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk
+```
+
+The Gradle build compiles both Rust targets. The wrapper verifies its Gradle distribution checksum. No signing key is needed for the release variant. Run `./gradlew connectedDebugAndroidTest` only with a clean isolated emulator or dedicated test device. These tests require an empty app profile and use fictional accounts.
+
+## What the development build covers
+
+- Android 10 or later, ARM64 or x86-64. Configure a system screen lock before launch. The app asks for system authentication after returning from the background. FLAG_SECURE limits screenshots and recent-app previews.
+- Use the full address as login. Enter settings manually or explicitly look up the domain in the Thunderbird provider database. Review the hosts before signing in. IMAP and SMTP each support implicit TLS or mandatory STARTTLS. OAuth and separate SMTP passwords are pending.
+- Browse a combined inbox or individual folders. Search the server, change sort direction, select multiple rows, swipe, archive, undo supported moves, flag, mark unread and manage folders. Moving requires IMAP MOVE. Reversible moves also require UIDPLUS.
+- The reader presents a restricted HTML subset without a WebView or remote images. It supports conversation lookup, explicit local image and PDF previews, and a destination prompt for links. Raw messages are limited to 2 MiB. A manual encrypted offline snapshot covers up to 5,000 headers per chosen folder, with a choice of date range for message bodies and attachments. It stops on leaving the screen. Refresh the snapshot manually after changes. Offline read and star changes are queued for synchronization. Snooze deadlines are local to the scheduling device and may be delayed by Android.
+- Compose with aliases, catch-all domains, CardDAV suggestions, To, Cc, Bcc, reply all, forwarding, signatures, formatted paste, optional Markdown formatting and up to eight attachments totalling 1 MiB. Each account has one encrypted local draft. The default undo window is 30 seconds. Android may defer scheduled delivery. Check Sent manually after an uncertain submission. A provider might also file its own Sent copy.
+- Enable monitoring under Konten & Ordner. A visible foreground service maintains direct IMAP IDLE connections. Choose folders per account. A persisted Android job requests periodic checks every 15 minutes. Android power management, network loss and force-stop can interrupt or delay notifications. Alerts omit sender and subject. Reopen the app to resume continuous monitoring after interruption.
+- Configure first-match rules, export settings without passwords, and set explicit HTTPS CalDAV and CardDAV collection URLs with separate credentials. Create, edit and delete contacts, tasks and calendar entries. Edit individual dates of supported recurring events, review duplicate contacts and add read-only public calendar subscriptions. Complex recurrence and invitations still need work.
+- The system lock gates the interface. Background jobs can use per-account Keystore keys after the first system unlock. Text protection is experimental. Inline OpenPGP and S/MIME support one peer and no encrypted attachments. S/MIME supports opaque signed data and authenticated envelopes with RSA and platform trust anchors, without online revocation checks. Only the recipient can decrypt an encrypted S/MIME Sent copy. Do not rely on this build for confidential mail.
+
+## Release status
+
+See [the parity catalogue](../docs/android-parity.json) and [design](../docs/design/android.md). Null mappings indicate missing evidence. The branch workflow runs desktop and Android host tests at the same revision. Host tests do not establish device parity. Offline changes beyond flag updates, provider discovery beyond the database, invitation handling, key workflows, search and device coverage remain incomplete.
+
+Android loads the Rust notification decision through JNI. For the Linux desktop bundle install the Rust target with `rustup target add wasm32-unknown-unknown`. The bundle script compiles the same code to WebAssembly when available. Run `bash scripts/test-notification-core.sh` to check the packaged implementation against the standalone JavaScript fallback.
+
+## Local transport integration
+
+After the release compile, run `android/integration/run.sh slash` and `android/integration/run.sh dot` from the repository root with Node 22, npm dependencies, Docker, Java 17 and OpenSSL available. The runner uses isolated test stack 76, two loopback TLS listeners and a temporary certificate trusted only by the JVM for that test. It exercises the compiled mail transport against Dovecot and the SMTP sink. It does not exercise the Android UI or service lifecycle.
+
+Run `android/integration/dav.sh` after the JVM tests to check HTTPS writes and stale-delete rejection against isolated Radicale stack 87.

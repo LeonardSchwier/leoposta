@@ -1,0 +1,53 @@
+name: Android parity
+on:
+  push:
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - name: Install desktop test dependencies
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          docker pull docker.io/dovecot/dovecot:latest
+          docker pull docker.io/tomsquest/docker-radicale:latest
+      - run: node --test scripts/android-parity*.test.js
+      - name: Prepare Android and Rust toolchains
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          rustup target add aarch64-linux-android x86_64-linux-android wasm32-unknown-unknown
+      - name: Verify native build without signing credentials
+        run: |
+          cargo test --locked --manifest-path core/Cargo.toml
+          bash scripts/test-notification-core.sh
+          cd android
+          ./gradlew lintRelease assembleRelease
+          ./verify-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk
+      # Only catalogue gaps are informational on porting branches. A failed
+      # provider, test command or revision check always fails this job.
+      - name: Execute matching desktop and host-JVM evidence and check gaps
+        env:
+          ANDROID_PARITY_REPORT_ONLY: ${{ github.ref_type == 'branch' && github.event_name != 'workflow_dispatch' && vars.ANDROID_PARITY_REQUIRED != 'true' }}
+        run: |
+          set -o pipefail
+          node scripts/android-parity-run.js | tee "$RUNNER_TEMP/parity.txt"
+        shell: bash
+      - name: Summarize parity scope
+        if: always()
+        run: |
+          echo 'Desktop Chromium and Android host-JVM evidence only. Device coverage remains required for release.' >> "$GITHUB_STEP_SUMMARY"
+          if test -f "$RUNNER_TEMP/parity.txt"; then
+            sed -n '1,30p' "$RUNNER_TEMP/parity.txt" >> "$GITHUB_STEP_SUMMARY"
+          fi

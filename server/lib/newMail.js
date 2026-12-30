@@ -1,3 +1,4 @@
+import { advance } from './notificationCore.js'
 import { every, stop } from './timers.js'
 import { createImapClient, isUsable } from './imap.js'
 
@@ -89,7 +90,7 @@ export function createNewMailWatcher({
       const fresh = []
       let top = cursor.lastUid
       for await (const m of client.fetch(`${cursor.lastUid + 1}:*`, { uid: true, envelope: true, flags: true }, { uid: true })) {
-        if (m.uid <= cursor.lastUid) continue
+        if (advance(cursor.lastUid, Number(uidValidity), Number(cursor.uidValidity), m.uid) < 0) continue
         top = Math.max(top, m.uid)
         if (!m.flags?.has('\\Seen')) fresh.push(m)
       }
