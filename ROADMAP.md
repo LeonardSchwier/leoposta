@@ -446,7 +446,8 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     delayed return of snoozed mail, offline read and star replay, attachment
     previews, recurring event edits and public calendar subscriptions.
   - Recent development builds add the Android 10 device confirmation fix,
-    live CardDAV and CalDAV file transfers, [account colours and combined inbox actions](docs/design/android-inboxes.md).
+    live CardDAV and CalDAV file transfers, [account colours and combined inbox actions](docs/design/android-inboxes.md)
+    and [private IMAP IDLE alerts for the selected folder](docs/design/android-alerts.md).
     The [catalogue comparison](docs/design/android-parity-continuity.md)
     checks for lost test references and requires tests on both platforms for
     new capability IDs. Cross-account filing and undo are still open.

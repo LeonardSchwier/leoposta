@@ -22,7 +22,10 @@ function report(cases) {
 }
 
 test('standalone device checks require real completions, including offline MIME and delayed duplicates', () => {
-  const required = ['OfflineTest.offlineMimeSurvivesReopeningWithinTheCurrentMailbox',
+  const required = ['AlertDraftTest.inboxActionsAndSelectionSurviveAnAlert',
+    'AlertDraftTest.restoredAndVisibleEditorsWinOverNotificationTaps',
+    'AlertStorageTest.alertTicketsAreSingleUseAndRemovedWithTheirFolder',
+    'OfflineTest.offlineMimeSurvivesReopeningWithinTheCurrentMailbox',
     'DeliveryTransferTest.delayedDuplicateFailsTheRecoveryProofEvenWhenTheComposeDraftIsGone']
   for (const id of required) assert.ok(deviceStorageTests.includes(id), id)
   const complete = report(deviceStorageTests)

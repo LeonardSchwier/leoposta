@@ -131,6 +131,10 @@ internal fun InboxList(s: UiSession, results: List<Letter>, listState: LazyListS
     var selected by remember(a, folder, s.query, s.serverQuery) { mutableStateOf(emptySet<Long>()) }
     var prompt by remember(a, folder, s.query, s.serverQuery) { mutableStateOf<InboxChange?>(null) }
     var target by remember(a, folder) { mutableStateOf<String?>(null) }
+    DisposableEffect(s, a, folder, s.query, s.serverQuery) {
+        s.pendingSelection = { selected.isNotEmpty() || prompt != null }
+        onDispose { s.pendingSelection = { false } }
+    }
     val chosen = results.filter { it.uid in selected }
     val available = !work.working && !s.busy
     val active = work.belongs(a, folder)

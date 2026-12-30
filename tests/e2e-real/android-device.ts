@@ -24,6 +24,7 @@ type DeviceTest = Forward & {
     watch: (app: Socket, server: Socket) => void
   }
 } & (
+  | { name: 'AlertLaunchTest', port: 'tcp:19998', certificate: 'alertCert' }
   | { name: 'CredentialLaunchTest', port: 'tcp:19994', certificate: 'unlockCert' }
   | { name: 'DavFileTest', port: 'tcp:19995', certificate: 'davCert' }
   | { name: 'RecoveryDeliveryTest', port: 'tcp:19996', certificate: 'recoveryCert', smtp: Forward & { port: 'tcp:19467' } }
@@ -58,6 +59,30 @@ async function connectEmulator(observe?: DeviceTest['observe']) {
   expect(await adb('shell', 'getprop', 'ro.build.version.sdk')).toBe('29')
   expect(await adb('shell', 'getprop', 'sys.boot_completed')).toBe('1')
   return adb
+}
+
+export async function verifyBlockedNotifications(run: string, pin: string) {
+  expect(run).toMatch(/^[a-f0-9]{16}$/)
+  expect(/^[0-9]{6}$/.test(pin)).toBe(true)
+  const adb = await connectEmulator()
+  const permission = ['org.schwier.leoposta', 'POST_NOTIFICATION']
+  const read = () => adb('shell', 'appops', 'get', ...permission)
+  const set = (mode: 'ignore' | 'allow') => adb('shell', 'appops', 'set', ...permission, mode)
+  const allowed = /^(?:Default mode: |POST_NOTIFICATION: )allow\b/m
+  expect(await read()).toMatch(allowed)
+  try {
+    await set('ignore')
+    expect(await read()).toMatch(/^POST_NOTIFICATION: ignore\b/m)
+    const output = await adb('shell', 'am', 'instrument', '-w', '-e', 'class',
+      'org.schwier.leoposta.AlertPermissionTest', '-e', 'blockedRun', run, '-e', 'blockedPin', pin,
+      'org.schwier.leoposta.test/androidx.test.runner.AndroidJUnitRunner')
+    expect(output).toMatch(/^OK \(1 test\)/m)
+    expect(output).toContain('Blocked notifications verified ' + run)
+  } finally {
+    const restore = await connectEmulator()
+    await restore('shell', 'appops', 'set', ...permission, 'allow')
+    expect(await read()).toMatch(allowed)
+  }
 }
 
 export async function verifyDocumentPicker(run: string) {

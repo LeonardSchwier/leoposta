@@ -12,6 +12,7 @@ function revision() {
 export default defineConfig({
   testDir: './tests/e2e-real',
   testMatch: [
+    '**/android-alerts.device.ts',
     '**/android-credential.device.ts', '**/android-dav.device.ts',
     '**/android-inboxes.device.ts', '**/android-local.device.ts', '**/android-recovery.device.ts'
   ],

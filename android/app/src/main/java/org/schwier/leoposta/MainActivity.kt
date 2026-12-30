@@ -39,9 +39,11 @@ class MainActivity : ComponentActivity() {
 
     private val request by viewModels<UnlockRequest>()
     private val imports by viewModels<AccountImportState>()
+    private val alerts by viewModels<AlertLaunch>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) alerts.capture(intent.action, intent.identifier)
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
@@ -64,18 +66,31 @@ class MainActivity : ComponentActivity() {
                 }
             } else {
                 Leoposta(current, { addition -> update(current + addition.account, addition) },
-                    { a -> update(current - a) }, monitoring, ::toggle)
+                    { a -> update(current - a) }, monitoring, ::toggle, alerts)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action != AlertLaunch.ACTION || intent.identifier != alerts.ticket) cancelAlert()
+        alerts.capture(intent.action, intent.identifier)
+    }
+
+    private fun cancelAlert() {
+        val app = applicationContext
+        alerts.cancelAndDismiss { MailAlerts.dismiss(app, it) }
     }
 
     override fun onResume() {
         super.onResume()
         monitoring = Vault.monitoring(this)
+        if (monitoring && !allowedMail()) monitor(false)
         if (request.resume()) unlock()
     }
 
     override fun onStop() {
+        if (request.pending == null && !isChangingConfigurations) cancelAlert()
         accounts = null
         request.stop()
         prompt?.cancel()
@@ -88,6 +103,7 @@ class MainActivity : ComponentActivity() {
         if (accounts != null || prompt != null || loading?.isActive == true || writing) return
         val lock = getSystemService(KeyguardManager::class.java)
         if (!lock.isDeviceSecure) {
+            cancelAlert()
             status = "Gerätesperre einrichten und erneut versuchen"
             return
         }
@@ -103,16 +119,20 @@ class MainActivity : ComponentActivity() {
                 .setAllowedAuthenticators(Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL)
                 .build().authenticate(signal, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationError(code: Int, message: CharSequence) {
-                        if (prompt === signal) prompt = null
+                        if (prompt === signal) {
+                            prompt = null
+                            cancelAlert()
+                        }
                     }
                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                         if (prompt !== signal) return
                         prompt = null
-                        if (lock.isDeviceSecure) loadAccounts()
+                        if (lock.isDeviceSecure) loadAccounts() else cancelAlert()
                     }
                 })
         } catch (_: RuntimeException) {
             prompt = null
+            cancelAlert()
             status = "Entsperren fehlgeschlagen · Erneut versuchen"
         }
     }
@@ -129,6 +149,7 @@ class MainActivity : ComponentActivity() {
         }
         if (launched) return
         request.finish(code, confirmed = false, secure = false)
+        cancelAlert()
         status = "Entsperren fehlgeschlagen · Erneut versuchen"
     }
 
@@ -140,7 +161,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         val secure = getSystemService(KeyguardManager::class.java).isDeviceSecure
-        if (request.finish(requestCode, resultCode == Activity.RESULT_OK, secure)) loadAccounts()
+        if (request.finish(requestCode, resultCode == Activity.RESULT_OK, secure)) loadAccounts() else cancelAlert()
     }
 
     private fun loadAccounts() {
@@ -155,6 +176,7 @@ class MainActivity : ComponentActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                cancelAlert()
                 status = "Konten nicht lesbar · Erneut versuchen"
             }
         }
@@ -216,7 +238,9 @@ class MainActivity : ComponentActivity() {
         else monitor(true)
     }
 
-    private fun monitor(enable: Boolean) {
+    private fun monitor(requested: Boolean) {
+        val enable = requested && allowedMail()
+        if (requested && !enable) notice("Benachrichtigungen in den Einstellungen zulassen.")
         Vault.setMonitoring(this, enable)
         try {
             if (enable) {
@@ -233,8 +257,8 @@ class MainActivity : ComponentActivity() {
             monitoring = enable
         } catch (_: RuntimeException) {
             monitoring = false
-            MonitorPlan.cancel(this)
             Vault.setMonitoring(this, false)
+            MonitorPlan.cancel(this)
             notice("Mailüberwachung konnte nicht geändert werden.")
         }
     }

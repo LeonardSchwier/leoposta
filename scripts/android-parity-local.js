@@ -1,4 +1,7 @@
 export const deviceStorageTests = [
+  'AlertDraftTest.inboxActionsAndSelectionSurviveAnAlert',
+  'AlertDraftTest.restoredAndVisibleEditorsWinOverNotificationTaps',
+  'AlertStorageTest.alertTicketsAreSingleUseAndRemovedWithTheirFolder',
   'DeliveryTransferTest.delayedDuplicateFailsTheRecoveryProofEvenWhenTheComposeDraftIsGone',
   'DeliveryTransferTest.persistedJobCanBeWithdrawnWithoutDelivery',
   'DeliveryTransferTest.schedulingAndUndoSurviveBothSidesOfOwnershipCommit',

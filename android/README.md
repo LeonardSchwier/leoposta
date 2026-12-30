@@ -22,6 +22,25 @@ reproduce a local build, use the same SDK, JDK and Rust toolchain in another
 checkout, run the same command and compare the two unsigned APK files with
 `cmp` before signing a test copy. Keep the SHA-256 printed by `verify-apk.sh`.
 
+### Instrumenting a release test copy
+
+The test package must match the app's build type. Kotlin can give internal
+methods different names in debug and release builds. With a release app,
+build the matching test package from the same commit, in the Android directory.
+
+```sh
+./gradlew -PleopostaReleaseTests=true :app:assembleReleaseAndroidTest
+```
+
+Sign a separate installation copy and the release test package with the same
+disposable test key. The test APK is in `app/build/outputs/apk/androidTest/release/`.
+Keep both copies and test material off personal devices. The launcher,
+notification and recovery tests can run against this installation. The
+standalone Compose journeys also use a test activity included in debug builds,
+so run the complete suite with the debug app and debug test package. The
+Gradle property selects the instrumented build type. It does not configure
+app signing.
+
 The Gradle build compiles both Rust targets. The wrapper verifies its Gradle distribution checksum. No signing key is needed for the release variant. Run `./gradlew connectedDebugAndroidTest` only with a clean isolated emulator or dedicated test device. These tests require an empty app profile and use fictional accounts.
 
 ## What the development build covers
@@ -32,7 +51,8 @@ The Gradle build compiles both Rust targets. The wrapper verifies its Gradle dis
 - With at least two accounts, open **Konten und Ordner** and **Alle Posteingänge**. Each row shows the account address and colour. Tap the star on one row or long press and select across accounts to change read status or stars. The result separates confirmed changes, queued changes and failures. Reopen or refresh the list for new mail. A restored draft takes precedence over opening a message.
 - The reader presents a restricted HTML subset without a WebView or remote images. It supports conversation lookup, explicit local image and PDF previews, and a destination prompt for links. Raw messages are limited to 2 MiB. A manual encrypted offline snapshot covers up to 5,000 headers per chosen folder, with a choice of date range for message bodies and attachments. It stops on leaving the screen. Refresh the snapshot manually after changes. Offline read and star changes are queued for synchronization. Snooze deadlines are local to the scheduling device and may be delayed by Android.
 - Compose with aliases, catch-all domains, CardDAV suggestions, To, Cc, Bcc, reply all, forwarding, signatures, formatted paste, optional Markdown formatting and up to eight attachments totalling 1 MiB. Each account has one encrypted local draft. The default undo window is 30 seconds. Android may defer scheduled delivery. Check Sent manually after an uncertain submission. A provider might also file its own Sent copy.
-- Enable monitoring under Konten & Ordner. A visible foreground service maintains direct IMAP IDLE connections. Choose folders per account. A persisted Android job requests periodic checks every 15 minutes. Android power management, network loss and force-stop can interrupt or delay notifications. Alerts omit sender and subject. Reopen the app to resume continuous monitoring after interruption.
+- Enable monitoring under **Konten und Ordner** and choose folders per account. Allow notifications in Android first. A visible foreground service maintains up to three direct IMAP IDLE connections. A persisted job requests checks every 15 minutes. Android power management, network loss and force-stop can interrupt or delay notifications. Reopen the app to resume continuous monitoring after interruption.
+- Each monitored folder has its own [private notification](../docs/design/android-alerts.md). Tapping **Neue E-Mail** opens the corresponding folder after authentication, leaving the messages unread. The notification hides the account, folder, sender and mail text. An active editor, a restored draft or an outstanding action takes precedence. If Android blocks the mail channel, monitoring stays off.
 - Configure first-match rules, export settings without passwords, and connect to CardDAV and CalDAV with separate credentials. Enter the HTTPS DAV root and choose a discovered collection, or supply its full URL. Discovery stays on the supplied origin. Select one collection per account and kind. Create, edit and delete contacts, tasks and calendar entries. Edit individual dates of supported recurring events, review duplicate contacts and add read-only public calendar subscriptions. Complex recurrence and invitations still need work.
 - The system lock gates the interface. Background jobs can use per-account Keystore keys after the first system unlock. Text protection is experimental. Inline OpenPGP and S/MIME support one peer and no encrypted attachments. S/MIME supports opaque signed data and authenticated envelopes with RSA and platform trust anchors, without online revocation checks. Only the recipient can decrypt an encrypted S/MIME Sent copy. Do not rely on this build for confidential mail.
 
@@ -122,6 +142,15 @@ the runner adds another unread message. It requires the same connection to
 receive EXISTS and checks Android for a notification with secret visibility,
 a generic title and no mail text. Use a fresh test profile and keep personal
 credentials out of the runner.
+
+The [notification journeys](../tests/e2e-real/android-alerts.device.ts) use
+the same isolated Android 10 device. The permission case temporarily blocks
+the test app's notifications and restores allowed access in the cleanup step.
+The delivery case selects a second account's Work folder and checks the
+notification action after unlocking. Dovecot must still show all the messages
+unread. A second action exercises credential cancellation and manual retry.
+Separate local cases check the actual Android notification tags, replacement,
+removal, draft recovery, undo and an inbox operation held in progress.
 
 The launcher journey also delays a simulated colour write until the activity
 stops. The failure must stay hidden on cancellation and be shown once after

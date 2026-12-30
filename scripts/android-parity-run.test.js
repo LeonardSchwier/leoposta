@@ -8,6 +8,24 @@ const make = (...statuses) => ({
   ] }] }], errors: []
 })
 
+test('notification coverage requires the live permission and private folder journeys', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  for (const [id, title, method] of [
+    ['notify.account-folders',
+      'Android opens the chosen folder of another account from a private IDLE notification without reading the mail',
+      'resolveOnlyCurrentUniqueSelections'],
+    ['notify.opt-in', 'Android keeps monitoring off when the system has blocked notifications',
+      'unavailableMonitoringCannotResolveAFolder']
+  ]) {
+    const row = features.find(f => f.id === id)
+    assert.ok(row.linux.startsWith('new-mail-notification.spec.ts#'))
+    assert.equal(row.androidDevice, 'android-alerts.device.ts#' + title)
+    assert.equal(row.android, 'org.schwier.leoposta.MailAlertTest.' + method)
+    assert.ok(row.partial)
+  }
+})
+
 test('reader, composition, search and mailbox checks distinguish Android host tests from UI evidence', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))

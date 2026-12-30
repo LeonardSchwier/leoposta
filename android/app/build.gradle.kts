@@ -7,13 +7,16 @@ android {
     namespace = "org.schwier.leoposta"
     compileSdk = 36
     ndkVersion = "28.2.13676358"
+    if (providers.gradleProperty("leopostaReleaseTests").getOrElse("false").toBooleanStrict()) {
+        testBuildType = "release"
+    }
     defaultConfig {
         applicationId = "org.schwier.leoposta"
         minSdk = 29
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.3.5-dev"
+        versionCode = 9
+        versionName = "0.3.6-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }

@@ -91,7 +91,7 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private fun restore(a: Account, wanted: InboxOpen? = null) {
+    private fun restore(a: Account, wanted: InboxOpen? = null, initialFolder: String? = null) {
         restoring = true
         val version = generation
         viewModelScope.launch {
@@ -102,6 +102,10 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
                 signature = savedSignature
                 senders = identities
                 if (draft == null) {
+                    if (initialFolder != null) {
+                        folder = initialFolder
+                        folders = listOf(folder)
+                    }
                     refresh(wanted)
                 } else {
                     sender = draft.sender
@@ -270,7 +274,22 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun switchTo(next: Account?, wanted: Letter? = null, inboxLimit: Int = 100) {
+    var alertSurface = false
+    var pendingSelection: () -> Boolean = { false }
+
+    fun openAlert(target: AlertTarget, work: InboxWork) {
+        val undo = undoToken != null && feedback.isNotEmpty()
+        val inboxAction = work.working || pendingSelection() ||
+            (account?.let { work.belongs(it, folder) } == true && work.canUndo())
+        if (!canNavigateAlert(page, account == null || alertSurface, busy, sending, moving, restoring, undo, inboxAction)) {
+            android.widget.Toast.makeText(getApplication(), "Neue E-Mail · Aktuelle Ansicht bleibt geöffnet.",
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        switchTo(target.account, initialFolder = target.folder)
+    }
+
+    fun switchTo(next: Account?, wanted: Letter? = null, inboxLimit: Int = 100, initialFolder: String = "INBOX") {
         if (sending) return
         undoToken = null
         headerText = null
@@ -294,7 +313,7 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         content = ""
         letters = emptyList()
         clearDraft()
-        if (next != null) restore(next, wanted?.let { InboxOpen(next, it.uid) })
+        if (next != null) restore(next, wanted?.let { InboxOpen(next, it.uid) }, initialFolder)
     }
 
     var headerText by mutableStateOf<String?>(null)
@@ -644,10 +663,22 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
 @Composable
 internal fun Leoposta(
     accounts: List<Account>, save: (AccountAddition) -> Unit, remove: (Account) -> Unit,
-    monitoring: Boolean, toggle: () -> Unit
+    monitoring: Boolean, toggle: () -> Unit, alerts: AlertLaunch? = null
 ) {
     val session = viewModel<UiSession>()
-    LaunchedEffect(accounts) {
+    val ticket = alerts?.ticket
+    val inboxWork = viewModel<InboxWork>()
+    LaunchedEffect(accounts, ticket) {
+        if (ticket != null) {
+            val target = try {
+                withContext(Dispatchers.IO) { MailAlerts.consume(session.getApplication(), ticket, accounts) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (alerts.finish(ticket) && target != null) session.openAlert(target, inboxWork)
+        }
         if ((session.account == null && accounts.isNotEmpty()) || session.account != null && session.account !in accounts) session.switchTo(accounts.firstOrNull())
     }
     var tools by remember { mutableStateOf(false) }
@@ -867,6 +898,10 @@ internal fun Mailbox(
     }
 
     var commands by remember { mutableStateOf(false) }
+    DisposableEffect(s, commands, confirm) {
+        s.alertSurface = !commands && !confirm
+        onDispose { s.alertSurface = false }
+    }
     if (commands && s.page == Page.Inbox) Commands(s) { commands = false }
     Scaffold(
         modifier = Modifier.imePadding().onPreviewKeyEvent {

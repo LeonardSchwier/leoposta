@@ -99,9 +99,9 @@ class MailMonitor : Service() {
     }
 
     private fun disable() {
+        Vault.setMonitoring(this, false)
         MonitorPlan.cancel(this)
         cancelWatches()
-        Vault.setMonitoring(this, false)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -115,7 +115,6 @@ class MailMonitor : Service() {
     }
 
     private inner class Watch(private val account: Account, private val name: String) : Runnable {
-        private val id = monitorKey(account, name)
         private var interrupted = false
         @Volatile private var cancelled = false
         @Volatile private var inbox: IMAPFolder? = null
@@ -201,7 +200,7 @@ class MailMonitor : Service() {
                                 mainExecutor.execute { if (!cancelled) disable() }
                                 return
                             }
-                            reconcile(folder, id) { !cancelled }
+                            reconcile(folder, account, name) { !cancelled }
                             if (initial) {
                                 recovered()
                                 initial = false

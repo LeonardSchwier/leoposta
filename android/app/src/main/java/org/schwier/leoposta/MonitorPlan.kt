@@ -46,8 +46,10 @@ internal fun Context.allowedMail(): Boolean {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
 }
 
-internal fun Context.notice(channel: String, title: String): Notification.Builder {
-    val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+internal fun Context.notice(
+    channel: String, title: String,
+    open: PendingIntent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+): Notification.Builder {
     return Notification.Builder(this, channel).setSmallIcon(R.drawable.ic_mail)
         .setVisibility(Notification.VISIBILITY_SECRET).setContentIntent(open).setContentTitle(title)
 }
@@ -60,7 +62,10 @@ internal object MonitorPlan {
     fun paused(c: Context, a: Account) = prefs(c).getBoolean(pausedKey(a), false)
 
     @Synchronized fun pause(c: Context, a: Account) {
-        if (Vault.keyFor(c, a) != null) prefs(c).edit().putBoolean(pausedKey(a), true).apply()
+        if (Vault.keyFor(c, a) == null) return
+        prefs(c).edit().putBoolean(pausedKey(a), true).apply()
+        val prefix = monitorKey(a, "").substringBefore('.') + "."
+        MailAlerts.clear(c) { it.startsWith(prefix) }
     }
 
     private fun cipher(c: Context, a: Account, iv: ByteArray? = null) =
@@ -85,8 +90,10 @@ internal object MonitorPlan {
         val bytes = encrypt.iv + encrypt.doFinal(JSONArray(selected.toList()).toString().toByteArray())
         check(prefs(c).edit().remove(pausedKey(a)).putString(key(a), Base64.getEncoder().encodeToString(bytes)).commit())
         val edit = c.getSharedPreferences("inbox_positions", 0).edit()
-        removed.forEach { edit.remove(monitorKey(a, it)) }
+        val keys = removed.mapTo(mutableSetOf()) { monitorKey(a, it) }
+        keys.forEach { edit.remove(it) }
         edit.apply()
+        MailAlerts.clear(c) { it in keys }
     }
 
     @Synchronized fun remove(c: Context, a: Account) {
@@ -96,6 +103,7 @@ internal object MonitorPlan {
         positions.all.keys.filter { it.startsWith(prefix) }.forEach { edit.remove(it) }
         edit.apply()
         prefs(c).edit().remove(key(a)).remove(pausedKey(a)).apply()
+        MailAlerts.clear(c) { it.startsWith(prefix) }
     }
 
     fun schedule(c: Context) {
@@ -109,10 +117,13 @@ internal object MonitorPlan {
 
     fun cancel(c: Context) {
         c.getSystemService(JobScheduler::class.java).cancel(JOB)
+        MailAlerts.clear(c) { true }
+        c.getSystemService(NotificationManager::class.java).cancel(2)
     }
 }
 
-internal fun Context.reconcile(folder: IMAPFolder, id: String, active: () -> Boolean) {
+internal fun Context.reconcile(folder: IMAPFolder, account: Account, name: String, active: () -> Boolean) {
+    val id = monitorKey(account, name)
     val positions = getSharedPreferences("inbox_positions", 0)
     val generation = folder.uidValidity
     val count = folder.messageCount
@@ -150,10 +161,10 @@ internal fun Context.reconcile(folder: IMAPFolder, id: String, active: () -> Boo
     synchronized(MonitorPlan) {
         if (!active() || !Vault.monitoring(this) || !allowedMail()) return
         if (checkpoint(positions.getString(id, null)) != old) return
-        if (unread) {
-            getSystemService(NotificationManager::class.java).notify(2,
-                notice("mail", "Neue E-Mail").setAutoCancel(true).build())
-        }
+        if (account !in Vault.accounts(this) || MonitorPlan.paused(this, account) ||
+            name !in MonitorPlan.folders(this, account)) return
+        if (generation != oldGeneration) MailAlerts.clear(this) { it == id }
+        if (unread) MailAlerts.publish(this, id)
         check(positions.edit().putString(id, "$generation:$latest").commit())
     }
 }
@@ -165,6 +176,7 @@ class MailCatchUp : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         if (!Vault.monitoring(this) || !allowedMail()) {
+            Vault.setMonitoring(this, false)
             MonitorPlan.cancel(this)
             return false
         }
@@ -184,9 +196,7 @@ class MailCatchUp : JobService() {
                                 val folder = store.getFolder(name) as IMAPFolder
                                 try {
                                     folder.open(Folder.READ_ONLY)
-                                    reconcile(folder, monitorKey(a, name)) {
-                                        current === params && !MonitorPlan.paused(this, a) && name in MonitorPlan.folders(this, a)
-                                    }
+                                    reconcile(folder, a, name) { current === params }
                                 } catch (e: AuthenticationFailedException) {
                                     throw e
                                 } catch (_: Exception) {
