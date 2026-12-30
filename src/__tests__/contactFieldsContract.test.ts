@@ -17,7 +17,6 @@ describe.each(contract.cases)('Linux vCard $version', ({ version, uid, base, kep
   const fields = { uid, name, birthday, photo }
 
   it('creates both addresses and numbers, birthday and inline photo', () => {
-    // Linux defaults to v3. A version-only template selects v4.
     const template = version === '4.0' ? 'BEGIN:VCARD\r\nVERSION:4.0\r\nEND:VCARD\r\n' : undefined
     const card = contactToVCFObj({
       ...fields,

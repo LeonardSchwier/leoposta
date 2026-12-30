@@ -147,7 +147,6 @@ internal class ContactEditSession : ViewModel() {
     }
 
     fun submit(scope: CoroutineScope, draft: ContactDraft, a: Account, login: DavLogin?, action: suspend () -> Unit) {
-        // A cancelled scope may never start this coroutine. Do not mark the draft busy until it runs.
         val grant = access ?: return
         scope.launch {
             if (grant === access && beginSave(draft, a, login)) action()

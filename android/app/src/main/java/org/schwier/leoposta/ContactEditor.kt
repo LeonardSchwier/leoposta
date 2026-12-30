@@ -34,7 +34,6 @@ internal class ContactBook(private val http: () -> OkHttpClient.Builder = { OkHt
         Dav.put(login, DavKind.Contact, original, fields, photo, http())
 }
 
-// Stay registered while the activity is locked. Reading the selected URI requires an unlocked editor.
 @Composable
 internal fun ContactPhotoPicker(edits: ContactEditSession) {
     val ticket = edits.picker ?: return
@@ -105,7 +104,6 @@ internal fun ContactEditor(account: Account, draft: ContactDraft, edits: Contact
             } catch (_: Exception) {
                 if (access === edits.access) edits.finishImage(draft, null)
             } finally {
-                // Leaving mid-read must not leave the editor permanently busy.
                 if (access === edits.access && draft.phase == ContactPhase.Reading) edits.finishImage(draft, null)
             }
         }

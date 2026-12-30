@@ -76,7 +76,6 @@ private fun birthday(value: String): LocalDate? {
     }
 }
 
-// A quoted parameter can contain a colon, e.g. X-URL="urn:example".
 internal fun contactSeparator(line: String): Int {
     var quoted = false
     for (i in line.indices) when (line[i]) {
@@ -230,7 +229,6 @@ internal class DavDocument(val raw: String, val kind: DavKind) {
                 }
                 name == "EMAIL" -> InternetAddress(value, true).also { it.validate() }.address
                 name == "TEL" && scheme.isNotEmpty() -> {
-                    // Extension and phone-context parameters are part of the URI.
                     java.net.URI.create(scheme + value)
                     value
                 }
