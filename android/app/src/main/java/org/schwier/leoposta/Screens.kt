@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -17,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.key.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -39,6 +41,8 @@ import java.text.DateFormat
 import java.util.Date
 
 internal enum class Page { Setup, Folders, Inbox, Reader, Write, Move }
+
+internal fun Page.allowsDocument(uncertain: Boolean) = this == Page.Reader || (this == Page.Write && !uncertain)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 private val draftIO = Dispatchers.IO.limitedParallelism(1)
@@ -200,7 +204,7 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
 
     fun processDocument(uri: Uri) {
         pendingUri = null
-        if (uri.scheme != "content" || busy || sending || uncertain) return
+        if (uri.scheme != "content" || busy || sending || !page.allowsDocument(uncertain)) return
         val a = account ?: return
         if (page == Page.Write) {
             runMail({
@@ -1055,8 +1059,11 @@ internal fun Mailbox(
                 Page.Write -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (!s.uncertain && !s.cms) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(s.delaySend, { s.delaySend = it }, enabled = !s.sending)
+                        Row(Modifier.toggleable(s.delaySend, enabled = !s.sending, role = Role.Checkbox,
+                            onValueChange = { s.delaySend = it }).defaultMinSize(minHeight = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(s.delaySend, null, enabled = !s.sending)
+                            Spacer(Modifier.width(12.dp))
                             Text("Versand 30 Sekunden zurückhalten")
                         }
                     }

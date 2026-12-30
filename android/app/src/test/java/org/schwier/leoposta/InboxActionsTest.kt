@@ -43,4 +43,25 @@ class InboxActionsTest {
             inboxBatch(listOf(4L)) { throw CancellationException() }
         }
     }
+
+    @Test fun rebindingMoveToAnotherFolderOrAccountClearsThePreviousNoticeAndUndo() {
+        val account = Account("a@example.invalid", "test", "imap.example.invalid", "smtp.example.invalid")
+        val work = InboxWork()
+        val moved = inboxBatch(listOf(8L), "Archive") { 9L }
+        work.bind(account, "INBOX")
+        work.notice = "Archiv"
+        work.rememberMove(moved)
+        work.bind(account, "INBOX")
+        assertTrue(work.canUndo())
+        assertEquals("Archiv", work.notice)
+        work.bind(account, "Projects")
+        assertEquals("", work.notice)
+        assertFalse(work.canUndo())
+        work.notice = "Archiv"
+        work.rememberMove(moved)
+        assertTrue(work.canUndo())
+        work.bind(account.copy(email = "b@example.invalid"), "Projects")
+        assertEquals("", work.notice)
+        assertFalse(work.canUndo())
+    }
 }

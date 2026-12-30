@@ -2,6 +2,7 @@ package org.schwier.leoposta
 
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -28,6 +29,8 @@ internal fun davRanges(lines: List<String>, type: String): List<IntRange> {
 
 private val compactDate = DateTimeFormatter.BASIC_ISO_DATE
 private val weekdayCodes = listOf("MO", "TU", "WE", "TH", "FR", "SA", "SU")
+private val ruleTime = DateTimeFormatter.ofPattern("uuuuMMdd'T'HHmmss")
+    .withResolverStyle(java.time.format.ResolverStyle.STRICT)
 private val stamp = DateTimeFormatter.ofPattern("uuuuMMdd'T'HHmmss'Z'")
 
 internal class DavDay(val date: LocalDate, val original: LocalDate, val document: DavDocument)
@@ -76,12 +79,30 @@ internal class DavSeries(private val doc: DavDocument) {
         (base.value("DTSTART").length > 8 || "VALUE=DATE" in base.top("DTSTART").uppercase()) &&
         "RDATE" !in base.map(::key)
 
+    private fun lastDay(until: String): LocalDate? {
+        val date = rawDay(until) ?: return null
+        val start = base.value(anchor)
+        if ('T' !in until || 'T' !in start) return date
+        return runCatching {
+            val limit = LocalDateTime.parse(until.removeSuffix("Z"), ruleTime)
+            val time = LocalDateTime.parse(start.removeSuffix("Z"), ruleTime).toLocalTime()
+            val zone = base.top(anchor).substringBefore(':').split(';')
+                .firstOrNull { it.startsWith("TZID=", true) }?.substringAfter('=')?.trim('"')
+            if (until.endsWith('Z') && zone != null) {
+                val instant = limit.toInstant(ZoneOffset.UTC)
+                val region = ZoneId.of(zone)
+                val day = instant.atZone(region).toLocalDate()
+                if (day.atTime(time).atZone(region).toInstant() > instant) day.minusDays(1) else day
+            } else if (time > limit.toLocalTime()) date.minusDays(1) else date
+        }.getOrDefault(date)
+    }
+
     private fun generated(from: LocalDate, until: LocalDate): List<LocalDate> {
         val origin = first ?: return emptyList()
         if (!supported || unit == null) return listOf(origin).filter { it >= from && it < until }
         val interval = rule["INTERVAL"]?.toLongOrNull() ?: 1L
         val count = rule["COUNT"]?.toLongOrNull() ?: Long.MAX_VALUE
-        val cutoff = rule["UNTIL"]?.let(::rawDay)
+        val cutoff = rule["UNTIL"]?.let(::lastDay)
         val offsets = weekdays ?: listOf(origin.dayOfWeek.value - 1)
         val anchorDay = if (weekdays != null) origin.minusDays(origin.dayOfWeek.value - 1L) else origin
         var n = if (count != Long.MAX_VALUE && unit in setOf(ChronoUnit.MONTHS, ChronoUnit.YEARS)) 0
@@ -199,7 +220,7 @@ internal fun checkedRule(raw: String): String {
     }
     parsed["UNTIL"]?.let {
         if (it.length == 8) LocalDate.parse(it, compactDate)
-        else LocalDateTime.parse(it.removeSuffix("Z"), DateTimeFormatter.ofPattern("uuuuMMdd'T'HHmmss").withResolverStyle(java.time.format.ResolverStyle.STRICT))
+        else LocalDateTime.parse(it.removeSuffix("Z"), ruleTime)
     }
     return raw
 }

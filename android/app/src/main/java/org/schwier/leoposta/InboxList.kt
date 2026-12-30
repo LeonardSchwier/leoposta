@@ -40,15 +40,25 @@ internal class InboxWork : ViewModel() {
     fun belongs(a: Account, folder: String) = a == owner && folder == source
     fun canUndo() = undo != null
 
+    internal fun rememberMove(batch: InboxBatch) {
+        val keys = batch.undoKeys()
+        undo = batch.destination?.takeIf { keys.isNotEmpty() }?.let { InboxUndo(it, keys) }
+    }
+
     fun dismiss() {
         notice = ""
         undo = null
     }
 
-    fun loadFolders(a: Account, folder: String) {
-        if (working) return
+    internal fun bind(a: Account, folder: String) {
+        if (!belongs(a, folder)) dismiss()
         owner = a
         source = folder
+    }
+
+    fun loadFolders(a: Account, folder: String) {
+        if (working) return
+        bind(a, folder)
         working = true
         destinations = null
         viewModelScope.launch {
@@ -68,11 +78,11 @@ internal class InboxWork : ViewModel() {
     fun apply(s: UiSession, a: Account, folder: String, ids: List<Long>, change: InboxChange,
               target: String? = null, reverse: Boolean = false) {
         if (working || s.busy || s.account != a || s.folder != folder || (!reverse && ids.isEmpty())) return
+        if (reverse && !belongs(a, folder)) return
         val previous = if (reverse) undo ?: return else null
         val operationSource = previous?.folder ?: folder
         val keys = previous?.keys ?: ids
-        owner = a
-        source = folder
+        bind(a, folder)
         working = true
         destinations = null
         dismiss()
@@ -91,10 +101,7 @@ internal class InboxWork : ViewModel() {
                     if (s.account == a && s.folder == folder) {
                         s.letters = applyInboxChanges(s.letters, batch.applied, change)
                     }
-                    val destination = batch.destination
-                    if (destination != null && batch.undoKeys().isNotEmpty()) {
-                        undo = InboxUndo(destination, batch.undoKeys())
-                    }
+                    rememberMove(batch)
                 }
                 val title = when {
                     reverse -> "Zurückverschoben"

@@ -27,6 +27,8 @@ class Senders(val primary: String, val name: String = "", val aliases: String = 
         return InternetAddress(value, name.ifBlank { null }, "UTF-8")
     }
 
+    fun owns(value: String) = value.isNotBlank() && runCatching { resolve(value) }.isSuccess
+
     fun forReply(to: String, cc: String): String = sequenceOf(to, cc).flatMap { it.split(',').asSequence() }
         .map(String::trim).filter(String::isNotEmpty).mapNotNull { runCatching { resolve(it).address }.getOrNull() }
         .firstOrNull() ?: primary

@@ -47,4 +47,10 @@ class ComposeFieldsTest {
         val reply = composeFields("me@example.test", parent, "line 1\nline 2", "", false, false)
         assertTrue(reply.body.contains("> line 1\n> line 2"))
     }
+
+    @Test fun anUncertainDraftBlocksImportsButAllowsReaderDownloads() {
+        assertTrue(Page.Reader.allowsDocument(uncertain = true))
+        assertFalse(Page.Write.allowsDocument(uncertain = true))
+        assertTrue(Page.Write.allowsDocument(uncertain = false))
+    }
 }

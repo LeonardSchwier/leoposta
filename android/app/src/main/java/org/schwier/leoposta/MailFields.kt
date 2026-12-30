@@ -51,14 +51,12 @@ internal fun recipients(to: String, cc: String, bcc: String): Recipients? {
 }
 
 internal fun replyRecipients(letter: Letter, email: String, all: Boolean, profile: Senders = Senders(email)): Pair<String, String> {
-    val seen = profile.addresses.mapTo(mutableSetOf()) { it.lowercase() }
-    seen.add(email.lowercase())
-    seen.add(profile.forReply(letter.to, letter.cc).lowercase())
+    val seen = mutableSetOf(email.lowercase())
     fun add(value: String) = value.split(',').map { it.trim() }
-        .filter { validRecipient(it) && seen.add(it.lowercase()) }
+        .filter { validRecipient(it) && seen.add(it.lowercase()) && !profile.owns(it) }
     val sender = replyAddress(letter.from)
     val direct = add(letter.replyTo).ifEmpty { add(sender) }
-    val to = if (all || profile.addresses.any { it.equals(sender, true) }) direct + add(letter.to) else direct
+    val to = if (all || profile.owns(sender)) direct + add(letter.to) else direct
     val copies = if (all) add(letter.cc) else emptyList()
     return to.joinToString(", ") to copies.joinToString(", ")
 }

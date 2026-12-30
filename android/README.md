@@ -43,3 +43,23 @@ Android loads the Rust notification decision through JNI. For the Linux desktop 
 After the release compile, run `android/integration/run.sh slash` and `android/integration/run.sh dot` from the repository root with Node 22, npm dependencies, Docker, Java 17 and OpenSSL available. The runner uses isolated test stack 76, two loopback TLS listeners and a temporary certificate trusted only by the JVM for that test. It exercises the compiled mail transport against Dovecot and the SMTP sink. It does not exercise the Android UI or service lifecycle.
 
 Run `android/integration/dav.sh` after the JVM tests to check collection discovery, HTTPS writes and stale-delete rejection against isolated Radicale stack 87.
+
+## Native delivery on an emulator
+
+Start a fresh Google-free x86-64 emulator with API level 29 or later. Select its serial explicitly
+and make sure `adb` is on PATH. The runner installs both debug APKs and requires an empty Leoposta
+profile. It refuses physical devices. From the repository root, with the same dependencies as above, run
+
+```sh
+export ANDROID_SERIAL=emulator-5580
+android/gradlew -p android :app:assembleDebug :app:assembleDebugAndroidTest
+android/integration/native-ui.sh slash
+android/integration/native-ui.sh dot
+```
+
+Each run uses isolated stack 77, a temporary localhost certificate trusted only in the test
+process, and loopback ports 19894 and 19466 on the emulator. It saves a fictional account in
+Android Keystore, opens the native mailbox, composes a message, disables the send delay and
+taps Send. An independent host process checks the SMTP envelope and reads both the recipient
+Inbox and the sender's Sent folder over IMAP. Both copies must carry the same Message-ID,
+addresses, subject and body. Full device parity and GrapheneOS release validation remain open.
