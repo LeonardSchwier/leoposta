@@ -121,7 +121,7 @@ internal object Dav {
         try {
             return client.newCall(request.build()).execute().use { response ->
                 if (response.code == 412) throw DavConflict()
-                if (response.request.method != "REPORT") {
+                if (response.request.method !in setOf("REPORT", "PROPFIND")) {
                     check(response.code in listOf(200, 201, 204))
                     return@use ""
                 }
@@ -132,6 +132,16 @@ internal object Dav {
             }
         } finally {
             client.connectionPool.evictAll()
+        }
+    }
+
+    fun discover(login: DavLogin, kind: DavKind): List<DavCollection> {
+        require(login.user.isNotBlank() && ':' !in login.user && login.password.isNotEmpty())
+        require(listOf(login.url, login.user, login.password).all { it.length <= 4096 && it.none(Char::isISOControl) })
+        return DavDiscovery.find(login.url, kind) { url, depth, body ->
+            val request = Request.Builder().url(url).header("Depth", depth.toString())
+                .method("PROPFIND", body.toRequestBody("application/xml; charset=utf-8".toMediaType()))
+            execute(login, request)
         }
     }
 

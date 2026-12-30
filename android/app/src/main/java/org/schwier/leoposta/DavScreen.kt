@@ -53,6 +53,8 @@ private fun CollectionView(account: Account, kind: DavKind, suggested: String, c
     var url by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var discovering by remember { mutableStateOf(false) }
+    var collections by remember { mutableStateOf(emptyList<DavCollection>()) }
     var confirming by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var rows by remember { mutableStateOf<List<DavResource>>(emptyList()) }
@@ -187,6 +189,26 @@ private fun CollectionView(account: Account, kind: DavKind, suggested: String, c
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Abbrechen") } })
     }
 
+    if (discovering) {
+        AlertDialog(
+            onDismissRequest = { discovering = false },
+            title = { Text("Sammlungen suchen?") },
+            text = { Text("Zum Abrufen der Liste werden die DAV-Zugangsdaten an diesen Server gesendet. Gespeichert wird erst beim Verbinden.\n$url") },
+            confirmButton = {
+                TextButton(onClick = {
+                    discovering = false
+                    val login = DavLogin(url, user, password)
+                    collections = emptyList()
+                    runTask {
+                        collections = withContext(Dispatchers.IO) { Dav.discover(login, kind) }
+                        feedback = if (collections.isEmpty()) "Keine passende Sammlung gefunden." else "Sammlung auswählen"
+                    }
+                }) { Text("Suchen") }
+            },
+            dismissButton = { TextButton(onClick = { discovering = false }) { Text("Abbrechen") } }
+        )
+    }
+
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },
@@ -198,6 +220,7 @@ private fun CollectionView(account: Account, kind: DavKind, suggested: String, c
                     val login = DavLogin(url, user, password)
                     runTask {
                         withContext(Dispatchers.IO) { Dav.save(context, account, kind, login) }
+                        collections = emptyList()
                         saved = login
                         password = ""
                         user = ""
@@ -249,18 +272,38 @@ private fun CollectionView(account: Account, kind: DavKind, suggested: String, c
         val login = saved
         if (login == null && !busy) {
             item {
-                Text("Eigene DAV-Zugangsdaten und vollständige HTTPS-Adresse der Sammlung eingeben.")
-                OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Sammlungs-URL") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), singleLine = true,
+                Text("DAV-Server per HTTPS eingeben und Sammlungen suchen oder direkt eine Sammlung verbinden.")
+                OutlinedTextField(url, { url = it; collections = emptyList(); feedback = "" }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Server- oder Sammlungs-URL") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                OutlinedTextField(user, { user = it; collections = emptyList(); feedback = "" }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("DAV-Benutzername") })
-                OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), singleLine = true,
+                OutlinedTextField(password, { password = it; collections = emptyList(); feedback = "" }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("DAV-Passwort") }, visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-                Button(onClick = {
-                    if (runCatching { Dav.endpoint(url) }.isSuccess) confirming = true
-                    else feedback = "HTTPS-Adresse ohne Benutzerinfo, Suchparameter oder Fragment eingeben."
-                }, enabled = user.isNotBlank() && password.isNotEmpty() && url.isNotBlank()) { Text("Weiter") }
+                val ready = user.isNotBlank() && password.isNotEmpty() && url.isNotBlank()
+                fun valid(): Boolean {
+                    if (runCatching { Dav.endpoint(url) }.isFailure) {
+                        feedback = "HTTPS-Adresse ohne Benutzerinfo, Suchparameter oder Fragment eingeben."
+                        return false
+                    }
+                    if (':' in user || listOf(url, user, password).any { value ->
+                            value.length > 4096 || value.any(Char::isISOControl)
+                        }) {
+                        feedback = "Zugangsdaten prüfen."
+                        return false
+                    }
+                    return true
+                }
+                Button(onClick = { if (valid()) discovering = true }, enabled = ready) { Text("Sammlungen suchen") }
+                TextButton(onClick = { if (valid()) confirming = true }, enabled = ready) { Text("Direkt verbinden") }
+            }
+            items(collections) { collection ->
+                OutlinedButton(onClick = {
+                    url = collection.url
+                    collections = emptyList()
+                    feedback = ""
+                    confirming = true
+                }) { Text(collection.title + "\n" + collection.url) }
             }
         }
         if (login != null || feedback.isNotEmpty() && saved == null) {

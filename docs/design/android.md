@@ -19,6 +19,15 @@ Keep Linux Svelte and the Node API stable. Introduce a Rust workspace with typed
 3. Move sync state machines, queued operations and format handling behind that boundary. Inject interfaces for TLS transports, persistence, clock, secrets and notifications. Keep platform adapters for IMAP/SMTP/DAV and key providers until equivalent shared implementations pass the same tests. Run blocking work off the UI thread, cancel by account generation and discard late results.
 4. Deliver Android vertical slices in the order below. Each includes accessible UI, offline and failure paths, tests and Linux comparison. Do not expose incomplete actions.
 
+## DAV behaviour across platforms
+
+The [collection contract](../contracts/dav-collections.json) supplies identical server responses and expected selections to the Linux and Android test suites. Update the cases before changing how either client interprets a collection. Exercise writes on isolated Radicale separately. A remote edit between reading and deleting must leave the newer object intact.
+
+| Capability | Observable result | Scope |
+| --- | --- | --- |
+| Direct DAV access | The user can select an address book, event calendar or task list on the configured server. | Both clients. Android currently stores one selection per kind and account. |
+| Android system sync | Other Android apps can edit synchronized records through the OS contacts and calendar providers. | Separate Android feature, pending. Requires explicit consent, account isolation, conflict handling and tests for account removal and revocation. |
+
 ## Required journeys
 
 | Area | Acceptance on both platforms |

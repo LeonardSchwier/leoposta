@@ -903,11 +903,11 @@ internal fun Mailbox(
             )
         },
         floatingActionButton = {
-            if (s.page == Page.Inbox) ExtendedFloatingActionButton(
-                text = { Text("Schreiben") },
-                icon = { Icon(Icons.Default.Edit, null) },
-                onClick = { s.write(null) }
-            )
+            if (s.page == Page.Inbox) ExtendedFloatingActionButton(onClick = { s.write(null) }) {
+                Icon(Icons.Default.Edit, null)
+                Spacer(Modifier.width(12.dp))
+                Text("Schreiben")
+            }
         }
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {

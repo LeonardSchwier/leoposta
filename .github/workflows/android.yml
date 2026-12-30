@@ -22,7 +22,7 @@ jobs:
           npx playwright install --with-deps chromium
           docker pull docker.io/dovecot/dovecot:latest
           docker pull docker.io/tomsquest/docker-radicale:latest
-      - run: node --test scripts/android-parity*.test.js
+      - run: node --test scripts/android-parity*.test.js server/lib/davContract.test.js
       - name: Prepare Android and Rust toolchains
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"

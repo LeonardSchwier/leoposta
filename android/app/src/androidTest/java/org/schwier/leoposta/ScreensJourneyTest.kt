@@ -46,8 +46,14 @@ class ScreensJourneyTest {
         compose.onNodeWithContentDescription("Anhang entfernen").performClick()
         compose.onNodeWithText("probe.txt").assertDoesNotExist()
         compose.onNodeWithContentDescription("Zurück").performClick()
-        compose.onNodeWithText("Verwerfen").performClick()
+        compose.onNodeWithText("Entwurf verwerfen?").assertIsDisplayed()
+        compose.onNodeWithText("Verwerfen").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Entwurf verwerfen?").assertDoesNotExist()
+        val write = compose.onNodeWithText("Schreiben")
         compose.waitUntil(5000) { session.page == Page.Inbox }
-        compose.onNodeWithText("Schreiben").assertIsDisplayed()
+        compose.runOnIdle { org.junit.Assert.assertEquals(Page.Inbox, session.page) }
+        compose.waitUntil(5000) { write.isDisplayed() }
+        write.assertIsDisplayed().assertHasClickAction()
     }
 }

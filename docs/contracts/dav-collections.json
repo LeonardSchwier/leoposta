@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "scope": "Direct server collection discovery by the mail client. Android system-wide account registration and synchronization are outside this contract.",
+  "root": "https://dav.example.invalid/dav/",
+  "namespaces": {
+    "d": "DAV:",
+    "c": "urn:ietf:params:xml:ns:caldav",
+    "a": "urn:ietf:params:xml:ns:carddav"
+  },
+  "semantics": {
+    "order": "Keep server response order. Exclude the home itself, generic collections and resources of another type.",
+    "href": "Compare the resolved URL path, preserving percent encoding, with exactly one trailing slash.",
+    "names": "Decode display names as XML text. For an unnamed collection, percent-decode its last path segment.",
+    "components": "A declared component set restricts calendar selection. A mixed calendar can serve both events and tasks. Without a declaration, select events only."
+  },
+  "cases": [
+    {
+      "id": "address-books",
+      "home": "/dav/books/",
+      "responses": [
+        "<d:href>/dav/books</d:href><d:propstat><d:prop><d:displayname>Home</d:displayname><d:resourcetype><d:collection/><a:addressbook/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>",
+        "<d:href>/dav/books/team/</d:href><d:propstat><d:prop><d:displayname>Team &amp; Gäste</d:displayname><d:resourcetype><d:collection/><a:addressbook/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>",
+        "<d:href>https://dav.example.invalid/dav/books/My%20Contacts/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><a:addressbook/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>",
+        "<d:href>/dav/books/files/</d:href><d:propstat><d:prop><d:displayname>Files</d:displayname><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>",
+        "<d:href>/dav/books/calendar/</d:href><d:propstat><d:prop><d:displayname>Calendar</d:displayname><d:resourcetype><d:collection/><c:calendar/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>"
+      ],
+      "expected": {
+        "VCARD": [
+          ["/dav/books/team/", "Team & Gäste"],
+          ["/dav/books/My%20Contacts/", "My Contacts"]
+        ]
+      }
+    },
+    {
+      "id": "calendar-components",
+      "home": "/dav/calendars/",
+      "responses": [
+        "<d:href>https://dav.example.invalid/dav/calendars/</d:href><d:propstat><d:prop><d:displayname>Home</d:displayname><d:resourcetype><d:collection/><c:calendar/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>",
+        "<d:href>/dav/calendars/work/</d:href><d:propstat><d:prop><d:displayname>Work</d:displayname><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><c:supported-calendar-component-set><c:comp name='VEVENT'/></c:supported-calendar-component-set></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>",
+        "<d:href>/dav/calendars/tasks/</d:href><d:propstat><d:prop><d:displayname>Tasks</d:displayname><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><c:supported-calendar-component-set><c:comp name='VTODO'/></c:supported-calendar-component-set></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>",
+        "<d:href>Shared%20Plan/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><c:supported-calendar-component-set><c:comp name='VEVENT'/><c:comp name='VTODO'/></c:supported-calendar-component-set></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>",
+        "<d:href>/dav/calendars/default</d:href><d:propstat><d:prop><d:displayname>Default</d:displayname><d:resourcetype><d:collection/><c:calendar/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>",
+        "<d:href>/dav/calendars/journals/</d:href><d:propstat><d:prop><d:displayname>Journals</d:displayname><d:resourcetype><c:calendar/></d:resourcetype><c:supported-calendar-component-set><c:comp name='VJOURNAL'/></c:supported-calendar-component-set></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>",
+        "<d:href>/dav/calendars/contacts/</d:href><d:propstat><d:prop><d:displayname>People</d:displayname><d:resourcetype><d:collection/><a:addressbook/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>"
+      ],
+      "expected": {
+        "VEVENT": [
+          ["/dav/calendars/work/", "Work"],
+          ["/dav/calendars/Shared%20Plan/", "Shared Plan"],
+          ["/dav/calendars/default/", "Default"]
+        ],
+        "VTODO": [
+          ["/dav/calendars/tasks/", "Tasks"],
+          ["/dav/calendars/Shared%20Plan/", "Shared Plan"]
+        ]
+      }
+    }
+  ]
+}

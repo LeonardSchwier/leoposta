@@ -6,6 +6,9 @@ class DavLive {
         Dav dav = Dav.INSTANCE;
         for (DavKind kind : DavKind.values()) {
             DavLogin login = new DavLogin("https://localhost:19894/fixture/" + kind.name() + "/", "fixture", "pass");
+            var collections = dav.discover(new DavLogin("https://localhost:19894/", "fixture", "pass"), kind);
+            if (collections.size() != 1 || !collections.get(0).getUrl().equals(login.getUrl()))
+                throw new AssertionError("Wrong collection discovery for " + kind);
             String title = kind == DavKind.Contact ? "FN" : "SUMMARY";
             Map<String, String> fields = switch (kind) {
                 case Contact -> Map.of(title, "Fixture", "EMAIL", "test@example.test");
