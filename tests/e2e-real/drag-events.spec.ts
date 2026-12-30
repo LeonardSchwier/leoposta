@@ -58,6 +58,10 @@ test('an event is dragged to another time and day and resized; a repeating one o
   await expect(app.getByRole('dialog')).toHaveCount(0)
 
   const handle = review.locator('.resize')
+  const before = (await handle.boundingBox())!
+  await drag(app, handle, 8 - (before.x + before.width / 2), 48)
+  await expect(review).toHaveCSS('height', '47px')
+  expect(await stored('one')).toContain(`DTEND;TZID=Europe/Berlin:${ymd(day(2))}T110000`)
   const h = (await handle.boundingBox())!
   await app.mouse.move(h.x + h.width / 2, h.y + h.height / 2)
   await app.mouse.down()

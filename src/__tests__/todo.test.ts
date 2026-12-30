@@ -152,3 +152,22 @@ describe('task reminders', () => {
     expect(merged.map((s) => s.calendar)).toEqual(['tasks:/c/'])
   })
 })
+
+it('clears additional dates and exclusion rules only on explicit repeat replacement', () => {
+  const task = elsewhere.replace('PRIORITY:1', [
+    'RRULE:FREQ=DAILY', 'RDATE:20300510T090000Z', 'RDATE:20300511T090000Z', 'EXRULE:FREQ=YEARLY', 'PRIORITY:1'
+  ].join('\r\n'))
+  expect(patchTodo(task, { summary: 'Call' })).toContain('RDATE:')
+  for (const rrule of ['FREQ=WEEKLY', '']) {
+    const changed = patchTodo(task, { rrule })
+    expect(changed).not.toMatch(/^(RDATE|EXRULE):/m)
+    expect(changed).toContain('PRIORITY:1')
+  }
+})
+
+it('retains the duration without inserting a second deadline on completion', () => {
+  const task = elsewhere.replace('DUE;TZID=Europe/Berlin:20300506T090000', 'DTSTART:20300506T090000Z\r\nDURATION:PT2H\r\nRRULE:FREQ=DAILY')
+  const changed = advanceTodo(task, { start: '20300506T090000Z', due: '20300506T110000Z' }, '20300507T090000Z')
+  expect(changed).toContain('DURATION:PT2H')
+  expect(changed).not.toContain('DUE:')
+})

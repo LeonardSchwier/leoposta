@@ -4,17 +4,10 @@
   let { meeting }: { meeting: Meeting } = $props()
 
   const hostId = $props.id()
-
-  function keepOwnClick(el: HTMLElement) {
-    const stop = (e: Event) => e.stopPropagation()
-    el.addEventListener('click', stop)
-    el.addEventListener('auxclick', stop)
-    return () => { el.removeEventListener('click', stop); el.removeEventListener('auxclick', stop) }
-  }
 </script>
 
 <p class="join">
-  <a class="go" href={meeting.url} target="_blank" rel="noopener noreferrer" title={meeting.url} aria-describedby={hostId} {@attach keepOwnClick}>Join {meeting.service}</a>
+  <a class="go" href={meeting.url} target="_blank" rel="noopener noreferrer" title={meeting.url} aria-describedby={hostId}>Join {meeting.service}</a>
   <span class="host" id={hostId}>{meeting.host}</span>
 </p>
 

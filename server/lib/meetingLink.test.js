@@ -103,3 +103,13 @@ test('hostile events stay cheap: long international hosts, many links, many occu
   const used = process.cpuUsage(started)
   assert.ok((used.user + used.system) / 1000 < 1500, `${(used.user + used.system) / 1000} ms`)
 })
+
+test('structured conference destinations retain punctuation while prose is trimmed', () => {
+  const room = 'https://meet.jit.si/Planning!'
+  for (const name of ['CONFERENCE;VALUE=URI', 'URL', 'X-GOOGLE-CONFERENCE']) {
+    const event = calendar(name + ':' + room)
+    assert.equal(readInvitation(event, []).meeting?.url, room)
+    assert.equal(expandForRange(event)[0].meeting?.url, room)
+  }
+  assert.equal(found('Join ' + room)?.url, room.slice(0, -1))
+})

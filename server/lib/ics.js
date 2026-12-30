@@ -184,11 +184,18 @@ function toUtcMs(parts) {
   return Date.UTC(parts.y, parts.mo - 1, parts.d, parts.h, parts.mi, parts.s)
 }
 
-function parseDuration(v) {
+export function durationParts(v) {
   const m = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(String(v || '').trim())
   if (!m) return null
   const sign = m[1] === '-' ? -1 : 1
-  return sign * ((+(m[2] || 0) * 7 + +(m[3] || 0)) * 86400 + +(m[4] || 0) * 3600 + +(m[5] || 0) * 60 + +(m[6] || 0)) * 1000
+  const days = Number(m[2] || 0) * 7 + Number(m[3] || 0)
+  const seconds = Number(m[4] || 0) * 3600 + Number(m[5] || 0) * 60 + Number(m[6] || 0)
+  return { days: sign * days, elapsed: sign * seconds * 1000 }
+}
+
+function parseDuration(v) {
+  const parts = durationParts(v)
+  return parts && parts.days * 86_400_000 + parts.elapsed
 }
 
 const MAX_ALARMS = 5
@@ -450,6 +457,20 @@ export function occurrenceStarts(ev, rangeEndMs, until = Infinity, info = {}) {
   return out
 }
 
+export function endParts(startParts, durMs) {
+  if (startParts.allDay) {
+    const t = new Date(Date.UTC(startParts.y, startParts.mo - 1, startParts.d) + durMs)
+    return { ...startParts, y: t.getUTCFullYear(), mo: t.getUTCMonth() + 1, d: t.getUTCDate() }
+  }
+  const ms = toUtcMs(startParts) + durMs
+  if (startParts.tzid || startParts.utc) {
+    const d = new Date(ms)
+    return { y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds(), allDay: false, utc: true, tzid: null }
+  }
+  const d = new Date(ms)
+  return { ...startParts, y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds() }
+}
+
 export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infinity, limit = null) {
   const spent = () => limit !== null && (out.length >= limit.max || Date.now() > limit.until)
   const evs = parseEvents(ics)
@@ -458,26 +479,13 @@ export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infin
   const out = []
   const meetings = new Map()
   const meetingFor = (ev) => {
-    if (!meetings.has(ev)) meetings.set(ev, findMeeting([...ev.conference, ev.location, ev.description]))
+    if (!meetings.has(ev)) meetings.set(ev, findMeeting([ev.location, ev.description], ev.conference))
     return meetings.get(ev)
   }
   const durationOf = (ev) => {
     if (ev.dtend) return toUtcMs(ev.dtend) - toUtcMs(ev.dtstart)
     if (ev.duration !== null) return ev.duration
     return ev.dtstart.allDay ? 86400000 : 0
-  }
-  const endParts = (startParts, durMs, ev) => {
-    if (ev.dtstart.allDay) {
-      const t = new Date(Date.UTC(startParts.y, startParts.mo - 1, startParts.d) + durMs)
-      return { ...startParts, y: t.getUTCFullYear(), mo: t.getUTCMonth() + 1, d: t.getUTCDate() }
-    }
-    const ms = toUtcMs(startParts) + durMs
-    if (startParts.tzid || startParts.utc) {
-      const d = new Date(ms)
-      return { y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds(), allDay: false, utc: true, tzid: null }
-    }
-    const d = new Date(ms)
-    return { ...startParts, y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds() }
   }
   const emit = (ev, startParts, extra) => {
     const dur = durationOf(ev)
@@ -496,7 +504,7 @@ export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infin
       ...(ev.alarms.length && ev.status !== 'CANCELLED' ? { alarms: ev.alarms } : {}),
       allDay: !!ev.dtstart.allDay,
       start: formatForClient(startParts),
-      end: (ev.dtend || ev.duration !== null || ev.dtstart.allDay) ? formatForClient(endParts(startParts, dur, ev)) : '',
+      end: (ev.dtend || ev.duration !== null || ev.dtstart.allDay) ? formatForClient(endParts(startParts, dur)) : '',
       ...extra
     })
   }
@@ -553,7 +561,10 @@ export function splitIcsByUid(ics) {
   for (const g of groups.values()) {
     const needed = new Set()
     for (const ev of g.events) {
-      for (const m of ev.replace(/\r?\n[ \t]/g, '').matchAll(/;TZID=("?)([^:;"]+)\1/g)) needed.add(m[2])
+      for (const line of unfoldLines(ev)) {
+        const id = parseProperty(line)?.params.TZID
+        if (id) needed.add(id)
+      }
     }
     const parts = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//leoposta//EN']
     for (const id of needed) if (tzById.has(id)) parts.push(tzById.get(id))
@@ -577,29 +588,67 @@ function isPublicZone(id) {
   }
 }
 
-const zoneRules = (tz) => unfold(tz).split(/\r?\n/).filter((line) => !/^(TZID|LAST-MODIFIED|TZURL|X-)/i.test(line)).join('\n')
+const zoneRules = (text) => text.split(/\r?\n/).filter((line) => !/^(TZID|LAST-MODIFIED|TZURL|X-)/i.test(line)).join('\n')
+const MAX_ZONE_STEPS = 4096
+
+function zoneIndex() {
+  const names = new Map()
+  const definitions = []
+  let steps = 0
+
+  function register(tz) {
+    const text = unfold(tz)
+    const id = /^TZID[^:\r\n]*:(.*)$/im.exec(text)?.[1].trim().replace(/\\([,;\\])/g, '$1') ?? tz
+    const rules = zoneRules(text)
+    let group = names.get(id)
+    if (!group) {
+      group = { byRules: new Map(), suffix: 2 }
+      names.set(id, group)
+    }
+    const existing = group.byRules.get(rules)
+    if (existing) return { id, name: existing }
+    let name = id
+    if (group.byRules.size) {
+      group.isPublic ??= isPublicZone(id)
+      if (group.isPublic) return { id, name }
+      do {
+        if (++steps > MAX_ZONE_STEPS) throw new RangeError('Too many conflicting time zones to export')
+        name = id + '-' + group.suffix++
+      } while (names.has(name))
+      names.set(name, { byRules: new Map([[rules, name]]), suffix: 2 })
+    }
+    group.byRules.set(rules, name)
+    definitions.push(name === id ? tz : text.replace(/^TZID([^:\r\n]*):.*$/im, (_, params) => 'TZID' + params + ':' + name.replace(/[,;\\]/g, '\\$&')))
+    return { id, name }
+  }
+  return { register, definitions }
+}
+
+function renameZone(line, renamed) {
+  const prop = parseProperty(line)
+  if (!prop?.params.TZID || !renamed.has(prop.params.TZID)) return line
+  const colon = line.length - prop.value.length - 1
+  const head = line.slice(0, colon).replace(/"[^"]*"|(;TZID=)(?:"([^"]*)"|([^;"]+))/gi, (part, prefix, quoted, plain) => {
+    const next = renamed.get(quoted ?? plain)
+    return next === undefined ? part : prefix + (quoted === undefined ? next : '"' + next + '"')
+  })
+  return head + line.slice(colon)
+}
 
 export function mergeCalendars(list) {
-  const zones = new Map()
+  const zones = zoneIndex()
   const entries = []
   for (const ics of list) {
     const renamed = new Map()
     for (const tz of rawBlocks(ics, 'VTIMEZONE')) {
-      const id = /^TZID[^:\r\n]*:(.*)$/im.exec(unfold(tz))?.[1].trim().replace(/\\([,;\\])/g, '$1') ?? tz
-      let name = id
-      for (let n = 2; zones.has(name) && zones.get(name).rules !== zoneRules(tz) && !isPublicZone(id); n++) name = `${id}-${n}`
+      const { id, name } = zones.register(tz)
       if (name !== id) renamed.set(id, name)
-      if (!zones.has(name)) zones.set(name, { rules: zoneRules(tz), text: name === id ? tz : unfold(tz).replace(/^TZID([^:\r\n]*):.*$/im, `TZID$1:${name.replace(/[,;\\]/g, '\\$&')}`) })
     }
     for (const component of ['VEVENT', 'VTODO', 'VJOURNAL']) {
       for (const entry of rawBlocks(ics, component)) {
-        entries.push(renamed.size === 0 ? entry : unfold(entry).replace(/;TZID=(?:"([^"\r\n]*)"|([^:;"\r\n]+))/g, (all, quoted, plain) => {
-          const next = renamed.get(quoted ?? plain)
-          if (next === undefined) return all
-          return quoted === undefined ? `;TZID=${next}` : `;TZID="${next}"`
-        }))
+        entries.push(renamed.size === 0 ? entry : unfoldLines(entry).map((line) => renameZone(line, renamed)).join('\r\n'))
       }
     }
   }
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//leoposta//EN', ...[...zones.values()].map((z) => z.text), ...entries, 'END:VCALENDAR'].join('\r\n') + '\r\n'
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//leoposta//EN', ...zones.definitions, ...entries, 'END:VCALENDAR'].join('\r\n') + '\r\n'
 }

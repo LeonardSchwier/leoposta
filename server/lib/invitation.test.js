@@ -259,6 +259,13 @@ for (const [name, f] of Object.entries(FORMS)) {
     assert.deepEqual(shown(accepted.calendar.ics), ['20261215 Weekly', '20261222 Moved', '20261229 Weekly'])
     assert.match(accepted.calendar.ics, /PARTSTAT=TENTATIVE/)
     assert.match(accepted.calendar.ics, /PARTSTAT=ACCEPTED/)
+    const { uid, recurrenceId } = readInvitation(invitationIcs, [ME])
+    const found = [{ href: stored.href, ics: accepted.calendar.ics }]
+    const occurrence = findByUid(found, uid, ME, recurrenceId)
+    assert.equal(occurrence.sequence, 1)
+    assert.equal(occurrence.partstat, 'TENTATIVE')
+    assert.equal(occurrence.ics, accepted.calendar.ics)
+    assert.equal(findByUid(found, uid, ME).partstat, 'ACCEPTED')
   })
 
   test(`one date of a stored series (${name}): cancel and decline take out that date only`, () => {
@@ -390,4 +397,12 @@ test('a change to an event the server holds with an unescaped UID keeps that for
 test('a new event is stored with its UID escaped', () => {
   const plan = planAdd({ ics: withUid('a,b'), ownAddress: 'erika@example.test', stored: null })
   assert.ok(plan.ics.includes('UID:a\\,b\r\n'))
+})
+
+test('removing a nested alarm changes the calendar copy', () => {
+  const alarm = ['BEGIN:VALARM', 'TRIGGER:-PT15M', 'ACTION:DISPLAY', 'DESCRIPTION:Call', 'END:VALARM']
+  const copy = storableEvent(invite({ sequence: 2, extra: alarm })).ics
+  assert.equal(conflict(invite({ sequence: 1 }), copy), 'older')
+  assert.equal(conflict(invite(), copy, 'delegate@example.test'), 'sender')
+  assert.equal(conflict(invite({ extra: alarm }), copy, 'delegate@example.test'), '')
 })

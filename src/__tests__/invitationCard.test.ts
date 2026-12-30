@@ -123,6 +123,17 @@ describe('InvitationCard', () => {
   const event = { summary: 'Board meeting', start: '20261216T090000Z', end: '20261216T100000Z', allDay: false, organizer: { address: 'olga@example.test', name: '' } }
   const dialog = () => document.querySelector('[role="dialog"]')
 
+  it('removes the portaled backdrop when its owner goes away', async () => {
+    stub({ stored: { ...copy, conflict: 'organizer', event } })
+    await start()
+    await click('Accept')
+    const wrapper = dialog()!.closest('.dialog-back')!.parentElement!
+    expect(wrapper.parentElement).toBe(document.body)
+    await unmount(component)
+    expect(wrapper.isConnected).toBe(false)
+    expect(replies).toHaveLength(0)
+  })
+
   it('asks before an answer replaces an event of another organizer, and sends nothing on Cancel', async () => {
     stub({ stored: { ...copy, conflict: 'organizer', event } })
     await start()
@@ -158,4 +169,18 @@ describe('InvitationCard', () => {
     expect(replies).toHaveLength(1)
     expect(replies[0]).not.toContain('confirm')
   })
+})
+
+it('lets the message link handler process invitation joins', async () => {
+  stub({})
+  const url = 'https://cloud.example.test/call/planning'
+  await start('max@example.test', { ...invitation, meeting: { url, host: 'cloud.example.test', service: 'Nextcloud Talk' } })
+  const link = target.querySelector<HTMLAnchorElement>('.join a')!
+  const received = vi.fn((e: Event) => e.preventDefault())
+  for (const type of ['click', 'auxclick']) {
+    target.addEventListener(type, received)
+    link.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: type === 'click' ? 0 : 1 }))
+    target.removeEventListener(type, received)
+  }
+  expect(received).toHaveBeenCalledTimes(2)
 })

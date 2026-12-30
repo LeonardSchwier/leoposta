@@ -5,15 +5,22 @@ import { appendRaw, openMessage, rawMessage } from './helpers-reading'
 import { unique } from './helpers-sending'
 
 const ZOOM = 'https://acme.zoom.us/j/123456789?pwd=abc'
-const TEAMS = 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0'
+const TEAMS = 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0!'
 
-async function follow(app: Page, name: string, url: string) {
+async function follow(app: Page, name: string, url: string, protectedLink = false) {
   await app.context().route(`${new URL(url).origin}/**`, (route) => route.fulfill({ contentType: 'text/html', body: '<title>meeting</title>' }))
   const popup = app.waitForEvent('popup')
   const link = app.getByRole('link', { name })
   const [text, fill] = await link.evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor])
   expect(text).not.toBe(fill)
   await link.click()
+  if (protectedLink) {
+    const confirm = app.getByRole('dialog', { name: 'Open Link' })
+    await expect(confirm.locator('.link-host')).toHaveText(new URL(url).host)
+    await confirm.getByRole('button', { name: 'Cancel' }).click()
+    await link.click({ button: 'middle' })
+    await confirm.getByRole('button', { name: 'Open', exact: true }).click()
+  }
   const page = await popup
   await expect.poll(() => page.url()).toBe(url)
   await page.close()
@@ -63,5 +70,5 @@ test('an invitation card offers to join, a cancellation does not', async ({ app,
 
   await openMessage(app, invite)
   await expect(card.getByRole('heading', { name: invite })).toBeVisible()
-  await follow(app, 'Join Teams', TEAMS)
+  await follow(app, 'Join Teams', TEAMS, true)
 })
