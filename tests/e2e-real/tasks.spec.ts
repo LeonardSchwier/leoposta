@@ -61,6 +61,8 @@ test('a list, a repeating task with a step and a reminder are stored as VTODO an
   app.once('dialog', (d) => d.accept())
   await app.getByRole('button', { name: /^Water plants/ }).click()
   await editor(app).getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(editor(app)).toHaveCount(0)
+  await expect(app.getByText('No open tasks.', { exact: true })).toBeVisible()
   await expect.poll(async () => (await stored(dav, list)).length).toBe(0)
 })
 

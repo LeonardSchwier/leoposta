@@ -205,6 +205,7 @@ test('Contacts and Calendar use the same symbolic icons as the mail views, never
   await expect(del).toHaveText('')
   app.once('dialog', (d) => d.accept())
   await del.click()
+  await expect(del).toHaveCount(0)
   await expect.poll(async () => Object.keys(await dav.list(book)).length).toBe(0)
 
   await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()

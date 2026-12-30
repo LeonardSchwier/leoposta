@@ -59,6 +59,7 @@ test.describe('calendar', () => {
     await cell(app, day).locator('.chip', { hasText: 'Dentist moved' }).click()
     await app.getByLabel('Target calendar').selectOption({ label: 'Work' })
     await app.getByRole('button', { name: 'Save changes' }).click()
+    await expect(app.getByRole('dialog', { name: 'Edit event' })).toHaveCount(0)
     await expect.poll(async () => Object.values(await dav.list(cal)).length).toBe(0)
     await expect(cell(app, day).locator('.chip', { hasText: 'Dentist moved' })).toHaveCount(1)
     expect(Object.values(await dav.list(`${dav.base}work/`))).toHaveLength(1)

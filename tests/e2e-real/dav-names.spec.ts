@@ -82,6 +82,7 @@ test('an event whose UID has a semicolon keeps it when it is edited and moved to
   await app.locator('.chip', { hasText: 'Odd edited' }).click()
   await app.getByLabel('Target calendar').selectOption({ label: 'Work' })
   await app.getByRole('button', { name: 'Save changes' }).click()
+  await expect(app.getByRole('dialog', { name: 'Edit event' })).toHaveCount(0)
   await expect.poll(async () => unfold(await dav.list(home)).length).toBe(0)
   expect(unfold(await dav.list(work)).map((c) => /^UID:(.*?)\r?$/m.exec(c)![1])).toEqual([uid])
 })
