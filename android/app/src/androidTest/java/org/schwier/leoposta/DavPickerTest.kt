@@ -9,7 +9,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ActivityScenario
@@ -19,7 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class DavPickerTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = deviceActivityRule()
 
     @Test fun cancelSystemPickerAfterRecreation() {
         val args = InstrumentationRegistry.getArguments()

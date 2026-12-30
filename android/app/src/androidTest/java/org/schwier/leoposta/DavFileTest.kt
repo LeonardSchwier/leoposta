@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.provider.MediaStore
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -16,16 +17,20 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -35,7 +40,35 @@ import org.junit.Rule
 import org.junit.Test
 
 class DavFileTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = deviceComposeRule()
+
+    @Test fun returnsToUiAfterBackgroundWork() {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val resumed = AtomicReference<Thread>()
+        compose.setContent {
+            LaunchedEffect(Unit) {
+                withContext(Dispatchers.IO) {
+                    entered.complete(Unit)
+                    release.await()
+                }
+                resumed.set(Thread.currentThread())
+            }
+        }
+        compose.waitUntil(60_000) { entered.isCompleted }
+        compose.waitForIdle()
+        release.complete(Unit)
+        compose.waitUntil(60_000) { resumed.get() != null }
+        check(resumed.get() === Looper.getMainLooper().thread) {
+            "Compose resumed on " + resumed.get().name + " after background work"
+        }
+        InstrumentationRegistry.getArguments().getString("davRun")?.let { run ->
+            require(run.matches(Regex("[a-f0-9]{16}")))
+            InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
+                putString(Instrumentation.REPORT_KEY_STREAMRESULT, "\nDAV UI thread verified $run\n")
+            })
+        }
+    }
 
     @Test fun importAndExport() {
         val args = InstrumentationRegistry.getArguments()

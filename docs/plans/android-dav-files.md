@@ -31,6 +31,8 @@ Follow the [file contract](../design/android-dav-files.md) and [Android plan](an
 
 9. In `DavFileTest.kt`, after an observed crash in Compose during activity teardown, queue each simulated picker result and deliver it explicitly on a separate idle turn. Assert that the live ticket is launched and no file has been consumed before delivery. Verify that the ticket is gone and the file screen is closed before the activity is destroyed. Repeat contact and calendar cases on the emulator, including the combined clean-revision runs.
 
+10. In `DavFileTest.kt`, suspend a UI effect inside background work, wait for the UI to become idle and then release it. Compare the thread after resumption with Android's main thread. Verify the failure with the original rule. Route the device tests through the shared Compose rules in `ComposeRules.kt` and require both the thread and file checks in each live DAV run. Repeat the other affected device journeys.
+
 ## Review and release checks
 
 Update `docs/android-parity.json` with the exact executed cases. Wire the device check into `.github/workflows/android.yml` and document local execution in `android/README.md`. Bump the development version in `android/app/build.gradle.kts`. Retain the full parity block. Verify the unsigned APK, run the matched parity command and all repository gates on a clean revision, then obtain independent review. Keep the Android roadmap entry open.

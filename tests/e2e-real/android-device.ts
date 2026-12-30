@@ -92,7 +92,8 @@ export async function runDevice(test: DeviceTest) {
       'org.schwier.leoposta.' + test.name, ...test.args, '-e', test.certificate,
       new X509Certificate(cert).raw.toString('base64url'),
       'org.schwier.leoposta.test/androidx.test.runner.AndroidJUnitRunner')
-    expect(output).toMatch(/^OK \(1 test\)/m)
+    if (test.name === 'DavFileTest') expect(output).toMatch(/^OK \(2 tests\)/m)
+    else expect(output).toMatch(/^OK \(1 test\)/m)
     return output
   } finally {
     for (const socket of sockets) socket.destroy()

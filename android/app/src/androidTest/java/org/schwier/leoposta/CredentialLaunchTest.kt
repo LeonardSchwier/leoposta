@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import java.security.KeyStore
@@ -23,7 +22,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class CredentialLaunchTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = deviceActivityRule()
 
     @Test fun oneConfirmationOpensTheRealActivity() {
         val args = InstrumentationRegistry.getArguments()

@@ -1,7 +1,6 @@
 package org.schwier.leoposta
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
@@ -13,7 +12,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class NativeDeliveryTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = deviceComposeRule()
 
     @Test fun sendThroughTheMailStack() {
         val args = InstrumentationRegistry.getArguments()

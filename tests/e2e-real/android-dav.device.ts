@@ -28,6 +28,7 @@ for (const kind of ['Contact', 'Event'] as const) {
       name: 'DavFileTest', provider: DAV_PORT, port: 'tcp:19995', certificate: 'davCert',
       args: ['-e', 'davRun', run, '-e', 'davKind', kind]
     })
+    expect(output).toContain('DAV UI thread verified ' + run)
     expect(output).toContain('DAV files verified ' + run)
     const after = await dav.list(folder)
     expect(Object.values(after)).toHaveLength(4)
