@@ -59,6 +59,7 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
     var restoring by mutableStateOf(false)
     private var lastSave: Job? = null
     private var generation = 0
+    private val preview = RelatedPreview()
 
     var cc by mutableStateOf("")
     var bcc by mutableStateOf("")
@@ -297,6 +298,7 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         serverQuery = ""
         navigate(if (next == null) Page.Setup else Page.Inbox)
         generation++
+        preview.clear()
         draftBlocked = false
         restoring = false
         account = next
@@ -388,8 +390,14 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
 
     fun refresh() = refresh(null)
 
+    fun completeFolder() {
+        if (page == Page.Inbox && !busy && !restoring && preview.take(generation, folder)) refresh()
+    }
+
     private fun refresh(wanted: InboxOpen?) {
         val a = account ?: return
+        if (busy) return
+        preview.clear()
         val source = folder
         val size = limit
         var ruleFailure = false
@@ -441,6 +449,7 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
             serverQuery = ""
             limit = 100
             letters = listOf(letter)
+            preview.set(generation, source)
         }
         open(letter)
     }
@@ -834,15 +843,16 @@ internal fun Mailbox(
         RulesScreen(a, s.folders) { rules = false }
         return
     }
-    var proposedContact by remember { mutableStateOf("") }
+    var proposedContact by remember(a) { mutableStateOf<DavAddress?>(null) }
     val contactEdits = viewModel<ContactEditSession>()
     var dav by remember { mutableStateOf(contactEdits.current != null) }
     val files = viewModel<DavFileSession>()
     var collection by remember { mutableStateOf(DavKind.Contact) }
     val target = files.target
     if (target != null) {
-        DavFileScreen(a, target, files, onClose = {
-            proposedContact = ""
+        val client = viewModel<DavClient>()
+        DavFileScreen(a, target, files, remote = client::files, onClose = {
+            proposedContact = null
             collection = target.kind
             dav = true
             files.close(target)
@@ -851,7 +861,15 @@ internal fun Mailbox(
     }
     if (dav) {
         BackHandler { dav = false }
-        DavScreen(a, { dav = false }, proposedContact, collection) { recipient ->
+        DavScreen(a, { dav = false }, proposedContact, collection, related = { hit ->
+            if (!dav || !canOpenContactMail(s.page, a, s.account, s.busy || s.sending || s.moving || s.restoring)) {
+                false
+            } else {
+                dav = false
+                s.openRelated(hit.folder, hit.letter)
+                true
+            }
+        }) { recipient ->
             dav = false
             s.write(null, contact = recipient)
         }
@@ -993,7 +1011,7 @@ internal fun Mailbox(
                             }
                             ListItem(headlineContent = { Text("Kalender & Kontakte") },
                                 leadingContent = { Icon(Icons.Default.CalendarMonth, null) },
-                                modifier = Modifier.clickable { proposedContact = ""; dav = true })
+                                modifier = Modifier.clickable { proposedContact = null; dav = true })
                             ListItem(headlineContent = { Text("Geplanter Versand") },
                                 leadingContent = { Icon(Icons.Default.ScheduleSend, null) },
                                 modifier = Modifier.clickable { scheduled = true })
@@ -1031,6 +1049,7 @@ internal fun Mailbox(
                     }
                 }
                 Page.Inbox -> {
+                    LaunchedEffect(s, a, s.folder, s.busy) { s.completeFolder() }
                     OutlinedTextField(s.query, { s.query = it }, Modifier.fillMaxWidth().padding(12.dp),
                         shape = CircleShape, singleLine = true,
                         placeholder = { Text("Absender oder Betreff") },
@@ -1064,8 +1083,14 @@ internal fun Mailbox(
                         Text(letter.subject.ifBlank { "(Kein Betreff)" }, style = MaterialTheme.typography.headlineSmall)
                         Text(letter.from, color = MaterialTheme.colorScheme.primary)
                         Text(DateFormat.getDateTimeInstance().format(Date(letter.date)), style = MaterialTheme.typography.labelMedium)
-                        s.parsed?.from?.takeIf(::validRecipient)?.let { sender ->
-                            TextButton({ proposedContact = sender; collection = DavKind.Contact; dav = true }) { Text("Absender zu Kontakten hinzufügen") }
+                        s.parsed?.let { current ->
+                            AddCorrespondent(current, !s.busy && !s.sending && !s.moving) { person ->
+                                if (s.account == a && s.page == Page.Reader && s.parsed === current) {
+                                    proposedContact = person
+                                    collection = DavKind.Contact
+                                    dav = true
+                                }
+                            }
                         }
                         ReaderNavigation(s, a, letter, ordered)
                         ReaderTools(s, letter)

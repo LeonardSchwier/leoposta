@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReaderParityTest {
+    @Test fun resultFromAnotherFolderRequestsItsNormalListOnceForThisAccount() {
+        val preview = RelatedPreview()
+        assertFalse(preview.take(1, "INBOX"))
+        preview.set(1, "Archive")
+        assertTrue(preview.take(1, "Archive"))
+        assertFalse(preview.take(1, "Archive"))
+        preview.set(1, "Archive")
+        assertFalse(preview.take(2, "Archive"))
+        assertFalse(preview.take(1, "Archive"))
+        preview.set(2, "Archive")
+        assertFalse(preview.take(2, "INBOX"))
+        assertFalse(preview.take(2, "Archive"))
+        preview.set(3, "Archive")
+        preview.clear()
+        assertFalse(preview.take(3, "Archive"))
+    }
+
     @Test fun threadUsesExactIdsAndKeepsCurrentWhenLimited() {
         val parent = Letter(2, "parent", "same", 1, true, false, messageId = "<id@example.test>")
         val orphan = parent.copy(uid = 4, messageId = "<id@example.test.more.test>")

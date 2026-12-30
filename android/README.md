@@ -79,11 +79,35 @@ must fit in 64 KiB. Existing photos are kept by default. External images are
 never downloaded. Changing several photos at once requires confirmation.
 If another client changed the contact, reopen it to see the server version.
 
+### People and their mail
+
+Open a message and choose **Zu Kontakten hinzufügen**. Select a person from
+From, To or Cc and review the name, address and CardDAV destination. Reply-To
+and Bcc do not supply choices. If the address already exists, you can cancel or
+choose **Trotzdem hinzufügen** to create a separate card. This check uses the
+address book as last read. A concurrent change can introduce another duplicate.
+
+Open **Kalender & Kontakte**, then choose **Alle E-Mails** on a contact to
+search this account. The [contact search](../docs/design/android-address-book.md)
+checks up to ten addresses against From, To, Cc and Bcc, including your own
+private Sent copy. It skips spam and trash folders. It shows the newest 100
+matches, the total and the folders it could not search. The search reads
+headers only. More than 50,000 server candidates in one folder, a change to
+message numbering or an IMAP refusal leaves that folder out of the results.
+Opening a result loads its message in the original folder. Returning to the
+list loads the other messages there.
+These operations require a reachable mail server and address book.
+
 ### Moving contact and calendar files
 
 Open the connected address book or calendar and choose **VCF-Datei** or **ICS-Datei**. To bring in data from another app, select a standard UTF-8 vCard 3.0/4.0 or iCalendar file with the system picker. Check the destination, the number of new entries and the reasons for any rejections before confirming. Import creates new entries. It skips existing UIDs, so it cannot update those records. If interrupted, reload the collection to check what arrived. Distinct UIDs can still describe the same person.
 
 An Android file can contain up to 2 MiB, with up to 500 new records and 64 KiB per contact. Calendar import accepts personal events, groups exceptions by UID and excludes scheduling requests and non-display alarms. Use the tasks view for tasks. Unsupported structures or ambiguous time zones may prevent a transfer.
+
+If Android locks Leoposta while the file chooser is open, confirm the device
+credential again. Until then a returned file stays pending. Cancelling leaves
+the app locked. Choose **Entsperren** when you want to resume. A process
+restart may discard the pending choice.
 
 Export reads the full collection from the server and checks the listing against the records and their versions. It requires a reachable server, strong ETags and complete responses within the size limit. Choose a trusted destination. The exported file is unencrypted. If a provider fails after creating the destination, an empty or incomplete file may remain.
 
@@ -208,9 +232,25 @@ including cancellation for a previously saved address. It opens the system docum
 the calling activity and cancels the picker. It checks that the new activity
 receives the cancellation and allows another selection.
 
-The file transfers use temporary MediaStore documents. A test activity result
+The two original transfers use temporary MediaStore documents. A test activity result
 registry supplies their URIs to the Compose actions. The tests verify the
 preview, confirmation, repeated import, contents of the exported file and a
 server change made after preview. Playwright independently checks the resulting
 resources on Radicale. Selecting a file with a third-party provider and use on
 a physical device still require separate testing.
+
+The [system picker cases](../tests/e2e-real/android-documents.device.ts) use
+the launcher and Android 10 DocumentsUI for the whole VCF and ICS exchange.
+Each test checks that a selected import has made no changes before confirmation
+and that its newly created export is empty while locked. It adds another record
+on the server while the save dialog is open, then checks the exported records.
+The [address book case](../tests/e2e-real/android-addresses.device.ts) saves
+the sender and Cc address, cancels a duplicate, searches mail and selects the
+matching message in Archive. The host checks both cards and every read flag.
+The isolated forwards on the emulator use ports 19991 and 19992 for mail
+and CardDAV together and 19993 for the document cases.
+
+Use `additionalDeviceTests` beside `androidDevice` when two or more independent
+journeys are required for one feature. Each name must be unique within that
+feature. All must pass once on this revision. The comparison with the base
+allows renamed tests and rejects a reduction in their number.

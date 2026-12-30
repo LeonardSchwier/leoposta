@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
     private val request by viewModels<UnlockRequest>()
     private val imports by viewModels<AccountImportState>()
     private val alerts by viewModels<AlertLaunch>()
+    private val files by viewModels<DavFileSession>()
     private val contacts by viewModels<ContactEditSession>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,7 +53,7 @@ class MainActivity : ComponentActivity() {
             DocumentPickers(session, session.account?.let { accounts?.contains(it) } == true)
             PgpImports(session, session.account?.let { accounts?.contains(it) } == true)
             AccountPickers(accounts != null)
-            DavFilePickers()
+            DavFilePickers(files)
             ContactPhotoPicker(contacts)
             SmimePickers(accounts != null)
             val current = accounts
@@ -93,6 +94,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         if (request.pending == null && !isChangingConfigurations) cancelAlert()
+        files.lock()
         contacts.lock()
         accounts = null
         request.stop()
@@ -174,6 +176,7 @@ class MainActivity : ComponentActivity() {
                     runCatching { Snooze.schedule(applicationContext) }
                     Vault.accounts(applicationContext)
                 }
+                files.unlocked()
                 contacts.unlocked()
                 monitoring = Vault.monitoring(this@MainActivity)
                 if (monitoring && !accounts.isNullOrEmpty()) monitor(true)
@@ -226,6 +229,7 @@ class MainActivity : ComponentActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                files.lock()
                 contacts.lock()
                 accounts = null
                 notice("Speichern fehlgeschlagen. Konten erneut laden.")

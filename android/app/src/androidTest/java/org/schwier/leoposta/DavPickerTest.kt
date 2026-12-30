@@ -124,6 +124,7 @@ class DavPickerTest {
         lateinit var installed: ComponentActivity
         scenario.onActivity { activity ->
             installed = activity
+            androidx.lifecycle.ViewModelProvider(activity)[DavFileSession::class.java].unlocked()
             activity.setContent {
                 val files = viewModel<DavFileSession>()
                 DavFilePickers(files)

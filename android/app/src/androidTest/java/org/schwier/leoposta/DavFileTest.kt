@@ -109,7 +109,7 @@ class DavFileTest {
             val dest = document(resolver, "Export-$run." + format.lowercase(), mime).also { made.add(it) }
             requireNotNull(resolver.openOutputStream(source, "wt")).use { it.write(fixture(run, card).toByteArray()) }
             val chooser = DocumentResults(context, source, dest, mime)
-            val files = DavFileSession()
+            val files = DavFileSession().apply { unlocked() }
             compose.setContent {
                 MaterialTheme {
                     CompositionLocalProvider(LocalActivityResultRegistryOwner provides chooser) {

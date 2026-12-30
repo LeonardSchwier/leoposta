@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { deviceJourneys } from './android-parity.js'
 
 const file = 'docs/android-parity.json'
 const platforms = ['linux', 'android', 'androidDevice']
@@ -26,6 +27,7 @@ function indexFeatures(catalogue, source) {
     for (const field of ['androidDevice', 'partial', 'equivalent']) {
       if (field in feature && !named(feature[field])) throw new Error(label + ': invalid ' + field)
     }
+    if (!deviceJourneys(feature)) throw new Error(label + ': invalid device tests')
     features.set(id, feature)
   }
   return features
@@ -43,6 +45,9 @@ export function compareCatalogues(previous, current) {
     if (old) {
       for (const platform of platforms) {
         if (old[platform] && !feature[platform]) errors.push(id + ': lost ' + platform + ' test')
+      }
+      if (feature.androidDevice && deviceJourneys(old).length > deviceJourneys(feature).length) {
+        errors.push(id + ': lost androidDevice test')
       }
     } else {
       if (!feature.linux) errors.push(id + ': new feature needs a Linux test')

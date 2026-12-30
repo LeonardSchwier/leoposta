@@ -12,9 +12,11 @@ function revision() {
 export default defineConfig({
   testDir: './tests/e2e-real',
   testMatch: [
+    '**/android-addresses.device.ts',
     '**/android-alerts.device.ts',
     '**/android-contact-fields.device.ts',
     '**/android-credential.device.ts', '**/android-dav.device.ts',
+    '**/android-documents.device.ts',
     '**/android-inboxes.device.ts', '**/android-local.device.ts', '**/android-recovery.device.ts'
   ],
   projects: [{ name: 'android-device' }],

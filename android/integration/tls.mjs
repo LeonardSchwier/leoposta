@@ -18,6 +18,30 @@ for (const [port, upstream] of [[19893, 3903], [19465, 4347]]) {
   await once(server, 'listening')
   servers.push(server)
 }
+const refuseInboxSearch = createServer(tls, client => {
+  const local = connect(3903, '127.0.0.1')
+  client.on('close', () => local.destroy())
+  client.on('error', () => local.destroy())
+  local.on('error', () => client.destroy())
+  local.pipe(client)
+  let inbox = false
+  let pending = ''
+  client.on('data', chunk => {
+    pending += chunk.toString('latin1')
+    if (pending.length > 65536) return client.destroy()
+    for (let end; (end = pending.indexOf('\r\n')) >= 0;) {
+      const line = pending.slice(0, end)
+      pending = pending.slice(end + 2)
+      if (/^\w+ EXAMINE /i.test(line)) inbox = /^\w+ EXAMINE "?INBOX"?$/i.test(line)
+      const search = /^(\w+) (?:UID )?SEARCH /i.exec(line)
+      if (inbox && search) client.write(search[1] + ' NO Search unavailable in this folder\r\n')
+      else local.write(line + '\r\n', 'latin1')
+    }
+  })
+})
+refuseInboxSearch.listen(0, '127.0.0.1')
+await once(refuseInboxSearch, 'listening')
+servers.push(refuseInboxSearch)
 const secureContext = createSecureContext(tls)
 for (const [port, upstream, imap] of [[19143, 3903, true], [19587, 4347, false]]) {
   const listener = tcpServer(client => {
@@ -61,6 +85,7 @@ async function run(test, options = []) {
 }
 try {
   process.exitCode = await run('UntrustedCertificate') || await run('Delivery', [
+    '-Dtest.refuseInboxSearch=' + refuseInboxSearch.address().port,
     '-Djavax.net.ssl.trustStore=' + dir + '/trust', '-Djavax.net.ssl.trustStorePassword=fixture'
   ])
 } finally {

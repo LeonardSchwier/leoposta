@@ -32,6 +32,19 @@ test('stable IDs and each previously mapped runner are retained', () => {
   }
 })
 
+test('additional device journeys cannot be dropped or replaced with duplicate names', () => {
+  const second = 'move.device.ts#move again'
+  const both = { ...mapped, androidDevice: device, additionalDeviceTests: [second] }
+  const base = catalogue(both)
+  assert.deepEqual(compareCatalogues(base, base), [])
+  assert.deepEqual(compareCatalogues(base, catalogue({ ...both, additionalDeviceTests: ['other test'] })), [])
+  assert.match(compareCatalogues(base, catalogue({ ...mapped, androidDevice: device })).join(), /lost androidDevice/)
+  for (const value of [null, [], [''], [device], [second, second], 'lost']) {
+    assert.throws(() => compareCatalogues(base, catalogue({ ...both, additionalDeviceTests: value })), /device/i)
+  }
+  assert.throws(() => compareCatalogues(base, catalogue({ ...mapped, additionalDeviceTests: [second] })), /device/i)
+})
+
 test('new features require complete Linux and Android evidence', () => {
   const base = catalogue(gap)
   for (const feature of [mapped, { ...mapped, android: null, androidDevice: device }]) {

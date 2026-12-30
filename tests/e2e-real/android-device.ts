@@ -24,6 +24,8 @@ type DeviceTest = Forward & {
     watch: (app: Socket, server: Socket) => void
   }
 } & (
+  | { name: 'AddressBookTest', port: 'tcp:19991', certificate: 'addressCert', dav: Forward & { port: 'tcp:19992' } }
+  | { name: 'NativeDocumentsTest', port: 'tcp:19993', certificate: 'documentCert' }
   | { name: 'AlertLaunchTest', port: 'tcp:19998', certificate: 'alertCert' }
   | { name: 'ContactFieldsTest', port: 'tcp:19999', certificate: 'contactCert' }
   | { name: 'CredentialLaunchTest', port: 'tcp:19994', certificate: 'unlockCert' }
@@ -131,7 +133,8 @@ export async function runDevice(test: DeviceTest) {
       '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem')])
     const cert = await readFile(join(dir, 'cert.pem'))
     const key = await readFile(join(dir, 'key.pem'))
-    const endpoints = test.name === 'RecoveryDeliveryTest' ? [test, test.smtp] : [test]
+    const endpoints = test.name === 'RecoveryDeliveryTest' ? [test, test.smtp]
+      : test.name === 'AddressBookTest' ? [test, test.dav] : [test]
     for (const { provider, port } of endpoints) {
       const server = createServer({ cert, key, minVersion: 'TLSv1.2' }, client => {
         const local = connect(provider, '127.0.0.1')

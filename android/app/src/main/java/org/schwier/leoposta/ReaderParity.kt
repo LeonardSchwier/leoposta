@@ -2,6 +2,22 @@ package org.schwier.leoposta
 
 import org.jsoup.Jsoup
 
+internal class RelatedPreview {
+    private var pending: Pair<Int, String>? = null
+
+    fun set(generation: Int, folder: String) {
+        pending = generation to folder
+    }
+
+    fun clear() { pending = null }
+
+    fun take(generation: Int, folder: String): Boolean {
+        val saved = pending ?: return false
+        clear()
+        return saved.first == generation && saved.second == folder
+    }
+}
+
 internal data class ReaderItem(val folder: String, val letter: Letter)
 
 private val threadToken = Regex("""<[A-Za-z0-9._+%=-]{1,250}@[A-Za-z0-9.-]{1,250}>""")

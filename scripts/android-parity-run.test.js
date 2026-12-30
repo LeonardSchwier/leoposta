@@ -8,6 +8,23 @@ const make = (...statuses) => ({
   ] }] }], errors: []
 })
 
+test('mail participants, exact folder routing and both creation paths have matching device journeys', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  for (const [id, linux, method] of [
+    ['mail-participants', 'contact-mail.spec.ts#contact mail matches exact From, To, Cc and Bcc across addresses and marks only the opened folder UID read', 'ContactMailTest.exactMailbox'],
+    ['folder-scope', 'contact-mail.spec.ts#all mail with a contact is listed across folders and opens in its folder', 'ContactMailTest.virtualCopiesOnly'],
+    ['exclude-junk-trash', 'contact-mail.spec.ts#contact mail matches exact From, To, Cc and Bcc across addresses and marks only the opened folder UID read', 'ContactMailTest.folderRules'],
+    ['add-sender', 'contact-from-message.spec.ts#the sender and a recipient of an open message are added to the contacts', 'CorrespondentsTest.readerOffersOnlyPeopleFromCurrentMessage'],
+    ['add-recipient', 'contact-from-message.spec.ts#the sender and a recipient of an open message are added to the contacts', 'CorrespondentsTest.orderedDistinctPeopleFromVisibleHeadersOnly']
+  ]) {
+    const row = features.find(f => f.id === 'contacts.' + id)
+    assert.equal(row.linux, linux)
+    assert.equal(row.androidDevice, 'android-addresses.device.ts#Android saves sender and Cc, declines a duplicate and opens only the selected contact mail in Archive')
+    assert.equal(row.android, 'org.schwier.leoposta.' + method)
+  }
+})
+
 test('contact evidence requires the native CardDAV editor, image selection and conflict checks', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
@@ -186,7 +203,9 @@ test('real provider assertions include negative TLS validation and per-type DAV 
     'PASS: SMTP rejected the untrusted test certificate',
     'PASS: SMTP refusal, lost acknowledgement and missing Sent folder',
     'PASS: attachment limits, eight files totaling 1 MiB and Unicode body',
-    'PASS: valid reply threading and no duplicate deliveries'
+    'PASS: valid reply threading and no duplicate deliveries',
+    'PASS: exact contact mail across folders, private sent copy and unread state',
+    'PASS: IMAP search refusal reported for the affected folder only'
   ]
   const output = {
     slash: lines.join('\n'), dot: lines.join('\n'),
@@ -231,6 +250,13 @@ test('device results must be from the named Android project on this revision and
   })
   const passed = report('passed')
   assert.deepEqual(deviceEvidence(passed, requested, sha), { sha, cases: [{ id, status: 'passed' }] })
+  const extended = [{ ...requested[0], additionalDeviceTests: ['journey.device.ts#open document'] }]
+  assert.throws(() => deviceEvidence(passed, extended, sha), /did not run/)
+  const more = report('passed')
+  const specs = more.suites[0].specs
+  specs.push({ ...specs[0], title: 'open document' })
+  assert.equal(deviceEvidence(more, extended, sha).cases.length, 2)
+  assert.throws(() => deviceEvidence(passed, [{ ...requested[0], additionalDeviceTests: [id] }], sha))
   assert.throws(() => deviceEvidence(passed, requested, 'b'.repeat(40)), /revision/)
   assert.throws(() => deviceEvidence({ ...passed, config: {} }, requested, sha), /revision/)
   assert.throws(() => deviceEvidence({ ...passed, suites: [] }, requested, sha))
@@ -255,6 +281,9 @@ test('DAV file exchange pairs imports, exports and live changes with host and de
       const feature = features.find(f => f.id === area + '.' + action)
       assert.equal(feature.android, 'DavLive.main.files.' + kind)
       assert.match(feature.androidDevice, /^android-dav\.device\.ts#/)
+      assert.deepEqual(feature.additionalDeviceTests, [kind === 'Contact' ?
+        'android-documents.device.ts#Android opens a real VCF, stays locked after cancellation and exports a fresh address book through DocumentsUI' :
+        'android-documents.device.ts#Android opens a real ICS and exports the latest calendar through DocumentsUI after system confirmation'])
       assert.ok(feature.linux && feature.partial)
       mapped.add(feature.linux)
     }

@@ -3,6 +3,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 import org.schwier.leoposta.*;
@@ -109,6 +110,66 @@ public class Delivery {
                 return values == null ? "" : String.join(",", values);
             } finally { box.close(false); }
         }
+    }
+
+    static javax.mail.Message contactMessage(String field, String address, String subject) throws Exception {
+        String header = field.equals("From") ? "" : "From: sender@example.test\r\n";
+        String raw = header + field + ": " + address + "\r\nSubject: " + subject +
+            "\r\nDate: Tue, 20 May 2025 09:00:00 +0000\r\nMessage-ID: <" + UUID.randomUUID() + "@example.test>\r\n" +
+            "\r\npeople@example.test in a body alone is irrelevant\r\n";
+        return new javax.mail.internet.MimeMessage(javax.mail.Session.getInstance(new java.util.Properties()),
+            new java.io.ByteArrayInputStream(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
+    static void contactSearch() throws Exception {
+        var a = account();
+        var boxes = Mailboxes.INSTANCE;
+        var mail = Mail.INSTANCE;
+        var archive = boxes.special(a, "Archive");
+        var sent = boxes.special(a, "Sent");
+        var junk = boxes.special(a, "Junk");
+        var trash = boxes.special(a, "Trash");
+        String first = "people@example.test";
+        String second = "team@example.test";
+        try (var store = mail.connect(a, false)) {
+            var inbox = new ArrayList<javax.mail.Message>();
+            inbox.add(contactMessage("From", "Person <PEOPLE@example.test>", "Sender"));
+            for (int i = 0; i < 501; ++i) inbox.add(contactMessage("From", "extra" + first, "Subset"));
+            store.getFolder("INBOX").appendMessages(inbox.toArray(new javax.mail.Message[0]));
+            store.getFolder(archive).appendMessages(new javax.mail.Message[]{
+                contactMessage("Cc", second, "Carbon"), contactMessage("To", first, "Recipient")
+            });
+            store.getFolder(sent).appendMessages(new javax.mail.Message[]{contactMessage("Bcc", second, "Blind")});
+            store.getFolder(junk).appendMessages(new javax.mail.Message[]{contactMessage("From", first, "Junk")});
+            store.getFolder(trash).appendMessages(new javax.mail.Message[]{contactMessage("To", second, "Trash")});
+        }
+        var result = ContactMailProviderKt.contactMail(a, List.of(first, second), () -> kotlin.Unit.INSTANCE);
+        if (result.getTotal() != 4 || !result.getFailed().isEmpty() || result.getHits().size() != 4) {
+            throw new AssertionError("Wrong number of exact contact matches or incomplete search");
+        }
+        var expected = Map.of("Sender", "INBOX", "Recipient", archive, "Carbon", archive, "Blind", sent);
+        var seen = new java.util.HashSet<String>();
+        for (var hit : result.getHits()) {
+            String subject = hit.getLetter().getSubject();
+            if (!hit.getFolder().equals(expected.get(subject)) || !seen.add(subject))
+                throw new AssertionError("Unexpected contact result or folder");
+        }
+        for (String folder : List.of("INBOX", archive, sent, junk, trash)) {
+            var entries = mail.list(a, folder, 600);
+            int count = folder.equals("INBOX") ? 502 : folder.equals(archive) ? 2 : 1;
+            if (entries.size() != count || entries.stream().anyMatch(Letter::getRead)) {
+                throw new AssertionError("A contact search changed the mailbox");
+            }
+        }
+        System.out.println("PASS: exact contact mail across folders, private sent copy and unread state");
+        Account limited = new Account(a.getEmail(), "pass", "localhost", "localhost",
+            Integer.parseInt(System.getProperty("test.refuseInboxSearch")), 19465);
+        var partial = ContactMailProviderKt.contactMail(limited, List.of(first, second), () -> kotlin.Unit.INSTANCE);
+        if (!partial.getFailed().equals(List.of("INBOX")) || partial.getTotal() != 3 ||
+            partial.getHits().stream().anyMatch(hit -> hit.getFolder().equals("INBOX"))) {
+            throw new AssertionError("Server refusal did not produce the expected partial search");
+        }
+        System.out.println("PASS: IMAP search refusal reported for the affected folder only");
     }
 
     public static void main(String[] args) throws Exception {
@@ -228,5 +289,6 @@ public class Delivery {
         System.out.println("PASS: folder create/rename/delete, unread, move, archive, search, trash");
         System.out.println("PASS: IMAP IDLE, TLS delivery, Sent copy, read, star, download");
         deliveryOutcomes();
+        contactSearch();
     }
 }

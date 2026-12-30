@@ -62,7 +62,8 @@ data class Upload(val name: String, val bytes: ByteArray) {
 }
 
 internal class ParsedMail(val text: String, val files: List<Upload>, val html: String,
-                          val headers: String, val from: String, val inlineIds: Map<String, Int> = emptyMap())
+                          val headers: String, val from: String, val inlineIds: Map<String, Int> = emptyMap(),
+                          val people: List<DavAddress> = emptyList())
 
 object Mail {
     private const val MAX_BYTES = 2 * 1024 * 1024
@@ -259,7 +260,7 @@ object Mail {
             ?: throw MessagingException("No readable text")
         val headers = message.allHeaderLines.toList().take(300).joinToString("\r\n") { it.take(4096) }
         val from = (message.from?.singleOrNull() as? InternetAddress)?.address.orEmpty()
-        return ParsedMail(body, files, html.orEmpty(), headers, from, inlineIds)
+        return ParsedMail(body, files, html.orEmpty(), headers, from, inlineIds, correspondents(message))
     }
 
     internal fun setBody(message: MimeMessage, body: String, uploads: List<Upload>, richText: Boolean = false) {

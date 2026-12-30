@@ -30,7 +30,31 @@ internal class DavFileTicket(val target: DavFileTarget, val writing: Boolean, va
 
 internal class DavFileSelection(val writing: Boolean, val uri: String)
 
+internal class DavAccess {
+    @Volatile private var revoked = false
+
+    fun revoke() { revoked = true }
+
+    fun checkActive() {
+        if (revoked) throw kotlinx.coroutines.CancellationException()
+    }
+}
+
 internal class DavFileSession : ViewModel() {
+    var access by mutableStateOf<DavAccess?>(null)
+        private set
+
+    fun unlocked() {
+        if (access == null) access = DavAccess()
+    }
+
+    fun lock() {
+        access?.revoke()
+        access = null
+        if (picker?.launched == false) picker = null
+        target?.let(::interrupt)
+    }
+
     var target by mutableStateOf<DavFileTarget?>(null)
         private set
     var picker by mutableStateOf<DavFileTicket?>(null)
@@ -39,7 +63,7 @@ internal class DavFileSession : ViewModel() {
         private set
     private var current by mutableStateOf<DavFileTicket?>(null)
     val busy get() = current != null
-    val available get() = !busy && picker == null && selection == null
+    val available get() = access != null && !busy && picker == null && selection == null
     var feedback by mutableStateOf("")
         private set
 
@@ -55,7 +79,7 @@ internal class DavFileSession : ViewModel() {
     }
 
     fun launch(ticket: DavFileTicket): Boolean {
-        if (picker !== ticket || ticket.launched) return false
+        if (access == null || picker !== ticket || ticket.launched) return false
         ticket.launched = true
         return true
     }
@@ -75,8 +99,8 @@ internal class DavFileSession : ViewModel() {
         }
     }
 
-    fun claim(owner: DavFileTarget, account: Account, login: DavLogin, unlocked: Boolean): DavFileSelection? {
-        if (target !== owner || !unlocked) return null
+    fun claim(owner: DavFileTarget, account: Account, login: DavLogin, grant: DavAccess?): DavFileSelection? {
+        if (target !== owner || grant == null || grant !== access) return null
         val result = selection ?: return null
         selection = null
         if (!owner.matches(account, login)) {

@@ -11,6 +11,51 @@ class DavFileSessionTest {
     private val contact = DavKind.Contact
     private val uri = "content://picker.example.test/file/1"
 
+    @Test fun previousUnlockCannotClaimDocumentAfterReturnOrStartPendingWrite() {
+        val session = DavFileSession()
+        val owner = session.open(account, contact, book)
+        assertNull(session.access)
+        assertNull(session.select(owner, false))
+        assertNull(session.begin(owner, true))
+        session.unlocked()
+        val prior = requireNotNull(session.access)
+        val outgoing = requireNotNull(session.select(owner, true))
+        assertTrue(session.launch(outgoing))
+        session.lock()
+        session.complete(outgoing, uri)
+        assertNull(session.claim(owner, account, book, prior))
+        assertNotNull(session.selection)
+        assertNull(session.begin(owner, false))
+        session.unlocked()
+        assertNull(session.claim(owner, account, book, prior))
+        assertNotNull(session.selection)
+        val fresh = requireNotNull(session.access)
+        assertTrue(requireNotNull(session.claim(owner, account, book, fresh)).writing)
+        assertNull(session.claim(owner, account, book, fresh))
+        assertThrows(kotlinx.coroutines.CancellationException::class.java) { prior.checkActive() }
+        fresh.checkActive()
+        val running = requireNotNull(session.begin(owner, true))
+        session.lock()
+        assertThrows(kotlinx.coroutines.CancellationException::class.java) { fresh.checkActive() }
+        assertFalse(session.busy)
+        assertFalse(session.finish(running, "Success"))
+        assertTrue(session.feedback.contains("Unterbrochen"))
+        session.unlocked()
+        assertNull(session.selection)
+        assertNull(session.picker)
+    }
+
+    @Test fun leavingBeforePickerLaunchReleasesReservationAndCannotReopenIt() {
+        val session = DavFileSession().apply { unlocked() }
+        val target = session.open(account, contact, book)
+        val stale = requireNotNull(session.select(target, true))
+        session.lock()
+        assertFalse(session.launch(stale))
+        session.unlocked()
+        assertFalse(session.launch(stale))
+        assertNotNull(session.select(target, false))
+    }
+
     @Test fun changingAccountServiceOrCollectionInvalidatesTheOperation() {
         val target = DavFileTarget(account, contact, book)
         assertTrue(target.matches(account, book))
@@ -25,7 +70,7 @@ class DavFileSessionTest {
     }
 
     @Test fun lockedReturnIsHeldForTheSameSelectionAndConsumedOnce() {
-        val session = DavFileSession()
+        val session = DavFileSession().apply { unlocked() }
         val target = session.open(account, contact, book)
         val ticket = requireNotNull(session.select(target, false))
         assertTrue(session.launch(ticket))
@@ -35,17 +80,17 @@ class DavFileSessionTest {
         assertSame(ticket, session.picker)
         session.complete(ticket, uri)
         assertNull(session.picker)
-        assertNull(session.claim(target, account, book, unlocked = false))
-        val result = requireNotNull(session.claim(target, account, book, unlocked = true))
+        assertNull(session.claim(target, account, book, null))
+        val result = requireNotNull(session.claim(target, account, book, session.access))
         assertFalse(result.writing)
         assertEquals(uri, result.uri)
-        assertNull(session.claim(target, account, book, unlocked = true))
+        assertNull(session.claim(target, account, book, session.access))
         session.complete(ticket, uri)
-        assertNull(session.claim(target, account, book, unlocked = true))
+        assertNull(session.claim(target, account, book, session.access))
     }
 
     @Test fun oldResultsCancellationAndWrongOwnerCannotTriggerWrites() {
-        val session = DavFileSession()
+        val session = DavFileSession().apply { unlocked() }
         val first = session.open(account, contact, book)
         val old = requireNotNull(session.select(first, true))
         assertTrue(session.launch(old))
@@ -62,13 +107,13 @@ class DavFileSessionTest {
         val active = requireNotNull(session.select(next, true))
         assertTrue(session.launch(active))
         session.complete(active, uri)
-        assertNull(session.claim(next, account.copy(email = "other@example.test"), book, true))
-        assertNull(session.claim(next, account, book, true))
+        assertNull(session.claim(next, account.copy(email = "other@example.test"), book, session.access))
+        assertNull(session.claim(next, account, book, session.access))
         assertNull(session.selection)
     }
 
     @Test fun badDocumentLocationsAndStaleCallbacksAreDiscarded() {
-        val session = DavFileSession()
+        val session = DavFileSession().apply { unlocked() }
         val target = session.open(account, DavKind.Event, book)
         for (invalid in listOf("https://files.example.test/a", "file:///a", "content:/a", "content://a@b/item", "")) {
             val selection = requireNotNull(session.select(target, true))
@@ -82,7 +127,7 @@ class DavFileSessionTest {
     }
 
     @Test fun leavingCancelsOnlyTheCurrentOperationAndKeepsPartialWarning() {
-        val session = DavFileSession()
+        val session = DavFileSession().apply { unlocked() }
         val target = session.open(account, contact, book)
         val first = requireNotNull(session.begin(target, writing = true))
         assertNull(session.begin(target, writing = true))
@@ -113,7 +158,7 @@ class DavFileSessionTest {
     }
 
     @Test fun partialResultsKeepConfirmedCountsWhenTheActivityStops() {
-        val session = DavFileSession()
+        val session = DavFileSession().apply { unlocked() }
         val target = session.open(account, contact, book)
         val progress = DavFileProgress(2, 1)
         requireNotNull(session.begin(target, writing = true, progress = progress))

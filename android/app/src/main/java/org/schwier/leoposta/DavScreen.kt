@@ -23,8 +23,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun DavScreen(account: Account, close: () -> Unit, proposedContact: String = "",
-                       initialKind: DavKind = DavKind.Contact, compose: (String) -> Unit) {
+internal fun DavScreen(account: Account, close: () -> Unit, proposedContact: DavAddress? = null,
+                       initialKind: DavKind = DavKind.Contact, related: ((ContactMailHit) -> Boolean)? = null,
+                       compose: (String) -> Unit) {
     var kind by remember(account) { mutableStateOf(initialKind) }
     var feeds by remember(account) { mutableStateOf(false) }
     var suggested by remember(account, proposedContact) { mutableStateOf(proposedContact) }
@@ -49,15 +50,20 @@ internal fun DavScreen(account: Account, close: () -> Unit, proposedContact: Str
         if (kind == DavKind.Event) {
             TextButton(onClick = { feeds = true }) { Text("Kalenderabonnements") }
         }
-        key(account, kind) { CollectionView(account, kind, suggested, { suggested = "" }, compose) }
+        key(account, kind) {
+            CollectionView(account, kind, suggested, { suggested = null }, close, related, compose)
+        }
     }
 }
 
 @Composable
-private fun CollectionView(account: Account, kind: DavKind, suggested: String, consume: () -> Unit, compose: (String) -> Unit) {
+private fun CollectionView(
+    account: Account, kind: DavKind, suggested: DavAddress?, consume: () -> Unit, close: () -> Unit,
+    related: ((ContactMailHit) -> Boolean)?, compose: (String) -> Unit
+) {
     val files = viewModel<DavFileSession>()
     val edits = viewModel<ContactEditSession>()
-    val book = viewModel<ContactBook>()
+    val book = viewModel<DavClient>()
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var saved by remember { mutableStateOf<DavLogin?>(null) }
@@ -78,6 +84,8 @@ private fun CollectionView(account: Account, kind: DavKind, suggested: String, c
     var selectedDay by remember { mutableStateOf<LocalDate?>(null) }
     var duplicates by remember { mutableStateOf(false) }
     var participants by remember { mutableStateOf(false) }
+    var duplicate by remember { mutableStateOf<DavAddress?>(null) }
+    var contactMail by remember { mutableStateOf<DavDocument?>(null) }
     var defaults by remember { mutableStateOf(emptyMap<String, String>()) }
     var date by remember { mutableStateOf(LocalDate.now()) }
     var view by remember { mutableStateOf(if (kind == DavKind.Event) "Monat" else "Alle") }
@@ -100,11 +108,23 @@ private fun CollectionView(account: Account, kind: DavKind, suggested: String, c
         }
     }
 
+    fun createContact(person: DavAddress) {
+        defaults = mapOf("FN" to person.name, "EMAIL" to person.email)
+        creating = true
+    }
+
+    val pending by rememberUpdatedState(suggested)
     suspend fun refresh(login: DavLogin) {
         rows = withContext(Dispatchers.IO) {
-            if (kind == DavKind.Contact) book.list(login) else Dav.fetch(login, kind)
+            book.list(login, kind)
         }
         feedback = "${rows.size} Einträge"
+        val person = pending
+        if (person != null && kind == DavKind.Contact && login.url.endsWith('/')) {
+            consume()
+            if (hasContactAddress(rows, person.email)) duplicate = person
+            else createContact(person)
+        }
     }
 
     fun propose(login: DavLogin) {
@@ -120,21 +140,20 @@ private fun CollectionView(account: Account, kind: DavKind, suggested: String, c
         runTask {
             val login = withContext(Dispatchers.IO) { Dav.load(context, account, kind) }
             saved = login
-            if (login != null && suggested.isEmpty()) refresh(login)
+            if (login != null) refresh(login)
         }
     }
 
     val active = saved
     val canWrite = active != null && active.url.endsWith('/') && !busy
-    LaunchedEffect(active, busy, suggested) {
-        if (kind == DavKind.Contact && canWrite && suggested.isNotBlank()) {
-            val address = replyAddress(suggested)
-            if (address.isNotBlank()) {
-                defaults = mapOf("FN" to suggested.substringBefore('<').trim().ifBlank { address }, "EMAIL" to address)
-                creating = true
-            } else feedback = "Adresse ist ungültig."
-            consume()
-        }
+    val existing = duplicate
+    if (existing != null && active != null) DuplicateAddress(existing, active, close) {
+        duplicate = null
+        createContact(existing)
+    }
+    val searching = contactMail
+    if (searching != null && related != null) {
+        ContactMailDialog(account, searching, { contactMail = null }, related)
     }
     if (participants) DavParticipants(account, { participants = false }) { name, email ->
         participants = false
@@ -425,6 +444,11 @@ private fun CollectionView(account: Account, kind: DavKind, suggested: String, c
                         }
                         else Text("$label: $value")
                     }
+                }
+                if (kind == DavKind.Contact && related != null && contactAddresses(doc).isNotEmpty()) {
+                    TextButton(enabled = !busy, onClick = { contactMail = doc }, modifier = Modifier.semantics {
+                        contentDescription = "E-Mails mit " + doc.field("FN")
+                    }) { Text("Alle E-Mails") }
                 }
                 if (kind == DavKind.Event) DavJoin(doc)
                 if ((row.document.writable || row.document.canEditOccurrence()) && runCatching { Dav.strong(row.etag); Dav.child(requireNotNull(login).url, row.href) }.isSuccess) {

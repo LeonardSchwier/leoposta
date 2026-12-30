@@ -4,6 +4,7 @@ import { basename, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { SaxesParser } from 'saxes'
+import { deviceJourneys } from './android-parity.js'
 
 export function verifyRevision(expected, actual) {
   if (!/^[a-f0-9]{40}$/.test(expected) || expected !== actual) throw Error('Checkout does not match workflow revision')
@@ -64,7 +65,9 @@ const delivery = [
   'PASS: IMAP IDLE, TLS delivery, Sent copy, read, star, download',
   'PASS: SMTP refusal, lost acknowledgement and missing Sent folder',
   'PASS: attachment limits, eight files totaling 1 MiB and Unicode body',
-  'PASS: valid reply threading and no duplicate deliveries'
+  'PASS: valid reply threading and no duplicate deliveries',
+  'PASS: exact contact mail across folders, private sent copy and unread state',
+  'PASS: IMAP search refusal reported for the affected folder only'
 ]
 
 export function integrationCases(output) {
@@ -133,8 +136,12 @@ export function requireMappedCases(features, reports) {
 export function deviceEvidence(report, features, sha) {
   verifyRevision(sha, report?.config?.metadata?.revision)
   const cases = playwrightCases(report, 'android-device')
-  const mapped = features.filter(feature => 'androidDevice' in feature)
-  if (!mapped.length || mapped.some(feature => !feature.androidDevice)) throw Error('Missing device mappings')
+  const mapped = features.flatMap(feature => {
+    const journeys = deviceJourneys(feature)
+    if (!journeys) throw Error(feature.id + ': invalid device mappings')
+    return journeys.map(androidDevice => ({ id: feature.id, androidDevice }))
+  })
+  if (!mapped.length) throw Error('Missing device mappings')
   requireCases(mapped, 'androidDevice', cases)
   return { sha, cases }
 }

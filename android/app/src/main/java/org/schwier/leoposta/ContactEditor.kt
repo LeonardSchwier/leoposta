@@ -19,20 +19,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import javax.mail.internet.AddressException
-
-internal class ContactBook(private val http: () -> OkHttpClient.Builder = { OkHttpClient.Builder() }) : ViewModel() {
-    fun list(login: DavLogin) = Dav.fetch(login, DavKind.Contact, http())
-
-    fun save(login: DavLogin, original: DavResource?, fields: Map<String, String>, photo: ContactPhotoEdit) =
-        Dav.put(login, DavKind.Contact, original, fields, photo, http())
-}
 
 @Composable
 internal fun ContactPhotoPicker(edits: ContactEditSession) {
@@ -70,7 +61,7 @@ private const val INVALID_CONTACT = "Name, E-Mail, Geburtstag und Größe des Ko
 internal fun ContactEditor(account: Account, draft: ContactDraft, edits: ContactEditSession) {
     val access = edits.access ?: return
     val app = LocalContext.current.applicationContext
-    val book = viewModel<ContactBook>()
+    val book = viewModel<DavClient>()
     val scope = rememberCoroutineScope()
     var checked by remember(access, account, draft) { mutableStateOf<DavLogin?>(null) }
 
@@ -159,6 +150,7 @@ internal fun ContactEditor(account: Account, draft: ContactDraft, edits: Contact
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(if (draft.original == null) "Neuer Kontakt" else "Kontakt bearbeiten",
                 style = MaterialTheme.typography.headlineSmall)
+            Text(requireNotNull(checked).url, style = MaterialTheme.typography.bodySmall)
             ContactPhotoControls(draft) { edits.choose(draft) }
             DavKind.Contact.fields.forEach { (name, label) ->
                 if (name == "EMAIL" || name == "TEL") {

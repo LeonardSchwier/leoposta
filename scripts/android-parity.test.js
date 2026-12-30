@@ -61,6 +61,19 @@ test('catalogue has stable unique IDs and explicit platform fields', async () =>
   }
 })
 
+test('each additional journey needs real device evidence at the same revision', () => {
+  const primary = { id: 'open', status: 'passed' }
+  const extra = { id: 'reopen', status: 'passed' }
+  const row = { ...feature, androidDevice: primary.id, additionalDeviceTests: [extra.id] }
+  const verify = cases => check([row], linux, { ...android, deviceEvidence: { sha, cases } }, sha)
+  assert.deepEqual(verify([primary, extra]), [])
+  for (const cases of [[primary], [extra], [primary, { ...extra, status: 'failed' }], [primary, extra, extra]]) {
+    assert.deepEqual(verify(cases), ['mail.send: android device missing or not passed'])
+  }
+  assert.deepEqual(check([{ ...row, additionalDeviceTests: [primary.id] }], linux,
+    { ...android, deviceEvidence: { sha, cases: [primary] } }, sha), ['mail.send: android device missing or not passed'])
+})
+
 test('porting CI can report gaps while the default command rejects missing reports', () => {
   const gaps = check([feature], null, null, sha)
   assert.equal(exitStatus(gaps), 1)
