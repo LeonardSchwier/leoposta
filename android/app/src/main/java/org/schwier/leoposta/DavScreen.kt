@@ -12,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -26,6 +28,12 @@ internal fun DavScreen(account: Account, close: () -> Unit, proposedContact: Str
     var kind by remember(account) { mutableStateOf(initialKind) }
     var feeds by remember(account) { mutableStateOf(false) }
     var suggested by remember(account, proposedContact) { mutableStateOf(proposedContact) }
+    val edits = viewModel<ContactEditSession>()
+    val contact = edits.current
+    if (contact != null) {
+        ContactEditor(account, contact, edits)
+        return
+    }
     if (feeds) {
         DavFeedView(account) { feeds = false }
         return
@@ -48,6 +56,8 @@ internal fun DavScreen(account: Account, close: () -> Unit, proposedContact: Str
 @Composable
 private fun CollectionView(account: Account, kind: DavKind, suggested: String, consume: () -> Unit, compose: (String) -> Unit) {
     val files = viewModel<DavFileSession>()
+    val edits = viewModel<ContactEditSession>()
+    val book = viewModel<ContactBook>()
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var saved by remember { mutableStateOf<DavLogin?>(null) }
@@ -91,7 +101,9 @@ private fun CollectionView(account: Account, kind: DavKind, suggested: String, c
     }
 
     suspend fun refresh(login: DavLogin) {
-        rows = withContext(Dispatchers.IO) { Dav.fetch(login, kind) }
+        rows = withContext(Dispatchers.IO) {
+            if (kind == DavKind.Contact) book.list(login) else Dav.fetch(login, kind)
+        }
         feedback = "${rows.size} Einträge"
     }
 
@@ -143,6 +155,16 @@ private fun CollectionView(account: Account, kind: DavKind, suggested: String, c
         }
     }
     if (active != null && (creating || editing != null)) {
+        if (kind == DavKind.Contact) {
+            LaunchedEffect(active, editing, creating) {
+                if (edits.current == null && canWrite && editing?.document?.writable != false) {
+                    edits.open(account, active, editing, defaults)
+                } else feedback = "Kontakt kann nicht bearbeitet werden."
+                creating = false
+                editing = null
+            }
+            return
+        }
         val master = editing?.document
         val original = selectedDay
         val draft = remember(master, original) {
@@ -388,6 +410,7 @@ private fun CollectionView(account: Account, kind: DavKind, suggested: String, c
             }
             items(results) { (row, occurrence) ->
                 val doc = occurrence?.document ?: row.document
+                if (kind == DavKind.Contact) ContactPreview(doc)
                 if (occurrence != null) Text(occurrence.date.toString(), style = MaterialTheme.typography.labelLarge)
                 Text(doc.field(if (kind == DavKind.Contact) "FN" else "SUMMARY"),
                     style = MaterialTheme.typography.titleMedium)
@@ -407,7 +430,10 @@ private fun CollectionView(account: Account, kind: DavKind, suggested: String, c
                 if ((row.document.writable || row.document.canEditOccurrence()) && runCatching { Dav.strong(row.etag); Dav.child(requireNotNull(login).url, row.href) }.isSuccess) {
                     Row {
                         val series = row.document.field("RRULE").isNotBlank()
-                        TextButton(enabled = canWrite, onClick = { selectedDay = null; editing = row }) {
+                        val editLabel = if (kind == DavKind.Contact) Modifier.semantics {
+                            contentDescription = doc.field("FN") + " bearbeiten"
+                        } else Modifier
+                        TextButton(modifier = editLabel, enabled = canWrite, onClick = { selectedDay = null; editing = row }) {
                             Text(if (series) "Serie bearbeiten" else "Bearbeiten")
                         }
                         TextButton(enabled = canWrite, onClick = { selectedDay = null; deleting = row }) {
@@ -433,11 +459,6 @@ private fun DavForm(kind: DavKind, doc: DavDocument?, busy: Boolean, feedback: S
     val fields = remember { mutableStateMapOf<String, String>().apply {
         kind.fields.keys.forEach { name ->
             put(name, doc?.field(name) ?: defaults[name].orEmpty())
-            if (name in listOf("TEL", "EMAIL")) {
-                doc?.values(name)?.take(33)?.forEachIndexed { index, value ->
-                    if (index > 0) put("$name#$index", value)
-                }
-            }
         }
     } }
     AlertDialog(
@@ -446,21 +467,11 @@ private fun DavForm(kind: DavKind, doc: DavDocument?, busy: Boolean, feedback: S
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (feedback.isNotBlank()) Text(feedback)
-                if (kind != DavKind.Contact) Text("Datum: JJJJ-MM-TT, optional HH:mm. Z für UTC.")
+                Text("Datum: JJJJ-MM-TT, optional HH:mm. Z für UTC.")
                 if (doc?.field("RRULE")?.isNotEmpty() == true) Text("Änderungen betreffen die ganze Serie.")
                 kind.fields.forEach { (key, label) ->
                     if (key == "RRULE" && single) return@forEach
-                    if (key in listOf("TEL", "EMAIL")) {
-                        val count = fields.keys.count { it.startsWith("$key#") } + 1
-                        repeat(count) { i ->
-                            val slot = if (i == 0) key else "$key#$i"
-                            OutlinedTextField(fields[slot].orEmpty(), { fields[slot] = it }, Modifier.fillMaxWidth(),
-                                label = { Text("$label ${i + 1}") }, enabled = !busy, singleLine = true)
-                        }
-                        TextButton(enabled = !busy && count < 33, onClick = { fields["$key#$count"] = "" }) {
-                            Text("+ $label")
-                        }
-                    } else if (key == "STATUS") {
+                    if (key == "STATUS") {
                         Row {
                             Checkbox(fields[key] == "COMPLETED", {
                                 fields[key] = if (it) "COMPLETED" else "NEEDS-ACTION"

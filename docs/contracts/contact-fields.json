@@ -1,0 +1,45 @@
+{
+  "photo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQt38AAAHvAU+2SW4YAAAAAElFTkSuQmCC",
+  "first": "one@example.test",
+  "second": "two@example.test",
+  "phone": "111",
+  "otherPhone": "222",
+  "birthday": "2001-05-06",
+  "name": "Erika Muster",
+  "cases": [
+    {
+      "version": "3.0",
+      "uid": "shared-three",
+      "base": "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:shared-three\r\nFN:Erika Muster\r\nN:Muster;Erika;;;\r\nitem1.EMAIL;TYPE=HOME:one@example.test\r\nitem1.X-ABLabel:Home\r\nTEL;TYPE=HOME:111\r\nX-APP-NOTE:unchanged\r\nEND:VCARD\r\n",
+      "kept": [
+        "item1.EMAIL;TYPE=HOME:one@example.test",
+        "item1.X-ABLabel:Home",
+        "TEL;TYPE=HOME:111",
+        "X-APP-NOTE:unchanged"
+      ],
+      "added": [
+        "EMAIL;TYPE=INTERNET:two@example.test",
+        "TEL;TYPE=CELL:222",
+        "BDAY:2001-05-06",
+        "PHOTO;ENCODING=b;TYPE=PNG:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQt38AAAHvAU+2SW4YAAAAAElFTkSuQmCC"
+      ]
+    },
+    {
+      "version": "4.0",
+      "uid": "shared-four",
+      "base": "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:shared-four\r\nFN:Erika Muster\r\nN:Muster;Erika;;;\r\nitem1.EMAIL;TYPE=HOME:one@example.test\r\nitem1.X-ABLabel:Home\r\nTEL;TYPE=HOME:111\r\nX-APP-NOTE:unchanged\r\nEND:VCARD\r\n",
+      "kept": [
+        "item1.EMAIL;TYPE=HOME:one@example.test",
+        "item1.X-ABLabel:Home",
+        "TEL;TYPE=HOME:111",
+        "X-APP-NOTE:unchanged"
+      ],
+      "added": [
+        "EMAIL:two@example.test",
+        "TEL;TYPE=cell:222",
+        "BDAY:20010506",
+        "PHOTO:data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQt38AAAHvAU+2SW4YAAAAAElFTkSuQmCC"
+      ]
+    }
+  ]
+}

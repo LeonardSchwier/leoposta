@@ -8,6 +8,22 @@ const make = (...statuses) => ({
   ] }] }], errors: []
 })
 
+test('contact evidence requires the native CardDAV editor, image selection and conflict checks', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  for (const [id, method] of [
+    ['contacts.phones', 'groupedRowsKeepTheirSlotsAndUriPrefixes'],
+    ['contacts.birthday', 'unsupportedBirthdaySurvivesButNewInvalidDatesFail'],
+    ['contacts.photo', 'sharedExamples']
+  ]) {
+    const row = features.find(f => f.id === id)
+    assert.equal(row.linux, 'contact-fields.spec.ts#a contact keeps several addresses and numbers, a birthday and a photo on the server')
+    assert.equal(row.androidDevice, 'android-contact-fields.device.ts#Android saves two addresses, numbers, a birthday and photo and refuses a stale contact edit')
+    assert.equal(row.android, 'org.schwier.leoposta.ContactCardTest.' + method)
+    assert.ok(row.partial)
+  }
+})
+
 test('notification coverage requires the live permission and private folder journeys', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
@@ -177,11 +193,13 @@ test('real provider assertions include negative TLS validation and per-type DAV 
     dav: [
       ...['Contact', 'Event', 'Task'].map(kind => kind + ' create, edit, stale deletion rejection and delete passed'),
       ...['Contact', 'Event'].map(kind => kind + ' live file import, re-export and duplicate prevention passed'),
+      'Contact photo, multiple values, birthday and conflict checks passed',
       'Conditional DAV writes stop on HTTP 503 with Retry-After zero'
     ].join('\n')
   }
   const cases = integrationCases(output)
-  assert.equal(cases.length, 6)
+  assert.equal(cases.length, 7)
+  assert.ok(cases.some(row => row.id === 'DavLive.main.contactFields' && row.status === 'passed'))
   for (const kind of ['Contact', 'Event']) {
     assert.ok(cases.some(row => row.id === 'DavLive.main.files.' + kind && row.status === 'passed'))
   }

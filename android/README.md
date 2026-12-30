@@ -62,6 +62,23 @@ Leoposta reads and writes the selected remote collections directly. Confirm the 
 
 Direct setup shows the full collection address with its final slash before connecting. For an older saved address that lacks the slash, choose **Sammlungsadresse prüfen** and check the proposed destination before confirming. Canceling leaves the saved address unchanged.
 
+### Contact fields and photos
+
+The [address book editor](../docs/design/android-contact-fields.md) lets you add
+and remove individual email addresses and phone numbers. It shows up to 33
+values per type and retains additional values on the server. Enter a full
+birthday as YYYY-MM-DD. Existing unsupported dates remain unchanged until
+edited. Both clients use [shared vCard examples](../docs/contracts/contact-fields.json).
+
+Use **Foto wählen** to select a static JPEG or PNG of up to 5 MiB. Android may
+ask you to unlock the app again. Leoposta checks the active address book
+before reading the file. The editor keeps unsaved changes in memory only.
+A process restart can discard them. Pictures are resized to fit 256 × 256
+pixels and encoded as JPEG on white. A new picture and the rest of the card
+must fit in 64 KiB. Existing photos are kept by default. External images are
+never downloaded. Changing several photos at once requires confirmation.
+If another client changed the contact, reopen it to see the server version.
+
 ### Moving contact and calendar files
 
 Open the connected address book or calendar and choose **VCF-Datei** or **ICS-Datei**. To bring in data from another app, select a standard UTF-8 vCard 3.0/4.0 or iCalendar file with the system picker. Check the destination, the number of new entries and the reasons for any rejections before confirming. Import creates new entries. It skips existing UIDs, so it cannot update those records. If interrupted, reload the collection to check what arrived. Distinct UIDs can still describe the same person.
@@ -175,6 +192,15 @@ individual successful AndroidJUnitRunner results for the cases in
 when introducing a new standalone instrumentation class. The same
 [MIME message](app/src/androidTest/assets/offline-mail.eml) exercises the
 Linux offline reader, the Android MIME parser and the Android cache.
+
+The [contact editor test](../tests/e2e-real/android-contact-fields.device.ts)
+edits an existing v4 photo contact, removes one address and the photo, then
+attempts a stale change. It creates a new contact with two email addresses,
+two phone numbers, a birthday and an image chosen in Android's document
+picker. The test selects its own temporary PNG by name, confirms the PIN
+again and checks the resulting JPEG. Playwright reads both vCards from
+Radicale independently. The test-only client trusts the local fixture
+certificate for the activity. No test certificate is installed on Android.
 
 The same Playwright configuration runs two [DAV document journeys](../docs/design/android-dav-files.md)
 on the emulator. The contact test checks the direct setup and correction dialogs,

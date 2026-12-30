@@ -25,6 +25,7 @@ type DeviceTest = Forward & {
   }
 } & (
   | { name: 'AlertLaunchTest', port: 'tcp:19998', certificate: 'alertCert' }
+  | { name: 'ContactFieldsTest', port: 'tcp:19999', certificate: 'contactCert' }
   | { name: 'CredentialLaunchTest', port: 'tcp:19994', certificate: 'unlockCert' }
   | { name: 'DavFileTest', port: 'tcp:19995', certificate: 'davCert' }
   | { name: 'RecoveryDeliveryTest', port: 'tcp:19996', certificate: 'recoveryCert', smtp: Forward & { port: 'tcp:19467' } }

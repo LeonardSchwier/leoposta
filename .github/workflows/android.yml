@@ -87,6 +87,7 @@ jobs:
           )
           echo 'Android 10 launcher, relocking, retry, activity recreation, read status and private IMAP IDLE notification verified.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Checked blocked notification access and authenticated folder selection, including cancellation and unread status.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked contact photos through the Android picker, reauthentication, multiple values, birthdays and stale updates on CardDAV.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Native contact and event file imports, live exports and duplicate handling checked against Radicale with isolated Android documents.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Verified SMTP delivery, Bcc privacy and one delivery across restart after a lost acknowledgement.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Verified individual instrumentation results for offline mail, protected storage, delivery scheduling and setup.' >> "$GITHUB_STEP_SUMMARY"

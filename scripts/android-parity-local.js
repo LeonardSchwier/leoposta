@@ -2,6 +2,8 @@ export const deviceStorageTests = [
   'AlertDraftTest.inboxActionsAndSelectionSurviveAnAlert',
   'AlertDraftTest.restoredAndVisibleEditorsWinOverNotificationTaps',
   'AlertStorageTest.alertTicketsAreSingleUseAndRemovedWithTheirFolder',
+  'ContactImagesTest.chosenFilesBecomeBoundedJpegsWithWhiteBackground',
+  'ContactImagesTest.malformedOversizedAndPartialPicturesAreRejected',
   'DeliveryTransferTest.delayedDuplicateFailsTheRecoveryProofEvenWhenTheComposeDraftIsGone',
   'DeliveryTransferTest.persistedJobCanBeWithdrawnWithoutDelivery',
   'DeliveryTransferTest.schedulingAndUndoSurviveBothSidesOfOwnershipCommit',

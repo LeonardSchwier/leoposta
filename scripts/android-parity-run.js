@@ -75,6 +75,10 @@ export function integrationCases(output) {
   }
   const cases = [{ id: 'Delivery.main', status: 'passed' }]
   const davLines = new Set(output.dav.split(/\r?\n/))
+  if (!davLines.has('Contact photo, multiple values, birthday and conflict checks passed')) {
+    throw Error('Missing Radicale assertions: contact fields')
+  }
+  cases.push({ id: 'DavLive.main.contactFields', status: 'passed' })
   if (!davLines.has('Conditional DAV writes stop on HTTP 503 with Retry-After zero')) {
     throw Error('Missing Radicale assertions: no automatic mutation retries')
   }

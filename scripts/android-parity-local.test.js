@@ -25,6 +25,8 @@ test('standalone device checks require real completions, including offline MIME 
   const required = ['AlertDraftTest.inboxActionsAndSelectionSurviveAnAlert',
     'AlertDraftTest.restoredAndVisibleEditorsWinOverNotificationTaps',
     'AlertStorageTest.alertTicketsAreSingleUseAndRemovedWithTheirFolder',
+    'ContactImagesTest.chosenFilesBecomeBoundedJpegsWithWhiteBackground',
+    'ContactImagesTest.malformedOversizedAndPartialPicturesAreRejected',
     'OfflineTest.offlineMimeSurvivesReopeningWithinTheCurrentMailbox',
     'DeliveryTransferTest.delayedDuplicateFailsTheRecoveryProofEvenWhenTheComposeDraftIsGone']
   for (const id of required) assert.ok(deviceStorageTests.includes(id), id)

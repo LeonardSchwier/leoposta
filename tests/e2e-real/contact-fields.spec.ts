@@ -41,6 +41,41 @@ test('a contact keeps several addresses and numbers, a birthday and a photo on t
   expect(await card()).toContain('222')
 })
 
+test('removing a grouped address preserves shared phone and special date labels on the server', async ({ app, user }) => {
+  const dav = new Dav(user)
+  const book = await dav.mkaddressbook('people', 'People')
+  const item = book + 'shared.vcf'
+  await dav.put(item, [
+    'BEGIN:VCARD', 'VERSION:4.0', 'UID:shared', 'FN:Erika Shared',
+    'item1.EMAIL:old@example.test', 'item1.TEL;VALUE=uri:tel:+49123;ext=42',
+    'item1.X-ABLabel:Shared', 'item1.X-ABDATE:2001-02-03',
+    'EMAIL:other@example.test', 'END:VCARD', ''
+  ].join('\r\n'), 'text/vcard')
+  const card = async () => (await dav.list(book))[item].replace(/\r?\n[ \t]/g, '')
+  const before = await card()
+  const storedPhone = before.split(/\r?\n/).find(line => /^item1\.TEL[;:]/i.test(line))
+  expect(storedPhone).toMatch(/:tel:\+49123\\?;ext=42$/i)
+  expect(before).toMatch(/item1\.X-ABLabel:Shared/i)
+  expect(before).toMatch(/item1\.X-ABDATE:2001-02-03/i)
+  await app.locator('.sidebar').getByRole('button', { name: /Contacts/ }).click()
+  await app.getByRole('button', { name: 'Edit contact Erika Shared' }).click()
+  const edit = app.getByRole('dialog', { name: 'Edit contact' })
+  await expect(edit.getByLabel('Phone')).toHaveValue('+49123;ext=42')
+  await edit.getByLabel('Phone').fill('+49456;ext=42')
+  await edit.getByRole('button', { name: 'Remove address 1' }).click()
+  await edit.getByRole('button', { name: 'Save changes' }).click()
+  await expect.poll(card).not.toContain('old@example.test')
+  const after = await card()
+  expect(after).toContain('other@example.test')
+  expect(after.split(/\r?\n/)).toContain(storedPhone!.replace('+49123', '+49456'))
+  expect(after).toMatch(/item1\.X-ABLabel:Shared/i)
+  expect(after).toMatch(/item1\.X-ABDATE:2001-02-03/i)
+  await app.reload()
+  await app.locator('.sidebar').getByRole('button', { name: /Contacts/ }).click()
+  await app.getByRole('button', { name: 'Edit contact Erika Shared' }).click()
+  await expect(edit.getByLabel('Phone')).toHaveValue('+49456;ext=42')
+})
+
 test('a photo on a version 4 card survives saving and a later edit', async ({ app, user }) => {
   const dav = new Dav(user)
   const book = await dav.mkaddressbook('people', 'People')

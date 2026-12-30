@@ -162,7 +162,9 @@ internal object Dav {
         }
     }
 
-    fun fetch(login: DavLogin, kind: DavKind): List<DavResource> {
+    @JvmOverloads fun fetch(
+        login: DavLogin, kind: DavKind, http: OkHttpClient.Builder = OkHttpClient.Builder()
+    ): List<DavResource> {
         val report = if (kind != DavKind.Contact) {
             """<c:calendar-query xmlns:d="DAV:" xmlns:c="$CAL">
               <d:prop><d:getetag/><c:calendar-data/></d:prop>
@@ -175,23 +177,30 @@ internal object Dav {
         }
         val request = Request.Builder().url(endpoint(login.url)).header("Depth", "1")
             .method("REPORT", report.toRequestBody("application/xml; charset=utf-8".toMediaType()))
-        return resources(execute(login, request), kind)
+        return resources(execute(login, request, http), kind)
     }
 
-    fun put(login: DavLogin, kind: DavKind, old: DavResource?, fields: Map<String, String>) {
+    @JvmOverloads fun put(
+        login: DavLogin, kind: DavKind, old: DavResource?, fields: Map<String, String>,
+        photo: ContactPhotoEdit = ContactPhotoEdit.Keep, http: OkHttpClient.Builder = OkHttpClient.Builder()
+    ) {
+        require(kind == DavKind.Contact || photo == ContactPhotoEdit.Keep)
         val suffix = if (kind == DavKind.Contact) ".vcf" else ".ics"
         val type = if (kind == DavKind.Contact) "text/vcard" else "text/calendar"
         val href = old?.href ?: java.util.UUID.randomUUID().toString() + suffix
         val request = Request.Builder().url(child(login.url, href))
-        val body = if (old == null) {
-            request.header("If-None-Match", "*")
-            newDav(kind, fields)
-        } else {
-            require(old.document.kind == kind)
-            request.header("If-Match", strong(old.etag))
-            if (old.document.writable) old.document.render(fields) else old.document.renderSeries(fields)
+        require(old == null || old.document.kind == kind)
+        if (old == null) request.header("If-None-Match", "*")
+        else request.header("If-Match", strong(old.etag))
+        val body = when {
+            kind == DavKind.Contact -> renderContact(old?.document, fields, photo)
+            old == null -> newDav(kind, fields)
+            old.document.writable -> old.document.render(fields)
+            else -> old.document.renderSeries(fields)
         }
-        execute(login, request.put(body.toRequestBody("$type; charset=utf-8".toMediaType())))
+        val data = body.toRequestBody("$type; charset=utf-8".toMediaType())
+        require(data.contentLength() <= LIMIT)
+        execute(login, request.put(data), http)
     }
 
     private fun replace(login: DavLogin, row: DavResource, body: String, type: String) {

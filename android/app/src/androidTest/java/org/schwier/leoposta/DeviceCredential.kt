@@ -12,6 +12,7 @@ import java.security.cert.CertificateFactory
 import java.util.Base64
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
 
 internal class DeviceCredential(private val compose: ComposeTestRule) {
     fun checkEmulator() {
@@ -73,11 +74,15 @@ internal class DeviceCredential(private val compose: ComposeTestRule) {
         check(result.bufferedReader().use { it.readText().isBlank() }) { "Emulator input failed" }
     }
 
-    fun loopback(encoded: String): SSLContext {
+    fun loopback(encoded: String): SSLContext = SSLContext.getInstance("TLS").apply {
+        init(null, arrayOf(loopbackTrust(encoded)), null)
+    }
+
+    fun loopbackTrust(encoded: String): X509TrustManager {
         val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null) }
         val cert = Base64.getUrlDecoder().decode(encoded)
         store.setCertificateEntry("loopback", CertificateFactory.getInstance("X.509").generateCertificate(cert.inputStream()))
         val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
-        return SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }
+        return trust.trustManagers.filterIsInstance<X509TrustManager>().single()
     }
 }

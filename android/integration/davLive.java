@@ -3,6 +3,65 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 class DavLive {
+    private static void contactFields(Dav dav, DavLogin login) {
+        DavKind kind = DavKind.Contact;
+        var image = ContactPhoto.Companion.from("image/png", java.util.Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQt38AAAHvAU+2SW4YAAAAAElFTkSuQmCC"));
+        var fields = new java.util.LinkedHashMap<String, String>();
+        fields.put("FN", "Example");
+        fields.put("EMAIL#1", "two@example.test");
+        fields.put("EMAIL", "one@example.test");
+        fields.put("TEL#1", "222");
+        fields.put("TEL", "111");
+        fields.put("BDAY", "2001-05-06");
+        dav.put(login, kind, null, fields, new ContactPhotoEdit.Replace(image));
+        var created = dav.fetch(login, kind).get(0);
+        var doc = created.getDocument();
+        if (!doc.values("EMAIL").equals(java.util.List.of("one@example.test", "two@example.test")))
+            throw new AssertionError("Email order changed, count " + doc.values("EMAIL").size() +
+                ", first position " + doc.values("EMAIL").indexOf("one@example.test"));
+        if (!doc.values("TEL").equals(java.util.List.of("111", "222")))
+            throw new AssertionError("Phone order changed, count " + doc.values("TEL").size() +
+                ", first position " + doc.values("TEL").indexOf("111"));
+        if (!doc.field("BDAY").equals("2001-05-06")) throw new AssertionError("Contact birthday changed");
+        if (!ContactCardKt.contactPhoto(doc).dataUri().equals(image.dataUri()))
+            throw new AssertionError("Created photo missing");
+        dav.put(login, kind, created, Map.of("ORG", "Example"));
+        var edited = dav.fetch(login, kind).get(0);
+        if (!ContactCardKt.contactPhoto(edited.getDocument()).dataUri().equals(image.dataUri()))
+            throw new AssertionError("Photo lost during editing");
+        try {
+            dav.put(login, kind, created, Map.of("FN", "Stale edit"), ContactPhotoEdit.Remove.INSTANCE);
+            throw new AssertionError("Stale contact write accepted");
+        } catch (Exception conflict) {
+            if (!(conflict instanceof DavConflict)) throw new IllegalStateException(conflict);
+        }
+        dav.put(login, kind, edited, Map.of("EMAIL", ""), ContactPhotoEdit.Remove.INSTANCE);
+        var last = dav.fetch(login, kind).get(0);
+        if (!last.getDocument().property("PHOTO").isEmpty() ||
+            !last.getDocument().values("EMAIL").equals(java.util.List.of("two@example.test")) ||
+            !last.getDocument().field("FN").equals("Example")) throw new AssertionError("Wrong result after photo removal");
+        var grouped = last.getDocument().getRaw().replace("END:VCARD",
+            "item3.EMAIL:extension@example.test\r\nitem3.X-ABDATE:2001-02-03\r\nitem3.X-ABLabel:Anniversary\r\n" +
+            "item4.TEL;VALUE=uri:tel:+49123;ext=42\r\nEND:VCARD");
+        var sample = new DavResource(last.getHref(), last.getEtag(), new DavDocument(grouped, kind));
+        dav.put(login, kind, sample, Map.of("NOTE", "Groups"));
+        var shared = dav.fetch(login, kind).get(0);
+        if (!shared.getDocument().values("TEL").get(2).equals("+49123;ext=42") ||
+            !shared.getDocument().field("X-ABLABEL").equals("Anniversary"))
+            throw new AssertionError("Missing grouped fixture data");
+        dav.put(login, kind, shared, Map.of("EMAIL#1", "", "TEL#2", "+49456;ext=42"));
+        var changed = dav.fetch(login, kind).get(0);
+        var saved = changed.getDocument();
+        if (!saved.values("EMAIL").equals(java.util.List.of("two@example.test")) ||
+            !saved.values("TEL").get(2).equals("+49456;ext=42") ||
+            !saved.field("X-ABDATE").equals("2001-02-03") || !saved.field("X-ABLABEL").equals("Anniversary"))
+            throw new AssertionError("Removing an email changed another property or dropped a shared label");
+        dav.delete(login, changed);
+        if (!dav.fetch(login, kind).isEmpty()) throw new AssertionError("Extra contact");
+        System.out.println("Contact photo, multiple values, birthday and conflict checks passed");
+    }
+
     private static void noReplay(Dav dav, int port) {
         DavKind kind = DavKind.Contact;
         DavLogin login = new DavLogin("https://localhost:" + port + "/files/", "fixture", "pass");
@@ -144,6 +203,7 @@ class DavLive {
             dav.delete(login, second);
             if (!dav.fetch(login, kind).isEmpty()) throw new AssertionError();
             System.out.println(kind + " create, edit, stale deletion rejection and delete passed");
+            if (kind == DavKind.Contact) contactFields(dav, login);
             if (kind != DavKind.Task) exchangeFiles(dav, login, kind);
         }
     }

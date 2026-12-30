@@ -835,7 +835,8 @@ internal fun Mailbox(
         return
     }
     var proposedContact by remember { mutableStateOf("") }
-    var dav by remember { mutableStateOf(false) }
+    val contactEdits = viewModel<ContactEditSession>()
+    var dav by remember { mutableStateOf(contactEdits.current != null) }
     val files = viewModel<DavFileSession>()
     var collection by remember { mutableStateOf(DavKind.Contact) }
     val target = files.target
