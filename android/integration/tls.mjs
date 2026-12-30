@@ -53,8 +53,16 @@ for (const [port, upstream, imap] of [[19143, 3903, true], [19587, 4347, false]]
   await once(listener, 'listening')
   servers.push(listener)
 }
-const test = spawn('java', ['-Djava.net.preferIPv4Stack=true', '-Djavax.net.ssl.trustStore=' + dir + '/trust',
-  '-Djavax.net.ssl.trustStorePassword=fixture', '-cp', process.argv[3], 'android/integration/Delivery.java'], { stdio: 'inherit' })
-const [status] = await once(test, 'exit')
-for (const server of servers) server.close()
-process.exitCode = status ?? 1
+async function run(test, options = []) {
+  const child = spawn('java', ['-Djava.net.preferIPv4Stack=true', ...options, '-cp', process.argv[3],
+    'android/integration/' + test + '.java'], { stdio: 'inherit' })
+  const [status] = await once(child, 'exit')
+  return status ?? 1
+}
+try {
+  process.exitCode = await run('UntrustedCertificate') || await run('Delivery', [
+    '-Djavax.net.ssl.trustStore=' + dir + '/trust', '-Djavax.net.ssl.trustStorePassword=fixture'
+  ])
+} finally {
+  for (const server of servers) server.close()
+}

@@ -89,7 +89,12 @@ test('real provider assertions include negative TLS validation and per-type DAV 
     'PASS: configured sender alias delivered',
     'PASS: UID mapping, partial read, bulk star, reversible archive',
     'PASS: folder create/rename/delete, unread, move, archive, search, trash',
-    'PASS: IMAP IDLE, TLS delivery, Sent copy, read, star, download'
+    'PASS: IMAP IDLE, TLS delivery, Sent copy, read, star, download',
+    'PASS: IMAP rejected the untrusted test certificate',
+    'PASS: SMTP rejected the untrusted test certificate',
+    'PASS: SMTP refusal, lost acknowledgement and missing Sent folder',
+    'PASS: attachment limits, eight files totaling 1 MiB and Unicode body',
+    'PASS: valid reply threading and no duplicate deliveries'
   ]
   const output = {
     slash: lines.join('\n'), dot: lines.join('\n'),
@@ -97,5 +102,63 @@ test('real provider assertions include negative TLS validation and per-type DAV 
   }
   assert.equal(integrationCases(output).length, 4)
   assert.throws(() => integrationCases({ ...output, dot: lines.slice(1).join('\n') }))
+  for (const layout of ['slash', 'dot']) {
+    for (const marker of lines) {
+      const partial = { ...output, [layout]: output[layout].replace(marker, '') }
+      assert.throws(() => integrationCases(partial), /Missing Delivery assertions/, layout + ' ' + marker)
+    }
+  }
   assert.throws(() => integrationCases({ ...output, dav: output.dav.split('\n')[0] }))
+})
+
+test('device results must be from the named Android project on this revision and cover every mapping exactly once', async () => {
+  const { deviceEvidence } = await import('./android-parity-run.js')
+  const sha = 'a'.repeat(40)
+  const id = 'journey.device.ts#test notification'
+  const requested = [{ id: 'm', androidDevice: id }, { id: 'n', androidDevice: id }, { id: 'o', android: 'host' }]
+  const report = (...statuses) => ({
+    config: { metadata: { revision: sha } },
+    errors: [],
+    suites: [{ file: 'journey.device.ts', specs: [{
+      title: 'test notification', tests: [{ projectName: 'android-device', expectedStatus: 'passed',
+        results: statuses.map(status => ({ status })) }]
+    }] }]
+  })
+  const passed = report('passed')
+  assert.deepEqual(deviceEvidence(passed, requested, sha), { sha, cases: [{ id, status: 'passed' }] })
+  assert.throws(() => deviceEvidence(passed, requested, 'b'.repeat(40)), /revision/)
+  assert.throws(() => deviceEvidence({ ...passed, config: {} }, requested, sha), /revision/)
+  assert.throws(() => deviceEvidence({ ...passed, suites: [] }, requested, sha))
+  assert.throws(() => deviceEvidence({ ...passed, errors: [{}] }, requested, sha))
+  assert.throws(() => deviceEvidence({ ...passed, suites: [...passed.suites, ...passed.suites] }, requested, sha))
+  assert.throws(() => deviceEvidence(passed, [{ id: 'z', androidDevice: 'other' }], sha))
+  assert.throws(() => deviceEvidence(passed, [], sha))
+  for (const states of [['skipped'], ['failed'], ['failed', 'passed'], []]) {
+    assert.throws(() => deviceEvidence(report(...states), requested, sha))
+  }
+  const foreign = report('passed')
+  foreign.suites[0].specs[0].tests[0].projectName = 'desktop'
+  assert.throws(() => deviceEvidence(foreign, requested, sha), /project/)
+})
+
+test('launcher and submission failures have concrete desktop counterparts and retain their actual Android scope', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const find = id => features.find(row => row.id === id)
+  for (const id of ['account.add-manually', 'notify.arrival']) {
+    const row = find(id)
+    assert.ok(row.linux && row.androidDevice, id)
+  }
+  for (const { androidDevice } of features.filter(row => 'androidDevice' in row)) {
+    const [file, ...title] = androidDevice.split('#')
+    assert.match(file, /^[a-z0-9-]+\.device\.ts$/)
+    assert.ok(title.join('#').trim())
+    assert.ok(readFileSync('tests/e2e-real/' + file, 'utf8').includes(title.join('#')), androidDevice)
+  }
+  for (const id of ['send.uncertain-no-retry', 'send.missing-sent-warning']) {
+    const row = find(id)
+    assert.match(row.linux, /^send-reliability\.spec\.ts#/)
+    assert.equal(row.android, 'Delivery.main')
+    assert.ok(row.partial)
+  }
 })

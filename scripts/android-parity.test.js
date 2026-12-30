@@ -73,3 +73,20 @@ test('omitting device evidence must not allow release', () => {
     assert.ok(check([feature], linux, { ...android, device }, sha).some(reason => reason.includes('device execution missing')))
   }
 })
+
+test('device-specific mappings require independent evidence even when a host case has the same name', () => {
+  const item = { ...feature, android: null, androidDevice: feature.android }
+  const deviceEvidence = { sha, cases: android.cases }
+  assert.deepEqual(check([item], linux, android, sha), ['mail.send: android device missing or not passed'])
+  assert.deepEqual(check([item], linux, { ...android, deviceEvidence }, sha), [])
+  assert.deepEqual(check([item], linux, { ...android, device: false, deviceEvidence }, sha),
+    ['android: incomplete device coverage (selected journeys only)'])
+  for (const bad of [{ ...deviceEvidence, sha: 'b'.repeat(40) }, { sha, cases: [] },
+    { sha, cases: [{ id: feature.android, status: 'skipped' }] }]) {
+    assert.ok(check([item], linux, { ...android, deviceEvidence: bad }, sha).includes('mail.send: android device missing or not passed'))
+  }
+  assert.deepEqual(check([{ ...item, android: 'another' }], linux, { ...android, deviceEvidence }, sha),
+    ['mail.send: android missing or not passed'])
+  assert.deepEqual(check([{ ...item, partial: 'transport only' }], linux, { ...android, deviceEvidence }, sha),
+    ['mail.send: partial scenario coverage'])
+})
