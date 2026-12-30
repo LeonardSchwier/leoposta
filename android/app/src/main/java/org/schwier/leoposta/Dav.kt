@@ -8,7 +8,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.net.URI
@@ -114,12 +116,27 @@ internal object Dav {
         return etag
     }
 
-    private fun execute(login: DavLogin, request: Request.Builder): String {
+    private fun Request.singleWrite(): Request {
+        if (method != "PUT" && method != "DELETE") return this
+        val source = body
+        val once = object : RequestBody() {
+            override fun isOneShot() = true
+            override fun contentType() = source?.contentType()
+            override fun contentLength() = source?.contentLength() ?: 0L
+            override fun writeTo(sink: BufferedSink) {
+                source?.writeTo(sink)
+            }
+        }
+        return newBuilder().method(method, once).build()
+    }
+
+    internal fun execute(login: DavLogin, request: Request.Builder,
+                         http: OkHttpClient.Builder = OkHttpClient.Builder()): String {
         request.header("Authorization", Credentials.basic(login.user, login.password, Charsets.UTF_8))
-        val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        val client = http.followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).callTimeout(35, TimeUnit.SECONDS).build()
         try {
-            return client.newCall(request.build()).execute().use { response ->
+            return client.newCall(request.build().singleWrite()).execute().use { response ->
                 if (response.code == 412) throw DavConflict()
                 if (response.request.method !in setOf("REPORT", "PROPFIND")) {
                     check(response.code in listOf(200, 201, 204))
@@ -128,7 +145,7 @@ internal object Dav {
                 check(response.code == 207)
                 val source = requireNotNull(response.body).source()
                 require(!source.request(LIMIT + 1L))
-                source.readUtf8()
+                source.readByteArray().decodeToString(throwOnInvalidSequence = true)
             }
         } finally {
             client.connectionPool.evictAll()

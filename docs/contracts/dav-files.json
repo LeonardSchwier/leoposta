@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "vcard-unicode-and-folding",
+      "kind": "Contact",
+      "source": "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:c-one\r\nFN:Test Grün\r\nEMAIL;TYPE=home:gruen@example.test\r\nNOTE:Erste\r\n  zweite\r\nEND:VCARD\r\nBEGIN:VCARD\r\nVERSION:3.0\r\nN:Muster;Erika;;;\r\nTEL;TYPE=WORK:+1-202-555-0101\r\nEND:VCARD\r\n",
+      "expected": [
+        {
+          "contains": [
+            "UID:c-one",
+            "FN:Test Grün",
+            "EMAIL;TYPE=home:gruen@example.test",
+            "NOTE:Erste zweite"
+          ]
+        },
+        {
+          "contains": [
+            "FN:Erika Muster",
+            "TEL;TYPE=WORK:+1-202-555-0101"
+          ]
+        }
+      ],
+      "rejected": 0
+    },
+    {
+      "id": "vcard-partial",
+      "kind": "Contact",
+      "source": "BEGIN:VCARD\nVERSION:3.0\nUID:c-two\nFN:Testwert\nEND:VCARD\nBEGIN:VCARD\nUID:c-bad\nFN:Fehlende Version\nEND:VCARD\nBEGIN:VCARD\nVERSION:4.0\nUID:c-three\nEMAIL:card@example.test\nEND:VCARD\n",
+      "expected": [
+        {
+          "contains": [
+            "UID:c-two",
+            "FN:Testwert"
+          ]
+        },
+        {
+          "contains": [
+            "UID:c-three",
+            "EMAIL:card@example.test",
+            "FN:card@example.test"
+          ]
+        }
+      ],
+      "rejected": 1
+    },
+    {
+      "id": "event-utc-and-date",
+      "kind": "Event",
+      "source": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Fixture//Test//EN\r\nBEGIN:VEVENT\r\nUID:event-one\r\nDTSTAMP:20261015T132000Z\r\nDTSTART;VALUE=DATE:20261016\r\nDTEND;VALUE=DATE:20261017\r\nSUMMARY:Grün\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTAMP:20261015T132000Z\r\nDTSTART:20261016T093000Z\r\nDTEND:20261016T100000Z\r\nSUMMARY:Zeitfenster\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Hinweis\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "expected": [
+        {
+          "contains": [
+            "UID:event-one",
+            "DTSTART;VALUE=DATE:20261016",
+            "SUMMARY:Grün"
+          ],
+          "excludes": [
+            "BEGIN:VALARM"
+          ]
+        },
+        {
+          "contains": [
+            "DTSTART:20261016T093000Z",
+            "BEGIN:VALARM",
+            "TRIGGER:-PT15M",
+            "END:VALARM"
+          ]
+        }
+      ],
+      "rejected": 0
+    },
+    {
+      "id": "event-series-and-time-zone",
+      "kind": "Event",
+      "source": "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Fixture//Test//EN\nBEGIN:VTIMEZONE\nTZID:ZoneTest\nBEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0100\nEND:STANDARD\nEND:VTIMEZONE\nBEGIN:VEVENT\nUID:series-one\nDTSTAMP:20261015T132000Z\nDTSTART;TZID=ZoneTest:20261101T080000\nRRULE:FREQ=DAILY;COUNT=4\nSUMMARY:Serie\nEND:VEVENT\nBEGIN:VEVENT\nUID:series-one\nDTSTAMP:20261015T132000Z\nRECURRENCE-ID;TZID=ZoneTest:20261102T080000\nDTSTART;TZID=ZoneTest:20261102T090000\nSUMMARY:Später\nEND:VEVENT\nBEGIN:VEVENT\nUID:event-two\nDTSTAMP:20261015T132000Z\nDTSTART:20261104T083000Z\nSUMMARY:Anderer Termin\nEND:VEVENT\nEND:VCALENDAR\n",
+      "expected": [
+        {
+          "contains": [
+            "UID:series-one",
+            "BEGIN:VTIMEZONE",
+            "TZID:ZoneTest",
+            "DTSTART;TZID=ZoneTest:20261102T090000",
+            "SUMMARY:Später",
+            "RRULE:FREQ=DAILY;COUNT=4",
+            "RECURRENCE-ID;TZID=ZoneTest:20261102T080000"
+          ]
+        },
+        {
+          "contains": [
+            "UID:event-two",
+            "SUMMARY:Anderer Termin"
+          ],
+          "excludes": [
+            "BEGIN:VTIMEZONE",
+            "UID:series-one"
+          ]
+        }
+      ],
+      "rejected": 0
+    }
+  ]
+}

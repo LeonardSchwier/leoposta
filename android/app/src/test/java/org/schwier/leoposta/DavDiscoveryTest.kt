@@ -8,6 +8,22 @@ class DavDiscoveryTest {
     private val card = "urn:ietf:params:xml:ns:carddav"
     private val cal = "urn:ietf:params:xml:ns:caldav"
 
+    @Test fun directCollectionConfirmationUsesTheDirectoryRequiredForWrites() {
+        val saved = DavLogin(root + "A%20B", "reader", "fixture")
+        Dav.endpoint(saved.url)
+        assertThrows(IllegalArgumentException::class.java) { Dav.child(saved.url, "entry.vcf") }
+        val confirmed = DavDiscovery.forCollection(saved)
+        assertEquals(saved.copy(url = root + "A%20B/"), confirmed)
+        assertEquals(root + "A%20B/entry.vcf", Dav.child(confirmed.url, "entry.vcf").toString())
+        assertEquals(confirmed, DavDiscovery.forCollection(confirmed))
+        assertEquals(root + "A%20B", saved.url)
+        assertEquals("https://dav.example.test/", DavDiscovery.forCollection(saved.copy(url = "https://dav.example.test")).url)
+        for (invalid in listOf("http://dav.example.test/a", "https://reader@dav.example.test/a",
+                root + "address?x", root + "a#b", root.padEnd(4096, 'a'))) {
+            assertThrows(IllegalArgumentException::class.java) { DavDiscovery.forCollection(saved.copy(url = invalid)) }
+        }
+    }
+
     private fun xml(vararg replies: String) =
         """<d:multistatus xmlns:d="DAV:" xmlns:a="$card" xmlns:c="$cal">${replies.joinToString("")}</d:multistatus>"""
 

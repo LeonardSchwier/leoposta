@@ -1,12 +1,11 @@
 package org.schwier.leoposta
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
 import org.junit.Rule
 import org.junit.Test
 
 class ScreensJourneyTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = deviceComposeRule()
 
     @Test fun launchChecksSetupBeforeSaving() {
         compose.setContent {

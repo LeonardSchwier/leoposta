@@ -807,9 +807,21 @@ internal fun Mailbox(
     }
     var proposedContact by remember { mutableStateOf("") }
     var dav by remember { mutableStateOf(false) }
+    val files = viewModel<DavFileSession>()
+    var collection by remember { mutableStateOf(DavKind.Contact) }
+    val target = files.target
+    if (target != null) {
+        DavFileScreen(a, target, files, onClose = {
+            proposedContact = ""
+            collection = target.kind
+            dav = true
+            files.close(target)
+        })
+        return
+    }
     if (dav) {
         BackHandler { dav = false }
-        DavScreen(a, { dav = false }, proposedContact) { recipient ->
+        DavScreen(a, { dav = false }, proposedContact, collection) { recipient ->
             dav = false
             s.write(null, contact = recipient)
         }
@@ -1019,7 +1031,7 @@ internal fun Mailbox(
                         Text(letter.from, color = MaterialTheme.colorScheme.primary)
                         Text(DateFormat.getDateTimeInstance().format(Date(letter.date)), style = MaterialTheme.typography.labelMedium)
                         s.parsed?.from?.takeIf(::validRecipient)?.let { sender ->
-                            TextButton({ proposedContact = sender; dav = true }) { Text("Absender zu Kontakten hinzufügen") }
+                            TextButton({ proposedContact = sender; collection = DavKind.Contact; dav = true }) { Text("Absender zu Kontakten hinzufügen") }
                         }
                         ReaderNavigation(s, a, letter, ordered)
                         ReaderTools(s, letter)

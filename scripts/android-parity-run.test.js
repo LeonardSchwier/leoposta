@@ -98,9 +98,20 @@ test('real provider assertions include negative TLS validation and per-type DAV 
   ]
   const output = {
     slash: lines.join('\n'), dot: lines.join('\n'),
-    dav: ['Contact', 'Event', 'Task'].map(kind => kind + ' create, edit, stale deletion rejection and delete passed').join('\n')
+    dav: [
+      ...['Contact', 'Event', 'Task'].map(kind => kind + ' create, edit, stale deletion rejection and delete passed'),
+      ...['Contact', 'Event'].map(kind => kind + ' live file import, re-export and duplicate prevention passed'),
+      'Conditional DAV writes stop on HTTP 503 with Retry-After zero'
+    ].join('\n')
   }
-  assert.equal(integrationCases(output).length, 4)
+  const cases = integrationCases(output)
+  assert.equal(cases.length, 6)
+  for (const kind of ['Contact', 'Event']) {
+    assert.ok(cases.some(row => row.id === 'DavLive.main.files.' + kind && row.status === 'passed'))
+  }
+  for (const marker of output.dav.split('\n')) {
+    assert.throws(() => integrationCases({ ...output, dav: output.dav.replace(marker, '') }), /Missing Radicale assertions/)
+  }
   assert.throws(() => integrationCases({ ...output, dot: lines.slice(1).join('\n') }))
   for (const layout of ['slash', 'dot']) {
     for (const marker of lines) {
@@ -139,6 +150,22 @@ test('device results must be from the named Android project on this revision and
   const foreign = report('passed')
   foreign.suites[0].specs[0].tests[0].projectName = 'desktop'
   assert.throws(() => deviceEvidence(foreign, requested, sha), /project/)
+})
+
+test('DAV file exchange pairs imports, exports and live changes with host and device evidence', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  for (const [area, kind, extension] of [['contacts', 'Contact', 'vcf'], ['calendar', 'Event', 'ics']]) {
+    const mapped = new Set()
+    for (const action of ['import-' + extension, 'export-' + extension, 'live-export']) {
+      const feature = features.find(f => f.id === area + '.' + action)
+      assert.equal(feature.android, 'DavLive.main.files.' + kind)
+      assert.match(feature.androidDevice, /^android-dav\.device\.ts#/)
+      assert.ok(feature.linux && feature.partial)
+      mapped.add(feature.linux)
+    }
+    assert.equal(mapped.size, 3)
+  }
 })
 
 test('launcher and submission failures have concrete desktop counterparts and retain their actual Android scope', async () => {

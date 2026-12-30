@@ -88,7 +88,9 @@ Keep the unsigned original for distribution.
 To include the device run in the shared comparison, start in a clean checkout
 and set `ANDROID_DEVICE_REPORT` to an unused JSON file in a private temporary
 directory. Omit this variable for local iteration without exporting evidence.
-The device report contains the revision and the Playwright result.
+The device report contains the revision and the Playwright results for the
+launcher and the two [DAV file exchanges](android-dav-files.md). Run all
+three in the same invocation to produce evidence for parity.
 
 Select a dedicated local stack and its layout. The following commands start
 a fresh slash-layout stack numbered 86 and tear down that stack after the test.
@@ -103,9 +105,10 @@ Choose an unused number because starting a stack replaces its previous data.
 ```
 
 Repeat with the corresponding stack number and `E2E_LAYOUT=dot` for the
-second layout. The runner forwards emulator port 19994 to a temporary TLS
-listener on the host loopback interface. Only the test process trusts the
-temporary certificate. Delete the disposable emulator after testing.
+second layout. The runner forwards emulator ports 19994 for IMAP and 19995
+for DAV to temporary TLS listeners on the host loopback interface. Only the
+test process trusts the temporary certificates. Delete the disposable
+emulator after testing.
 
 After the device run, keep the same `ANDROID_DEVICE_REPORT` value for
 `ANDROID_PARITY_REPORT_ONLY=true node scripts/android-parity-run.js` on

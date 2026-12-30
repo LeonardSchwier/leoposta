@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
             DocumentPickers(session, session.account?.let { accounts?.contains(it) } == true)
             PgpImports(session, session.account?.let { accounts?.contains(it) } == true)
             AccountPickers(accounts != null)
+            DavFilePickers()
             SmimePickers(accounts != null)
             val current = accounts
             if (current == null || writing) {

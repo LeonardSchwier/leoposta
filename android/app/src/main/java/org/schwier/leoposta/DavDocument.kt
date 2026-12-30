@@ -36,18 +36,21 @@ internal fun fold(line: String): String {
     if (line.length <= 18) return line
     val out = StringBuilder()
     var bytes = 0
-    for (char in line) {
+    var index = 0
+    while (index < line.length) {
+        val code = line.codePointAt(index)
         val width = when {
-            char.code < 128 -> 1
-            char.code < 2048 -> 2
-            char.isSurrogate() -> 2
-            else -> 3
+            code < 128 -> 1
+            code < 2048 -> 2
+            code < 65536 -> 3
+            else -> 4
         }
-        if (bytes + width > 75 && !char.isLowSurrogate()) {
+        if (bytes + width > 75) {
             out.append("\r\n ")
             bytes = 1
         }
-        out.append(char)
+        out.appendCodePoint(code)
+        index += Character.charCount(code)
         bytes += width
     }
     return out.toString()

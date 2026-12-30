@@ -22,7 +22,7 @@ jobs:
           npx playwright install --with-deps chromium
           docker pull docker.io/dovecot/dovecot:latest
           docker pull docker.io/tomsquest/docker-radicale:latest
-      - run: node --test scripts/android-idle.test.js scripts/android-parity*.test.js server/lib/davContract.test.js
+      - run: node --test scripts/android-idle.test.js scripts/android-parity*.test.js server/lib/davContract.test.js server/lib/davFilesContract.test.js
       - name: Prepare Android and Rust toolchains
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
@@ -75,6 +75,7 @@ jobs:
             npx playwright test -c playwright.android.config.ts
           )
           echo 'Android 10 launcher, relocking, retry, activity recreation, read status and private IMAP IDLE notification verified.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Native contact and event file imports, live exports and duplicate handling checked against Radicale with isolated Android documents.' >> "$GITHUB_STEP_SUMMARY"
       # Only catalogue gaps are informational on porting branches. A failed
       # provider, test command or revision check always fails this job.
       - name: Match device, desktop and host JVM evidence and check gaps

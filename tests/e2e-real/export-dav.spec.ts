@@ -60,6 +60,41 @@ test('an address book exports to one .vcf with every card', async ({ app, user }
   expect(text).toContain('erika@example.test')
 })
 
+test('a calendar export includes an event added on the server after opening the calendar', async ({ app, user }) => {
+  const dav = new Dav(user)
+  const folder = await dav.mkcalendar('live', 'Live')
+  const day = new Date()
+  day.setDate(12)
+  await dav.put(folder + 'current.ics', ics('current', ['DTSTART;VALUE=DATE:' + ymd(day), 'SUMMARY:Visible event']), 'text/calendar')
+  await open(app, 'Calendar')
+  await expect(app.locator('.calendar .chip', { hasText: 'Visible event' })).toBeVisible()
+  await dav.put(folder + 'later.ics', ics('later', ['DTSTART;VALUE=DATE:19990310', 'SUMMARY:Added remotely']), 'text/calendar')
+  const waiting = app.waitForEvent('download')
+  await app.getByRole('button', { name: 'Export Live as .ics' }).click()
+  const text = await read(await waiting)
+  expect(count(text, 'BEGIN:VEVENT')).toBe(2)
+  expect(text).toContain('UID:current')
+  expect(text).toContain('UID:later')
+  expect(text).toContain('SUMMARY:Added remotely')
+})
+
+test('an address book export includes a contact added on the server after opening the list', async ({ app, user }) => {
+  const dav = new Dav(user)
+  const folder = await dav.mkaddressbook('live', 'Live')
+  const card = (id: string) => ['BEGIN:VCARD', 'VERSION:4.0', 'UID:' + id, 'FN:Test ' + id, 'END:VCARD', ''].join('\r\n')
+  await dav.put(folder + 'current.vcf', card('current'), 'text/vcard')
+  await open(app, 'Contacts')
+  await app.locator('.c-item', { hasText: 'Live' }).click()
+  await expect(app.locator('.row .nm', { hasText: 'Test current' })).toBeVisible()
+  await dav.put(folder + 'later.vcf', card('later'), 'text/vcard')
+  const waiting = app.waitForEvent('download')
+  await app.getByRole('button', { name: 'Export .vcf' }).click()
+  const text = await read(await waiting)
+  expect(count(text, 'BEGIN:VCARD')).toBe(2)
+  expect(text).toContain('FN:Test current')
+  expect(text).toContain('FN:Test later')
+})
+
 test.describe('an empty collection', () => {
   test.use({ allowApiErrors: [['GET /api/contacts/export', /status of 404/], { scope: 'test' }] })
   test('says so instead of saving an empty file', async ({ app, user }) => {
