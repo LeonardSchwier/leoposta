@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import type { APIRequestContext, Page, Request } from '@playwright/test'
 import { test, expect, TOKEN } from './fixtures'
+import { calendarDate, calendarZone } from './calendar-day'
 import { Dav, ics, ymd } from './dav'
 import { openPreferences } from './helpers-actions'
 import { offlineStatus } from './helpers-offline'
@@ -14,7 +15,7 @@ const unfold = (objects: Record<string, string>) => Object.entries(objects).map(
 const uidOf = (text: string) => /^UID:(.*?)\r?$/m.exec(text)![1]
 const objectName = (uid: string, ext: string) => `${encodeURIComponent(uid)}${ext}`
 
-test.use({ timezoneId: 'Europe/Berlin', allowApiErrors: [/api\/idle/] })
+test.use({ timezoneId: calendarZone, allowApiErrors: [/api\/idle/] })
 
 async function copiedDavFixtures(request: APIRequestContext, base: string, user: string, want: { calendars: number, books: number, events: number }) {
   const started = await request.post(`${base}/api/offline/sync`, { headers: H, data: { email: user } })
@@ -37,7 +38,7 @@ test('a create replayed onto an object that is already there is done when it is 
   const cal = await d.mkcalendar('personal', 'Personal')
   const tasks = await d.mkcalendar('chores', 'Chores', 'VTODO')
   const book = await d.mkaddressbook('people', 'People')
-  const day = new Date(); day.setDate(14)
+  const day = calendarDate(); day.setDate(14)
   const cell = app.locator(`.cell[data-date="${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-14"]`)
   await copiedDavFixtures(request, base, user, { calendars: 1, books: 1, events: 0 })
 
@@ -119,7 +120,7 @@ test('after a lost answer a later edit updates the contact in place, and a move 
   const home = await d.mkcalendar('personal', 'Personal')
   const work = await d.mkcalendar('work', 'Work')
   const book = await d.mkaddressbook('people', 'People')
-  const day = new Date(); day.setDate(14)
+  const day = calendarDate(); day.setDate(14)
   await copiedDavFixtures(request, base, user, { calendars: 2, books: 1, events: 0 })
   await d.put(`${home}move.ics`, ics('move-1', [`DTSTART;VALUE=DATE:${ymd(day)}`, 'SUMMARY:Moving', 'LOCATION:Old room']), 'text/calendar')
   await copiedDavFixtures(request, base, user, { calendars: 2, books: 1, events: 1 })
@@ -211,7 +212,7 @@ test('a move the target calendar refuses leaves the event where it was and says 
   const home = await d.mkcalendar('personal', 'Personal')
   const work = await d.mkcalendar('work', 'Work')
   await d.mkaddressbook('people', 'People')
-  const day = new Date(); day.setDate(14)
+  const day = calendarDate(); day.setDate(14)
   const event = (summary: string) => ics('stay-1', [`DTSTART;VALUE=DATE:${ymd(day)}`, `SUMMARY:${summary}`])
   await d.put(`${home}stay.ics`, event('Staying'), 'text/calendar')
   await copiedDavFixtures(request, base, user, { calendars: 2, books: 1, events: 1 })

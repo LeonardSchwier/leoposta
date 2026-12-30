@@ -1,14 +1,15 @@
 import { test, expect } from './fixtures'
+import { calendarDate, calendarZone } from './calendar-day'
 import { Dav, ics } from './dav'
 
-test.use({ timezoneId: 'Europe/Berlin' })
+test.use({ timezoneId: calendarZone })
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
 test('one date of a repeating event is changed and another deleted, the rest stays', async ({ app, user }) => {
   const dav = new Dav(user)
   const cal = await dav.mkcalendar('personal', 'Personal')
-  const now = new Date()
+  const now = calendarDate()
   const ym = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`
   await dav.put(`${cal}daily.ics`, ics('daily', ['SUMMARY:Daily', `DTSTART;TZID=Europe/Berlin:${ym.replace('-', '')}10T100000`, `DTEND;TZID=Europe/Berlin:${ym.replace('-', '')}10T103000`, 'RRULE:FREQ=DAILY;COUNT=4']), 'text/calendar')
   const cell = (day: number) => app.locator(`.cell[data-date="${ym}-${day}"]`)
@@ -48,7 +49,7 @@ test.describe('changed elsewhere', () => {
   test('deleting one date does not overwrite a change made on another device', async ({ app, user }) => {
     const dav = new Dav(user)
     const cal = await dav.mkcalendar('personal', 'Personal')
-    const now = new Date()
+    const now = calendarDate()
     const ym = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`
     const event = (title: string) => ics('daily', [`SUMMARY:${title}`, `DTSTART:${ym.replace('-', '')}10T100000Z`, `DTEND:${ym.replace('-', '')}10T103000Z`, 'RRULE:FREQ=DAILY;COUNT=3'])
     await dav.put(`${cal}daily.ics`, event('Daily'), 'text/calendar')

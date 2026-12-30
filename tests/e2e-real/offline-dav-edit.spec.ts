@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import type { Page } from '@playwright/test'
 import { test, expect, TOKEN } from './fixtures'
+import { calendarDate, calendarZone } from './calendar-day'
 import { Dav, ics, ymd } from './dav'
 import { openPreferences } from './helpers-actions'
 import { davCopied, offlineStatus } from './helpers-offline'
@@ -13,7 +14,7 @@ const pad = (n: number) => String(n).padStart(2, '0')
 const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 const cell = (app: Page, d: Date) => app.locator(`.cell[data-date="${iso(d)}"]`)
 
-test.use({ timezoneId: 'Europe/Berlin', allowApiErrors: [/api\/idle/] })
+test.use({ timezoneId: calendarZone, allowApiErrors: [/api\/idle/] })
 
 test('events and contacts edited with the CalDAV/CardDAV server stopped reach it when it is back; a change made elsewhere meanwhile keeps the edit as a copy', async ({ app, request, baseURL, user }) => {
   test.setTimeout(150_000)
@@ -21,8 +22,8 @@ test('events and contacts edited with the CalDAV/CardDAV server stopped reach it
   const d = new Dav(user)
   const cal = await d.mkcalendar('personal', 'Personal')
   const book = await d.mkaddressbook('people', 'People')
-  const standup = new Date(); standup.setDate(12)
-  const dentist = new Date(); dentist.setDate(14)
+  const standup = calendarDate(); standup.setDate(12)
+  const dentist = calendarDate(); dentist.setDate(14)
   const standupIcs = (summary: string) => ics('standup-1', [`DTSTART:${ymd(standup)}T080000Z`, `DTEND:${ymd(standup)}T083000Z`, `SUMMARY:${summary}`])
   await d.put(`${cal}standup.ics`, standupIcs('Standup'), 'text/calendar')
   await d.put(`${book}erika.vcf`, card('erika', ['FN:Erika Muster', 'EMAIL:erika@example.test']), 'text/vcard')
@@ -93,7 +94,7 @@ test('offline replay preserves a concurrent edit and gives the conflict copy a l
   const d = new Dav(user)
   const cal = await d.mkcalendar('work', 'Work')
   await d.mkaddressbook('people', 'People')
-  const date = new Date()
+  const date = calendarDate()
   const event = (title: string) => ics('meeting-$$', [`DTSTART:${ymd(date)}T080000Z`, `DTEND:${ymd(date)}T083000Z`, `SUMMARY:${title}`])
   await d.put(`${cal}meeting.ics`, event('Briefing'), 'text/calendar')
   const sync = () => request.post(`${baseURL}/api/offline/sync`, { headers: H, data: { email: user } })
