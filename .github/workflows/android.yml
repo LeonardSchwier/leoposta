@@ -49,9 +49,9 @@ jobs:
           if [[ ! -w /dev/kvm ]]; then sudo setfacl -m "u:$USER:rw" /dev/kvm; fi
           emulator -avd NativeDelivery -port 5580 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           emulator_pid=$!
-          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          trap 'if kill -0 "$emulator_pid" 2>/dev/null; then kill "$emulator_pid"; fi' EXIT
           timeout 300 adb -s "$ANDROID_SERIAL" wait-for-device
-          timeout 300 adb -s "$ANDROID_SERIAL" shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done'
+          timeout 300 adb -s "$ANDROID_SERIAL" shell 'until [ "$(getprop sys.boot_completed)" = 1 ] && [ "$(getprop init.svc.bootanim)" = stopped ] && pm path android | grep -q package; do sleep 1; done'
           android/integration/native-ui.sh slash
           android/integration/native-ui.sh dot
           echo 'Native Compose delivery verified on an Android 10 emulator with slash and dot mailboxes.' >> "$GITHUB_STEP_SUMMARY"
