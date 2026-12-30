@@ -6,22 +6,28 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { connect, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createServer } from 'node:tls'
+import { createServer, type Server } from 'node:tls'
 import { promisify } from 'node:util'
+import { deviceStorageTests, verifyStorageResults } from '../../scripts/android-parity-local.js'
 
 const execute = promisify(execFile)
 
-interface DeviceTest {
-  name: 'CredentialLaunchTest' | 'DavFileTest'
+interface Forward {
   provider: number
-  port: 'tcp:19994' | 'tcp:19995'
-  certificate: 'unlockCert' | 'davCert'
+  port: string
+}
+
+type DeviceTest = Forward & {
   args: string[]
   observe?: {
     output: (chunk: Buffer) => void
     watch: (app: Socket, server: Socket) => void
   }
-}
+} & (
+  | { name: 'CredentialLaunchTest', port: 'tcp:19994', certificate: 'unlockCert' }
+  | { name: 'DavFileTest', port: 'tcp:19995', certificate: 'davCert' }
+  | { name: 'RecoveryDeliveryTest', port: 'tcp:19996', certificate: 'recoveryCert', smtp: Forward & { port: 'tcp:19467' } }
+)
 
 export function requireDeviceStack() {
   expect(process.env.E2E_STACK_ID).toMatch(/^[1-9][0-9]{0,2}$/)
@@ -35,7 +41,10 @@ async function connectEmulator(observe?: DeviceTest['observe']) {
   requireDeviceStack()
   const adb = async (...args: string[]) => {
     try {
-      const task = execute('adb', ['-s', serial, ...args], { timeout: 1_080_000 })
+      const timeout = !args.includes('instrument') ? 30_000
+        : args.includes('cleanup') ? 120_000
+        : args.includes('recoveryPhase') ? 600_000 : 1_080_000
+      const task = execute('adb', ['-s', serial, ...args], { timeout })
       if (observe && args.includes('instrument')) task.child.stdout?.on('data', observe.output)
       return (await task).stdout.trim()
     } catch (error) {
@@ -60,34 +69,62 @@ export async function verifyDocumentPicker(run: string) {
   expect(output).toContain('Document picker returned ' + run)
 }
 
+export async function verifyDeviceStorage() {
+  const adb = await connectEmulator()
+  const names = new Set(deviceStorageTests.map(id => 'org.schwier.leoposta.' + id.split('.')[0]))
+  const output = await adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', [...names].join(','),
+    'org.schwier.leoposta.test/androidx.test.runner.AndroidJUnitRunner')
+  return verifyStorageResults(output)
+}
+
+export async function stopTestApp() {
+  const adb = await connectEmulator()
+  await adb('shell', 'am', 'force-stop', 'org.schwier.leoposta')
+}
+
+export async function cleanupRecovery(run: string) {
+  expect(run).toMatch(/^[a-f0-9]{16}$/)
+  const adb = await connectEmulator()
+  const output = await adb('shell', 'am', 'instrument', '-w', '-e', 'class',
+    'org.schwier.leoposta.RecoveryDeliveryTest', '-e', 'recoveryRun', run, '-e', 'recoveryPhase', 'cleanup',
+    'org.schwier.leoposta.test/androidx.test.runner.AndroidJUnitRunner')
+  expect(output).toMatch(/^OK \(1 test\)/m)
+  expect(output).toContain('Recovery cleanup passed ' + run + ' pid=')
+}
+
 export async function runDevice(test: DeviceTest) {
   const adb = await connectEmulator(test.observe)
   const dir = await mkdtemp(join(tmpdir(), 'leoposta-device-'))
   const sockets = new Set<Socket>()
-  let mapped = false
-  const server = createServer(client => {
-    const local = connect(test.provider, '127.0.0.1')
-    test.observe?.watch(client, local)
-    client.on('close', () => local.destroy()).on('error', () => local.destroy())
-    local.on('error', () => client.destroy())
-    client.pipe(local).pipe(client)
-  })
-  server.on('connection', socket => {
-    sockets.add(socket)
-    socket.on('close', () => sockets.delete(socket))
-  })
+  const servers: Server[] = []
+  const mapped: string[] = []
   try {
     await execute('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
       '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost',
       '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem')])
     const cert = await readFile(join(dir, 'cert.pem'))
-    server.setSecureContext({ cert, key: await readFile(join(dir, 'key.pem')), minVersion: 'TLSv1.2' })
-    server.listen(0, '127.0.0.1')
-    await once(server, 'listening')
-    const address = server.address()
-    if (!address || typeof address === 'string') throw new Error('Missing TLS endpoint')
-    await adb('reverse', '--no-rebind', test.port, 'tcp:' + address.port)
-    mapped = true
+    const key = await readFile(join(dir, 'key.pem'))
+    const endpoints = test.name === 'RecoveryDeliveryTest' ? [test, test.smtp] : [test]
+    for (const { provider, port } of endpoints) {
+      const server = createServer({ cert, key, minVersion: 'TLSv1.2' }, client => {
+        const local = connect(provider, '127.0.0.1')
+        test.observe?.watch(client, local)
+        client.on('close', () => local.destroy()).on('error', () => local.destroy())
+        local.on('error', () => client.destroy())
+        client.pipe(local).pipe(client)
+      })
+      server.on('connection', socket => {
+        sockets.add(socket)
+        socket.on('close', () => sockets.delete(socket))
+      })
+      servers.push(server)
+      server.listen(0, '127.0.0.1')
+      await once(server, 'listening')
+      const address = server.address()
+      if (!address || typeof address === 'string') throw new Error('Missing TLS endpoint')
+      await adb('reverse', '--no-rebind', port, 'tcp:' + address.port)
+      mapped.push(port)
+    }
     const output = await adb('shell', 'am', 'instrument', '-w', '-e', 'class',
       'org.schwier.leoposta.' + test.name, ...test.args, '-e', test.certificate,
       new X509Certificate(cert).raw.toString('base64url'),
@@ -97,9 +134,10 @@ export async function runDevice(test: DeviceTest) {
     return output
   } finally {
     for (const socket of sockets) socket.destroy()
-    if (server.listening) server.close()
+    for (const server of servers) if (server.listening) server.close()
     try {
-      if (mapped) await adb('reverse', '--remove', test.port)
+      const results = await Promise.allSettled(mapped.map(port => adb('reverse', '--remove', port)))
+      for (const result of results) if (result.status === 'rejected') throw result.reason
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

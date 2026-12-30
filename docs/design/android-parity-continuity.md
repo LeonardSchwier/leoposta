@@ -15,3 +15,19 @@ Read the feature inventory during review. A checksum cannot identify a new behav
 ## Verification
 
 Run the checker against fixtures for dropped features and references, partial migration, malformed catalogues and newly mapped cases. Demonstrate a comparison on a real Git base. The report still executes named Linux provider tests, the release JVM tests and selected Android device cases from one revision. Verify mapped outcomes against both IMAP layouts, including independent provider assertions where data changes.
+
+## SMTP confirmation and restart
+
+The [launcher check](android-device-credential.md) exercises the real device lock. Extend that evidence with a separate delivery test using the same launch path on Android 10. Run only on a named disposable emulator with a fixture PIN and empty vault. Open the production activity with one synthetic mailbox, with loopback IMAP and SMTP behind a certificate trusted only in the instrumentation process. A separate process checks the mailbox and SMTP log. No changes to application trust, release signing or credentials are required.
+
+Send a message to To, Cc and Bcc from the Compose editor. Match the envelope, recipients, message identity, Unicode body and saved copy. Check that recipients do not receive a Bcc header. Submit a second message to the local sink's lost-answer fixture. The sink delivers it, then closes the connection before acknowledging it. Require a warning, a retained draft and a disabled send action. Independently confirm one delivery before finalizing anything.
+
+Stop the app process, run the launcher from a second instrumentation invocation, and require device authentication again. The same draft must still be blocked. Only choose **Als gesendet abschließen** after the independent check. Require the draft to disappear and check that the server still has exactly the original two submissions and one Sent copy. Test cleanup can remove only the run's exact fixture account. The Linux explicit retry action and identical message ID on retry remain outside this demonstration.
+
+Check the app outbox and Android's pending delivery jobs after submission, after restart and after completing the draft. A delayed duplicate fails the check even before the server sees it. Retain the account until the second server check completes. A Playwright fixture has a separate time budget for removing its account and any queued fixture deliveries, including on failure or timeout.
+
+## Device storage evidence
+
+The host test for offline MIME previously parsed a simple HTML message. Add a multipart attachment and verify the actual offline cache on the emulator. Store one isolated message, open it from a new cache instance during a simulated network outage, and compare the headers, body and attachment bytes. Confirm separation across folders, mailbox generations and account removal. Keep authentication and TLS failures visible. Check the same outcomes through the Linux message viewer and the downloaded attachment while Dovecot is stopped.
+
+Run the standalone instrumentation classes on the same named emulator before the recovery test. Parse AndroidJUnitRunner's individual start and finish results. Every required method must start and finish once, and the runner must report success for its full count. Reject skips, failures, duplicate results and missing methods. These tests cover local state, queue ownership, drafts, offline data and setup. They complement the live mail and DAV cases. Keep any behaviour outside these assertions explicitly partial in the catalogue.

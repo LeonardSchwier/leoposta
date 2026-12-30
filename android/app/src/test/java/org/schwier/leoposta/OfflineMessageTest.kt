@@ -2,6 +2,7 @@ package org.schwier.leoposta
 
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.File
 
 class OfflineMessageTest {
     @Test fun liveWindowReplacesDeletedRowsAndKeepsOnlyOlderRowsOfSameGeneration() {
@@ -24,5 +25,15 @@ class OfflineMessageTest {
         assertTrue(mail.headers.contains("Subject: Example"))
         assertFalse(mail.headers.contains("<b>"))
         assertEquals("s@example.test", mail.from)
+
+        val source = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .map { it.resolve("android/app/src/androidTest/assets/offline-mail.eml") }
+            .first { it.isFile }.readText().replace("\r\n", "\n").replace("\n", "\r\n")
+        val mixed = Mail.parse(source.byteInputStream())
+        assertEquals("Text from the saved copy.", mixed.text.trim())
+        assertTrue(mixed.headers.contains("X-Fixture: header only"))
+        assertFalse(mixed.headers.contains(mixed.text.trim()))
+        assertEquals("offline.bin", mixed.files.single().name)
+        assertArrayEquals(byteArrayOf(0, 1, 2, -1, -128), mixed.files.single().bytes)
     }
 }

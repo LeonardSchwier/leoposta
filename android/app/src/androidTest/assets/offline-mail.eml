@@ -1,0 +1,20 @@
+From: Sender <sender@example.test>
+To: Reader <reader@example.test>
+Date: Tue, 2 Jan 2024 12:00:00 +0000
+Message-ID: <offline-copy@example.test>
+Subject: Offline attachment
+X-Fixture: header only
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="offline-boundary"
+
+--offline-boundary
+Content-Type: text/plain; charset=UTF-8
+
+Text from the saved copy.
+--offline-boundary
+Content-Type: application/octet-stream
+Content-Disposition: attachment; filename="offline.bin"
+Content-Transfer-Encoding: base64
+
+AAEC/4A=
+--offline-boundary--

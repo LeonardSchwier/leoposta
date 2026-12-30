@@ -47,7 +47,7 @@ jobs:
           ./gradlew lintRelease assembleRelease
           ./verify-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Send mail in the native Android UI and verify delivery on both IMAP layouts
-        timeout-minutes: 30
+        timeout-minutes: 50
         env:
           ANDROID_SERIAL: emulator-5580
           ANDROID_DEVICE_REPORT: ${{ runner.temp }}/android-device.json
@@ -87,6 +87,8 @@ jobs:
           )
           echo 'Android 10 launcher, relocking, retry, activity recreation, read status and private IMAP IDLE notification verified.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Native contact and event file imports, live exports and duplicate handling checked against Radicale with isolated Android documents.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Verified SMTP delivery, Bcc privacy and one delivery across restart after a lost acknowledgement.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Verified individual instrumentation results for offline mail, protected storage, delivery scheduling and setup.' >> "$GITHUB_STEP_SUMMARY"
       # Only catalogue gaps are informational on porting branches. A failed
       # provider, test command or revision check always fails this job.
       - name: Match device, desktop and host JVM evidence and check gaps

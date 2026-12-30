@@ -99,6 +99,22 @@ receive EXISTS and checks Android for a notification with secret visibility,
 a generic title and no mail text. Use a fresh test profile and keep personal
 credentials out of the runner.
 
+The [delivery and recovery test](../docs/design/android-parity-continuity.md)
+launches the same activity in two separate app processes. The first sends one
+message to To, Cc and Bcc, then another to a local recipient whose SMTP server
+delivers the mail and drops the confirmation. The runner compares the SMTP
+envelopes with Dovecot, including the saved copy, before it stops the app.
+After a new PIN confirmation the second process must show the blocked draft.
+The test chooses **Als gesendet abschließen** and checks that every recipient
+still has exactly one message and that no second submission occurred.
+
+The standalone device checks also run under Playwright. The runner requires
+individual successful AndroidJUnitRunner results for the cases in
+[`deviceStorageTests`](../scripts/android-parity-local.js). Add a case there
+when introducing a new standalone instrumentation class. The same
+[MIME message](app/src/androidTest/assets/offline-mail.eml) exercises the
+Linux offline reader, the Android MIME parser and the Android cache.
+
 The same Playwright configuration runs two [DAV document journeys](../docs/design/android-dav-files.md)
 on the emulator. The contact test checks the direct setup and correction dialogs,
 including cancellation for a previously saved address. It opens the system document picker, recreates
