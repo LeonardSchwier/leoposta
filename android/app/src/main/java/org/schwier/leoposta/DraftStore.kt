@@ -12,9 +12,10 @@ internal class Draft(
     val to: String, val subject: String, val body: String,
     val folder: String?, val uid: Long?, val uploads: List<Upload>, val uncertain: Boolean,
     val cc: String = "", val bcc: String = "", val messageId: String = "", val references: String = "",
-    val richText: Boolean = false, val sender: String = ""
+    val richText: Boolean = false, val sender: String = "", val submission: Submission? = null
 ) {
-    fun withStatus(pending: Boolean) = Draft(to, subject, body, folder, uid, uploads, pending, cc, bcc, messageId, references, richText, sender)
+    fun withStatus(pending: Boolean, outbound: Submission? = submission) =
+        Draft(to, subject, body, folder, uid, uploads, pending, cc, bcc, messageId, references, richText, sender, outbound)
 }
 
 internal class DraftStore(private val context: Context, private val slot: String = "compose") {
@@ -52,6 +53,10 @@ internal class DraftStore(private val context: Context, private val slot: String
         val row = row(a) ?: return@synchronized null
         if (row.length() > 12 && Outbox.indexed(context, row.getString(12))) return@synchronized null
         val files = row.getJSONArray(6)
+        val submission = if (row.isNull(14)) null else row.getJSONArray(14).let {
+            require(it.length() == 2)
+            Submission.restore(it.getString(0), it.getString(1))
+        }
         Draft(row.getString(0), row.getString(1), row.getString(2),
             if (row.isNull(3)) null else row.getString(3),
             if (row.isNull(4)) null else row.getString(4).toLong(),
@@ -59,7 +64,7 @@ internal class DraftStore(private val context: Context, private val slot: String
                 val pair = files.getJSONArray(i)
                 Upload(pair.getString(0), Base64.getDecoder().decode(pair.getString(1)))
             }, row.getBoolean(5), row.optString(7, ""), row.optString(8, ""),
-            row.optString(9, ""), row.optString(10, ""), row.optBoolean(11), row.optString(13, ""))
+            row.optString(9, ""), row.optString(10, ""), row.optBoolean(11), row.optString(13, ""), submission)
     }
 
     private fun commit(a: Account, draft: Draft, transfer: String? = null) {
@@ -72,6 +77,7 @@ internal class DraftStore(private val context: Context, private val slot: String
             .put(draft.uncertain).put(files)
             .put(draft.cc).put(draft.bcc).put(draft.messageId).put(draft.references).put(draft.richText)
         row.put(transfer ?: "").put(draft.sender)
+        draft.submission?.let { row.put(JSONArray().put(it.id.toString()).put(it.from)) }
         persist(a, slot, row.toString().toByteArray())
     }
 
@@ -171,13 +177,21 @@ internal class DraftStore(private val context: Context, private val slot: String
     }
 
     fun save(a: Account, draft: Draft) = synchronized(lock) {
-        check(!draft.uncertain && read(a)?.uncertain != true)
-        commit(a, draft)
+        commit(a, draft.continuing(read(a)))
     }
 
-    fun beginSend(a: Account, draft: Draft) = synchronized(lock) {
-        check(!draft.uncertain && read(a)?.uncertain != true)
-        commit(a, draft.withStatus(true))
+    fun saveScheduled(a: Account, draft: Draft, compose: Boolean): Draft = synchronized(lock) {
+        check(slot.startsWith("scheduled-") && read(a) == null)
+        val previous = if (compose) DraftStore(context).read(a) else null
+        val queued = draft.continuing(previous)
+        commit(a, queued)
+        queued
+    }
+
+    fun beginSend(a: Account, draft: Draft): PreparedSubmission = synchronized(lock) {
+        val prepared = draft.prepareSubmission(read(a), senders(a))
+        commit(a, prepared.draft)
+        prepared
     }
 
     fun reconcile(a: Account) = synchronized(lock) {

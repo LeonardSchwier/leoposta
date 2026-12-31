@@ -78,6 +78,8 @@ class DeliveryTransferTest {
         try {
             Vault.replace(c, listOf(a))
             store.save(a, draft)
+            val first = store.beginSend(a, draft)
+            store.reconcile(a)
             val due = System.currentTimeMillis() + 86400000L
             val token = Outbox.queueFromCompose(c, a, draft, due)
             val job = jobs.allPendingJobs.single { it.extras.getString("token") == token }
@@ -85,11 +87,13 @@ class DeliveryTransferTest {
             assertNull(store.read(a))
             assertTrue(Outbox.dispatch(c, token))
             assertEquals(due, Outbox.list(c, a).single().due)
+            assertEquals(first.id, Outbox.list(c, a).single().draft.submission?.id)
             Outbox.undo(c, a, token)
             assertFalse(Outbox.dispatch(c, token))
             assertTrue(Outbox.list(c, a).isEmpty())
             assertNull(jobs.getPendingJob(job.id))
             assertEquals("local draft", store.read(a)?.body)
+            assertEquals(first.id, store.beginSend(a, draft).id)
         } finally {
             Outbox.remove(c, a)
             store.delete(a)

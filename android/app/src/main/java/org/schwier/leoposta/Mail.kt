@@ -12,6 +12,7 @@ import javax.mail.internet.MimeBodyPart
 import javax.mail.internet.MimeMultipart
 import javax.mail.util.ByteArrayDataSource
 import java.util.Properties
+import java.util.UUID
 import javax.mail.FetchProfile
 import javax.mail.Flags
 import javax.mail.Folder
@@ -356,7 +357,8 @@ object Mail {
         references: String = "",
         richText: Boolean = false,
         profile: Senders = Senders(a.email),
-        sender: String = ""
+        sender: String = "",
+        outboundId: UUID = UUID.randomUUID()
     ): Boolean {
         require(listOf(a.email, to, subject).none { '\r' in it || '\n' in it })
         require((replyFolder == null) == (replyUid == null))
@@ -375,7 +377,12 @@ object Mail {
             }
         } else emptyList()
         val session = Session.getInstance(settings(a.outgoingProtocol))
-        val message = MimeMessage(session).apply {
+        require(outboundId.version() == 4 && outboundId.variant() == 2)
+        val message = object : MimeMessage(session) {
+            override fun updateMessageID() {
+                setHeader("Message-ID", "<$outboundId@leoposta.invalid>")
+            }
+        }.apply {
             setFrom(identity)
 
             setSubject(subject, "UTF-8")

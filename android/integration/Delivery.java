@@ -127,12 +127,79 @@ public class Delivery {
         System.out.println("PASS: valid reply threading and no duplicate deliveries");
     }
 
+    static void unrelatedParent() throws Exception {
+        Account writer = account();
+        Account recipient = account();
+        var mail = Mail.INSTANCE;
+        if (!mail.send(recipient, writer.getEmail(), "Unrelated mail", "Another conversation")) {
+            throw new AssertionError("Unrelated parent fixture");
+        }
+        long uid = mail.list(writer, "INBOX").get(0).getUid();
+        if (header(writer, "INBOX", "Message-ID").isBlank()) throw new AssertionError("Expected new parent");
+        var draft = new Draft(recipient.getEmail(), "Old reply", "Original body", "INBOX", uid, List.of(),
+            false, "", "", "", "<earlier@example.test>", false, "", null);
+        var profile = new Senders(writer.getEmail(), "", "", "");
+        var submission = SubmissionKt.prepareSubmission(draft, null, profile);
+        if (!submission.send(writer, null)) throw new AssertionError("Unthreaded copy");
+        copies(recipient, "INBOX", 1);
+        for (String folder : List.of("INBOX", Mailboxes.INSTANCE.special(writer, "Sent"))) {
+            var owner = folder.equals("INBOX") ? recipient : writer;
+            if (!header(owner, folder, "In-Reply-To").isEmpty() || !header(owner, folder, "References").isEmpty()) {
+                throw new AssertionError("Stored reply followed an unrelated UID");
+            }
+        }
+    }
+
+    static void manualResend() throws Exception {
+        unrelatedParent();
+        Account writer = account();
+        Account recipient = account("dropped-once-");
+        String sent = Mailboxes.INSTANCE.special(writer, "Sent");
+        String parent = "<parent@example.test>";
+        UUID outbound = UUID.randomUUID();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                boolean filed = Mail.INSTANCE.send(writer, recipient.getEmail(), "Reviewed mail", "Same message",
+                    null, null, sent, List.of(), "", "", parent, "<previous@example.test>", false,
+                    new Senders(writer.getEmail(), "", "", ""), "", outbound);
+                if (attempt != 1 || !filed) throw new AssertionError("Unexpected resend status");
+            } catch (Exception failure) {
+                if (attempt != 0 || !(failure instanceof javax.mail.MessagingException)) throw failure;
+            }
+            copies(recipient, "INBOX", attempt + 1);
+            copies(writer, sent, attempt);
+        }
+        String id = header(recipient, "INBOX", "Message-ID");
+        if (!id.equals("<" + outbound + "@leoposta.invalid>") || id.equals(parent)
+            || !id.equals(header(recipient, "INBOX", "Message-ID", 2))
+            || !id.equals(header(writer, sent, "Message-ID"))) {
+            throw new AssertionError("Reviewed message changed its outbound Message-ID");
+        }
+        for (int index = 1; index <= 2; index++) {
+            if (!header(recipient, "INBOX", "In-Reply-To", index).equals(parent)
+                || !header(recipient, "INBOX", "References", index).contains(parent)) {
+                throw new AssertionError("Resend changed reply headers");
+            }
+        }
+        for (var item : Mail.INSTANCE.list(recipient, "INBOX")) {
+            if (!item.getSubject().equals("Reviewed mail") ||
+                !Mail.INSTANCE.read(recipient, "INBOX", item.getUid()).trim().equals("Same message")) {
+                throw new AssertionError("Resend changed the content");
+            }
+        }
+        System.out.println("PASS: deliberate resend keeps the same outbound Message-ID and separate reply headers");
+    }
+
     static String header(Account account, String folder, String name) throws Exception {
+        return header(account, folder, name, 1);
+    }
+
+    static String header(Account account, String folder, String name, int index) throws Exception {
         try (var store = Mail.INSTANCE.connect(account, false)) {
             var box = store.getFolder(folder);
             box.open(javax.mail.Folder.READ_ONLY);
             try {
-                var values = box.getMessage(1).getHeader(name);
+                var values = box.getMessage(index).getHeader(name);
                 return values == null ? "" : String.join(",", values);
             } finally { box.close(false); }
         }
@@ -433,6 +500,7 @@ public class Delivery {
         System.out.println("PASS: IMAP IDLE, TLS delivery, Sent copy, read, star, download");
         lockWhileFiling();
         deliveryOutcomes();
+        manualResend();
         copySelection();
         mailboxOrder();
         contactSearch();

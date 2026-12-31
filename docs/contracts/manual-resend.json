@@ -1,0 +1,8 @@
+{
+  "id": "send.manual-resend",
+  "confirmation": "missing-after-acceptance",
+  "beforeDecision": 1,
+  "afterExplicitResend": 2,
+  "sameMessageId": true,
+  "replyIdSeparate": true
+}
