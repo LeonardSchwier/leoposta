@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { isDavLocked, LockedPassword } from '../lib/credentialLocks.js'
 import { resolveAccount, state, invalidateAccountDavCache } from '../lib/state.js'
 import {
   davRequest, resolveDavBase, extractResponseSet, extractDataBlocks, isCalendarResource, joinDavPath, calDavTimeRange,
@@ -11,8 +12,8 @@ import { importBody } from '../lib/importBody.js'
 import { missingEntries, refuseExport } from '../lib/davExport.js'
 import { listCalendars } from '../lib/davCollections.js'
 import { davFromCopy } from '../lib/offline/davFallback.js'
-import { copyCalendars, copyEvents } from '../lib/offline/read.js'
-import { queueSave, queueRemove, blocksMove } from '../lib/offline/davQueue.js'
+import { copyCalendars, copyEvents, eventOverlay } from '../lib/offline/read.js'
+import { queueSave, queueRemove, blocksMove, calendarUpdate, retryCalendarMove, CHANGED } from '../lib/offline/davQueue.js'
 import { supersedeMoves } from '../lib/offline/davOps.js'
 import { offline } from '../lib/offline/index.js'
 import { targetHrefs, atUidName } from '../lib/davNames.js'
@@ -81,8 +82,12 @@ router.get('/calendar/events', async (req, res) => {
     const { calendar } = req.query
     if (!calendar || typeof calendar !== 'string') return res.status(400).json({ error: 'calendar param required' })
     const cacheKey = `events|${acct.id}|${calendar}|${req.query.start || ''}|${req.query.end || ''}`
+    if (isDavLocked(acct)) throw new LockedPassword('DAV')
+    const epoch = state.davCache.epoch()
+    const overlay = await offline.withCopy(acct, (store) => eventOverlay(store, req.query))
     const cached = state.davCache.get(cacheKey)
-    if (cached) return res.json(cached)
+    if (overlay) state.davCache.invalidate(cacheKey)
+    if (cached) return res.json(overlay ? overlay(cached.events) : cached)
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath
     const timeRange = calDavTimeRange(req.query.start, req.query.end)
     const report = `<?xml version="1.0" encoding="utf-8"?>
@@ -110,8 +115,9 @@ router.get('/calendar/events', async (req, res) => {
         events.push({ ...ev, uid: ev.uid || lastSegment(b.href).replace(/\.ics$/i, ''), etag: b.etag || '', href: b.href, calendar, ics })
       }
     }
+    if (overlay) return res.json(overlay(events))
     const payload = { events }
-    state.davCache.set(cacheKey, payload, TTL_LONG)
+    if (state.davCache.epoch() === epoch) state.davCache.set(cacheKey, payload, TTL_LONG)
     res.json(payload)
   } catch (err) {
     const { calendar, start, end } = req.query
@@ -120,11 +126,20 @@ router.get('/calendar/events', async (req, res) => {
   }
 })
 
+function cacheAfterQueue(acct, write) {
+  return (store, href) => {
+    const result = write(store, href)
+    if (result?.queued) invalidateAccountDavCache(acct.id)
+    return result
+  }
+}
+
 router.put('/calendar/event', async (req, res) => {
   const acct = davAccount(req)
   if (!acct) return fail(res, new DavNotConfiguredError(), null, 'event PUT')
   try {
-    const { calendar, ics, href } = req.body || {}
+    if (isDavLocked(acct)) throw new LockedPassword('DAV')
+    const { calendar, ics, href, moveSource } = req.body || {}
     if (!calendar || !ics || typeof ics !== 'string') return res.status(400).json({ error: 'calendar and ics required' })
     const parsed = parseEvents(ics)
     if (!parsed.length) return res.status(400).json({ error: 'ics has no VEVENT with a DTSTART' })
@@ -132,7 +147,23 @@ router.put('/calendar/event', async (req, res) => {
     if (!uid) return res.status(400).json({ error: 'the event needs a UID' })
     const create = req.body.create === true
     const from = typeof req.body.from === 'string' && req.body.from.startsWith('/') ? req.body.from : ''
-    req.offlineQueue = (store) => queueSave(store, { kind: 'calendar', collection: calendar, uid, href, data: create ? withEscapedUids(ics) : withStoredUids(ics, copyData(store, from || href)), create, from: href ? '' : from })
+    req.offlineQueue = cacheAfterQueue(acct, (store, target = href) => queueSave(store, { kind: 'calendar', collection: calendar, uid, href: target, data: create ? withEscapedUids(ics) : withStoredUids(ics, copyData(store, from || target)), create, from: href ? '' : from, moveSource }))
+    if (!create && (href || from)) {
+      let queued = await offline.withCopy(acct, (store) => calendarUpdate(store, href, req.offlineQueue, from, moveSource))
+      if (queued?.retry) {
+        const { retry } = queued
+        req.offlineQueue = null
+        const original = await davRequest('GET', retry.href, null, null, acct, undefined, { 'If-Match': '"' + retry.etag + '"' }).catch(() => null)
+        if (!original || davAccount(req) !== acct || isDavLocked(acct) || parsed.some((event) => event.uid !== uid)) {
+          return res.status(409).json({ error: CHANGED })
+        }
+        queued = await offline.withCopy(acct, cacheAfterQueue(acct, (store) => {
+          const data = withStoredUids(ics, copyData(store, href))
+          return retryCalendarMove(store, retry, { collection: calendar, href, uid, data }, original.headers.etag)
+        })) ?? { conflict: CHANGED }
+      }
+      if (queued) return queued.conflict ? res.status(409).json({ error: queued.conflict }) : res.json(queued)
+    }
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath
     const match = typeof req.body.etag === 'string' ? decodeXmlText(req.body.etag).replace(/^W\//, '').replace(/["\r\n]/g, '') : ''
     const condition = create ? { 'If-None-Match': '*' } : match ? { 'If-Match': `"${match}"` } : {}
@@ -154,10 +185,11 @@ router.delete('/calendar/event', async (req, res) => {
   const acct = davAccount(req)
   if (!acct) return fail(res, new DavNotConfiguredError(), null, 'event DELETE')
   try {
+    if (isDavLocked(acct)) throw new LockedPassword('DAV')
     const { calendar, uid, href } = req.query
     if (!calendar || (!uid && !href)) return res.status(400).json({ error: 'calendar and uid (or href) required' })
     const moved = req.query.moved === '1'
-    req.offlineQueue = (store) => queueRemove(store, { kind: 'calendar', collection: calendar, uid, href, moved })
+    req.offlineQueue = cacheAfterQueue(acct, (store) => queueRemove(store, { kind: 'calendar', collection: calendar, uid, href, moved }))
     const queued = typeof href === 'string' && await offline.withCopy(acct, (store) => (blocksMove(store, href, moved) ? req.offlineQueue(store) : null))
     if (queued) return queued.conflict ? res.status(409).json({ error: queued.conflict }) : res.json(queued)
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath

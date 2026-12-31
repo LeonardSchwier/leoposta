@@ -43,7 +43,18 @@
   let calendars = $state<Cal[]>([])
   let configured = $state(true)
   let selectedCals = $state<string[]>([])
-  let events = $state<Ev[]>([])
+  let loadedEvents = $state<Ev[]>([])
+  let changing = $state<Ev | null>(null)
+  const events = $derived(changing ? withoutResource(loadedEvents, changing) : loadedEvents)
+
+  function withoutResource(items: Ev[], old: Ev) {
+    return items.filter(ev => ev.calendar !== old.calendar || (old.href ? ev.href !== old.href : ev.uid !== old.uid))
+  }
+
+  function retire(old: Ev) {
+    loadedEvents = withoutResource(loadedEvents, old)
+    changing = null
+  }
   const HIDDEN_SUBS_KEY = 'leoposta:hiddenSubscriptions'
   const SUB = 'subscription:'
   let subscriptions = $state<CalSubscription[]>([])
@@ -210,7 +221,7 @@
   async function loadEvents() {
     const seq = ++loadSeq
     const sources = [...selectedCals, ...shownSubs.map((s) => SUB + s.id)]
-    if (!sources.length) { events = []; partialErrors = []; subsNotes = []; err = listError; return }
+    if (!sources.length) { loadedEvents = []; partialErrors = []; subsNotes = []; err = listError; return }
     const r = visibleRange()
     const s = fmtISODate(new Date(r.start.getFullYear(), r.start.getMonth(), r.start.getDate() - 1))
     const e = fmtISODate(new Date(r.end.getFullYear(), r.end.getMonth(), r.end.getDate() + 1))
@@ -236,7 +247,7 @@
       partialErrors = errors
       subsNotes = notes
       offlineCopy = results.some((res) => res.status === 'fulfilled' && res.value.offline === true)
-      events = Array.from(byKey.values())
+      loadedEvents = Array.from(byKey.values())
       const allFailed = results.every((res) => res.status === 'rejected')
       err = allFailed ? errors[0] : listError
     } finally { if (seq === loadSeq) loading = false }
@@ -486,8 +497,13 @@
         return
       }
       const moved = !!orig && orig.calendar !== targetUri
-      const saved = await CalendarAPI.saveEvent(targetUri, ics, uid, orig && !moved ? orig.href : undefined, oneOfSeries ? orig?.etag : undefined, moved ? orig?.href : undefined)
-      if (moved && orig) await CalendarAPI.deleteEvent(orig.calendar, orig.uid, orig.href, true)
+      const moveSource = moved && orig?.href ? { calendar: orig.calendar, etag: orig.etag } : undefined
+      const saved = await CalendarAPI.saveEvent(targetUri, ics, uid, orig && !moved ? orig.href : undefined,
+        oneOfSeries ? orig?.etag : undefined, moved ? orig?.href : undefined, moveSource)
+      if (moved && orig && !(saved?.queued && saved.sourceQueued)) {
+        await CalendarAPI.deleteEvent(orig.calendar, orig.uid, orig.href, true)
+      }
+      if (orig) retire(orig)
       tickCalendar(targetUri)
       if (own === session) dismiss()
       saving = false
@@ -502,6 +518,8 @@
   }
 
   async function deleteEvent(ev: Ev, one = false) {
+    if (busy) { showToast('Wait for the current calendar operation to finish'); return }
+    if (editing !== ev && !events.includes(ev)) return
     const without = one && ev.ics && ev.recurrenceId ? removeOccurrence(ev.ics, ev.uid, ev.recurrenceId) : null
     if (one && !without) { showToast('This date cannot be deleted on its own', 5000); return }
     if (!confirm(one ? 'Delete only this date?' : ev.recurring ? 'Delete this event and all its repetitions?' : 'Delete this event?')) return
@@ -509,7 +527,9 @@
     try {
       busy = true
       if (own !== null) saving = true
+      changing = ev
       const removed = without ? await CalendarAPI.saveEvent(ev.calendar, without, ev.uid, ev.href, ev.etag) : await CalendarAPI.deleteEvent(ev.calendar, ev.uid, ev.href)
+      retire(ev)
       selectedKey = null
       if (own === session) dismiss()
       if (own !== null) saving = false
@@ -517,12 +537,13 @@
       forgetReminders(ev.uid)
       remindersChanged.update((n) => n + 1)
       showToast(removed?.queued === true ? QUEUED_NOTE : 'Event deleted')
-    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000); if (without) await loadEvents() } finally { busy = false; if (own !== null) saving = false }
+    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000); if (without) await loadEvents() } finally { changing = null; busy = false; if (own !== null) saving = false }
   }
 
   async function shiftEvent(ev: Ev, shift: Shift) {
     const times = shiftedTimes(ev, shift)
-    if (ev.readOnly || !times || busy || showEditor) return
+    if (ev.readOnly || !times || showEditor || !events.includes(ev)) return
+    if (busy) { showToast('Wait for the current calendar operation to finish'); return }
     const refused = ev.ics ? dragRefusal(ev.ics) : 'This event cannot be moved'
     if (refused || !ev.ics) { showToast(refused ?? 'This event cannot be moved', 5000); return }
     const single = !!(ev.recurring && ev.recurrenceId)
@@ -535,11 +556,13 @@
     if (single && !confirm(`${shift.mode === 'resize' ? 'Change the length of' : 'Move'} only this date of the repeating event?`)) return
     try {
       busy = true
+      changing = ev
       const saved = await CalendarAPI.saveEvent(ev.calendar, patched, ev.uid, ev.href, ev.etag)
+      retire(ev)
       remindersChanged.update((n) => n + 1)
       await loadEvents()
       showToast(saved?.queued === true ? QUEUED_NOTE : 'Event updated')
-    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000); await loadEvents() } finally { busy = false }
+    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000); await loadEvents() } finally { changing = null; busy = false }
   }
 
   let cellDrag: { key: string, from: string, x: number, y: number } | null = null
@@ -600,6 +623,7 @@
   }
 
   function openFromView(ev: Ev) {
+    if (!events.includes(ev)) return
     selectedKey = evKey(ev)
     if (!showEditor) openEdit(ev)
   }
