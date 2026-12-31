@@ -151,6 +151,28 @@ restart may discard the pending choice.
 
 Export reads the full collection from the server and checks the listing against the records and their versions. It requires a reachable server, strong ETags and complete responses within the size limit. Choose a trusted destination. The exported file is unencrypted. If a provider fails after creating the destination, an empty or incomplete file may remain.
 
+## Inbox rules
+
+Choose **Konten und Ordner** and **Filterregeln**. Add up to twenty
+conditions to a rule. The first active rule that meets every condition wins.
+Choose a move destination, a star or an IMAP keyword. The server must
+support the selected operation. Choose **Ab jetzt anwenden** to set the
+current inbox as the starting point. This skips existing messages. A later
+online refresh with no enabled rules also skips the messages it sees.
+
+The [shared examples](../docs/contracts/inbox-rules.json) cover From, To,
+Cc, subject and INBOX. Use the actual sender address and separate several
+recipient addresses with a semicolon and space. Letter case is ignored.
+A comparison can have up to 256 characters. Spaces count. There are limits
+of 64 rules and 128 comparisons per account. Body matching and regular
+expressions remain open.
+
+Android processes at most 100 new messages per refresh. If a change was
+left unconfirmed or the mailbox was replaced, check the mailbox before
+choosing **Ausgangspunkt neu setzen**. Resetting skips everything currently
+in the inbox. See the [design](../docs/design/android-inbox-rules.md)
+and [device test](../tests/e2e-real/android-rules.device.ts).
+
 ## Account colours and combined inboxes
 
 Open **Konto hinzufügen**, then **Import, Export & Kontostatus** to choose a

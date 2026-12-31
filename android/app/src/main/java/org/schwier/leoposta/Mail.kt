@@ -118,6 +118,19 @@ object Mail {
         summaries(box, box.getMessages(maxOf(1, count - limit + 1), count))
     }
 
+    internal fun ruleBatch(box: IMAPFolder, messages: Array<Message>): List<RuleMail> {
+        if (messages.isEmpty()) return emptyList()
+        box.fetch(messages, FetchProfile().apply {
+            add(FetchProfile.Item.ENVELOPE)
+            add("From")
+            add(UIDFolder.FetchProfileItem.UID)
+        })
+        return messages.filterNot { it.isExpunged }.map { message ->
+            RuleMail(identity(box.uidValidity, box.getUID(message)),
+                (message as MimeMessage).messageID.orEmpty(), ruleHeaders(message))
+        }
+    }
+
     internal fun summaries(box: IMAPFolder, messages: Array<Message>): List<Letter> {
         if (messages.isEmpty()) return emptyList()
         box.fetch(messages, FetchProfile().apply {

@@ -457,6 +457,10 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     folder and message search, selection, the reader and delivery. A shared
     fixture checks the bindings in Linux and Android. The single-pane
     phone layout has no column dividers.
+  - [Inbox rules](docs/design/android-inbox-rules.md) combine literal
+    header comparisons and apply one action at refresh. Linux and Android
+    share mail fixtures for move, star and keyword actions, a disabled
+    refresh and a repeat refresh. Body matches and timed expressions are open.
     The [catalogue comparison](docs/design/android-parity-continuity.md)
     checks for lost test references and requires tests on both platforms for
     new capability IDs. Cross-account filing and undo are still open.

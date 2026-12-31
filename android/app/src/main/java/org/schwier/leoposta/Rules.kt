@@ -1,50 +1,37 @@
 package org.schwier.leoposta
 
 import android.content.Context
-import org.json.JSONArray
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.mail.Flags
 import javax.mail.Folder
 
-internal enum class RuleField(val label: String) {
-    FROM("Absender"), SUBJECT("Betreff"), TO("Empfänger"), CC("Kopie")
-}
-
 internal enum class RuleAction(val label: String) {
     MOVE("Verschieben"), STAR("Markieren"), KEYWORD("Schlagwort")
 }
 
+internal fun validRuleKeyword(value: String) = value.length in 1..64 && value.all {
+    it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "-_.$"
+}
+
 internal data class MailRule(
     val enabled: Boolean,
-    val field: RuleField,
-    val needle: String,
+    val conditions: List<RuleCondition>,
     val action: RuleAction,
     val value: String = ""
 ) {
     init {
-        require(needle.isNotBlank() && needle.length <= 256)
+        require(conditions.size in 1..20)
         when (action) {
             RuleAction.MOVE -> require(value.isNotBlank() && !value.equals("INBOX", true) &&
                 value.none { it.isISOControl() })
             RuleAction.STAR -> require(value.isEmpty())
-            RuleAction.KEYWORD -> require(value.length in 1..64 && value.all {
-                it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "-_.$"
-            })
+            RuleAction.KEYWORD -> require(validRuleKeyword(value))
         }
     }
 
     override fun toString() = "MailRule(redacted)"
-}
-
-internal fun List<MailRule>.matchRule(entry: Letter): MailRule? = firstOrNull { rule ->
-    rule.enabled && when (rule.field) {
-        RuleField.FROM -> entry.from
-        RuleField.SUBJECT -> entry.subject
-        RuleField.TO -> entry.to
-        RuleField.CC -> entry.cc
-    }.contains(rule.needle, ignoreCase = true)
 }
 
 internal data class RuleCursor(val validity: Long, val last: Long) {
@@ -62,6 +49,14 @@ internal data class RuleState(
     val mailboxChanged: Boolean = false
 )
 
+internal fun RuleState.afterDisabledRefresh(entries: List<Letter>): RuleState {
+    val current = cursor ?: return this
+    if (pending != null || mailboxChanged || rules.any { it.enabled }) return this
+    if (entries.any { (it.uid ushr 32) != current.validity }) return copy(mailboxChanged = true)
+    val latest = entries.maxOfOrNull { Mail.checkedUid(current.validity, it.uid) } ?: return this
+    return if (latest > current.last) copy(cursor = current.copy(last = latest)) else this
+}
+
 internal object MailRules {
     private fun prefs(c: Context) = c.getSharedPreferences("mail_rules", 0)
     private fun key(a: Account) = "rules-v1-" + monitorKey(a, "INBOX")
@@ -78,29 +73,14 @@ internal object MailRules {
         val encoded = prefs(c).getString(key(a), null) ?: return RuleState()
         val bytes = Base64.getDecoder().decode(encoded)
         val plain = cipher(c, a, bytes.copyOfRange(0, 12)).doFinal(bytes, 12, bytes.size - 12)
-        val row = JSONArray(plain.decodeToString())
-        val items = row.getJSONArray(0)
-        val rules = List(items.length()) { i ->
-            val item = items.getJSONArray(i)
-            MailRule(item.getBoolean(0), RuleField.valueOf(item.getString(1)), item.getString(2),
-                RuleAction.valueOf(item.getString(3)), item.getString(4))
-        }
-        val cursor = if (row.isNull(1)) null else RuleCursor(row.getLong(1), row.getLong(2))
-        return RuleState(rules, cursor, if (row.isNull(3)) null else row.getLong(3), row.optBoolean(4))
+        return RuleRecords.decode(plain.decodeToString(throwOnInvalidSequence = true))
     }
 
     @Synchronized private fun commit(c: Context, a: Account, old: RuleState, next: RuleState) {
         check(load(c, a) == old)
-        val items = JSONArray()
-        for (rule in next.rules) {
-            items.put(JSONArray().put(rule.enabled).put(rule.field.name).put(rule.needle)
-                .put(rule.action.name).put(rule.value))
-        }
-        val row = JSONArray().put(items).put(next.cursor?.validity ?: org.json.JSONObject.NULL)
-            .put(next.cursor?.last ?: org.json.JSONObject.NULL).put(next.pending ?: org.json.JSONObject.NULL)
-            .put(next.mailboxChanged)
+        val record = RuleRecords.encode(next)
         val encrypt = cipher(c, a)
-        val bytes = encrypt.iv + encrypt.doFinal(row.toString().toByteArray())
+        val bytes = encrypt.iv + encrypt.doFinal(record.toByteArray())
         check(prefs(c).edit().putString(key(a), Base64.getEncoder().encodeToString(bytes)).commit())
     }
 
@@ -123,7 +103,12 @@ internal object MailRules {
     fun process(context: Context, a: Account, entries: List<Letter>): Boolean {
         var state = load(context, a)
         val cursor = state.cursor ?: return false
-        if (state.pending != null || state.mailboxChanged || state.rules.none { it.enabled }) return false
+        if (state.pending != null || state.mailboxChanged) return false
+        if (state.rules.none { it.enabled }) {
+            val advanced = state.afterDisabledRefresh(entries)
+            if (advanced !== state) commit(context, a, state, advanced)
+            return false
+        }
         if (entries.any { (it.uid ushr 32) != cursor.validity }) {
             commit(context, a, state, state.copy(mailboxChanged = true))
             return false
@@ -150,13 +135,13 @@ internal object MailRules {
                 }
                 if (low > box.messageCount) return@opened
                 val messages = box.getMessages(low, minOf(low + 99, box.messageCount))
-                val batch = Mail.summaries(box, messages).asReversed()
+                val batch = Mail.ruleBatch(box, messages)
                 var last = cursor.last
                 for (entry in batch) {
                     val uid = Mail.checkedUid(cursor.validity, entry.uid)
                     if (uid > latest) break
                     check(uid > last)
-                    val rule = if (entry.messageId.trim() in recentWakes) null else state.rules.matchRule(entry)
+                    val rule = if (entry.messageId.trim() in recentWakes) null else state.rules.matchRule(entry.headers)
                     if (rule != null) {
                         val message = with(Mail) { box.lookup(entry.uid) }
                         val started = state.copy(pending = uid)

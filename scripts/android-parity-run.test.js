@@ -8,6 +8,25 @@ const make = (...statuses) => ({
   ] }] }], errors: []
 })
 
+test('inbox rules require shared header inputs, server state and the unlocked Android editor', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const rules = features.filter(row => row.id.startsWith('rules.'))
+  for (const [id, method] of [
+    ['enabled-first', 'RulesTest.firstEnabledLiteralMatchOnly'],
+    ['move', 'RuleConditionsTest.headerActionsMatchTheSharedLinuxExamples'],
+    ['star', 'RuleConditionsTest.headerActionsMatchTheSharedLinuxExamples'],
+    ['keyword', 'RuleConditionsTest.headerActionsMatchTheSharedLinuxExamples'],
+    ['baseline', 'RulesTest.baselineNeverReplaysAndUidValidityMustMatch']
+  ]) {
+    const row = rules.find(r => r.id === 'rules.' + id)
+    assert.equal(row.linux, 'inbox-rules.spec.ts#four inbox rules skip baseline and disabled mail, match exact header combinations once and preserve unread flags', id)
+    assert.equal(row.android, 'org.schwier.leoposta.' + method, id)
+    assert.equal(row.androidDevice, 'android-rules.device.ts#Android applies the first matching inbox rule to new mail only and respects a disabled refresh', id)
+    assert.ok(row.partial, id)
+  }
+})
+
 test('physical keyboard actions require both clients, native device results and the uncertainty guard', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
