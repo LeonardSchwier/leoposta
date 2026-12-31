@@ -89,7 +89,8 @@ private fun SmimeActions(
         }
     }
     val usable = enabled && !busy
-    Text("Zertifikate mit vertrauenswürdiger Zertifikatskette und passender E-Mail-Adresse. Import ersetzt die bisherige Datei dieses Kontos.")
+    Text("Die App prüft die Zertifikatskette und E-Mail-Adresse. Import ersetzt die bisherige Datei dieses Kontos.")
+    Text(revocationNotice, color = MaterialTheme.colorScheme.error)
     TextButton({ state.select(a, true, "") }, enabled = usable && state.launch != null) {
         Text("Eigene PKCS#12-Datei auswählen")
     }
@@ -152,31 +153,55 @@ internal fun SmimeCompose(a: Account, body: String, enabled: Boolean, recipient:
 @Composable
 internal fun SmimeReader(a: Account, body: String, from: String) {
     if (!Smime.protectedBody(body)) return
-    val encrypted = Smime.encrypted(body)
-    var result by remember(a, body, from) { mutableStateOf<String?>(null) }
-    Text(if (encrypted) "S/MIME · Verschlüsselt" else "S/MIME · Signatur ungeprüft")
-    if (encrypted) {
-        SmimeActions(a, "", true, true) { available, perform ->
-            TextButton({
-                perform({ keys, pass -> Smime.open(body, from, keys.identity(a, pass)) }, { result = it })
-            }, enabled = available) { Text("Entschlüsseln") }
-        }
-    } else {
-        val scope = rememberCoroutineScope()
-        var failed by remember(a, body, from) { mutableStateOf(false) }
-        TextButton({
+    key(a, body, from) {
+        if (Smime.encrypted(body)) {
+            var result by remember { mutableStateOf<String?>(null) }
+            Text("S/MIME · Verschlüsselt")
+            SmimeActions(a, "", true, true) { available, perform ->
+                TextButton({
+                    result = null
+                    perform({ keys, pass -> Smime.open(body, from, keys.identity(a, pass)) }, { result = it })
+                }, enabled = available) { Text("Entschlüsseln") }
+            }
+            result?.let { text ->
+                Text("Entschlüsselt · Absender ungeprüft")
+                Text(text)
+            }
+        } else SignedText(body, from)
+    }
+}
+
+@Composable
+private fun SignedText(body: String, from: String) {
+    val scope = rememberCoroutineScope()
+    var result by remember { mutableStateOf<CheckedText?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
+    if (result == null) {
+        Text(if (checking) "S/MIME · Prüfung läuft" else "S/MIME · Signatur ungeprüft")
+        Text(revocationNotice, color = MaterialTheme.colorScheme.error)
+    }
+    TextButton({
+        if (!checking) {
+            checking = true
+            failed = false
+            result = null
             scope.launch {
                 try {
-                    result = withContext(Dispatchers.IO) { Smime.open(body, from, null) }
+                    result = withContext(Dispatchers.IO) { Smime.signedText(body, from) }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     failed = true
+                } finally {
+                    checking = false
                 }
             }
-        }) { Text("Absender und Signatur prüfen") }
-        if (failed) Text("Signatur oder Absender konnte nicht bestätigt werden.")
-    }
-    result?.let { text ->
-        Text(if (encrypted) "Entschlüsselt · Absender ungeprüft" else "Gültige Signatur für $from")
-        Text(text)
+        }
+    }, enabled = !checking) { Text("Absender und Signatur prüfen") }
+    if (failed) Text("Signatur oder Absender konnte nicht bestätigt werden.", color = MaterialTheme.colorScheme.error)
+    result?.let { checked ->
+        Text(checked.notice)
+        Text(checked.text)
     }
 }

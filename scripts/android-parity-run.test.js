@@ -8,6 +8,33 @@ const make = (...statuses) => ({
   ] }] }], errors: []
 })
 
+test('signature results require explicit coverage of the message author and visible limitations', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const example = JSON.parse(readFileSync('docs/contracts/mail-signatures.json'))
+  assert.deepEqual(example.authors.map(author => author.matches), [true, false, false])
+  assert.deepEqual(example.unsigned, ['subject', 'date', 'recipients'])
+  const pgp = 'pgp.spec.ts#a signed mail with an added part: only the signed text is under the signature, and the signer is compared with the sender'
+  const smime = 'smime.spec.ts#import, trust, learn a certificate from a signed mail, then send and read signed and encrypted mail'
+  const device = 'android-signers.device.ts#Android identifies the OpenPGP signing key separately from From and keeps an untrusted S/MIME message unverified'
+  for (const [id, source, proof] of [
+    ['pgp.signer', pgp, 'PgpTest.signedTextNamesTheKeyAndDistinguishesTheAuthorFromAnUnrelatedSender'],
+    ['pgp.mismatch', pgp, 'MailTest.onlyAnExplicitSingleAuthorCanBeComparedWithTheSigningAddress'],
+    ['pgp.uncovered-content', pgp, 'PgpTest.signedTextNamesTheKeyAndDistinguishesTheAuthorFromAnUnrelatedSender'],
+    ['smime.signature-check', smime, 'SmimeTest.signedAndEncryptedRoundTrip'],
+    ['smime.sender-check', smime, 'SmimeTest.checkedTextNamesTheIssuerAndDisclosesUncheckedRevocationAndUnsignedHeaders'],
+    ['smime.trust-chain', smime, 'SmimeTest.noAutomaticTrustOrAddressSubstitution'],
+    ['smime.authority-display', smime, 'SmimeTest.checkedTextNamesTheIssuerAndDisclosesUncheckedRevocationAndUnsignedHeaders'],
+    ['smime.revocation-disclosure', smime, 'SmimeTest.checkedTextNamesTheIssuerAndDisclosesUncheckedRevocationAndUnsignedHeaders']
+  ]) {
+    const row = features.find(f => f.id === id)
+    assert.equal(row.linux, source, id)
+    assert.equal(row.android, 'org.schwier.leoposta.' + proof, id)
+    assert.equal(row.androidDevice, device, id)
+    assert.ok(row.partial && !('equivalent' in row), id)
+  }
+})
+
 test('account checks include service failures, queued changes and a read-only device retry', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))

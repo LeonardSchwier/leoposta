@@ -311,6 +311,22 @@ choosing **Ausgangspunkt neu setzen**. Resetting skips everything currently
 in the inbox. See the [design](../docs/design/android-inbox-rules.md)
 and [device test](../tests/e2e-real/android-rules.device.ts).
 
+## Checking signed text
+
+In the reader choose **OpenPGP prüfen und öffnen**. The result identifies
+the key used for the inline signature, compares the address in a single
+From header with valid user IDs and shows the fingerprint. Compare it
+independently. A matching address alone does not establish identity.
+The result covers the text in the dialog. Other MIME parts, attachments
+and the outer headers remain outside the check.
+
+For an opaque S/MIME signature choose **Absender und Signatur prüfen**.
+A successful check displays the address and issuing authority. Android
+does not check revocation lists. **Widerruf ungeprüft** remains visible
+even after the signature, address and system certificate path pass.
+Read the [display rules](../docs/design/android-signature-display.md) and
+the [shared examples](../docs/contracts/mail-signatures.json).
+
 ## Checking an account
 
 Open **Konten und Ordner** and **Kontostatus**. Choose **Verbindung prüfen**

@@ -87,7 +87,9 @@ internal open class SmimeEngine(private val anchors: Set<TrustAnchor>) {
         return generator.generate(CMSProcessableByteArray(mime), true).encoded
     }
 
-    fun verify(cms: ByteArray, from: String): ByteArray {
+    fun verify(cms: ByteArray, from: String) = checkSignature(cms, from).content
+
+    fun checkSignature(cms: ByteArray, from: String): CheckedSignature {
         require(cms.size in 1..4_194_304)
         val signed = CMSSignedData(cms)
         require(signed.signedContentTypeOID == CMSObjectIdentifiers.data.id)
@@ -99,7 +101,7 @@ internal open class SmimeEngine(private val anchors: Set<TrustAnchor>) {
         val cert = chain.single { signer.sid.match(JcaX509CertificateHolder(it)) }
         validate(cert, chain, from, 0)
         check(signer.verify(JcaSimpleSignerInfoVerifierBuilder().setProvider(provider).build(cert)))
-        return signed.signedContent.content as ByteArray
+        return CheckedSignature(signed.signedContent.content as ByteArray, from, cert.issuerX500Principal.name)
     }
 
     fun encrypt(mime: ByteArray, recipients: Map<String, X509Certificate>): ByteArray {
@@ -137,6 +139,8 @@ internal open class SmimeEngine(private val anchors: Set<TrustAnchor>) {
         return recipient.getContent(decoder)
     }
 }
+
+internal class CheckedText(val text: String, val notice: String)
 
 internal object Smime : SmimeEngine(systemAnchors()) {
     private const val SIGNED = "signed-data"
@@ -209,9 +213,19 @@ internal object Smime : SmimeEngine(systemAnchors()) {
         message.setHeader("Content-Transfer-Encoding", "base64")
     }
 
+    fun signedText(body: String, from: String): CheckedText {
+        val (type, cms) = unpack(body)
+        require(type == SIGNED)
+        val checked = checkSignature(cms, from)
+        return CheckedText(plain(checked.content), checked.notice)
+    }
+
     fun open(body: String, from: String, id: SmimeIdentity?): String {
         val (type, cms) = unpack(body)
-        val raw = if (type == ENCRYPTED) decrypt(cms, checkNotNull(id)) else verify(cms, from)
+        return plain(if (type == ENCRYPTED) decrypt(cms, checkNotNull(id)) else verify(cms, from))
+    }
+
+    private fun plain(raw: ByteArray): String {
         val part = javax.mail.internet.MimeBodyPart(raw.inputStream())
         require(part.isMimeType("text/plain"))
         return part.content as String

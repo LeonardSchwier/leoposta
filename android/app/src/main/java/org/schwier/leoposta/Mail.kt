@@ -279,7 +279,7 @@ object Mail {
             ?: (if (calendar.found()) "Kalenderdatei" else if (files.isNotEmpty()) "" else null)
             ?: throw MessagingException("No readable text")
         val headers = message.allHeaderLines.toList().take(300).joinToString("\r\n") { it.take(4096) }
-        val from = (message.from?.singleOrNull() as? InternetAddress)?.address.orEmpty()
+        val from = signatureMailbox(message.getHeader("From")?.singleOrNull())
         val offers = calendar.offers(message, text.orEmpty(), html.orEmpty())
         return ParsedMail(body, files, html.orEmpty(), headers, from, inlineIds, correspondents(message), offers)
     }

@@ -55,6 +55,33 @@ class SmimeTest {
         assertThrows(Exception::class.java) { trusted.decrypt(payload, id) }
     }
 
+    @Test fun checkedTextNamesTheIssuerAndDisclosesUncheckedRevocationAndUnsignedHeaders() {
+        val example = generateSequence(java.io.File(".").absoluteFile) { it.parentFile }
+            .map { it.resolve("docs/contracts/mail-signatures.json") }.first { it.isFile }
+            .readText().let { org.json.JSONObject(it) }
+        val id = trusted.identity(archive, password, email)
+        val message = "Content-Type: text/plain; charset=UTF-8\r\n\r\nChecked".toByteArray()
+        val signed = trusted.sign(message, id)
+        val result = trusted.checkSignature(signed, email)
+        assertArrayEquals(message, result.content)
+        assertTrue(result.notice.contains("Adresse $email"))
+        assertTrue(result.notice.contains("Aussteller CN=Fixture"))
+        assertTrue(result.notice.contains("Widerruf ungeprüft"))
+        assertFalse(result.notice.contains("vertrauenswürdig"))
+        assertFalse(result.notice.contains("Gültige Signatur"))
+        assertFalse(result.toString().contains("Checked"))
+        assertFalse(result.toString().contains(email))
+        assertEquals("S/MIME(redacted)", result.toString())
+        assertFalse(example.getJSONArray("smime").getJSONObject(0).getBoolean("knownUnrevoked"))
+        assertEquals(listOf("subject", "date", "recipients"), example.getJSONArray("unsigned").let {
+            List(it.length()) { index -> it.getString(index) }
+        })
+        assertTrue(result.notice.contains("Betreff, Datum und Empfänger"))
+        assertThrows(Exception::class.java) { trusted.checkSignature(signed, "") }
+        assertThrows(Exception::class.java) { trusted.checkSignature(signed, "other@example.test") }
+        assertThrows(Exception::class.java) { Smime.checkSignature(signed, email) }
+    }
+
     @Test fun malformedOrUnpreparedMailCannotSend() {
         val armor = Smime.entity("application/pkcs7-mime; smime-type=signed-data", byteArrayOf(1, 2))
         assertTrue(Smime.protectedBody(armor))

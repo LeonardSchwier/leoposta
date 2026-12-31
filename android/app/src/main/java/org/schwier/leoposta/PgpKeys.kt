@@ -39,7 +39,7 @@ internal class PgpKeys(private val context: Context) {
 
     fun save(a: Account, ring: PGPKeyRing) = synchronized(lock) {
         val privateKey = ring is PGPSecretKeyRing
-        if (privateKey) require(PGPainless.inspectKeyRing(ring).emailAddresses.any { it.equals(a.email, true) })
+        if (privateKey) require(keyMailboxes(PGPainless.inspectKeyRing(ring).validUserIds).any { it.equals(a.email, true) })
         val key = checkNotNull(Vault.keyFor(context, a))
         val encrypt = Cipher.getInstance("AES/GCM/NoPadding")
         encrypt.init(Cipher.ENCRYPT_MODE, key)

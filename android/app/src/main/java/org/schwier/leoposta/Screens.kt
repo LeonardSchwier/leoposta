@@ -1207,7 +1207,7 @@ internal fun Mailbox(
                             if (s.content.contains("S/MIME", true) && Smime.protectedBody(s.content)) {
                                 SmimeReader(a, s.content, message.from)
                             } else {
-                                PgpReader(a, s.content)
+                                PgpReader(a, s.content, message.from)
                                 RichReader(message.html, s.content, message.headers, message.files, message.inlineIds)
                             }
                         }

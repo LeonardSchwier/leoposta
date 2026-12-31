@@ -1,3 +1,4 @@
+import contract from '../../docs/contracts/mail-signatures.json'
 import { describe, it, expect } from 'vitest'
 import { signatureVerdict } from '../lib/pgp'
 import { imagesStayBlocked, smimeSendProblem, type SmimeStatus } from '../lib/smime'
@@ -6,6 +7,22 @@ const ERIKA = 'erika@example.test'
 const good = { kind: 'smime' as const, signed: true, verified: true, signerAddresses: [ERIKA], subject: 'Erika Muster', issuer: 'Example Test Issuer', authority: 'Example Test Root', revocationChecked: true }
 
 describe('S/MIME signature text', () => {
+  for (const { checked, knownUnrevoked } of contract.smime) {
+    it.each(contract.authors)(`labels From "$from" with local revocation lists checked=${checked}`, ({ mailbox, matches }) => {
+      const status = { ...good, signerAddresses: [contract.signer], revocationChecked: checked }
+      const verdict = signatureVerdict(status, mailbox ?? '')
+      expect(verdict.trusted).toBe(matches && knownUnrevoked)
+      if (!matches) expect(verdict.label).toContain('not the sender')
+      else if (!knownUnrevoked) expect(verdict.label).toContain('revocation status unknown')
+      else {
+        expect(verdict.who).toContain(`Signed by ${contract.signer}.`)
+        expect(verdict.who).toContain('Checked against local revocation lists.')
+        const [subject, date, recipients] = contract.unsigned
+        expect(verdict.who).toContain(`The ${subject}, ${date} and ${recipients} are unsigned.`)
+      }
+    })
+  }
+
   it('is trusted only when verified for the sender, and says what was not checked', () => {
     const v = signatureVerdict(good, 'Erika@Example.test')
     expect(v.trusted).toBe(true)

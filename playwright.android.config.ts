@@ -25,6 +25,7 @@ export default defineConfig({
     '**/android-offline.device.ts',
     '**/android-rules.device.ts',
     '**/android-status.device.ts',
+    '**/android-signers.device.ts',
     '**/android-tasks.device.ts',
     '**/android-inboxes.device.ts', '**/android-local.device.ts', '**/android-recovery.device.ts'
   ],

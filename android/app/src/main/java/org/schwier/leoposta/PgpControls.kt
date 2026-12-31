@@ -198,7 +198,12 @@ private class PgpKeysHolder {
 }
 
 @Composable
-internal fun PgpReader(a: Account, body: String) {
+internal fun PgpReader(a: Account, body: String, from: String) {
+    key(a, body, from) { ProtectedText(a, body, from) }
+}
+
+@Composable
+private fun ProtectedText(a: Account, body: String, from: String) {
     val armor = body.trim()
     if (!armor.startsWith("-----BEGIN PGP MESSAGE-----")) return
     var open by remember(a, body) { mutableStateOf(false) }
@@ -221,8 +226,9 @@ internal fun PgpReader(a: Account, body: String) {
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                 result?.let { output ->
                     Text(if (output.encrypted) "Entschlüsselt" else "Signierter Klartext")
-                    Text(output.signer?.let { "Signatur gültig · $it\nAbsenderidentität ungeprüft." }
-                        ?: "Ohne geprüfte Signatur. Absenderidentität ungeprüft.")
+                    Text(output.signatureNotice(from), color = if (output.signer != null &&
+                        output.addresses.none { it.equals(from, true) }) MaterialTheme.colorScheme.error
+                        else LocalContentColor.current)
                     HorizontalDivider()
                     Text(output.text)
                 }
@@ -230,16 +236,19 @@ internal fun PgpReader(a: Account, body: String) {
         },
         confirmButton = {
             if (result == null) Button({
+                val revision = state.revision
                 val phrase = password
                 password = ""
                 working = true
                 error = ""
                 scope.launch {
                     try {
-                        result = withContext(Dispatchers.IO) {
+                        val opened = withContext(Dispatchers.IO) {
                             val store = PgpKeys(context)
                             PgpText.open(armor, store.secret(a), phrase, store.certificate(a))
                         }
+                        if (revision == state.revision) result = opened
+                        else error = "Schlüssel geändert. Bitte erneut prüfen."
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {

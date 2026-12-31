@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "authors": [
+    {
+      "from": "Alice <alice@example.test>",
+      "mailbox": "alice@example.test",
+      "matches": true
+    },
+    {
+      "from": "Other <other@example.test>",
+      "mailbox": "other@example.test",
+      "matches": false
+    },
+    {
+      "from": "",
+      "mailbox": null,
+      "matches": false
+    }
+  ],
+  "signer": "alice@example.test",
+  "unsigned": [
+    "subject",
+    "date",
+    "recipients"
+  ],
+  "smime": [
+    {
+      "checked": false,
+      "knownUnrevoked": false
+    },
+    {
+      "checked": true,
+      "knownUnrevoked": true
+    }
+  ]
+}

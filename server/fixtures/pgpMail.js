@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import * as openpgp from 'openpgp'
 import MailComposer from 'nodemailer/lib/mail-composer/index.js'
 
-export async function makeKey({ type = 'ecc', email = 'me@example.test', passphrase } = {}) {
+export async function makeKey({ type = 'ecc', email = 'me@example.test', passphrase = undefined } = {}) {
   const opts = type === 'rsa'
     ? { type: 'rsa', rsaBits: 3072 }
     : { type: 'ecc', curve: 'curve25519Legacy' }
@@ -24,12 +24,12 @@ async function build(mail) {
   return new MailComposer(mail).compile().build()
 }
 
-export async function inlineEncrypted({ from, to, subject, text, publicKey, signWith, signPassphrase }) {
+export async function inlineEncrypted({ from, to, subject, text, publicKey, signWith = undefined, signPassphrase = undefined }) {
   const armored = await encryptText(text, publicKey, { signWith, signPassphrase })
   return build({ from, to, subject, text: armored })
 }
 
-export async function pgpMimeEncrypted({ from, to, subject, text, attachments = [], publicKey, signWith, signPassphrase }) {
+export async function pgpMimeEncrypted({ from, to, subject, text, attachments = [], publicKey, signWith = undefined, signPassphrase = undefined }) {
   const inner = (await build({ text, attachments })).toString('utf-8')
   const sep = inner.indexOf('\r\n\r\n')
   const headers = inner.slice(0, sep).split(/\r\n(?![ \t])/).filter(h => /^content-/i.test(h)).join('\r\n')

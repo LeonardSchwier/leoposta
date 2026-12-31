@@ -31,6 +31,7 @@ type DeviceTest = Forward & {
     dav: Forward & { port: 'tcp:19979' }, smtp: Forward & { port: 'tcp:19466' },
     disconnectMailOn: string, reconnect: { connectOn: string, inspect: () => Promise<void> }
   }
+  | { name: 'SignerDeviceTest', port: 'tcp:19978', certificate: 'signersCert' }
   | { name: 'AddressBookTest', port: 'tcp:19991', certificate: 'addressCert', dav: Forward & { port: 'tcp:19992' } }
   | { name: 'NativeDocumentsTest', port: 'tcp:19993', certificate: 'documentCert' }
   | { name: 'AlertLaunchTest', port: 'tcp:19998', certificate: 'alertCert' }
