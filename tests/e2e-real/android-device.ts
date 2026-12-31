@@ -72,24 +72,12 @@ export async function verifyBlockedNotifications(run: string, pin: string) {
   expect(run).toMatch(/^[a-f0-9]{16}$/)
   expect(/^[0-9]{6}$/.test(pin)).toBe(true)
   const adb = await connectEmulator()
-  const permission = ['org.schwier.leoposta', 'POST_NOTIFICATION']
-  const read = () => adb('shell', 'appops', 'get', ...permission)
-  const set = (mode: 'ignore' | 'allow') => adb('shell', 'appops', 'set', ...permission, mode)
-  const allowed = /^(?:Default mode: |POST_NOTIFICATION: )allow\b/m
-  expect(await read()).toMatch(allowed)
-  try {
-    await set('ignore')
-    expect(await read()).toMatch(/^POST_NOTIFICATION: ignore\b/m)
-    const output = await adb('shell', 'am', 'instrument', '-w', '-e', 'class',
-      'org.schwier.leoposta.AlertPermissionTest', '-e', 'blockedRun', run, '-e', 'blockedPin', pin,
-      'org.schwier.leoposta.test/androidx.test.runner.AndroidJUnitRunner')
-    expect(output).toMatch(/^OK \(1 test\)/m)
-    expect(output).toContain('Blocked notifications verified ' + run)
-  } finally {
-    const restore = await connectEmulator()
-    await restore('shell', 'appops', 'set', ...permission, 'allow')
-    expect(await read()).toMatch(allowed)
-  }
+  const output = await adb('shell', 'am', 'instrument', '-w', '-e', 'class',
+    'org.schwier.leoposta.AlertPermissionTest', '-e', 'blockedRun', run, '-e', 'blockedPin', pin,
+    'org.schwier.leoposta.test/androidx.test.runner.AndroidJUnitRunner')
+  expect(output).toMatch(/^OK \(1 test\)/m)
+  expect(output).toContain('Blocked notifications verified ' + run)
+  expect(output).toContain('Notifications restored ' + run)
 }
 
 export async function verifyDocumentPicker(run: string) {
