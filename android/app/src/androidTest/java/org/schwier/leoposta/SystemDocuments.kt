@@ -48,27 +48,44 @@ internal class SystemDocuments(private val compose: ComposeTestRule, private val
                     AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
             }
             var listed = false
-            val item = awaitNode { root ->
+            awaitNode { root ->
                 val option = if (listed) null else root.findAccessibilityNodeInfosByViewId("$documents:id/sub_menu_list")
                     .singleOrNull { it.packageName?.toString() == documents && it.windowId == root.windowId &&
                         it.isEnabled && it.isVisibleToUser && it.isClickable && it.className?.toString() == "android.widget.TextView" }
                 if (option != null) {
                     listed = option.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    if (listed) ui.waitForIdle(500, 30_000)
                     null
                 } else title(root, filename)
             }
+            ui.waitForIdle(500, 30_000)
+            val item = awaitNode { title(it, filename) }
             val area = bounds(item)
+            val row = rowFor(item)
+            val rowArea = bounds(row)
+            ui.waitForIdle(300, 30_000)
             val root = requireNotNull(ui.rootInActiveWindow)
             check(root.packageName?.toString() == documents && root.windowId == item.windowId)
             val current = requireNotNull(title(root, filename))
             check(current == item && bounds(current) == area)
+            val active = rowFor(current)
+            check(active == row && bounds(active) == rowArea)
             tap(area.exactCenterX(), area.exactCenterY())
+            compose.waitUntil(120_000) {
+                val owner = ui.rootInActiveWindow?.packageName?.toString()
+                owner == "com.android.settings" || owner == "org.schwier.leoposta"
+            }
         } finally {
             ui.serviceInfo = ui.serviceInfo.apply { this.flags = initialFlags }
         }
     }
 
     private fun bounds(node: AccessibilityNodeInfo) = Rect().also { node.getBoundsInScreen(it) }
+
+    private fun rowFor(label: AccessibilityNodeInfo) = generateSequence(label) { it.parent }.take(16).first {
+        it.viewIdResourceName == "$documents:id/item_root" && it.packageName?.toString() == documents &&
+            it.windowId == label.windowId && it.isVisibleToUser && it.isEnabled
+    }
 
     private fun title(root: AccessibilityNodeInfo, filename: String): AccessibilityNodeInfo? {
         val label = unique(root, filename) ?: return null
@@ -89,10 +106,10 @@ internal class SystemDocuments(private val compose: ComposeTestRule, private val
     private fun tap(x: Float, y: Float) {
         val start = SystemClock.uptimeMillis()
         for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0)
+            val event = MotionEvent.obtain(start, start, action, x, y, 0)
             try {
                 event.source = InputDevice.SOURCE_TOUCHSCREEN
-                check(ui.injectInputEvent(event, true))
+                check(ui.injectInputEvent(event, action == MotionEvent.ACTION_UP))
             } finally {
                 event.recycle()
             }
