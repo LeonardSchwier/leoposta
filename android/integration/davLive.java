@@ -3,6 +3,40 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 class DavLive {
+    private static final String INLINE_PHOTO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQt38AAAHvAU+2SW4YAAAAAElFTkSuQmCC";
+
+    private static final String SECOND_PHOTO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+    private static ContactPhoto changedPhoto() {
+        return ContactPhoto.Companion.from("image/png", java.util.Base64.getDecoder().decode(SECOND_PHOTO.split(",")[1]));
+    }
+
+    private static void requirePhoto(DavDocument document, String expected, String step) {
+        var image = ContactCardKt.contactPhoto(document);
+        if (image == null || !image.dataUri().equals(expected)) throw new AssertionError(step);
+    }
+    private static void protectGroup(Dav dav, DavLogin login, DavResource keep, DavResource drop) {
+        var kind = DavKind.Contact;
+        var remote = new DavFileRemote(login, kind);
+        var raw = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:team\r\nFN:Group\r\nX-ADDRESSBOOKSERVER-KIND:group\r\n" +
+            "X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:" + drop.getDocument().field("UID") + "\r\nEND:VCARD\r\n";
+        var list = DavFileCodec.INSTANCE.parse(kind, raw.getBytes(StandardCharsets.UTF_8));
+        if (remote.submit(remote.preview(list)).getImported() != 1) throw new AssertionError("Group fixture missing");
+        try {
+            dav.merge(login, keep, drop);
+            throw new AssertionError("Merge of a list member deleted the source");
+        } catch (Exception conflict) {
+            if (!(conflict instanceof DavConflict)) throw new IllegalStateException(conflict);
+        }
+        var fresh = dav.fetch(login, kind);
+        for (var row : java.util.List.of(keep, drop)) {
+            if (fresh.stream().noneMatch(r -> r.getHref().equals(row.getHref()) && r.getEtag().equals(row.getEtag())))
+                throw new AssertionError("A list member changed");
+        }
+        var group = fresh.stream().filter(r -> r.getDocument().field("UID").equals("team")).findFirst().orElseThrow();
+        dav.delete(login, group);
+    }
+
     private static void contactFields(Dav dav, DavLogin login) {
         DavKind kind = DavKind.Contact;
         var image = ContactPhoto.Companion.from("image/png", java.util.Base64.getDecoder().decode(
@@ -295,7 +329,7 @@ class DavLive {
         }
         String note = "a".repeat(68) + "🌿" + "b".repeat(72);
         String fixture = kind == DavKind.Contact
-            ? "BEGIN:VCARD\nVERSION:4.0\nUID:one\nFN:Test Grün\nNOTE:" + note + "\nEND:VCARD\n" +
+            ? "BEGIN:VCARD\nVERSION:4.0\nUID:one\nFN:Test Grün\nNOTE:" + note + "\nPHOTO:" + INLINE_PHOTO + "\nEND:VCARD\n" +
               "BEGIN:VCARD\nVERSION:3.0\nN:Muster;Erika;;;\nEND:VCARD\n"
             : """
               BEGIN:VCALENDAR
@@ -334,6 +368,14 @@ class DavLive {
             .filter(d -> d.field("UID").equals("one")).findFirst().orElseThrow();
         if (kind == DavKind.Contact) {
             if (!note.equals(doc.field("NOTE"))) throw new AssertionError("Damaged UTF-8 note");
+            requirePhoto(doc, INLINE_PHOTO, "Version 4 photo lost during import");
+            var live = rows.stream().filter(r -> r.getDocument() == doc).findFirst().orElseThrow();
+            dav.put(login, kind, live, Map.of("ORG", "Checked"), new ContactPhotoEdit.Replace(changedPhoto()));
+            var changed = dav.fetch(login, kind).stream().filter(r -> r.getHref().equals(live.getHref())).findFirst().orElseThrow();
+            requirePhoto(changed.getDocument(), SECOND_PHOTO, "Version 4 photo lost during update");
+            dav.put(login, kind, changed, Map.of("ORG", "Edited"));
+            var kept = dav.fetch(login, kind).stream().filter(r -> r.getHref().equals(live.getHref())).findFirst().orElseThrow();
+            requirePhoto(kept.getDocument(), SECOND_PHOTO, "Version 4 photo lost during unrelated edit");
         } else if (!doc.instance(java.time.LocalDate.of(2026, 10, 16)).field("SUMMARY").equals("Later")) {
             throw new AssertionError("Exception missing");
         }
@@ -387,13 +429,16 @@ class DavLive {
                 if (second.getDocument().occurrences(day, day.plusDays(1)).size() != 0) throw new AssertionError();
             }
             if (kind == DavKind.Contact) {
-                dav.put(login, kind, null, Map.of(title, "Duplicate", "EMAIL", "test@example.test", "NOTE", "kept"));
+                dav.put(login, kind, null, Map.of(title, "Duplicate", "EMAIL", "test@example.test", "NOTE", "kept"),
+                    new ContactPhotoEdit.Replace(changedPhoto()));
                 DavResource other = dav.fetch(login, kind).stream()
                     .filter(row -> row.getDocument().field(title).equals("Duplicate")).findFirst().orElseThrow();
+                protectGroup(dav, login, second, other);
                 dav.merge(login, second, other);
                 var after = dav.fetch(login, kind);
                 if (after.size() != 1) throw new AssertionError("Expected one card after the confirmed merge");
                 DavDocument merged = after.get(0).getDocument();
+                requirePhoto(merged, SECOND_PHOTO, "Merge lost inline photo");
                 if (!merged.field("UID").equals(second.getDocument().field("UID"))) throw new AssertionError("Wrong surviving UID");
                 if (!merged.field("FN").equals("Changed")) throw new AssertionError("Primary name changed");
                 if (!merged.field("NOTE").lines().toList().equals(java.util.List.of("FN: Duplicate", "kept")))

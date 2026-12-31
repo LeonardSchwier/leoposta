@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.ContentValues
 import android.net.Uri
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.compose.ui.test.*
 import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
@@ -96,7 +97,7 @@ class ContactFieldsTest {
     }
 
     private fun storePicture(resolver: ContentResolver, filename: String): Uri {
-        val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
+        val uri = requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
             put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -106,6 +107,9 @@ class ContactFieldsTest {
             check(resolver.update(uri, ContentValues().apply {
                 put(MediaStore.MediaColumns.IS_PENDING, 0)
             }, null, null) == 1)
+            requireNotNull(resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)).use {
+                check(it.count == 1 && it.moveToFirst() && it.getString(0) == filename)
+            }
             return uri
         } catch (failure: Exception) {
             resolver.delete(uri, null, null)

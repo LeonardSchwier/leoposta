@@ -17,11 +17,34 @@ internal fun DavDocument.matchesContact(query: String): Boolean {
     return words.all { it in text }
 }
 
+private fun DavDocument.isContactGroup() =
+    (values("KIND") + values("X-ADDRESSBOOKSERVER-KIND")).any { it.trim().equals("group", true) } ||
+        property("MEMBER").isNotEmpty() || property("X-ADDRESSBOOKSERVER-MEMBER").isNotEmpty()
+
+private fun DavDocument.simpleCard() = writable && kind == DavKind.Contact &&
+    lines.first().equals("BEGIN:VCARD", true) && lines.last().equals("END:VCARD", true) &&
+    lines.subList(1, lines.lastIndex).none { it.startsWith("BEGIN:", true) || it.startsWith("END:", true) } &&
+    values("UID").singleOrNull()?.isNotBlank() == true && !isContactGroup()
+
+internal fun referencedContact(rows: List<DavResource>, source: DavResource): Boolean {
+    val uid = source.document.field("UID").trim().lowercase().removePrefix("urn:uuid:")
+    if (uid.isBlank()) return true
+    return rows.any { row ->
+        val card = row.document
+        card.isContactGroup() && (card.values("MEMBER") + card.values("X-ADDRESSBOOKSERVER-MEMBER")).any { members ->
+            val whole = members.trim().lowercase()
+            whole.removePrefix("urn:uuid:") == uid ||
+                whole.splitToSequence(',').any { it.trim().removePrefix("urn:uuid:") == uid }
+        }
+    }
+}
+
 internal fun duplicatePairs(cards: List<DavDocument>): List<DavPair> {
     val groups = mutableMapOf<String, MutableList<Int>>()
     val pairs = mutableMapOf<Pair<Int, Int>, Boolean>()
     for ((id, card) in cards.withIndex()) {
         require(card.kind == DavKind.Contact)
+        if (card.isContactGroup()) continue
         val name = canonical(card.field("FN"))
         val keys = mutableSetOf<String>()
         val phones = card.values("TEL").map { it.filter(Char::isDigit) }.filter { it.length >= 7 }
@@ -42,20 +65,21 @@ internal fun duplicatePairs(cards: List<DavDocument>): List<DavPair> {
 }
 
 internal fun DavDocument.mergedCard(other: DavDocument): String {
-    require(writable && other.writable && kind == DavKind.Contact && other.kind == DavKind.Contact)
+    require(simpleCard() && other.simpleCard())
     require(field("UID").isNotBlank() && field("UID") != other.field("UID"))
     require(field("VERSION") == other.field("VERSION"))
     val additions = mutableListOf<String>()
     val notes = mutableListOf<String>()
     val repeats = setOf("EMAIL", "TEL", "ADR", "URL", "IMPP", "CATEGORIES", "NICKNAME")
-    val present = lines.mapTo(mutableSetOf()) { it.trim() }
+    fun identity(line: String) = if (key(line) == "PHOTO") normalizedPhoto(line) else line.trim()
+    val present = lines.mapTo(mutableSetOf(), ::identity)
     val seen = (repeats + setOf("ORG", "BDAY", "N", "FN", "NOTE")).associateWith { key ->
         values(key).map(::canonical).toMutableSet()
     }
     for (line in other.lines) {
         val name = key(line)
         if (name in setOf("VERSION", "UID", "PRODID", "REV", "BEGIN", "END") || line.isBlank()) continue
-        if (!present.add(line)) continue
+        if (!present.add(identity(line))) continue
         val value = line.substringAfter(':', "")
         if (value.isBlank()) continue
         require('.' !in line.substringBefore(':').substringBefore(';'))
@@ -74,7 +98,36 @@ internal fun DavDocument.mergedCard(other: DavDocument): String {
         val value = (values("NOTE") + notes.map { it.replace("\\n", "\n") }).distinct().joinToString("\n")
         merged = unfoldDav(render(mapOf("NOTE" to value)))
     }
-    return (merged.dropLast(1) + additions + merged.last()).joinToString("\r\n", postfix = "\r\n") { fold(it) }
+    return checkedContactUpload(fileWire(merged.dropLast(1) + additions + merged.last()))
+}
+
+internal fun mergeContacts(
+    login: DavLogin, target: DavResource, source: DavResource, read: () -> List<DavResource>,
+    store: (String) -> Unit, remove: () -> Unit
+) {
+    val keep = Dav.child(login.url, target.href)
+    val drop = Dav.child(login.url, source.href)
+    require(keep != drop)
+    val merged = target.document.mergedCard(source.document)
+    val expected = DavDocument(merged, DavKind.Contact)
+    require(expected.keepsContactPhotos(target.document) && expected.keepsContactPhotos(source.document))
+    val fresh = read()
+    if (referencedContact(fresh, source)) throw DavConflict()
+    for (resource in listOf(target, source)) {
+        val url = Dav.child(login.url, resource.href)
+        val current = fresh.singleOrNull { Dav.child(login.url, it.href) == url }
+        if (current == null || Dav.strong(resource.etag) != current.etag) throw DavConflict()
+    }
+    store(merged)
+    val stored = read()
+    if (referencedContact(stored, source)) throw DavConflict()
+    val verified = stored.single { Dav.child(login.url, it.href) == keep }.document
+    require(verified.field("UID") == expected.field("UID"))
+    for (name in DavKind.Contact.fields.keys) {
+        require(verified.values(name).containsAll(expected.values(name)))
+    }
+    require(verified.keepsContactPhotos(expected))
+    remove()
 }
 
 internal class DavAddress(val email: String, val name: String) {

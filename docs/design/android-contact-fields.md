@@ -31,3 +31,9 @@ Keep the in-progress contact only in memory through the permission picker and an
 Use an explicit save. Keep the existing strong entity tag check for edits and the create-only condition for new cards. Require a contact including a new photo to fit the 64 KiB vCard limit used by file exchange. A local validation error leaves the editor and server unchanged. Keep a server conflict visible. After a successful write list the fresh values from CardDAV. If the result cannot be confirmed, do not automatically repeat the write.
 
 Check both clients against the shared examples. Run focused JVM tests for property preservation, validate the actual image processing on an emulator and inspect Radicale independently after Android creates, edits and removes a photo. Verify external and malformed pictures are left alone. Exercise a stale picker result, a real Android document selection, a renewed PIN and a server conflict. Keep the scope of each parity entry clear.
+
+### Storage of embedded photos
+
+A direct PUT of the vCard 4 [PHOTO data URI example](https://www.rfc-editor.org/rfc/rfc6350.html#section-6.2.4) can lose the entire image at the comma on a provider that parses it as a list. Follow the same wire convention as the Linux CardDAV route. Protect the semicolon and comma once during DAV storage of inline image data. Keep the ordinary editor representation, the selected source file, remote image URIs, other properties and nested components untouched. Check the stored size and fold logical lines. Confirm the photo on the surviving record before completing a contact merge.
+
+The API 29 device journey owns only temporary MediaStore downloads. The image picker can start in a thumbnail grid. Select the list action by its DocumentsUI resource ID when present and recheck the full visible filename and window before tapping the verified item.
