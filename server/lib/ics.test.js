@@ -161,3 +161,78 @@ test('expandForRange: a huge INTERVAL gives the first date only and leaves the o
     }
   }
 })
+
+test('explicit dates without a rule are separate series occurrences even on the same day and across DST', () => {
+  const events = expandForRange(cal(
+    'BEGIN:VEVENT', 'UID:extra', 'DTSTART;TZID=Europe/Berlin:20270327T090000', 'DTEND;TZID=Europe/Berlin:20270327T093000',
+    'RDATE;TZID=Europe/Berlin:20270327T170000,20270328T170000', 'RDATE:20270327T160000Z', 'END:VEVENT'))
+  assert.deepEqual(events.map(event => [event.start, event.end, event.recurrenceId, event.recurring]), [
+    ['20270327T080000Z', '20270327T083000Z', '20270327T080000Z', true],
+    ['20270327T160000Z', '20270327T163000Z', '20270327T160000Z', true],
+    ['20270328T150000Z', '20270328T153000Z', '20270328T150000Z', true],
+  ])
+})
+
+test('date-only additions retain their exclusive end and exclusions can remove DTSTART without a rule', () => {
+  const items = cal(
+    'BEGIN:VEVENT', 'UID:days', 'DTSTART;VALUE=DATE:20270201', 'DTEND;VALUE=DATE:20270203',
+    'RDATE;VALUE=DATE:20270212,20270228', 'EXDATE;VALUE=DATE:20270201,20270212', 'END:VEVENT')
+  assert.deepEqual(expandForRange(items).map(event => [event.start, event.end, event.allDay, event.recurring]),
+    [['20270228', '20270302', true, true]])
+  assert.deepEqual(expandForRange(items, -Infinity, boundToMs('2027-02-28')), [])
+  assert.deepEqual(expandForRange(cal('BEGIN:VEVENT', 'UID:skip', 'DTSTART:20270201T090000',
+    'EXDATE:20270201T090000', 'END:VEVENT')), [])
+})
+
+test('explicit dates join an RRULE outside COUNT, deduplicate instants and respect UTC exclusions', () => {
+  const items = cal('BEGIN:VEVENT', 'UID:union', 'DTSTART;TZID=Europe/Berlin:20270201T090000',
+    'RRULE:FREQ=DAILY;COUNT=2', 'RDATE;TZID=Europe/Berlin:20270202T090000,20270203T170000,20270204T170000',
+    'EXDATE:20270202T080000Z,20270204T160000Z', 'END:VEVENT')
+  assert.deepEqual(expandForRange(items).map(event => event.start), ['20270201T080000Z', '20270203T160000Z'])
+})
+
+test('detached dates without RRULE protect the master and replace or cancel their original slot', () => {
+  const master = ['BEGIN:VEVENT', 'UID:x', 'DTSTART:20270201T090000', 'SUMMARY:Earlier', 'END:VEVENT']
+  const detached = ['BEGIN:VEVENT', 'UID:x', 'RECURRENCE-ID:20270201T090000', 'DTSTART:20270201T170000']
+  const later = expandForRange(cal(...master, ...detached, 'SUMMARY:Later', 'END:VEVENT'))
+  assert.deepEqual(later.map(event => [event.start, event.recurrenceId, event.recurring]), [['20270201T170000', '20270201T090000', true]])
+  assert.deepEqual(expandForRange(cal(...master, ...detached, 'STATUS:CANCELLED', 'END:VEVENT')), [])
+  const both = expandForRange(cal(...master, ...detached.map(line => line.replace('T090000', 'T110000')), 'END:VEVENT'))
+  assert.deepEqual(both.map(event => event.recurring), [true, true])
+})
+
+test('a recurrence date set is bounded, ignores invalid calendar dates and does not inherit VTIMEZONE dates', () => {
+  const entries = Array.from({ length: 6000 }, (_, i) => new Date(Date.UTC(2027, 1, 2 + i)).toISOString().slice(0, 10).replaceAll('-', ''))
+  const items = cal('BEGIN:VEVENT', 'UID:bounded', 'DTSTART;VALUE=DATE:20270201',
+    'RDATE;VALUE=DATE:20270231,20271310,20270200', 'RDATE;VALUE=DATE:' + entries.join(','), 'END:VEVENT')
+  const [parsed] = parseEvents(items)
+  assert.equal(parsed.rdates.length, 4096)
+  assert.equal(expandForRange(items).length, 4097)
+  const rows = expandForRange(items, -Infinity, Infinity, { max: 3, until: Infinity })
+  assert.deepEqual(rows.map(event => event.start), ['20270201', '20270202', '20270203'])
+  const simple = expandForRange(cal('BEGIN:VEVENT', 'UID:plain', 'DTSTART:20270201T090000',
+    'BEGIN:VALARM', 'RDATE:20270201T170000', 'END:VALARM', 'END:VEVENT'))
+  assert.deepEqual(simple.map(event => event.recurring), [false])
+})
+
+test('extra dates maintain their wall times, inherit duration and accept cancellation without a new start', () => {
+  const resource = cal('BEGIN:VEVENT', 'UID:local', 'DTSTART:20270201T090000', 'DURATION:PT45M',
+    'RDATE:20270201T170000,20270201T190000', 'EXDATE:20270201T090000', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:local', 'RECURRENCE-ID:20270201T170000', 'STATUS:CANCELLED', 'END:VEVENT')
+  assert.deepEqual(expandForRange(resource).map(row => [row.start, row.end, row.recurrenceId]),
+    [['20270201T190000', '20270201T194500', '20270201T190000']])
+})
+
+test('the same wall time in two different zones remains distinct and UTC can remove just one instant', () => {
+  const base = ['BEGIN:VEVENT', 'UID:zones', 'DTSTART;TZID=Europe/Berlin:20270210T090000', 'RDATE;TZID=America/New_York:20270210T090000']
+  assert.deepEqual(expandForRange(cal(...base, 'END:VEVENT')).map(row => row.start), ['20270210T080000Z', '20270210T140000Z'])
+  const edited = cal(...base, 'EXDATE:20270210T140000Z', 'END:VEVENT')
+  assert.deepEqual(expandForRange(edited).map(row => row.start), ['20270210T080000Z'])
+})
+
+test('an unsupported rule does not bypass EXDATE and unrelated exception dates do not reclassify another UID', () => {
+  const source = cal('BEGIN:VEVENT', 'UID:hidden', 'DTSTART:20270201T090000Z', 'RRULE:FREQ=HOURLY;COUNT=3',
+    'EXDATE:20270201T090000Z', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:plain', 'DTSTART:20270201T090000Z', 'END:VEVENT')
+  assert.deepEqual(expandForRange(source).map(row => [row.uid, row.recurring]), [['plain', false]])
+})

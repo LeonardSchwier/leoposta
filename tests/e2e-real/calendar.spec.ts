@@ -573,3 +573,111 @@ function berlinOffsetMin(day: Date): number {
   const utc = new Date(probe.toLocaleString('en-US', { timeZone: 'UTC' }))
   return Math.round((berlin.getTime() - utc.getTime()) / 60_000)
 }
+
+test('RDATE without RRULE shows both hours and warns before deleting the entire series from the editor or context menu', async ({ app, user }) => {
+  await app.clock.setFixedTime(new Date('2027-02-10T11:00:00Z'))
+  const dav = new Dav(user)
+  const calendar = await dav.mkcalendar('extra-hours', 'Extra hours')
+  const href = calendar + 'hours.ics'
+  await dav.put(href, ics('hours', [
+    'DTSTART;TZID=Europe/Berlin:20270210T090000', 'DTEND;TZID=Europe/Berlin:20270210T093000',
+    'RDATE;TZID=Europe/Berlin:20270210T170000', 'SUMMARY:Shared hours',
+  ]), 'text/calendar')
+  const before = await dav.list(calendar)
+  await app.reload()
+  await openCalendar(app)
+  await app.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Month' }).click()
+  const hours = app.locator('.cell[data-date="2027-02-10"] .chip', { hasText: 'Shared hours' })
+  const morning = hours.filter({ hasText: '09:00' })
+  const evening = hours.filter({ hasText: '17:00' })
+  const confirm = async (click: () => Promise<void>, accept: boolean) => {
+    const prompt = app.waitForEvent('dialog')
+    const action = click()
+    const question = await prompt
+    const text = question.message()
+    if (accept) await question.accept()
+    else await question.dismiss()
+    await action
+    expect(text).toBe('Delete this event and all its repetitions?')
+  }
+  await expect(morning).toBeVisible()
+  await confirm(() => morning.click({ button: 'right' }), false)
+  expect(await dav.list(calendar)).toEqual(before)
+  await expect(evening).toBeVisible()
+  await evening.click()
+  const dialog = app.getByRole('dialog', { name: 'Edit event' })
+  await expect(dialog.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: 'Delete this date' })).toHaveCount(0)
+  await expect(dialog.getByRole('radio', { name: 'This date only' })).toHaveCount(0)
+  const remove = dialog.getByRole('button', { name: 'Delete all dates' })
+  await confirm(() => remove.click(), false)
+  expect(await dav.list(calendar)).toEqual(before)
+  await confirm(() => remove.click(), true)
+  await expect(hours).toHaveCount(0)
+  await expect.poll(() => dav.list(calendar)).toEqual({})
+})
+
+test.describe('Concurrent calendar deletion', () => {
+  test.use({ allowApiErrors: [[/^DELETE \/api\/calendar\/event\?[^ ]+ -> 409 /, /status of 409/], { scope: 'test' }] })
+
+  test('a stale single event cannot delete a series added by another client', async ({ app, user }) => {
+    await app.clock.setFixedTime(new Date('2027-02-10T11:00:00Z'))
+    const dav = new Dav(user)
+    const calendar = await dav.mkcalendar('shared', 'Shared')
+    const href = calendar + 'meeting.ics'
+    const times = ['DTSTART;TZID=Europe/Berlin:20270210T090000', 'DTEND;TZID=Europe/Berlin:20270210T093000']
+    await dav.put(href, ics('meeting', [...times, 'SUMMARY:Original meeting']), 'text/calendar')
+    await app.reload()
+    await openCalendar(app)
+    await app.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Month' }).click()
+    const chips = app.locator('.cell[data-date="2027-02-10"] .chip')
+    await chips.filter({ hasText: 'Original meeting' }).click()
+    const dialog = app.getByRole('dialog', { name: 'Edit event' })
+    await expect(dialog.getByLabel('Title')).toHaveValue('Original meeting')
+    await dav.put(href, ics('meeting', [...times, 'RDATE;TZID=Europe/Berlin:20270210T170000', 'SUMMARY:External series']), 'text/calendar')
+    const changed = await dav.list(calendar)
+    const response = app.waitForResponse((r) => r.request().method() === 'DELETE' && new URL(r.url()).pathname === '/api/calendar/event')
+    app.once('dialog', (prompt) => prompt.accept())
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+    expect((await response).status()).toBe(409)
+    await expect(app.getByText('It was changed elsewhere meanwhile. Open it again.', { exact: true })).toBeVisible()
+    expect(await dav.list(calendar)).toEqual(changed)
+    await app.reload()
+    await openCalendar(app)
+    await expect(chips.filter({ hasText: 'External series' })).toHaveCount(2)
+  })
+})
+
+test.describe('Concurrent calendar update', () => {
+  test.use({ allowApiErrors: [[/^PUT \/api\/calendar\/event -> 409 /, /status of 409/], { scope: 'test' }] })
+
+  test('editing a stale override preserves another client’s excluded date', async ({ app, user }) => {
+    const dav = new Dav(user)
+    const cal = await dav.mkcalendar('personal', 'Personal')
+    const now = calendarDate()
+    const d = (day: number) => ymd(new Date(now.getFullYear(), now.getMonth(), day))
+    const at = (day: number, time: string) => `;TZID=Europe/Berlin:${d(day)}T${time}`
+    await dav.put(`${cal}s.ics`, ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//e2e//EN',
+      'BEGIN:VEVENT', 'UID:s', 'DTSTAMP:20260101T000000Z', `DTSTART${at(5, '090000')}`, `DTEND${at(5, '093000')}`, 'RRULE:FREQ=DAILY;COUNT=5', `EXDATE${at(6, '090000')}`, 'SUMMARY:Daily', 'END:VEVENT',
+      'BEGIN:VEVENT', 'UID:s', 'DTSTAMP:20260101T000000Z', `RECURRENCE-ID${at(7, '090000')}`, `DTSTART${at(7, '140000')}`, `DTEND${at(7, '150000')}`, 'SUMMARY:Special', 'END:VEVENT',
+      'END:VCALENDAR', ''].join('\r\n'), 'text/calendar')
+    await app.reload()
+    await openCalendar(app)
+    const onDay = (day: number) => cell(app, new Date(now.getFullYear(), now.getMonth(), day))
+
+    await onDay(7).locator('.chip', { hasText: 'Special' }).click()
+    await expect(app.getByText('your edits apply to this date only')).toBeVisible()
+    await app.getByLabel('Title', { exact: true }).fill('Special, renamed')
+    const href = cal + 's.ics'
+    const original = Object.values(await dav.list(cal))[0]
+    const edited = original.replace('SUMMARY:Daily', 'EXDATE' + at(8, '090000') + '\r\nSUMMARY:Daily')
+    expect(edited).not.toEqual(original)
+    await dav.put(href, edited, 'text/calendar')
+    const before = await dav.list(cal)
+    const result = app.waitForResponse((r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/calendar/event')
+    await app.getByLabel('Title', { exact: true }).press('Enter')
+    expect((await result).status()).toBe(409)
+    await expect(app.getByText('The event was changed elsewhere meanwhile. Open it again.', { exact: true })).toBeVisible()
+    expect(await dav.list(cal)).toEqual(before)
+  })
+})

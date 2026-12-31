@@ -149,9 +149,19 @@ internal class DavDocument(val raw: String, val kind: DavKind) {
     fun occurrences(start: LocalDate, until: LocalDate): List<LocalDate> =
         days(start, until).map { it.date }
 
-    fun days(start: LocalDate, until: LocalDate): List<DavDay> {
+    fun days(start: LocalDate, until: LocalDate): List<DavDay> = days(start, until) {}
+
+    fun days(start: LocalDate, until: LocalDate, onLimit: () -> Unit = {}, checkActive: () -> Unit): List<DavDay> {
         if (kind == DavKind.Contact) return emptyList()
-        return calendar.days(start, until)
+        return try {
+            calendar.days(start, until, onLimit, checkActive)
+        } catch (_: java.time.DateTimeException) {
+            onLimit()
+            emptyList()
+        } catch (_: IllegalArgumentException) {
+            onLimit()
+            emptyList()
+        }
     }
 
     private val calendar by lazy { DavSeries(this) }
@@ -260,7 +270,10 @@ internal class DavDocument(val raw: String, val kind: DavKind) {
             val start = parsed.field("DTSTART")
             val finish = parsed.field("DTEND")
             require(start.isNotBlank())
-            if (finish.isNotBlank()) require(finish.length == start.length && finish > start && "DURATION" !in indexes)
+            if (finish.isNotBlank()) {
+                require("DURATION" !in indexes)
+                parsed.requireEventInterval()
+            }
         }
         return content
     }

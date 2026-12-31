@@ -56,6 +56,39 @@ test('mail calendar actions require shared examples, Linux journeys, Android dev
   }
 })
 
+test('five calendar views require the shared server journey, device interactions and a separate lock and conflict case', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const provider = 'calendar-views.spec.ts#Month, week, day, agenda and year show the shared calendar and an empty hour creates an event before moving and resizing another on Radicale'
+  const device = 'android-agenda.device.ts#Android browses the five calendar views and creates, moves and resizes timed events through CalDAV'
+  const conflict = 'android-agenda.device.ts#Android discards calendar previews on lock and protects a concurrent server edit'
+  const original = 'calendar.spec.ts#discovers calendars; create, edit and delete a timed event on the server'
+  for (const [mode, host] of [
+    ['month', 'AgendaDatesTest.contractStartsOnMondayAndEndsAfterTheAdvertisedWindow'],
+    ['week', 'AgendaProjectionTest.halfOpenGroupsReuseLanesAndClipOvernightSegments'],
+    ['day', 'DavLive.main.Event'],
+    ['agenda', 'AgendaDatesTest.contractStartsOnMondayAndEndsAfterTheAdvertisedWindow'],
+    ['year', 'AgendaDatesTest.yearAndNavigationRespectLeapDaysAndRollover'],
+    ['hourly-grid', 'AgendaProjectionTest.sharedDaysHaveExclusiveEndsAndMeetingsGetParallelLanes'],
+    ['create-at-hour', 'AgendaShiftTest.oneHourCreationAndRolloverUseTheSameWireValues'],
+    ['drag', 'AgendaShiftTest.sharedMoveAndResizeWriteOnlyDatesAndPreserveUnknownProperties'],
+    ['resize', 'AgendaShiftTest.quarterHourSnappingRejectsInvalidScaleAndArithmeticOverflow'],
+    ['multi-day', 'AgendaProjectionTest.sharedDaysHaveExclusiveEndsAndMeetingsGetParallelLanes']
+  ]) {
+    const id = 'calendar.' + mode
+    const row = features.find(f => f.id === id)
+    assert.equal(row.linux, mode === 'day' ? original : provider, id)
+    assert.equal(row.android, mode === 'day' ? host : 'org.schwier.leoposta.' + host, id)
+    assert.equal(row.androidDevice, device, id)
+    assert.ok(row.partial && !('equivalent' in row), id)
+    if (['drag', 'resize'].includes(mode)) assert.deepEqual(row.additionalDeviceTests, [conflict], id)
+  }
+  for (const file of ['tests/e2e-real/calendar-views.spec.ts', 'tests/e2e-real/android-agenda.device.ts',
+    'src/__tests__/calendarViewsContract.test.ts', 'android/app/src/test/java/org/schwier/leoposta/AgendaDatesTest.kt']) {
+    assert.ok(readFileSync(file, 'utf8').includes('docs/contracts/calendar-views.json'), file)
+  }
+})
+
 test('offline DAV needs matching Linux fixtures, Android provider results and the locked device cases', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))

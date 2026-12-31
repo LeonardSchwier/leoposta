@@ -29,6 +29,7 @@ let conflictFirst = false
 let bodies = []
 let held = {}
 let calls = []
+let matches = []
 let dav, server, base
 
 const refusal = (name) => {
@@ -47,6 +48,20 @@ before(async () => {
     const name = decodeURIComponent(req.url.split('/').pop())
     const refused = name ? refusal(name) : 0
     if (req.method === 'PUT' || req.method === 'DELETE') calls.push([req.method, req.url])
+    if (req.method === 'PUT' && name === 'concurrent.ics') {
+      matches.push(req.headers['if-match'])
+      res.statusCode = 412
+      res.end()
+      return
+    }
+    if (req.method === 'DELETE') {
+      matches.push(req.headers['if-match'])
+      if (req.headers['if-match'] === '"original"') {
+        res.statusCode = 412
+        res.end()
+        return
+      }
+    }
     const read = req.method === 'GET' && !refused
     res.statusCode = refused || (read ? (name in held ? 200 : 404) : req.method === 'PUT' || req.method === 'DELETE' ? 201 : 207)
     res.end(read ? held[name] ?? '' : '<d:multistatus xmlns:d="DAV:"/>')
@@ -61,7 +76,7 @@ after(async () => {
   await new Promise((r) => dav.close(r))
   fs.rmSync(DATA_DIR, { recursive: true, force: true })
 })
-beforeEach(() => { calls = []; bodies = []; held = {}; strict = true; conflictFirst = false })
+beforeEach(() => { matches = []; calls = []; bodies = []; held = {}; strict = true; conflictFirst = false })
 
 async function call(method, url, body) {
   const r = await fetch(base + url, {
@@ -74,7 +89,7 @@ const q = encodeURIComponent
 const actions = (uid) => [
   ['calendar import', () => call('POST', '/api/calendar/import', { calendar: CAL, ics: event(uid) }), 'PUT', CAL, '.ics'],
   ['event save', () => call('PUT', '/api/calendar/event', { calendar: CAL, ics: event(uid), uid }), 'PUT', CAL, '.ics'],
-  ['event delete', () => call('DELETE', `/api/calendar/event?calendar=${q(CAL)}&uid=${q(uid)}`), 'DELETE', CAL, '.ics'],
+  ['event delete', () => call('DELETE', `/api/calendar/event?calendar=${q(CAL)}&uid=${q(uid)}&etag=e1`), 'DELETE', CAL, '.ics'],
   ['contact import', () => call('POST', '/api/contacts/import', { book: BOOK, vcf: vcard(uid) }), 'PUT', BOOK, '.vcf'],
   ['contact save', () => call('PUT', '/api/contact', { book: BOOK, vcf: vcard(uid) }), 'PUT', BOOK, '.vcf'],
   ['contact delete', () => call('DELETE', `/api/contact?book=${q(BOOK)}&uid=${q(uid)}`), 'DELETE', BOOK, '.vcf'],
@@ -133,8 +148,8 @@ test('an object the server holds with an unescaped UID keeps that form when it i
   held['moved.ics'] = event(uid)
   const href = `${CAL}${q(uid)}.ics`
   const writes = [
-    ['edit', () => call('PUT', '/api/calendar/event', { calendar: CAL, ics: event(uid), uid, href })],
-    ['edit of the escaped form', () => call('PUT', '/api/calendar/event', { calendar: CAL, ics: event('a\\,b\\;c@example.test'), uid, href })],
+    ['edit', () => call('PUT', '/api/calendar/event', { calendar: CAL, ics: event(uid), uid, href, etag: 'r1' })],
+    ['edit of the escaped form', () => call('PUT', '/api/calendar/event', { calendar: CAL, ics: event('a\\,b\\;c@example.test'), uid, href, etag: 'r1' })],
     ['move to another calendar', () => call('PUT', '/api/calendar/event', { calendar: '/dav/other/', ics: event(uid), uid, from: `${CAL}moved.ics` })],
     ['import', () => call('POST', '/api/calendar/import', { calendar: CAL, ics: event(uid) })],
   ]
@@ -156,12 +171,64 @@ test('a server that accepts the UID keeps the name it always had, with one reque
 
 test('a stale path made from the UID still reaches the object, a path the server gave is used as it is', async () => {
   const stale = `${CAL}${q(UID)}.ics`
-  assert.equal((await call('PUT', '/api/calendar/event', { calendar: CAL, ics: event(UID), uid: UID, href: stale })).status, 200)
+  assert.equal((await call('PUT', '/api/calendar/event', { calendar: CAL, ics: event(UID), uid: UID, href: stale, etag: 'r1' })).status, 200)
   assert.deepEqual(calls.map((c) => c[1]), [stale, `${CAL}${safe(UID)}.ics`])
   calls = []
   assert.equal((await call('DELETE', `/api/tasks/item?list=${q(CAL)}&uid=${q(UID)}&href=${q(stale)}&etag=e1`)).status, 200)
   assert.deepEqual(calls.map((c) => c[1]), [stale, `${CAL}${safe(UID)}.ics`])
   calls = []
-  assert.equal((await call('DELETE', `/api/calendar/event?calendar=${q(CAL)}&uid=${q(UID)}&href=${q(`${CAL}other:name.ics`)}`)).status, 502)
+  assert.equal((await call('DELETE', `/api/calendar/event?calendar=${q(CAL)}&uid=${q(UID)}&href=${q(`${CAL}other:name.ics`)}&etag=e1`)).status, 502)
   assert.deepEqual(calls.map((c) => c[1]), [`${CAL}other:name.ics`])
+})
+
+test('calendar DELETE uses the displayed revision and reports a stale resource without a retry', async () => {
+  const href = CAL + 'single.ics'
+  const response = await call('DELETE', '/api/calendar/event?calendar=' + q(CAL) + '&uid=single&href=' + q(href) + '&etag=original')
+  assert.equal(response.status, 409)
+  assert.match(response.body.error, /changed/)
+  assert.deepEqual(calls, [['DELETE', href]])
+  assert.deepEqual(matches, ['"original"'])
+})
+
+test('calendar DELETE rejects missing, weak and ambiguous validators before contacting the provider', async () => {
+  for (const tag of ['', 'W/"revision"', '*', 'one","two', 'one\r\ntwo']) {
+    const response = await call('DELETE', '/api/calendar/event?calendar=' + q(CAL) + '&uid=single&href=' + q(CAL + 'single.ics') + '&etag=' + q(tag))
+    assert.equal(response.status, 409)
+    assert.match(response.body.error, /verified/)
+    assert.match(response.body.error, /Refresh the calendar online/)
+    assert.doesNotMatch(response.body.error, /delet/i)
+  }
+  assert.deepEqual(calls, [])
+})
+
+test('a calendar move cannot create a destination before the source has a verifiable revision', async () => {
+  const from = '/dav/source/meeting.ics'
+  for (const etag of ['', 'W/"weak"', '*']) {
+    const response = await call('PUT', '/api/calendar/event', { calendar: CAL, uid: 'meeting', ics: event('meeting'), from, moveSource: { calendar: '/dav/source/', etag } })
+    assert.equal(response.status, 409)
+    assert.match(response.body.error, /verified/)
+    assert.match(response.body.error, /Refresh the calendar online/)
+    assert.doesNotMatch(response.body.error, /delet/i)
+  }
+  assert.deepEqual(calls, [])
+})
+
+test('a calendar edit without a strong displayed validator never issues a PUT', async () => {
+  for (const etag of [undefined, '', 'W/"v1"', '*']) {
+    const response = await call('PUT', '/api/calendar/event', { calendar: CAL, href: CAL + 'single.ics', ics: event('single'), etag })
+    assert.equal(response.status, 409)
+    assert.match(response.body.error, /verified/)
+    assert.match(response.body.error, /Refresh the calendar online/)
+    assert.doesNotMatch(response.body.error, /delet/i)
+  }
+  assert.deepEqual(calls, [])
+})
+
+test('calendar PUT never retries a stale series against a newer revision', async () => {
+  const href = CAL + 'concurrent.ics'
+  const response = await call('PUT', '/api/calendar/event', { calendar: CAL, href, ics: event('concurrent'), etag: 'v1' })
+  assert.equal(response.status, 409)
+  assert.match(response.body.error, /changed/)
+  assert.deepEqual(matches, ['"v1"'])
+  assert.deepEqual(calls, [['PUT', href]])
 })

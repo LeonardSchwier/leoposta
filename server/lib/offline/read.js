@@ -1,4 +1,4 @@
-import { isKeptMove } from './davOps.js'
+import { isKeptMove, calendarDraftRevision } from './davOps.js'
 import { hrefKey, sameHref } from '../dav.js'
 import { readTasks } from '../todos.js'
 import { listedKey } from './davSync.js'
@@ -129,8 +129,9 @@ function calendarEvents(objects, { calendar, start, end }) {
   const rangeEnd = boundToMs(end, true)
   const events = []
   for (const o of objects) {
+    const draftRevision = calendarDraftRevision(o.data)
     for (const ev of expandForRange(o.data, rangeStart, rangeEnd)) {
-      events.push({ ...ev, uid: ev.uid || lastName(o.href).replace(/\.ics$/i, ''), etag: o.etag, href: o.href, calendar, ics: o.data })
+      events.push({ ...ev, uid: ev.uid || lastName(o.href).replace(/\.ics$/i, ''), etag: o.verified ? o.etag : '', href: o.href, calendar, ics: o.data, draftRevision })
     }
   }
   return events

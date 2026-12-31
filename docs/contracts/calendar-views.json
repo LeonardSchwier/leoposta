@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "slug": "schedule",
+  "display": "Planning calendar",
+  "focus": "2027-02-10",
+  "instant": "2027-02-10T11:00:00Z",
+  "weekStart": "2027-02-08",
+  "monthStart": "2027-02-01",
+  "monthEnd": "2027-03-14",
+  "agendaLast": "2027-03-11",
+  "events": [
+    {
+      "uid": "planning",
+      "title": "Planning",
+      "start": "20270210T090000",
+      "end": "20270210T103000"
+    },
+    {
+      "uid": "call",
+      "title": "Call",
+      "start": "20270210T100000",
+      "end": "20270210T110000"
+    },
+    {
+      "uid": "trip",
+      "title": "Trip",
+      "start": "20270210",
+      "end": "20270213"
+    },
+    {
+      "uid": "briefing",
+      "title": "Briefing",
+      "start": "20270211T230000",
+      "end": "20270212T000000"
+    },
+    {
+      "uid": "visit",
+      "title": "Visit",
+      "start": "20270228",
+      "end": "20270302"
+    },
+    {
+      "uid": "last",
+      "title": "Last day",
+      "start": "20270311T143000",
+      "end": "20270311T153000"
+    },
+    {
+      "uid": "outside",
+      "title": "Later day",
+      "start": "20270312T140000",
+      "end": "20270312T150000"
+    }
+  ],
+  "days": [
+    {
+      "date": "2027-02-10",
+      "uids": [
+        "trip",
+        "planning",
+        "call"
+      ]
+    },
+    {
+      "date": "2027-02-11",
+      "uids": [
+        "trip",
+        "briefing"
+      ]
+    },
+    {
+      "date": "2027-02-12",
+      "uids": [
+        "trip"
+      ]
+    },
+    {
+      "date": "2027-02-28",
+      "uids": [
+        "visit"
+      ]
+    },
+    {
+      "date": "2027-03-01",
+      "uids": [
+        "visit"
+      ]
+    },
+    {
+      "date": "2027-03-11",
+      "uids": [
+        "last"
+      ]
+    }
+  ],
+  "create": {
+    "title": "Lunch",
+    "hour": 13,
+    "duration": 60
+  },
+  "move": {
+    "uid": "planning",
+    "minutes": 30,
+    "start": "20270210T093000",
+    "end": "20270210T110000"
+  },
+  "resize": {
+    "uid": "planning",
+    "minutes": 15,
+    "start": "20270210T093000",
+    "end": "20270210T111500"
+  }
+}

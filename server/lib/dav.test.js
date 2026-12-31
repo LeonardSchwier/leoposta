@@ -554,3 +554,10 @@ test('decodeXmlText: many CDATA openings without an end stay quick and are kept 
   assert.equal(decodeXmlText(text), text)
   assert.ok(Date.now() - started < 1000)
 })
+
+test('strong calendar validators must be quoted, unique and supplied with the resource', () => {
+  const tag = (raw) => extractDataBlocks('<d:response><d:href>/cal/x.ics</d:href>' + raw + '<c:calendar-data>Calendar</c:calendar-data></d:response>', 'calendar-data', true)[0].etag
+  assert.equal(tag('<d:getetag>&quot;v1&quot;</d:getetag>'), 'v1')
+  for (const raw of ['', 'v1', 'W/"v1"', '"a","b"', '"*"']) assert.equal(tag('<d:getetag>' + raw + '</d:getetag>'), '')
+  assert.equal(tag('<d:getetag>"a"</d:getetag><d:getetag>"b"</d:getetag>'), '')
+})
