@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { parseCard } from '../../server/lib/vcf.js'
+import { parseCard, storablePhoto } from '../../server/lib/vcf.js'
 import { cardExtras } from '../../src/lib/vcf'
 import { requireDeviceStack, runDevice } from './android-device'
 import { Dav } from './dav'
@@ -18,7 +18,7 @@ test('Android saves two addresses, numbers, a birthday and photo and refuses a s
   const template = example.cases.find((entry: { version: string }) => entry.version === '4.0')
   const original = template.base.replace('END:VCARD', template.added.join('\r\n') + '\r\nEND:VCARD')
   const existing = book + 'example.vcf'
-  await dav.put(existing, original, 'text/vcard')
+  await dav.put(existing, storablePhoto(original), 'text/vcard')
   const before = await dav.list(book)
   expect(Object.keys(before)).toEqual([existing])
   expect(cardExtras(before[existing])).toEqual({ birthday: example.birthday, photo: example.photo })

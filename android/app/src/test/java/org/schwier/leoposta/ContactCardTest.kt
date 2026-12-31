@@ -87,6 +87,181 @@ class ContactCardTest {
         }
     }
 
+    @Test fun providerPhotoEscapingPreservesGroupsAndOnlyTargetsTopLevelImageData() {
+        val head = "item.PHOTO;ALTREP=\"https://example.test/portrait\":"
+        val escaped = uri.replace(";", "\\;").replace(",", "\\,")
+        val nested = "BEGIN:X-OTHER\nPHOTO:$uri\nEND:X-OTHER"
+        val lines = listOf("PHOTO:https://example.test/image?a=b,c", "X-PHOTO:$uri", "NOTE:$uri",
+            "PHOTO;ENCODING=b;TYPE=PNG:" + uri.substringAfter(','), "item.X-ABLabel:Avatar")
+        for (photo in listOf(uri, uri.replace(";", "\\;"), uri.replace(",", "\\,"), escaped)) {
+            val original = card(lines.joinToString("\n") + "\n" + fold(head + photo) + "\n" + nested)
+            val stored = contactForUpload(fileWire(original.lines))
+            val checked = parse(stored)
+            assertEquals(head + escaped, checked.properties("PHOTO").last())
+            assertEquals(1, checked.lines.count { it == "PHOTO:$uri" })
+            assertTrue(checked.lines.containsAll(lines))
+            assertTrue(stored.split("\r\n").all { it.toByteArray().size <= 75 })
+            assertEquals(stored, contactForUpload(stored))
+            assertEquals(uri, checked.contactPhoto()?.dataUri())
+        }
+    }
+
+    @Test fun mergeNeedsTheStoredPhotoBeforeDeletingTheSource() {
+        val original = card("PHOTO:$uri")
+        assertTrue(original.keepsContactPhotos(card("NOTE:Text")))
+        assertTrue(parse(contactForUpload(original.raw)).keepsContactPhotos(original))
+        assertFalse(card("NOTE:Text").keepsContactPhotos(original))
+        assertFalse(card("PHOTO:" + uri.substringBefore(',')).keepsContactPhotos(original))
+        assertFalse(card("PHOTO:data:image/jpeg;base64,/9j/2Q==").keepsContactPhotos(original))
+    }
+
+    @Test fun replacementChecksCardLimitIncludingProviderEscapes() {
+        val replacement = ContactPhotoEdit.Replace(ContactPhoto.from("image/png", png))
+        val small = card("NOTE:Example")
+        val wire = renderContact(small, emptyMap(), replacement)
+        val remaining = 64 * 1024 - wire.toByteArray().size
+        fun line(bytes: Int) = "X:" + "x".repeat(bytes - 4) + "\n"
+        val tail = 64 + remaining % 64
+        val padding = line(64).repeat(remaining / 64 - 1) + line(tail / 2) + line(tail - tail / 2)
+        val boundary = parse(small.raw.replace("END:VCARD", padding + "END:VCARD"))
+        val body = renderContact(boundary, emptyMap(), replacement)
+        assertEquals(65536, body.toByteArray().size)
+        assertThrows(IllegalArgumentException::class.java) { uploadContact(boundary, emptyMap(), replacement) }
+    }
+
+    @Test fun mergeRequiresPhotoMetadataAsWellAsBase64Bytes() {
+        val data = uri.substringAfter(',')
+        val original = card("PHOTO;ENCODING=b;TYPE=PNG:$data")
+        assertTrue(original.keepsContactPhotos(original))
+        assertFalse(card("PHOTO:$data").keepsContactPhotos(original))
+        assertFalse(card("PHOTO;ENCODING=b;TYPE=JPEG:$data").keepsContactPhotos(original))
+        assertFalse(card("PHOTO;TYPE=PNG:$data").keepsContactPhotos(original))
+    }
+
+    private fun secondary(body: String) = parse(card(body).raw.replace("UID:abc", "UID:other"))
+
+    @Test fun existingProviderEscapesDoNotDuplicateAnImageWhenMergeIsRetried() {
+        val source = secondary("PHOTO:$uri")
+        val expected = card("NOTE:Existing").mergedCard(source)
+        val stored = parse(contactForUpload(expected))
+        val retried = parse(stored.mergedCard(source))
+        assertEquals(1, retried.values("PHOTO").size)
+        assertTrue(retried.keepsContactPhotos(source))
+        assertEquals(uri, retried.contactPhoto()?.dataUri())
+    }
+
+    @Test fun mergeChecksTheFinalProviderSize() {
+        val source = secondary("PHOTO:$uri")
+        val size = fileWire(card("NOTE:Existing\nPHOTO:$uri").lines).toByteArray().size
+        val remaining = 65536 - size
+        fun line(bytes: Int) = "X:" + "x".repeat(bytes - 4) + "\n"
+        val tail = 64 + remaining % 64
+        val padding = line(64).repeat(remaining / 64 - 1) + line(tail / 2) + line(tail - tail / 2)
+        val target = card(padding + "NOTE:Existing")
+        assertEquals(65536, fileWire(card(padding + "NOTE:Existing\nPHOTO:$uri").lines).toByteArray().size)
+        assertThrows(IllegalArgumentException::class.java) { target.mergedCard(source) }
+        val allowed = card(padding.replaceFirst("xxx", "x") + "NOTE:Existing")
+        assertEquals(65536, allowed.mergedCard(source).toByteArray().size)
+    }
+
+    @Test fun mergeLeavesSourceWhenAReadFailsOrProviderDropsEncodingAndIsSafeToRepeat() {
+        val login = DavLogin("https://dav.example.test/books/a/", "fixture", "pass")
+        val photo = "PHOTO;ENCODING=b;TYPE=PNG:" + uri.substringAfter(',')
+        val source = DavResource("other.vcf", "\"b\"", secondary(photo))
+        var target = DavResource("a.vcf", "\"a\"", card("NOTE:Existing"))
+        var puts = 0
+        var deletes = 0
+        fun attempt(damage: Boolean, interrupt: Boolean) {
+            var reads = 0
+            mergeContacts(login, target, source, {
+                if (++reads == 2 && interrupt) throw java.io.IOException()
+                listOf(target, source)
+            }, { body ->
+                puts++
+                val raw = if (damage) body.replace("PHOTO;ENCODING=b;TYPE=PNG:", "PHOTO:") else body
+                target = DavResource(target.href, "\"v$puts\"", parse(raw))
+            }, { deletes++ })
+        }
+        assertThrows(IllegalArgumentException::class.java) { attempt(true, false) }
+        assertEquals(1, puts)
+        assertEquals(0, deletes)
+        target = DavResource("a.vcf", "\"next\"", card("NOTE:Existing"))
+        assertThrows(java.io.IOException::class.java) { attempt(false, true) }
+        assertEquals(2, puts)
+        assertEquals(0, deletes)
+        attempt(false, false)
+        assertEquals(3, puts)
+        assertEquals(1, deletes)
+        assertEquals(1, target.document.values("PHOTO").size)
+        assertEquals(uri, target.document.contactPhoto()?.dataUri())
+    }
+
+    @Test fun mergeNeverPromotesNestedPropertiesOrMergesAGroup() {
+        val login = DavLogin("https://dav.example.test/books/a/", "fixture", "pass")
+        val first = card("NOTE:Existing")
+        val unsafe = listOf(secondary("BEGIN:X-OTHER\nPHOTO:$uri\nEND:X-OTHER"),
+            secondary("KIND:group\nMEMBER:urn:uuid:existing"),
+            secondary("X-ADDRESSBOOKSERVER-KIND:group\nX-ADDRESSBOOKSERVER-MEMBER:urn:uuid:other"))
+        for (next in unsafe) {
+            assertThrows(IllegalArgumentException::class.java) { first.mergedCard(next) }
+            assertThrows(IllegalArgumentException::class.java) { next.mergedCard(first) }
+            val a = DavResource("a.vcf", "\"a\"", first)
+            val b = DavResource("other.vcf", "\"b\"", next)
+            assertThrows(IllegalArgumentException::class.java) {
+                mergeContacts(login, a, b, { error("Unexpected read") }, { fail("Unexpected PUT") }, { fail("Unexpected DELETE") })
+            }
+        }
+        assertTrue(duplicatePairs(listOf(first) + unsafe.drop(1)).isEmpty())
+    }
+
+    @Test fun mergeStopsWhenAGroupReferencesTheSourceAfterPreviewOrAfterPut() {
+        val login = DavLogin("https://dav.example.test/books/a/", "fixture", "pass")
+        val source = DavResource("other.vcf", "\"b\"", secondary("EMAIL:other@example.test"))
+        for (prefix in listOf("", "X-ADDRESSBOOKSERVER-")) {
+            val item = "KIND:group\n" + prefix + "MEMBER:urn:uuid:ot\n her"
+            val group = DavResource("group.vcf", "\"g\"", parse(card(prefix + item).raw.replace("UID:abc", "UID:list")))
+            for (late in listOf(false, true)) {
+                var target = DavResource("a.vcf", "\"a\"", card("NOTE:Existing"))
+                var puts = 0
+                var deletes = 0
+                assertThrows(DavConflict::class.java) {
+                    mergeContacts(login, target, source, {
+                        if (late && puts == 0) listOf(target, source) else listOf(target, source, group)
+                    }, { body ->
+                        puts++
+                        target = DavResource(target.href, "\"v2\"", parse(body))
+                    }, { deletes++ })
+                }
+                assertEquals(if (late) 1 else 0, puts)
+                assertEquals(0, deletes)
+            }
+        }
+    }
+
+    @Test fun memberIsAnEntireUriIncludingCommas() {
+        val login = DavLogin("https://dav.example.test/books/a/", "fixture", "pass")
+        val key = "https://example.test/people/a,b"
+        val source = DavResource("other.vcf", "\"b\"", parse(secondary("EMAIL:other@example.test").raw.replace("UID:other", "UID:$key")))
+        for (member in listOf(key, key.replace(",", "\\,"))) {
+            val group = DavResource("list.vcf", "\"group\"", parse(card("KIND:group\nMEMBER:$member").raw.replace("UID:abc", "UID:list")))
+            for (late in listOf(false, true)) {
+                var target = DavResource("a.vcf", "\"a\"", card("NOTE:Existing"))
+                var puts = 0
+                var deletes = 0
+                assertThrows(DavConflict::class.java) {
+                    mergeContacts(login, target, source, {
+                        if (late && puts == 0) listOf(target, source) else listOf(target, source, group)
+                    }, { body ->
+                        puts++
+                        target = DavResource(target.href, "\"v2\"", parse(body))
+                    }, { deletes++ })
+                }
+                assertEquals(if (late) 1 else 0, puts)
+                assertEquals(0, deletes)
+            }
+        }
+    }
+
     @Test fun photoOwnershipAndNestedData() {
         val lines = listOf("PHOTO:https://example.test/a", "a.PHOTO:$uri", "a.X-ABLabel:A",
             "PHOTO;ENCODING=BASE64;TYPE=JPG:/9j/2Q==", "X-APP:keep")

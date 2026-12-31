@@ -238,7 +238,7 @@ internal object Dav {
         require(kind == DavKind.Contact || photo == ContactPhotoEdit.Keep)
         require(old == null || old.document.kind == kind)
         val body = when {
-            kind == DavKind.Contact -> renderContact(old?.document, fields, photo)
+            kind == DavKind.Contact -> uploadContact(old?.document, fields, photo)
             kind == DavKind.Task -> renderTask(old?.document, fields).wire
             old == null -> newDav(kind, fields)
             old.document.writable -> old.document.render(fields)
@@ -279,27 +279,9 @@ internal object Dav {
         replace(login, row, body, "text/calendar")
     }
 
-    fun merge(login: DavLogin, target: DavResource, source: DavResource) {
-        val keep = child(login.url, target.href)
-        val drop = child(login.url, source.href)
-        require(keep != drop)
-        val merged = target.document.mergedCard(source.document)
-        val fresh = fetch(login, DavKind.Contact)
-        fun checkCurrent(resource: DavResource, url: HttpUrl) {
-            val current = fresh.singleOrNull { child(login.url, it.href) == url }
-            if (current == null || strong(resource.etag) != current.etag) throw DavConflict()
-        }
-        checkCurrent(target, keep)
-        checkCurrent(source, drop)
-        replace(login, target, merged, "text/vcard")
-        val verified = fetch(login, DavKind.Contact).single { child(login.url, it.href) == keep }
-        val expected = DavDocument(merged, DavKind.Contact)
-        require(verified.document.field("UID") == expected.field("UID"))
-        for (name in DavKind.Contact.fields.keys) {
-            require(verified.document.values(name).containsAll(expected.values(name)))
-        }
-        delete(login, source)
-    }
+    fun merge(login: DavLogin, target: DavResource, source: DavResource) =
+        mergeContacts(login, target, source, { fetch(login, DavKind.Contact) },
+            { body -> replace(login, target, body, "text/vcard") }, { delete(login, source) })
 
     @JvmOverloads fun delete(login: DavLogin, row: DavResource, http: OkHttpClient.Builder = OkHttpClient.Builder()) {
         require(row.document.writable || row.document.kind == DavKind.Event && row.document.canEditOccurrence())
