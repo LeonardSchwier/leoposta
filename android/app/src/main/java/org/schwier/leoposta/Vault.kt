@@ -23,10 +23,14 @@ object Vault {
     fun setMonitoring(c: Context, enabled: Boolean) =
         c.getSharedPreferences("alerts", 0).edit().putBoolean("enabled", enabled).apply()
 
+    @Synchronized internal fun checkStatus(c: Context, a: Account) {
+        check(storedValue(file(c).baseFile, statusOnly = true) && a in accounts(c))
+    }
+
     @Synchronized fun accounts(c: Context): List<Account> {
         val store = keys()
         val f = file(c)
-        if (!f.baseFile.exists()) return emptyList()
+        if (!storedValue(f.baseFile)) return emptyList()
         return f.openRead().use { input ->
             val rows = JSONArray(input.bufferedReader().readText())
             List(rows.length()) { i ->

@@ -765,7 +765,7 @@ internal fun Leoposta(
                 session.account?.let { active ->
                     if (session.restoring) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
-                    } else key(active) { Mailbox(session, active, accounts, remove, monitoring, toggle) }
+                    } else key(active) { Mailbox(session, active, accounts, remove, monitoring, toggle) { tools = true } }
                 }
             }
         }
@@ -843,19 +843,16 @@ private fun Setup(accounts: List<Account>, cancel: () -> Unit, tools: () -> Unit
         }
         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
         Button(onClick = {
-            val ip = incoming.toIntOrNull() ?: 0
-            val sp = outgoing.toIntOrNull() ?: 0
-            val host = Regex("""[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*""")
-            when {
-                !validRecipient(email.trim()) || password.isEmpty() -> error = "Adresse und Passwort prüfen."
-                accounts.any { it.email.equals(email.trim(), true) } -> error = "Dieses Konto existiert bereits."
-                !host.matches(imap.trim()) || !host.matches(smtp.trim()) ||
-                    ip !in 1..65535 || sp !in 1..65535 -> error = "Server und Ports prüfen."
-                else -> try {
-                    save(Account(email.trim(), password, imap.trim(), smtp.trim(), ip, sp, imapTls, smtpTls))
-                } catch (_: Exception) {
-                    error = "Konto konnte nicht gespeichert werden."
-                }
+            val account = try {
+                manualAccount(accounts, email, password, imap, smtp, incoming, outgoing, imapTls, smtpTls)
+            } catch (problem: ManualAccountError) {
+                error = problem.detail
+                return@Button
+            }
+            try {
+                save(account)
+            } catch (_: Exception) {
+                error = "Konto konnte nicht gespeichert werden."
             }
         }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Konto speichern") }
     }
@@ -877,7 +874,7 @@ private fun Action(icon: ImageVector, label: String, enabled: Boolean = true, cl
 @Composable
 internal fun Mailbox(
     s: UiSession, a: Account, accounts: List<Account>, remove: (Account) -> Unit,
-    monitoring: Boolean, toggle: () -> Unit
+    monitoring: Boolean, toggle: () -> Unit, accountTools: (() -> Unit)? = null
 ) {
     var combined by remember { mutableStateOf(false) }
     if (combined) {
@@ -1087,6 +1084,13 @@ internal fun Mailbox(
                             TextButton({ s.navigate(Page.Setup) }, Modifier.padding(horizontal = 12.dp)) {
                                 Text("Konto hinzufügen")
                             }
+                        }
+                        if (accountTools != null) item {
+                            TextButton(accountTools, Modifier.padding(horizontal = 12.dp), enabled = !s.busy && access != null) {
+                                Text("Kontostatus")
+                            }
+                        }
+                        item {
                             ListItem(headlineContent = { Text("Kalender & Kontakte") },
                                 leadingContent = { Icon(Icons.Default.CalendarMonth, null) },
                                 modifier = Modifier.clickable { proposedContact = null; dav = true })

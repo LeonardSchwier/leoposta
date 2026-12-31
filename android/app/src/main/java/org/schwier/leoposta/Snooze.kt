@@ -61,7 +61,7 @@ internal class SnoozeBook(private val context: Context, private val a: Account) 
     val file = AtomicFile(context.noBackupFilesDir.resolve("snooze-$hash"))
 
     fun read(): List<SnoozeRecord> = synchronized(disk) {
-        if (!file.baseFile.exists()) return@synchronized emptyList()
+        if (!storedValue(file.baseFile)) return@synchronized emptyList()
         val bytes = file.readFully()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, checkNotNull(Vault.keyFor(context, a)), GCMParameterSpec(128, bytes, 0, 12))

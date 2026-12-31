@@ -145,10 +145,12 @@ internal class OfflineFlags(private val context: Context) {
 
     private fun lock(a: Account) = locks[a.email.hashCode() and 15]
 
-    private fun read(a: Account, generation: String? = Offline(context).copies(a).flagGeneration()): FlagState {
+    private fun read(
+        a: Account, generation: String? = Offline(context).copies(a).flagGeneration(), statusOnly: Boolean = false
+    ): FlagState {
         val state = FlagState(generation)
         val target = file(a)
-        if (!target.baseFile.exists()) return state
+        if (!storedValue(target.baseFile, statusOnly)) return state
         val bytes = target.readFully()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, checkNotNull(Vault.keyFor(context, a)), GCMParameterSpec(128, bytes, 0, 12))
@@ -263,6 +265,8 @@ internal class OfflineFlags(private val context: Context) {
         }
         Snapshot(state.project(folder, rows.value), rows.cached, rows.copyGeneration)
     }
+
+    fun status(a: Account): String = synchronized(lock(a)) { flagStatus(read(a, null, statusOnly = true).pending) }
 
     fun status(a: Account, folder: String): String = synchronized(lock(a)) {
         val count = read(a).pending.count { it.folder == folder }

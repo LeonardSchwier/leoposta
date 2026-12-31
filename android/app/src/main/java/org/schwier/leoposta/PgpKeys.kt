@@ -62,7 +62,7 @@ internal class PgpKeys(private val context: Context) {
 
     private fun read(a: Account, privateKey: Boolean): PGPKeyRing? = synchronized(lock) {
         val target = file(a, privateKey)
-        if (!target.baseFile.exists()) return@synchronized null
+        if (!storedValue(target.baseFile)) return@synchronized null
         val bytes = target.readFully()
         val key = checkNotNull(Vault.keyFor(context, a))
         val decrypt = Cipher.getInstance("AES/GCM/NoPadding")

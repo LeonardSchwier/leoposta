@@ -76,6 +76,28 @@ internal object Outbox {
         return token
     }
 
+    @Synchronized fun status(c: Context, a: Account, checkActive: () -> Unit): String {
+        checkActive()
+        val account = prefix(a)
+        val entries = prefs(c).all.filterKeys { it.startsWith(account) }
+        val checked = entries.entries.take(100).map { (token, value) ->
+            checkActive()
+            try {
+                val due = value as? Long ?: 0L
+                val running = token in active
+                val uncertain = if (running) null else store(c, token).deliveryUncertain(a)
+                val owned = due > 0 && !running && uncertain == false && ownsJob(c, token)
+                deliveryCondition(due, uncertain, owned, running)
+            } catch (e: java.util.concurrent.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                DeliveryCondition.Damaged
+            }
+        }
+        checkActive()
+        return deliverySummary(checked, entries.size)
+    }
+
     @Synchronized fun list(c: Context, a: Account) = prefs(c).all.keys.filter { it.startsWith(prefix(a)) }
         .mapNotNull { token ->
             val draft = store(c, token).read(a) ?: return@mapNotNull null
