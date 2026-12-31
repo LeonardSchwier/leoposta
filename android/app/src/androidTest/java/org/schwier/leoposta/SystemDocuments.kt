@@ -1,8 +1,13 @@
 package org.schwier.leoposta
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.test.junit4.ComposeTestRule
 
@@ -36,13 +41,53 @@ internal class SystemDocuments(private val compose: ComposeTestRule, private val
 
     fun select(filename: String) {
         require(filename.matches(Regex("""Leoposta-[a-f0-9]{16}(?:\.png|-in\.(?:vcf|ics))""")))
-        val item = awaitNode { root ->
-            val label = unique(root, filename) ?: return@awaitNode null
-            generateSequence(label) { it.parent }.take(16).takeWhile {
-                it.windowId == root.windowId && it.packageName?.toString() == documents
-            }.firstOrNull { it.isClickable && it.isEnabled && it.isVisibleToUser }
+        val initialFlags = ui.serviceInfo.flags
+        try {
+            ui.serviceInfo = ui.serviceInfo.apply {
+                this.flags = initialFlags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                    AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+            }
+            val item = awaitNode { title(it, filename) }
+            val area = bounds(item)
+            val root = requireNotNull(ui.rootInActiveWindow)
+            check(root.packageName?.toString() == documents && root.windowId == item.windowId)
+            val current = requireNotNull(title(root, filename))
+            check(current == item && bounds(current) == area)
+            tap(area.exactCenterX(), area.exactCenterY())
+        } finally {
+            ui.serviceInfo = ui.serviceInfo.apply { this.flags = initialFlags }
         }
-        check(item.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+    }
+
+    private fun bounds(node: AccessibilityNodeInfo) = Rect().also { node.getBoundsInScreen(it) }
+
+    private fun title(root: AccessibilityNodeInfo, filename: String): AccessibilityNodeInfo? {
+        val label = unique(root, filename) ?: return null
+        if (label.viewIdResourceName != "android:id/title" || label.text?.toString() != filename ||
+            label.className?.toString() != "android.widget.TextView" || label.isEditable) return null
+        val rect = bounds(label)
+        if (rect.isEmpty || !bounds(root).contains(rect)) return null
+        val path = generateSequence(label) { it.parent }.take(16).takeWhile {
+            it.windowId == root.windowId && it.packageName?.toString() == documents &&
+                it.isEnabled && it.isVisibleToUser && bounds(it).contains(rect)
+        }
+        val row = path.firstOrNull { it.viewIdResourceName == "$documents:id/item_root" } ?: return null
+        if (row.parent?.viewIdResourceName != "$documents:id/dir_list" ||
+            path.none { it.viewIdResourceName == "$documents:id/dir_list" }) return null
+        return label
+    }
+
+    private fun tap(x: Float, y: Float) {
+        val start = SystemClock.uptimeMillis()
+        for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0)
+            try {
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                check(ui.injectInputEvent(event, true))
+            } finally {
+                event.recycle()
+            }
+        }
     }
 
     private fun editor(root: AccessibilityNodeInfo, expected: String): AccessibilityNodeInfo? {
