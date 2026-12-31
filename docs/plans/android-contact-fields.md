@@ -46,3 +46,12 @@ clients, and confirm the precise lines retained on the server.
 18. The photo system dialog reopened Downloads after a document export and could not show the image created under Pictures. Use the same MediaStore Downloads collection in `$D/ContactFieldsTest.kt` and check its actual display name. Require exact matching in `$D/SystemDocuments.kt`. Drive the actual image chooser, confirm the second unlock and verify the submitted JPEG on the server.
 
 19. Reproduce the loss of nested property ownership in `$T/ContactCardTest.kt`. Unlike the Linux duplicate scanner, the Android loop in `$M/DavContacts.kt` skipped component boundaries and copied enclosed fields into the main contact. Reject nested components before any request. Cover a group that starts referencing the second contact after preview, including a reference that appears after the target PUT. Create a real synthetic distribution list in `android/integration/davLive.java`, verify both contacts are still intact on refusal, remove just the list and perform the ordinary merge. Exclude groups from duplicate candidates and show a blocked preview in `$M/DavCompose.kt`. Recheck membership in the fresh collection before writing and before conditional deletion. Run the focused contact, merge and file tests and the live provider harness on both layouts.
+
+20. On a slow API 29 emulator the system picker remained in front after the
+calendar fixture was tapped. Wait for the list and its accessibility tree
+to settle. Revalidate the exact title, row, active window and bounds before
+sending the two events of one short tap together. Require the picker to
+return focus before checking the locked result. Keep the PIN, cancellation,
+selected name, empty export and remote content checks in
+`$D/NativeDocumentsTest.kt`. Repeat both the VCF and ICS journeys and the
+photo selection on that emulator.
