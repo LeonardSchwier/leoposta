@@ -192,6 +192,7 @@ internal fun DavDuplicates(rows: List<DavResource>, cancel: () -> Unit, merge: (
     var candidates by remember { mutableStateOf<List<DavPair>?>(null) }
     var selected by remember { mutableStateOf<DavPair?>(null) }
     val pair = selected
+    val inGroup = remember(rows, pair) { pair != null && referencedContact(rows, rows[pair.drop]) }
     LaunchedEffect(rows) {
         candidates = withContext(Dispatchers.Default) { duplicatePairs(rows.map { it.document }) }
     }
@@ -222,7 +223,8 @@ internal fun DavDuplicates(rows: List<DavResource>, cancel: () -> Unit, merge: (
                         for (key in DavKind.Contact.fields.keys) for (value in card.values(key)) Text(value)
                     }
                     Text("Vorschau", style = MaterialTheme.typography.titleMedium)
-                    if (preview == null) Text("Diese Kontakte lassen sich nicht sicher zusammenführen.")
+                    if (inGroup) Text("Der zweite Kontakt gehört zu einem Verteiler und kann hier nicht entfernt werden.")
+                    else if (preview == null) Text("Diese Kontakte lassen sich nicht sicher zusammenführen.")
                     else Text(preview.take(8192))
                 }
             }
@@ -232,7 +234,7 @@ internal fun DavDuplicates(rows: List<DavResource>, cancel: () -> Unit, merge: (
                 val keep = rows[pair.keep]
                 val drop = rows[pair.drop]
                 Button(onClick = { merge(keep, drop) },
-                    enabled = runCatching { keep.document.mergedCard(drop.document); Dav.strong(keep.etag); Dav.strong(drop.etag) }.isSuccess) {
+                    enabled = !inGroup && runCatching { keep.document.mergedCard(drop.document); Dav.strong(keep.etag); Dav.strong(drop.etag) }.isSuccess) {
                     Text("Zusammenführen")
                 }
             }

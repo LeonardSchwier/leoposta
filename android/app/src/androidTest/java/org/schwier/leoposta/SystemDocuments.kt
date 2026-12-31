@@ -47,7 +47,16 @@ internal class SystemDocuments(private val compose: ComposeTestRule, private val
                 this.flags = initialFlags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
                     AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
             }
-            val item = awaitNode { title(it, filename) }
+            var listed = false
+            val item = awaitNode { root ->
+                val option = if (listed) null else root.findAccessibilityNodeInfosByViewId("$documents:id/sub_menu_list")
+                    .singleOrNull { it.packageName?.toString() == documents && it.windowId == root.windowId &&
+                        it.isEnabled && it.isVisibleToUser && it.isClickable && it.className?.toString() == "android.widget.TextView" }
+                if (option != null) {
+                    listed = option.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    null
+                } else title(root, filename)
+            }
             val area = bounds(item)
             val root = requireNotNull(ui.rootInActiveWindow)
             check(root.packageName?.toString() == documents && root.windowId == item.windowId)

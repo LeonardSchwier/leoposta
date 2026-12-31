@@ -87,7 +87,8 @@ class NativeDocumentsTest {
                 check(compose.runOnUiThread { files.selection == null && files.access != null })
                 dav.click("Auswahl importieren")
                 dav.shown(hasText("1 importiert · 0 übersprungen · 0 abgelehnt"))
-                check(dav.client.list(login, kind).size == 1)
+                val imported = dav.client.list(login, kind).single()
+                if (card) check(imported.document.contactPhoto()?.dataUri() == inlinePhoto)
                 dav.marker("Import required confirmation")
 
                 dav.click("$format exportieren")
@@ -106,6 +107,9 @@ class NativeDocumentsTest {
                 val exported = DavFileCodec.parse(kind, bytes)
                 check(exported.duplicates == 0 && exported.rejected == 0 && exported.records.size == 2)
                 check(exported.records.map { it.uid }.toSet() == setOf("selected-$run", "later-$run"))
+                if (card) check(exported.records.all {
+                    DavDocument(it.text, kind).contactPhoto()?.dataUri() == inlinePhoto
+                })
                 val text = bytes.decodeToString(throwOnInvalidSequence = true)
                 check(text.contains("Ausgewählt") && text.contains("Nach der Auswahl"))
                 check(compose.runOnUiThread { files.selection == null && files.picker == null && !files.busy })
@@ -150,8 +154,10 @@ class NativeDocumentsTest {
         }
     }
 
+    private val inlinePhoto = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQt38AAAHvAU+2SW4YAAAAAElFTkSuQmCC"
+
     private fun fixture(card: Boolean, uid: String, title: String): ByteArray = if (card) {
-        "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:$uid\r\nFN:$title\r\nEMAIL:system@example.test\r\nEND:VCARD\r\n".toByteArray()
+        "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:$uid\r\nFN:$title\r\nEMAIL:system@example.test\r\nPHOTO:$inlinePhoto\r\nEND:VCARD\r\n".toByteArray()
     } else {
         ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nBEGIN:VEVENT\r\nUID:$uid\r\n" +
             "DTSTAMP:20261001T120000Z\r\nDTSTART;VALUE=DATE:20261015\r\nSUMMARY:$title\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n").toByteArray()

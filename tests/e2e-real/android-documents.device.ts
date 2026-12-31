@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { cardExtras } from '../../src/lib/vcf'
 import { requireDeviceStack, runDevice } from './android-device'
 import { DAV_PORT } from './fixtures'
 import { Dav } from './dav'
@@ -35,6 +37,10 @@ for (const kind of ['Contact', 'Event'] as const) {
       expect(match).toHaveLength(1)
       const content = match[0].replace(/\r?\n[ \t]/g, '')
       expect(content).toContain(field + title)
+      if (card) {
+        const { photo } = JSON.parse(readFileSync('docs/contracts/contact-fields.json', 'utf8'))
+        expect(cardExtras(content).photo).toBe(photo)
+      }
       expect(content).toContain(card ? 'EMAIL:system@example.test' : 'DTSTART;VALUE=DATE:20261015')
     }
   })

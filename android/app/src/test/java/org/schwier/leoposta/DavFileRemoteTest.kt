@@ -74,6 +74,19 @@ class DavFileRemoteTest {
         }
     }
 
+    @Test fun v4PhotoDelimitersAreProtectedBeforeUpload() {
+        val raw = card.replace("c-one", "c-photo").replace("END:VCARD",
+            "PHOTO:data:image/jpeg;base64,/9j/2Q==\r\nEND:VCARD")
+        val writes = mutableListOf<Request>()
+        val remote = remote { writes += it }
+        val plan = remote.preview(DavFileCodec.parse(kind, raw.toByteArray()))
+        assertEquals(1, remote.submit(plan).imported)
+        val write = writes.single()
+        assertEquals("*", write.header("If-None-Match"))
+        val content = Buffer().also { requireNotNull(write.body).writeTo(it) }.readUtf8()
+        assertTrue("PHOTO:data:image/jpeg\\;base64\\,/9j/2Q==" in unfoldDav(content))
+    }
+
     @Test fun conditionalCreationIgnoresFilenamesAndExistingUids() {
         val writes = mutableListOf<Request>()
         val remote = remote { writes += it }

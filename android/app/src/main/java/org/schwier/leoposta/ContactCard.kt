@@ -88,3 +88,45 @@ internal fun renderContact(base: DavDocument?, fields: Map<String, String>, phot
     if (photo is ContactPhotoEdit.Replace) require(result.toByteArray().size <= CARD_LIMIT)
     return result
 }
+
+private val inlineImageHeader = Regex("""(data:image/[a-z0-9.+-]{1,100})\\?;(base64)\\?,""", RegexOption.IGNORE_CASE)
+
+internal fun normalizedPhoto(line: String): String {
+    val start = contactSeparator(line) + 1
+    if (start == 0) return line
+    val header = inlineImageHeader.matchAt(line, start) ?: return line
+    val escaped = header.groupValues[1] + "\\;" + header.groupValues[2] + "\\,"
+    return if (header.value == escaped) line else line.replaceRange(header.range, escaped)
+}
+
+internal fun contactForUpload(raw: String): String {
+    val lines = unfoldDav(raw)
+    if (lines.none { key(it) == "PHOTO" }) return raw
+    var depth = 0
+    var changed = false
+    val output = lines.map { line ->
+        if (line.startsWith("BEGIN:", true)) depth++
+        if (line.startsWith("END:", true)) depth--
+        if (depth != 1 || key(line) != "PHOTO") return@map line
+        normalizedPhoto(line).also { if (it != line) changed = true }
+    }
+    return if (changed) fileWire(output) else raw
+}
+
+internal fun DavDocument.keepsContactPhotos(expected: DavDocument): Boolean {
+    require(kind == DavKind.Contact && expected.kind == DavKind.Contact)
+    fun DavDocument.photos() = properties("PHOTO").groupingBy(::normalizedPhoto).eachCount()
+    val available = photos()
+    return expected.photos().all { (line, count) ->
+        val colon = contactSeparator(line)
+        colon > 0 && line.substring(colon + 1).isNotBlank() && available.getOrDefault(line, 0) >= count
+    }
+}
+
+internal fun checkedContactUpload(raw: String): String =
+    contactForUpload(raw).also { require(it.toByteArray().size <= CARD_LIMIT) }
+
+internal fun uploadContact(base: DavDocument?, fields: Map<String, String>, photo: ContactPhotoEdit): String {
+    val body = renderContact(base, fields, photo)
+    return if (photo is ContactPhotoEdit.Replace) checkedContactUpload(body) else contactForUpload(body)
+}
