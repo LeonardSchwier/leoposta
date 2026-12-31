@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
+import { getState, setActiveAccount } from '../store'
 import { fakeBackend, startApp, mail, FOLDERS, type Call } from './appHarness'
 
 beforeAll(async () => { await import('../App.svelte') }, 60_000)
@@ -176,4 +177,275 @@ it('an in-flight flag change only filters pagination in its original folder', as
   release()
   await app.settle()
   expect(included).toBe(true)
+})
+
+it('keeps offline paging after a failed refresh and syncs once when the connection returns', async () => {
+  const backend = fakeBackend()
+  vi.stubGlobal('EventSource', ListeningEventSource)
+  listeners.length = 0
+  let state = 'offline'
+  backend.answer = c => {
+    if (c.path !== '/messages') return
+    if (state === 'failed') throw new Error('Interrupted list refresh')
+    if (state === 'online') return { messages: [mail('4'), mail('3')], total: 4 }
+    return { messages: [mail('3'), mail('2')], total: 3, offline: true }
+  }
+  const app = await startApp()
+  stop = app.stop
+  const note = 'Offline — showing the copy on this computer'
+  const syncs = () => backend.calls.filter(c => c.path === '/offline/sync' && c.method === 'POST')
+  expect(app.target.textContent).toContain(note)
+  expect(app.all('.load-more')).toHaveLength(1)
+  state = 'failed'
+  for (const run of listeners) run()
+  await app.until(() => expect(app.all('.error-text')[0]?.textContent).toContain('Interrupted list refresh'))
+  expect(app.row('3')).toBeTruthy()
+  expect(app.row('2')).toBeTruthy()
+  expect.soft(app.target.textContent).toContain(note)
+  expect.soft(app.all('.load-more')).toHaveLength(1)
+  expect(syncs()).toHaveLength(0)
+  state = 'online'
+  window.dispatchEvent(new Event('online'))
+  await app.until(() => expect(app.row('4')).toBeTruthy())
+  await app.settle()
+  expect(app.target.textContent).not.toContain(note)
+  expect(app.all('.error-text')).toHaveLength(0)
+  expect(syncs()).toHaveLength(1)
+})
+
+it('keeps the previous offline page when reconnecting fails and retries on the next online event', async () => {
+  const backend = fakeBackend()
+  let attempts = 0
+  backend.answer = c => {
+    if (c.path !== '/messages') return
+    attempts++
+    if (attempts === 1) return { messages: [mail('3'), mail('2')], total: 3, offline: true }
+    if (attempts === 2) throw new Error('Still disconnected')
+    return { messages: [mail('4')], total: 1 }
+  }
+  const app = await startApp()
+  stop = app.stop
+  const note = 'Offline — showing the copy on this computer'
+  const syncs = () => backend.calls.filter(c => c.path === '/offline/sync' && c.method === 'POST')
+  expect(app.target.textContent).toContain(note)
+  window.dispatchEvent(new Event('online'))
+  await app.until(() => expect(app.all('.error-text')[0]?.textContent).toContain('Still disconnected'))
+  expect(app.row('3')).toBeTruthy()
+  expect(app.target.textContent).toContain(note)
+  expect(app.all('.load-more')).toHaveLength(1)
+  expect(syncs()).toHaveLength(0)
+  window.dispatchEvent(new Event('online'))
+  await app.until(() => expect(app.row('4')).toBeTruthy())
+  await app.settle()
+  expect(app.row('3')).toBeFalsy()
+  expect(app.target.textContent).not.toContain(note)
+  expect(app.all('.load-more')).toHaveLength(0)
+  expect(app.all('.error-text')).toHaveLength(0)
+  expect(syncs()).toHaveLength(1)
+})
+
+it('does not present the old inbox notice or paging controls while another folder loads', async () => {
+  const backend = fakeBackend()
+  let release!: () => void
+  backend.answer = async c => {
+    if (c.path !== '/messages') return
+    if (c.query.get('folder') === 'Archive') {
+      await new Promise<void>(resolve => { release = resolve })
+      return { messages: [mail('5', { folder: 'Archive' })], total: 1 }
+    }
+    return { messages: [mail('3'), mail('2')], total: 3, offline: true }
+  }
+  const app = await startApp()
+  stop = app.stop
+  const note = 'Offline — showing the copy on this computer'
+  expect(app.target.textContent).toContain(note)
+  expect(app.all('.load-more')).toHaveLength(1)
+  await app.click(app.sidebar('Archive'))
+  await app.until(() => expect(release).toBeTypeOf('function'))
+  try {
+    expect(app.row('3')).toBeFalsy()
+    expect(app.target.textContent).not.toContain(note)
+    expect(app.all('.load-more')).toHaveLength(0)
+  } finally {
+    release()
+  }
+  await app.until(() => expect(app.row('5')).toBeTruthy())
+  expect(app.target.textContent).not.toContain(note)
+  expect(app.all('.load-more')).toHaveLength(0)
+})
+
+it('keeps access to the next page when a live inbox refresh fails', async () => {
+  const backend = fakeBackend()
+  vi.stubGlobal('EventSource', ListeningEventSource)
+  listeners.length = 0
+  let fail = false
+  backend.answer = c => {
+    if (c.path !== '/messages') return
+    if (c.query.get('offset') === '2') return { messages: [mail('1')], total: 3 }
+    if (fail) throw new Error('Refresh failed')
+    return { messages: [mail('3'), mail('2')], total: 3 }
+  }
+  const app = await startApp()
+  stop = app.stop
+  fail = true
+  for (const run of listeners) run()
+  await app.until(() => expect(app.all('.error-text')[0]?.textContent).toContain('Refresh failed'))
+  expect(app.all('.load-more')).toHaveLength(1)
+  await app.click(app.all('.load-more')[0])
+  await app.until(() => expect(app.row('1')).toBeTruthy())
+  expect(app.row('3')).toBeTruthy()
+  expect(app.all('.load-more')).toHaveLength(0)
+  expect(backend.calls.filter(c => c.path === '/offline/sync')).toHaveLength(0)
+})
+
+it('does not request a synchronization for another account when the previous inbox was offline', async () => {
+  const backend = fakeBackend()
+  backend.answer = c => {
+    if (c.path === '/messages') return { messages: [mail('1')], total: 3, offline: true }
+  }
+  const app = await startApp()
+  stop = app.stop
+  expect(app.target.textContent).toContain('Offline — showing the copy on this computer')
+  backend.answer = c => c.path === '/messages' ? { messages: [mail('7')], total: 1 } : undefined
+  setActiveAccount('a2')
+  await app.until(() => expect(app.row('7')).toBeTruthy())
+  await app.settle()
+  expect(app.target.textContent).not.toContain('Offline — showing the copy on this computer')
+  expect(backend.calls.filter(c => c.path === '/offline/sync')).toHaveLength(0)
+})
+
+it('announces a cached second page and replaces it on a live refresh', async () => {
+  const backend = fakeBackend()
+  vi.stubGlobal('EventSource', ListeningEventSource)
+  listeners.length = 0
+  backend.answer = c => {
+    if (c.path !== '/messages') return
+    if (c.query.get('offset') === '2') return { messages: [mail('1')], total: 3, offline: true }
+    if (Number(c.query.get('limit')) > 50) return { messages: [mail('3'), mail('2'), mail('1')], total: 3, offline: true }
+    return { messages: [mail('3'), mail('2')], total: 3 }
+  }
+  const app = await startApp()
+  stop = app.stop
+  const note = 'Offline — showing the copy on this computer'
+  expect(app.target.textContent).not.toContain(note)
+  await app.click(app.all('.load-more')[0])
+  await app.until(() => expect(app.row('1')).toBeTruthy())
+  expect(app.target.textContent).toContain(note)
+  backend.answer = c => {
+    if (c.path !== '/messages') return
+    if (c.query.get('offset') === '2') return { messages: [mail('2'), mail('5')], total: 4 }
+    return { messages: [mail('4'), mail('3')], total: 4 }
+  }
+  for (const run of listeners) run()
+  await app.until(() => expect(app.row('4')).toBeTruthy())
+  await app.settle()
+  expect(app.target.textContent).not.toContain(note)
+  expect(app.row('1')).toBeFalsy()
+  expect(app.row('2')).toBeFalsy()
+  expect(app.all('.load-more')).toHaveLength(1)
+  await app.click(app.all('.load-more')[0])
+  await app.until(() => expect(app.row('5')).toBeTruthy())
+  expect(app.row('2')).toBeTruthy()
+  expect(backend.calls.filter(c => c.path === '/offline/sync')).toHaveLength(1)
+})
+
+it('keeps the previous page order and offset if changing the date order fails', async () => {
+  const backend = fakeBackend()
+  backend.answer = c => {
+    if (c.path !== '/messages') return
+    if (c.query.get('order') === 'asc') throw new Error('Sort interrupted')
+    if (c.query.get('offset') === '2') return { messages: [mail('3')], total: 3 }
+    return { messages: [mail('1'), mail('2')], total: 3 }
+  }
+  const app = await startApp()
+  stop = app.stop
+  await app.click(app.all('.date-sort')[0])
+  await app.until(() => expect(app.all('.error-text')[0]?.textContent).toContain('Sort interrupted'))
+  expect(app.all('.date-sort')[0].getAttribute('aria-label')).toContain('newest first')
+  await app.click(app.all('.load-more')[0])
+  await app.until(() => expect(app.row('3')).toBeTruthy())
+  expect(app.all('.load-more')).toHaveLength(0)
+})
+
+it('keeps an oldest-first list intact until every previously loaded page is refreshed', async () => {
+  const backend = fakeBackend()
+  vi.stubGlobal('EventSource', ListeningEventSource)
+  listeners.length = 0
+  let revising = false
+  let interrupted = true
+  const windows: number[][] = []
+  backend.answer = c => {
+    if (c.path !== '/messages') return
+    const limit = Number(c.query.get('limit'))
+    const offset = Number(c.query.get('offset'))
+    const order = c.query.get('order')
+    const messages = Array.from({ length: 205 }, (_, i) => mail(String(i + 1)))
+    if (revising) {
+      expect(order).toBe('asc')
+      windows.push([offset, limit])
+      if (offset >= 200 && interrupted) throw new Error('Later page unavailable')
+      messages.splice(200, 1)
+      messages.push(mail('206'))
+    }
+    if (!order) messages.reverse()
+    return { messages: messages.slice(offset, offset + limit), total: messages.length }
+  }
+  const app = await startApp()
+  stop = app.stop
+  await app.click(app.all('.date-sort')[0])
+  for (let i = 0; i < 4; i++) await app.click(app.all('.load-more')[0])
+  const loaded = () => getState().messages.map(m => m.id)
+  expect(loaded()).toHaveLength(205)
+  expect(loaded()).toContain('201')
+  revising = true
+  for (const run of listeners) run()
+  await app.until(() => expect(app.all('.error-text')[0]?.textContent).toContain('Later page unavailable'))
+  expect(loaded()).toHaveLength(205)
+  expect(loaded()).toContain('201')
+  expect(loaded()).not.toContain('206')
+  interrupted = false
+  windows.length = 0
+  for (const run of listeners) run()
+  await app.until(() => expect(loaded()).toContain('206'))
+  expect(loaded()).not.toContain('201')
+  expect(loaded()).toHaveLength(205)
+  expect(windows).toHaveLength(2)
+  expect(windows.every(([offset, size]) => offset >= 0 && size > 0 && size <= 200)).toBe(true)
+  expect(app.all('.error-text')).toHaveLength(0)
+  expect(app.all('.load-more')).toHaveLength(0)
+})
+
+it('rechecks all loaded pages after a deletion during paging, even after an interrupted recheck', async () => {
+  const backend = fakeBackend()
+  const messages = Array.from({ length: 202 }, (_, i) => mail(String(202 - i)))
+  const windows: number[][] = []
+  let interrupted = true
+  backend.answer = c => {
+    if (c.path !== '/messages') return
+    const limit = Number(c.query.get('limit'))
+    const offset = Number(c.query.get('offset'))
+    if (messages.length === 201) {
+      windows.push([offset, limit])
+      if (windows.length > 1 && offset === 200 && interrupted) throw new Error('Interrupted page check')
+    }
+    return { messages: messages.slice(offset, offset + limit), total: messages.length }
+  }
+  const app = await startApp()
+  stop = app.stop
+  const loaded = () => getState().messages.map(m => m.id).sort((a, b) => Number(b) - Number(a))
+  for (let i = 0; i < 3; i++) await app.click(app.all('.load-more')[0])
+  const before = messages.slice(0, 200).map(m => m.id)
+  expect(loaded()).toEqual(before)
+  messages.splice(199, 1)
+  await app.click(app.all('.load-more')[0])
+  await app.until(() => expect(app.all('.error-text')[0]?.textContent).toContain('Interrupted page check'))
+  expect(loaded()).toEqual(before)
+  expect(windows).toEqual([[200, 50], [0, 200], [200, 1]])
+  interrupted = false
+  windows.length = 0
+  await app.click(app.all('.load-more')[0])
+  await app.until(() => expect(loaded()).toEqual(messages.map(m => m.id)))
+  expect(app.all('.error-text')).toHaveLength(0)
+  expect(app.all('.load-more')).toHaveLength(0)
+  expect(windows).toEqual([[200, 50], [0, 200], [200, 1]])
 })

@@ -39,7 +39,7 @@ export function isSpecialFolder(folders: ReadonlyArray<Folder>, path: string, us
   return specialFolderPath(folders, use, fallback) === path
 }
 
-const running = new Set<string>()
+const running = new Map<string, FlagChange | null>()
 
 const runKey = (account: string | null, folder: string, id: string) => `${account ?? ''}\u0000${folder}\u0000${id}`
 
@@ -68,6 +68,16 @@ function withFlags(flags: string[], { add, remove }: FlagChange): string[] {
   return [...flags.filter((f) => !removed.has(bare(f))), ...add]
 }
 
+export function applyPendingActions(rows: readonly MailMessage[]): MailMessage[] {
+  const account = listScope()
+  const folder = getState().activeFolder
+  return rows.flatMap(row => {
+    const change = running.get(runKey(account, folder, row.id))
+    if (change === null) return []
+    return change ? [{ ...row, flags: withFlags(row.flags || [], change) }] : [row]
+  })
+}
+
 export function takeFlag(flags: string[], source: string[], flag: string): string[] {
   const values = source.filter(f => f === flag || f === flag.replace(/^\\/, ''))
   return withFlags(flags, { add: values, remove: [flag] })
@@ -86,7 +96,7 @@ export async function runMessageAction(id: string, action: MessageAction, hooks:
   const change = flagChange(msg, action)
   if (change && change.add.every((f) => hasFlag(msg, f)) && change.remove.every((f) => !hasFlag(msg, f))) return true
 
-  running.add(key)
+  running.set(key, change)
   const before = msg.flags || []
   const wasSelected = s.selectedMessageId === id
   const stillHere = () => getState().activeFolder === folder && listScope() === account
