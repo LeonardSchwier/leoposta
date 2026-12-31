@@ -10,6 +10,7 @@ import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -22,6 +23,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.*
 
@@ -73,6 +75,19 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    internal val mailInput = MailInputFocus()
+    internal var mailKeys: ((KeyEvent) -> Boolean)? = null
+
+    internal fun handleMailKey(event: KeyEvent): Boolean =
+        accounts != null && !writing && hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED &&
+            !mailInput.typingSecret && mailKeys?.invoke(event) == true
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        handleMailKey(event) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean =
+        handleMailKey(event) || super.onKeyShortcut(keyCode, event)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

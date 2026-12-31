@@ -170,6 +170,30 @@ public class Delivery {
             throw new AssertionError("Server refusal did not produce the expected partial search");
         }
         System.out.println("PASS: IMAP search refusal reported for the affected folder only");
+        var searchUser = account();
+        String route = "route-only@example.test";
+        try (var store = mail.connect(searchUser, false)) {
+            store.getFolder("INBOX").appendMessages(new javax.mail.Message[]{
+                contactMessage("To", route, "Recipient only"), contactMessage("Cc", route, "Carbon only")
+            });
+        }
+        var rows = boxes.find(searchUser, "INBOX", route);
+        if (rows.size() != 1 || !rows.get(0).getSubject().equals("Recipient only")) {
+            throw new AssertionError("Wrong result searching only To");
+        }
+        var denied = new Account(searchUser.getEmail(), "pass", "localhost", "localhost",
+            Integer.parseInt(System.getProperty("test.refuseInboxSearch")), 19465);
+        try {
+            boxes.find(denied, "INBOX", route);
+            throw new AssertionError("Local fallback after rejected server search");
+        } catch (Exception failure) {
+            if (!(failure instanceof javax.mail.MessagingException) || !failure.toString().contains("Search unavailable")) {
+                throw failure;
+            }
+        }
+        var untouched = mail.list(searchUser, "INBOX", 100);
+        if (untouched.size() != 2 || untouched.stream().anyMatch(Letter::getRead)) throw new AssertionError("Changed flags");
+        System.out.println("PASS: folder search matches To and reports rejection without local fallback");
     }
 
     public static void main(String[] args) throws Exception {

@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { dataDir } from './stateDir'
 import { test, expect, TOKEN } from './fixtures'
 import { copied, offlineStatus } from './helpers-offline'
 import { openPreferences } from './helpers-actions'
@@ -5,6 +8,40 @@ import { openPreferences } from './helpers-actions'
 const H = { 'x-leoposta-token': TOKEN }
 
 test.use({ allowApiErrors: [/api\/idle/] })
+
+test('a failed preferences write leaves the same offline pause and time window after reload', async ({ app, request, baseURL, user }, info) => {
+  const post = (name: string, value: Record<string, unknown>) => request.post(`${baseURL}/api/offline/${name}`, {
+    headers: H, data: { email: user, ...value },
+  })
+  expect((await post('pause', { paused: true })).status()).toBe(200)
+  expect((await post('scope', { scope: '3m', skip: [] })).status()).toBe(200)
+  for (const [file, name, value] of [
+    ['paused.json', 'pause', { paused: false }],
+    ['scope.json', 'scope', { scope: 'all', skip: [] }],
+  ] as const) {
+    const target = path.join(dataDir(info.project.name), 'offline', file)
+    const backup = target + '.held'
+    expect(fs.existsSync(backup)).toBe(false)
+    fs.renameSync(target, backup)
+    try {
+      fs.mkdirSync(target)
+      try {
+        const failed = await post(name, value)
+        expect(failed.status()).toBe(500)
+        expect(await failed.json()).toEqual({ error: 'internal_error' })
+      } finally {
+        fs.rmdirSync(target)
+      }
+    } finally {
+      fs.renameSync(backup, target)
+    }
+  }
+  expect(await offlineStatus(request, baseURL!, user)).toMatchObject({ paused: 'user', scope: { scope: '3m', skip: [] } })
+  await app.reload()
+  await openPreferences(app, 'Offline')
+  await expect(app.getByRole('button', { name: 'Resume' })).toBeVisible()
+  await expect(app.getByTestId('offline-scope').getByRole('combobox')).toHaveValue('3m')
+})
 
 test('Pause in Preferences > Offline stops the copy of new mail, Resume copies it', async ({ app, request, baseURL, user, mailbox }) => {
   test.setTimeout(120_000)

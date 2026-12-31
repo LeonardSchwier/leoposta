@@ -37,35 +37,50 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     const list = readJsonFile(pausedFile, { fallback: [], isValid: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string') })
     return new Set(list.map(keyOf))
   }
-  const savePaused = () => {
-    if (!paused.size) { fs.rmSync(pausedFile, { force: true }); return }
-    fs.mkdirSync(root, { recursive: true, mode: 0o700 })
-    writeFileAtomic(pausedFile, JSON.stringify([...paused]))
+  let paused = new Set()
+  const savePaused = (key, value) => {
+    const next = new Set(paused)
+    if (value) next.add(key)
+    else next.delete(key)
+    if (!next.size) fs.rmSync(pausedFile, { force: true })
+    else {
+      fs.mkdirSync(root, { recursive: true, mode: 0o700 })
+      writeFileAtomic(pausedFile, JSON.stringify([...next]))
+    }
+    paused = next
   }
-  const paused = new Set()
   const scopeFile = path.join(root, 'scope.json')
-  const scopes = new Map()
+  let scopes = new Map()
   let scopesLoaded = false
   const loadScopes = () => {
     if (scopesLoaded) return
-    scopesLoaded = true
     const saved = readJsonFile(scopeFile, { fallback: {}, isValid: (v) => v && typeof v === 'object' && !Array.isArray(v) })
     for (const [k, v] of Object.entries(saved)) {
       const ok = normalizeScope(v)
       if (ok) scopes.set(k, ok)
     }
+    scopesLoaded = true
   }
-  const saveScopes = () => {
-    if (!scopes.size) { fs.rmSync(scopeFile, { force: true }); return }
-    fs.mkdirSync(root, { recursive: true, mode: 0o700 })
-    writeFileAtomic(scopeFile, JSON.stringify(Object.fromEntries(scopes)))
+  const saveScope = (key, value) => {
+    const next = new Map(scopes)
+    if (value.scope === DEFAULT_SCOPE.scope && value.skip.length === 0) next.delete(key)
+    else next.set(key, value)
+    if (!next.size) fs.rmSync(scopeFile, { force: true })
+    else {
+      fs.mkdirSync(root, { recursive: true, mode: 0o700 })
+      writeFileAtomic(scopeFile, JSON.stringify(Object.fromEntries(next)))
+    }
+    scopes = next
   }
   const scopeOf = (acct) => { loadScopes(); return scopes.get(keyOf(acct.email)) || DEFAULT_SCOPE }
 
   const keyOf = (email) => String(email).toLowerCase()
   let pausedLoaded = false
   const isPaused = (acct) => {
-    if (!pausedLoaded) { pausedLoaded = true; for (const k of loadPaused()) paused.add(k) }
+    if (!pausedLoaded) {
+      paused = loadPaused()
+      pausedLoaded = true
+    }
     return paused.has(keyOf(acct.email))
   }
   const dirOf = (acct) => {
@@ -98,10 +113,21 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
     return openStore(dir, { check: false })
   }
 
+  const unavailable = 'Offline preferences could not be read.'
+
   async function run(acct) {
     const e = entry(acct)
-    if (isPaused(acct)) return runPaused(acct, e)
-    if (e.paused === 'user') e.paused = ''
+    let held
+    try {
+      held = isPaused(acct)
+      loadScopes()
+    } catch {
+      e.state = 'error'
+      e.error = unavailable
+      emit()
+      return
+    }
+    if (held) return runPaused(acct, e)
     e.state = 'syncing'
     e.error = ''
     emit()
@@ -119,7 +145,6 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       })
       e.state = 'idle'
       e.lastRun = new Date().toISOString()
-      if (paused.has(keyOf(acct.email))) e.paused = 'user'
     } catch (err) {
       recheckIfDamaged(acct, err)
       e.state = 'error'
@@ -159,7 +184,6 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
   }
 
   async function runPaused(acct, e) {
-    e.paused = 'user'
     e.error = ''
     let dir
     try { dir = dirOf(acct) } catch { return }
@@ -274,12 +298,7 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       const acct = accounts().find((a) => keyOf(a.email) === keyOf(email))
       if (!acct) return false
       isPaused(acct)
-      const k = keyOf(acct.email)
-      if (value) paused.add(k)
-      else paused.delete(k)
-      savePaused()
-      const e = entry(acct)
-      if (value) { if (!runs.has(k)) e.paused = 'user' } else if (e.paused === 'user') e.paused = ''
+      savePaused(keyOf(acct.email), value)
       emit()
       if (!value && started && !stopped) syncNow(acct.email)
       return true
@@ -321,29 +340,48 @@ export function createManager({ dataDir, accounts, makeClient, dav = realDav, ha
       const next = normalizeScope(value)
       if (!acct || !next) return null
       loadScopes()
-      if (next.scope === DEFAULT_SCOPE.scope && next.skip.length === 0) scopes.delete(keyOf(acct.email))
-      else scopes.set(keyOf(acct.email), next)
-      saveScopes()
+      saveScope(keyOf(acct.email), next)
       emit()
       if (started && !stopped) syncNow(acct.email)
       return next
     },
-    status: () => ({ accounts: accounts().map((a) => ({ ...entry(a), scope: scopeOf(a), changes: peekChanges(a) })) }),
+    status: () => ({
+      accounts: accounts().map((a) => {
+        const e = entry(a)
+        const changes = peekChanges(a)
+        let reason = e.paused
+        try {
+          if (isPaused(a)) reason = 'user'
+          return { ...e, paused: reason, scope: scopeOf(a), changes }
+        } catch {
+          return { ...e, state: 'error', error: unavailable, paused: reason, scope: DEFAULT_SCOPE, changes }
+        }
+      }),
+    }),
     async removeCopy(acct) {
       const k = keyOf(acct.email)
-      isPaused(acct)
       cancelled.add(k)
       if (runs.has(k)) await runs.get(k).catch(() => {})
       cancelled.delete(k)
       info.delete(k)
       lastChanges.delete(k)
       checkedAt.delete(k)
-      if (paused.delete(k)) savePaused()
-      loadScopes()
-      if (scopes.delete(k)) saveScopes()
+      let failure
+      try {
+        if (isPaused(acct)) savePaused(k, false)
+      } catch (error) {
+        failure = error
+      }
+      try {
+        loadScopes()
+        if (scopes.has(k)) saveScope(k, DEFAULT_SCOPE)
+      } catch (error) {
+        failure ??= error
+      }
       let dir
-      try { dir = dirOf(acct) } catch { return }
+      try { dir = dirOf(acct) } catch { if (failure) throw failure; return }
       fs.rmSync(dir, { recursive: true, force: true })
+      if (failure) throw failure
     },
   }
   return api

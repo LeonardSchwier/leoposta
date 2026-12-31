@@ -51,7 +51,7 @@ internal fun SmimePickers(unlocked: Boolean) {
 
 @Composable
 private fun SmimePassword(value: String, update: (String) -> Unit) {
-    OutlinedTextField(value, update, label = { Text("PKCS#12-Passwort") },
+    OutlinedTextField(value, update, Modifier.mailSecretField(), label = { Text("PKCS#12-Passwort") },
         singleLine = true, visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
 }

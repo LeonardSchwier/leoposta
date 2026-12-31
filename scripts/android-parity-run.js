@@ -67,7 +67,8 @@ const delivery = [
   'PASS: attachment limits, eight files totaling 1 MiB and Unicode body',
   'PASS: valid reply threading and no duplicate deliveries',
   'PASS: exact contact mail across folders, private sent copy and unread state',
-  'PASS: IMAP search refusal reported for the affected folder only'
+  'PASS: IMAP search refusal reported for the affected folder only',
+  'PASS: folder search matches To and reports rejection without local fallback'
 ]
 
 export function integrationCases(output) {

@@ -3,6 +3,7 @@ import { createServer, createSecureContext, TLSSocket } from 'node:tls'
 import { connect, createServer as tcpServer } from 'node:net'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { relaySearch } from './refuse-search.mjs'
 
 const dir = process.argv[2]
 const tls = { key: readFileSync(dir + '/key.pem'), cert: readFileSync(dir + '/cert.pem') }
@@ -24,20 +25,7 @@ const refuseInboxSearch = createServer(tls, client => {
   client.on('error', () => local.destroy())
   local.on('error', () => client.destroy())
   local.pipe(client)
-  let inbox = false
-  let pending = ''
-  client.on('data', chunk => {
-    pending += chunk.toString('latin1')
-    if (pending.length > 65536) return client.destroy()
-    for (let end; (end = pending.indexOf('\r\n')) >= 0;) {
-      const line = pending.slice(0, end)
-      pending = pending.slice(end + 2)
-      if (/^\w+ EXAMINE /i.test(line)) inbox = /^\w+ EXAMINE "?INBOX"?$/i.test(line)
-      const search = /^(\w+) (?:UID )?SEARCH /i.exec(line)
-      if (inbox && search) client.write(search[1] + ' NO Search unavailable in this folder\r\n')
-      else local.write(line + '\r\n', 'latin1')
-    }
-  })
+  relaySearch(client, local)
 })
 refuseInboxSearch.listen(0, '127.0.0.1')
 await once(refuseInboxSearch, 'listening')

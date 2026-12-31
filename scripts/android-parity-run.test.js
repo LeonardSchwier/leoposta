@@ -8,6 +8,53 @@ const make = (...statuses) => ({
   ] }] }], errors: []
 })
 
+test('physical keyboard actions require both clients, native device results and the uncertainty guard', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const { shortcuts } = JSON.parse(readFileSync('docs/contracts/mail-shortcuts.json'))
+  const browse = 'android-keyboard.device.ts#Android keyboard navigation reads, stars, archives, deletes and moves only the intended messages'
+  const compose = 'android-keyboard.device.ts#Android keyboard typing and Ctrl+Enter deliver a new message and a threaded reply exactly once'
+  const bindings = [
+    ['keyboard.palette', 'search.spec.ts#Ctrl+K opens it; "go to" a custom and a special folder; Escape closes', 'KeyboardListTest.pendingFoldersCannotSilentlyReplaceAChosenMessage'],
+    ['keyboard.search', 'navigation.spec.ts#j/k and arrows move through the list and open messages; Escape closes; / focuses search', 'MailShortcutTest.searchKeepsTypingAndEditingKeys'],
+    ['keyboard.preferences', 'native-ui.spec.ts#main menu: Preferences, Keyboard Shortcuts and About open from the menu and by key; mail keys stay inside the dialogs', 'MailShortcutTest.allContractBindingsDispatchInOrder'],
+    ['keyboard.shortcuts', 'search.spec.ts#\'?\' opens the Keyboard Shortcuts window (the palette keeps Ctrl+K); in a text field \'?\' is just typed', 'MailShortcutTest.germanHelpMatchesEveryContractRow'],
+    ['keyboard.menu', 'native-ui.spec.ts#main menu: Preferences, Keyboard Shortcuts and About open from the menu and by key; mail keys stay inside the dialogs', 'MailShortcutTest.allContractBindingsDispatchInOrder'],
+    ['keyboard.compose', 'keyboard-mail.spec.ts#N and R accept ordinary typing and Ctrl+Enter delivers one new message and one threaded reply', 'MailShortcutTest.allContractBindingsDispatchInOrder'],
+    ['keyboard.navigate', 'navigation.spec.ts#j/k and arrows move through the list and open messages; Escape closes; / focuses search', 'KeyboardListTest.listAndReaderShareFilteredOrderAndWrapOnlyDisplayedRows'],
+    ['keyboard.extend-selection', 'keyboard-mail.spec.ts#Shift+ArrowDown and Shift+ArrowUp extend selection and S stars only the selected IMAP messages', 'KeyboardListTest.arrowSelectionCanExpandShrinkAndStopAtBothEdges'],
+    ['keyboard.reply', 'keyboard-mail.spec.ts#N and R accept ordinary typing and Ctrl+Enter delivers one new message and one threaded reply', 'MailShortcutTest.allContractBindingsDispatchInOrder'],
+    ['keyboard.archive', 'actions.spec.ts#keyboard a archives and d deletes the open message', 'KeyboardListTest.selectedCommandsUseCurrentRowsAndKeepDestructiveActionsOutOfBatchKeys'],
+    ['keyboard.delete', 'actions.spec.ts#keyboard a archives and d deletes the open message', 'MailShortcutTest.allContractBindingsDispatchInOrder'],
+    ['keyboard.star', 'actions.spec.ts#keyboard: s stars, u toggles read, on the open message', 'KeyboardListTest.selectedCommandsUseCurrentRowsAndKeepDestructiveActionsOutOfBatchKeys'],
+    ['keyboard.read', 'actions.spec.ts#keyboard: s stars, u toggles read, on the open message', 'KeyboardListTest.selectedCommandsUseCurrentRowsAndKeepDestructiveActionsOutOfBatchKeys'],
+    ['keyboard.move', 'actions.spec.ts#Move to… a nested folder via context menu, toolbar and keyboard', 'MailShortcutTest.allContractBindingsDispatchInOrder'],
+    ['keyboard.send', 'keyboard-mail.spec.ts#N and R accept ordinary typing and Ctrl+Enter delivers one new message and one threaded reply', 'MailShortcutTest.draftAcceptsOnlyEscapeAndExplicitSend'],
+    ['keyboard.escape', 'keyboard-dialogs.spec.ts#a dialog owns the keyboard: mail shortcuts do nothing behind it, and Escape closes it', 'MailShortcutTest.searchKeepsTypingAndEditingKeys'],
+    ['search.to', 'keyboard-mail.spec.ts#slash finds a To recipient without matching Cc and the palette runs a filtered command', 'Delivery.main'],
+    ['search.commands', 'keyboard-mail.spec.ts#slash finds a To recipient without matching Cc and the palette runs a filtered command', 'KeyboardListTest.paletteIncludesOnlyMatchingCommandsDistinctFoldersAndFortyLoadedLetters'],
+    ['search.folders', 'search.spec.ts#Ctrl+K opens it; "go to" a custom and a special folder; Escape closes', 'KeyboardListTest.paletteIncludesOnlyMatchingCommandsDistinctFoldersAndFortyLoadedLetters']
+  ]
+  assert.deepEqual(bindings.filter(([id]) => id.startsWith('keyboard.')).map(([id]) => id).sort(),
+    [...new Set(shortcuts.map(binding => binding.id))].sort())
+  for (const [id, linux, method] of bindings) {
+    const row = features.find(f => f.id === id)
+    assert.equal(row.linux, linux, id)
+    assert.equal(row.android, method === 'Delivery.main' ? method : 'org.schwier.leoposta.' + method, id)
+    assert.equal(row.androidDevice, ['keyboard.compose', 'keyboard.reply', 'keyboard.send'].includes(id) ? compose : browse, id)
+    assert.ok(!('equivalent' in row), id)
+    if (id === 'keyboard.send') assert.deepEqual(row.additionalDeviceTests,
+      ['android-recovery.device.ts#Android delivers To, Cc and Bcc once and keeps a lost SMTP confirmation blocked after restart'])
+  }
+  assert.equal(features.find(f => f.id === 'search.loaded-messages').androidDevice, browse)
+  for (const name of ['resize', 'large-steps', 'limits', 'divider-focus', 'persist-width']) {
+    const row = features.find(f => f.id === 'keyboard.' + name)
+    assert.equal(row.android, null)
+    assert.equal(row.review, null)
+    assert.ok(!row.androidDevice)
+  }
+})
+
 test('task details link to calendar writes, the editor, steps and actual stale versions', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
@@ -175,6 +222,19 @@ test('runner selects mapped filenames and literal titles only, and rejects a dif
   assert.ok(!filter.test('desktop one.spec.ts a literal'))
   assert.throws(() => verifyRevision('a'.repeat(40), 'b'.repeat(40)))
 })
+function declaresTest(spec, title) {
+  const starts = ["'", '"'].map(q => 'test(' + q + title.replaceAll('\\', '\\\\').replaceAll(q, '\\' + q) + q + ',')
+  return spec.split('\n').some(line => starts.some(start => line.trimStart().startsWith(start)))
+}
+
+test('the catalogue recognizes literal titles in both quote styles and rejects unrelated substrings', () => {
+  const title = "What does '?' mean?"
+  assert.ok(declaresTest('  test("What does \'?\' mean?", async () => {})', title))
+  assert.ok(declaresTest("test('What does \\'?\\' mean?', async () => {})", title))
+  assert.ok(!declaresTest('test("What does \'?\' mean? and more", async () => {})', title))
+  assert.ok(!declaresTest('expect("What does \'?\' mean?", unrelated)', title))
+})
+
 test('catalogue selects actual Linux fixtures and JVM classes, scoped host runs do not establish device parity', async () => {
   const { readFileSync, readdirSync } = await import('node:fs')
   const { check } = await import('./android-parity.js')
@@ -186,7 +246,7 @@ test('catalogue selects actual Linux fixtures and JVM classes, scoped host runs 
     if (linux) {
       const [file, ...title] = linux.split('#')
       const spec = readFileSync('tests/e2e-real/' + file, 'utf8')
-      assert.ok(spec.includes(title.join('#').replaceAll('\\', '\\\\').replaceAll("'", "\\'")), linux)
+      assert.ok(declaresTest(spec, title.join('#')), linux)
     }
     if (!android) continue
     if (android === 'Delivery.main') {
@@ -235,7 +295,8 @@ test('real provider assertions include negative TLS validation and per-type DAV 
     'PASS: attachment limits, eight files totaling 1 MiB and Unicode body',
     'PASS: valid reply threading and no duplicate deliveries',
     'PASS: exact contact mail across folders, private sent copy and unread state',
-    'PASS: IMAP search refusal reported for the affected folder only'
+    'PASS: IMAP search refusal reported for the affected folder only',
+    'PASS: folder search matches To and reports rejection without local fallback'
   ]
   const output = {
     slash: lines.join('\n'), dot: lines.join('\n'),
@@ -246,6 +307,9 @@ test('real provider assertions include negative TLS validation and per-type DAV 
       'Weekly task advancement, step reopening, reminder and stale write checks passed',
       'Conditional DAV writes stop on HTTP 503 with Retry-After zero'
     ].join('\n')
+  }
+  for (const layout of ['slash', 'dot']) {
+    assert.throws(() => integrationCases({ ...output, [layout]: lines.slice(0, -1).join('\n') }))
   }
   const cases = integrationCases(output)
   assert.equal(cases.length, 8)

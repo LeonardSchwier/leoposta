@@ -56,6 +56,31 @@ The Gradle build compiles both Rust targets. The wrapper verifies its Gradle dis
 - Configure first-match rules, export settings without passwords, and connect to CardDAV and CalDAV with separate credentials. Enter the HTTPS DAV root and choose a discovered collection, or supply its full URL. Discovery stays on the supplied origin. Select one collection per account and kind. Create, edit and delete contacts, tasks and calendar entries. Edit individual dates of supported recurring events, review duplicate contacts and add read-only public calendar subscriptions. Complex recurrence and invitations still need work.
 - The system lock gates the interface. Background jobs can use per-account Keystore keys after the first system unlock. Text protection is experimental. Inline OpenPGP and S/MIME support one peer and no encrypted attachments. S/MIME supports opaque signed data and authenticated envelopes with RSA and platform trust anchors, without online revocation checks. Only the recipient can decrypt an encrypted S/MIME Sent copy. Do not rely on this build for confidential mail.
 
+### Physical keyboards
+
+In a mailbox press **?** for the [shortcut list](../docs/contracts/mail-shortcuts.json)
+or **Ctrl+K** for actions, folders and up to 40 loaded messages. The palette
+loads the current account's folders on demand. Use the up and down arrows and
+Enter to select an item. **F10** opens accounts and folders. **Ctrl+,** opens
+mail monitoring preferences. Android can reserve some key combinations.
+
+Press **/** to focus search. Typing filters the loaded sender and subject
+fields. Use **Server durchsuchen** to include the To field and message text
+on the provider. A rejected search leaves the query available for retry.
+The app displays up to 500 recent server results.
+
+Navigate with **J**, **K** or the arrow keys. In a message, **R** replies,
+**A** archives, **D** or **Delete** asks before deleting, **S** changes the
+star, **U** marks unread and **V** opens the destination list. Hold **Shift**
+with up or down for a selection. Confirm the batch action before it runs.
+**Esc** exits the reader, clears a selection or leaves search.
+
+**N**, **C** and **Ctrl+N** open the editor. **Ctrl+Enter** follows the send
+button, including the undo window and protection against resending after a
+lost SMTP confirmation. The editor keeps plain keystrokes as text. **Esc**
+prompts you to keep or discard the draft. The phone layout has no column
+dividers to resize.
+
 ### DAV scope
 
 Leoposta reads and writes the selected remote collections directly. Confirm the DAV server before listing collections and review the destination URL before saving credentials. A server requiring a redirect needs its final HTTPS DAV URL. Reload to see other clients' changes. This build has no DAVx⁵ dependency, reads no other app's accounts and requests no device contacts or calendar permissions. It does not publish collections to other Android apps.

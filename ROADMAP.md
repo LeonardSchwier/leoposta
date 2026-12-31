@@ -453,6 +453,10 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     Android [task editing](docs/design/android-task-details.md) also handles
     repeating tasks, direct steps and end-relative reminders in a connected list.
     Delivery of due-time alerts and offline task edits are still open.
+  - [Physical keyboard commands](docs/design/android-keyboard.md) connect
+    folder and message search, selection, the reader and delivery. A shared
+    fixture checks the bindings in Linux and Android. The single-pane
+    phone layout has no column dividers.
     The [catalogue comparison](docs/design/android-parity-continuity.md)
     checks for lost test references and requires tests on both platforms for
     new capability IDs. Cross-account filing and undo are still open.

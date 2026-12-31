@@ -20,7 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.key.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -239,7 +241,20 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
     var letters by mutableStateOf(emptyList<Letter>())
     var selected by mutableStateOf<Letter?>(null)
     var content by mutableStateOf("")
-    var query by mutableStateOf("")
+    private var searching = false
+    private var filterText by mutableStateOf("")
+    var query: String
+        get() = filterText
+        set(value) {
+            if (value == filterText) return
+            if (searching) {
+                request?.cancel()
+                searching = false
+                busy = false
+                feedback = ""
+            }
+            filterText = value
+        }
     var feedback by mutableStateOf("")
     var busy by mutableStateOf(false)
     var sending by mutableStateOf(false)
@@ -251,23 +266,34 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
 
     fun navigate(next: Page) {
         request?.cancel()
+        searching = false
         busy = false
         feedback = ""
         page = next
     }
 
-    private fun <T> runMail(operation: () -> T, failure: String = "Aktion fehlgeschlagen. Verbindung und Kontodaten prüfen.", success: (T) -> Unit) {
+    private fun <T> runMail(
+        operation: suspend () -> T,
+        failure: String = "Aktion fehlgeschlagen. Verbindung und Kontodaten prüfen.",
+        search: Boolean = false,
+        success: (T) -> Unit
+    ) {
         if (busy) return
+        searching = search
         busy = true
         feedback = ""
         request = viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { operation() }
+                ensureActive()
+                searching = false
                 busy = false
                 success(result)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                ensureActive()
+                searching = false
                 busy = false
                 moving = false
                 feedback = failure
@@ -376,16 +402,28 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
     }
 
     fun searchServer() {
-        val a = account ?: return
+        searchServer(Mailboxes::find)
+    }
+
+    internal fun searchServer(
+        lookup: (Account, String, String, () -> Unit) -> List<Letter>
+    ): Job? {
+        val a = account ?: return null
         val source = folder
         val term = query.trim()
-        if (term.isEmpty()) return
-        runMail({ flags.sync(a, source, Snapshot(Mailboxes.find(a, source, term), false)).value }) {
+        if (busy || term.isEmpty()) return null
+        runMail({
+            val job = currentCoroutineContext().job
+            val found = lookup(a, source, term) { job.ensureActive() }
+            job.ensureActive()
+            flags.searchResults(a, source, found)
+        }, search = true) {
             letters = it
             serverQuery = term
             query = ""
             feedback = "Serverergebnisse für „$term“ · bis zu 500 Nachrichten"
         }
+        return request
     }
 
     fun refresh() = refresh(null)
@@ -878,6 +916,17 @@ internal fun Mailbox(
     var confirm by remember { mutableStateOf(false) }
     val listState = key(s.folder, s.query) { rememberLazyListState() }
     val letter = s.selected
+    val frame = remember(s.letters, s.query, s.serverQuery, s.oldest) {
+        MailFrame(s.letters, s.query, s.serverQuery, s.oldest)
+    }
+    val ordered = frame.rows
+    val selection = remember(a, s.folder, s.query, s.serverQuery, s.oldest) { InboxSelection() }
+    if (s.page != Page.Inbox) SideEffect { selection.clear() }
+    var confirmDelete by remember(a, s.folder, s.page, letter?.uid) { mutableStateOf(false) }
+    var panel by remember(a, s.folder, s.page) { mutableStateOf<MailDialog?>(null) }
+    val search = remember { FocusRequester() }
+    var typing by remember(s.page) { mutableStateOf(false) }
+    var focusSearch by remember(a, s.folder) { mutableStateOf(false) }
     fun back() {
         if (s.sending || s.moving || (s.busy && s.page == Page.Write)) return
         when (s.page) {
@@ -916,19 +965,21 @@ internal fun Mailbox(
         )
     }
 
-    var commands by remember { mutableStateOf(false) }
-    DisposableEffect(s, commands, confirm) {
-        s.alertSurface = !commands && !confirm
+    DisposableEffect(s, panel, confirm, confirmDelete) {
+        s.alertSurface = panel == null && !confirm && !confirmDelete
         onDispose { s.alertSurface = false }
     }
-    if (commands && s.page == Page.Inbox) Commands(s) { commands = false }
-    Scaffold(
-        modifier = Modifier.imePadding().onPreviewKeyEvent {
-            if (s.page == Page.Inbox && !s.busy && it.isCtrlPressed && it.key == Key.K && it.type == KeyEventType.KeyDown) {
-                commands = true
-                true
-            } else false
+    panel?.let { MailOptions(it, s, a, monitoring, toggle) { next -> panel = next } }
+    MailKeyboard(s, a, frame, selection,
+        search = {
+            if (s.page != Page.Inbox) s.navigate(Page.Inbox)
+            focusSearch = true
         },
+        typing = { typing },
+        blocked = { panel != null || confirm || confirmDelete || dav || combined || copyMail || scheduled || rules },
+        back = { back() }, show = { panel = it }, delete = { confirmDelete = true })
+    Scaffold(
+        modifier = Modifier.imePadding().previewMailKeys(),
         topBar = {
             TopAppBar(
                 title = {
@@ -960,8 +1011,7 @@ internal fun Mailbox(
                             Action(Icons.AutoMirrored.Filled.DriveFileMove, "Verschieben", !s.busy) { s.showFolders(true) }
                         }
                         Page.Write -> {
-                            val enabled = !s.sending && !s.uncertain && !s.busy && recipients(s.to, s.cc, s.bcc) != null &&
-                            (s.body.isNotBlank() || s.uploads.isNotEmpty()) && s.subject.none { it.isISOControl() }
+                            val enabled = s.sendEnabled()
                             if (!s.cms) LaterButton(s, enabled)
                             TextButton({ s.send() }, enabled = enabled) { Text("Senden") }
                         }
@@ -1050,10 +1100,17 @@ internal fun Mailbox(
                 }
                 Page.Inbox -> {
                     LaunchedEffect(s, a, s.folder, s.busy) { s.completeFolder() }
-                    OutlinedTextField(s.query, { s.query = it }, Modifier.fillMaxWidth().padding(12.dp),
+                    LaunchedEffect(focusSearch) {
+                        if (focusSearch) {
+                            search.requestFocus()
+                            focusSearch = false
+                        }
+                    }
+                    OutlinedTextField(s.query, { s.query = it }, Modifier.fillMaxWidth().padding(12.dp)
+                        .focusRequester(search).onFocusChanged { typing = it.isFocused },
                         shape = CircleShape, singleLine = true,
                         placeholder = { Text("Absender oder Betreff") },
-                        leadingIcon = { Action(Icons.Default.Search, "Schnellzugriff", !s.busy) { commands = true } },
+                        leadingIcon = { Action(Icons.Default.Search, "Schnellzugriff", !s.busy) { panel = MailDialog.Commands } },
                         trailingIcon = { if (s.query.isNotEmpty()) Action(Icons.Default.Close, "Suche löschen") { s.query = "" } })
                     if (s.query.isNotBlank()) TextButton({ s.searchServer() }, enabled = !s.busy) {
                         Text("Server durchsuchen · auch Empfänger und Text")
@@ -1061,15 +1118,9 @@ internal fun Mailbox(
                     if (s.serverQuery.isNotEmpty()) TextButton({ s.refresh() }, enabled = !s.busy) {
                         Text("Suche „${s.serverQuery}“ beenden")
                     }
-                    val results = remember(s.letters, s.query, s.oldest) {
-                        s.letters.filter { matchesMail(it.from, it.subject, s.query) }
-                            .sortedBy { it.date }.let { if (s.oldest) it else it.reversed() }
-                    }
-                    InboxList(s, results, listState)
+                    InboxList(s, ordered, listState, selection)
                 }
                 Page.Reader -> if (letter != null) {
-                    val ordered = s.letters.filter { matchesMail(it.from, it.subject, s.query) }.sortedBy { it.date }
-                        .let { if (s.oldest) it else it.reversed() }
                     Column(Modifier.pointerInput(letter.uid, ordered) {
                         var distance = 0f
                         detectHorizontalDragGestures(onDragStart = { distance = 0f }, onDragEnd = {
@@ -1093,7 +1144,7 @@ internal fun Mailbox(
                             }
                         }
                         ReaderNavigation(s, a, letter, ordered)
-                        ReaderTools(s, letter)
+                        ReaderTools(s, letter, confirmDelete) { confirmDelete = it }
                         SnoozeControls(a, s.folder, letter, !s.busy) { s.navigate(Page.Inbox); s.refresh() }
                         Row {
                             Button({ s.write(letter) }, enabled = !s.busy) { Text("Antworten") }
