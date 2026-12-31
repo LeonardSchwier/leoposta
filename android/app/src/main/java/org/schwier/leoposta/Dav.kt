@@ -185,19 +185,31 @@ internal object Dav {
         photo: ContactPhotoEdit = ContactPhotoEdit.Keep, http: OkHttpClient.Builder = OkHttpClient.Builder()
     ) {
         require(kind == DavKind.Contact || photo == ContactPhotoEdit.Keep)
-        val suffix = if (kind == DavKind.Contact) ".vcf" else ".ics"
-        val type = if (kind == DavKind.Contact) "text/vcard" else "text/calendar"
-        val href = old?.href ?: java.util.UUID.randomUUID().toString() + suffix
-        val request = Request.Builder().url(child(login.url, href))
         require(old == null || old.document.kind == kind)
-        if (old == null) request.header("If-None-Match", "*")
-        else request.header("If-Match", strong(old.etag))
         val body = when {
             kind == DavKind.Contact -> renderContact(old?.document, fields, photo)
+            kind == DavKind.Task -> renderTask(old?.document, fields).wire
             old == null -> newDav(kind, fields)
             old.document.writable -> old.document.render(fields)
             else -> old.document.renderSeries(fields)
         }
+        upload(login, kind, old, body, http)
+    }
+
+    fun putTask(login: DavLogin, original: DavResource?, update: TaskUpdate, http: OkHttpClient.Builder) {
+        require(original == null || original.document.kind == DavKind.Task && original.document.writable)
+        val doc = DavDocument(update.wire, DavKind.Task)
+        require(doc.writable && (original == null || doc.field("UID") == original.document.field("UID")))
+        upload(login, DavKind.Task, original, update.wire, http)
+    }
+
+    private fun upload(login: DavLogin, kind: DavKind, old: DavResource?, body: String, http: OkHttpClient.Builder) {
+        val suffix = if (kind == DavKind.Contact) ".vcf" else ".ics"
+        val type = if (kind == DavKind.Contact) "text/vcard" else "text/calendar"
+        val href = old?.href ?: java.util.UUID.randomUUID().toString() + suffix
+        val request = Request.Builder().url(child(login.url, href))
+        if (old == null) request.header("If-None-Match", "*")
+        else request.header("If-Match", strong(old.etag))
         val data = body.toRequestBody("$type; charset=utf-8".toMediaType())
         require(data.contentLength() <= LIMIT)
         execute(login, request.put(data), http)
@@ -238,10 +250,10 @@ internal object Dav {
         delete(login, source)
     }
 
-    fun delete(login: DavLogin, row: DavResource) {
-        require(row.document.writable || row.document.canEditOccurrence())
+    @JvmOverloads fun delete(login: DavLogin, row: DavResource, http: OkHttpClient.Builder = OkHttpClient.Builder()) {
+        require(row.document.writable || row.document.kind == DavKind.Event && row.document.canEditOccurrence())
         val request = Request.Builder().url(child(login.url, row.href)).header("If-Match", strong(row.etag))
-        execute(login, request.delete())
+        execute(login, request.delete(), http)
     }
 
     internal fun parse(xml: String, calendar: Boolean): List<DavItem> =

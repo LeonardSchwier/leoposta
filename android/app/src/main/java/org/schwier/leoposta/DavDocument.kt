@@ -124,12 +124,14 @@ internal class DavDocument(val raw: String, val kind: DavKind) {
             lines.count { it.equals("BEGIN:VEVENT", true) || it.equals("BEGIN:VTODO", true) || it.equals("BEGIN:VCARD", true) } == 1
     }
 
+    internal fun position(name: String): Int? = indexes[name]?.singleOrNull()
+
     fun property(name: String): String = indexes[name]?.firstOrNull()?.let { lines[it] }.orEmpty()
 
     internal fun properties(name: String) = indexes[name].orEmpty().asSequence().map { lines[it] }
 
     fun values(name: String): List<String> = properties(name).map { line ->
-        val colon = if (kind == DavKind.Contact) contactSeparator(line) else line.indexOf(':')
+        val colon = if (kind == DavKind.Event) line.indexOf(':') else contactSeparator(line)
         val value = if (colon < 0) "" else line.substring(colon + 1)
         if (kind == DavKind.Contact) when (name) {
             "EMAIL", "TEL" -> return@map unescape(value.drop(uriPrefix(name, value).length))
@@ -177,7 +179,8 @@ internal class DavDocument(val raw: String, val kind: DavKind) {
         }
     }
 
-    fun render(changes: Map<String, String>): String = render(changes, ContactPhotoEdit.Keep)
+    fun render(changes: Map<String, String>): String =
+        if (kind == DavKind.Task) renderTask(this, changes).wire else render(changes, ContactPhotoEdit.Keep)
 
     internal fun render(changes: Map<String, String>, photo: ContactPhotoEdit): String {
         require(writable)
@@ -206,7 +209,7 @@ internal class DavDocument(val raw: String, val kind: DavKind) {
             require(value.none { it.isISOControl() && !(it == '\n' && name in setOf("NOTE", "DESCRIPTION")) })
             val index = indexes[name]?.getOrNull(position)
             val original = index?.let { lines[it] }.orEmpty()
-            val colon = if (kind == DavKind.Contact) contactSeparator(original) else original.indexOf(':')
+            val colon = if (kind == DavKind.Event) original.indexOf(':') else contactSeparator(original)
             var prefix = if (index == null) newPrefix(name) else if (colon < 0) original else original.take(colon)
             val scheme = if (colon < 0) "" else uriPrefix(name, original.substring(colon + 1))
             val encoded = when {
@@ -219,7 +222,15 @@ internal class DavDocument(val raw: String, val kind: DavKind) {
                 name in dates -> {
                     val date = try { normalizeDate(value) } catch (e: java.time.DateTimeException) { throw IllegalArgumentException(e) }
                     if ("TZID=" in prefix.uppercase()) require('T' in date && !date.endsWith('Z'))
-                    else prefix = if ('T' in date) name else "$name;VALUE=DATE"
+                    else if (kind == DavKind.Task && index != null) {
+                        require(colon >= 0)
+                        val wasTimed = 'T' in original.substring(colon + 1)
+                        if (wasTimed != ('T' in date)) {
+                            val simple = prefix.split(';').drop(1)
+                            require(simple.all { it.uppercase() in setOf("VALUE=DATE", "VALUE=DATE-TIME") })
+                            prefix = if ('T' in date) name else "$name;VALUE=DATE"
+                        }
+                    } else prefix = if ('T' in date) name else "$name;VALUE=DATE"
                     date
                 }
                 name == "RRULE" -> checkedRule(value)
@@ -240,7 +251,8 @@ internal class DavDocument(val raw: String, val kind: DavKind) {
         }
         removed.remove("")
         if (removed.isNotEmpty()) clearOrphanLabels(out, removed)
-        out.addAll(end, additions)
+        val before = if (kind == DavKind.Task) master.firstOrNull { lines[it].equals("BEGIN:VALARM", true) } else null
+        out.addAll(before ?: end, additions)
         val content = fileWire(out.filter(String::isNotBlank))
         val parsed = DavDocument(content, kind)
         require(parsed.field(if (kind == DavKind.Contact) "FN" else "SUMMARY").isNotBlank())
@@ -254,7 +266,8 @@ internal class DavDocument(val raw: String, val kind: DavKind) {
     }
 }
 
-internal fun newDav(kind: DavKind, fields: Map<String, String>): String = emptyDav(kind).render(fields)
+internal fun newDav(kind: DavKind, fields: Map<String, String>): String =
+    if (kind == DavKind.Task) renderTask(null, fields).wire else emptyDav(kind).render(fields)
 
 internal fun emptyDav(kind: DavKind): DavDocument {
     val uid = UUID.randomUUID()

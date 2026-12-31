@@ -62,6 +62,21 @@ Leoposta reads and writes the selected remote collections directly. Confirm the 
 
 Direct setup shows the full collection address with its final slash before connecting. For an older saved address that lacks the slash, choose **Sammlungsadresse prüfen** and check the proposed destination before confirming. Canceling leaves the saved address unchanged.
 
+### Tasks in the connected CalDAV list
+
+Open **Kalender & Kontakte** and select **Aufgaben**. Task completion can
+advance a daily, weekly, monthly or yearly repeat and reopen completed
+steps. A step is a separate task with its own address. Deleting a parent
+requires confirmation and includes its direct steps. Check any partial or
+uncertain result in a fresh list before continuing. Only an explicit change
+to the checkbox changes completion when editing notes.
+
+The [task editor](../docs/design/android-task-details.md) saves one supported
+display reminder relative to the due time. Leave the minutes blank to remove
+it. Android due-time notifications, creating remote lists and offline task
+edits remain open. Weekly tasks created with one date use the same start and
+due date as the Linux editor. Strict providers can refuse this convention.
+
 ### Contact fields and photos
 
 The [address book editor](../docs/design/android-contact-fields.md) lets you add

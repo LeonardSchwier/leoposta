@@ -20,6 +20,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -39,19 +42,22 @@ internal fun DavScreen(account: Account, close: () -> Unit, proposedContact: Dav
         DavFeedView(account) { feeds = false }
         return
     }
-    BackHandler { close() }
+    val tasks = viewModel<TaskWriteSession>()
+    fun leave() { if (!tasks.writing) close() }
+    BackHandler { leave() }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
         Row {
-            TextButton(onClick = close) { Text("Zurück") }
+            TextButton(onClick = ::leave, enabled = !tasks.writing) { Text("Zurück") }
             DavKind.entries.forEach { option ->
-                TextButton(onClick = { kind = option }, enabled = option != kind) { Text(option.label) }
+                TextButton(onClick = { if (!tasks.writing) kind = option },
+                    enabled = option != kind && !tasks.writing) { Text(option.label) }
             }
         }
         if (kind == DavKind.Event) {
             TextButton(onClick = { feeds = true }) { Text("Kalenderabonnements") }
         }
         key(account, kind) {
-            CollectionView(account, kind, suggested, { suggested = null }, close, related, compose)
+            CollectionView(account, kind, suggested, { suggested = null }, ::leave, related, compose, tasks)
         }
     }
 }
@@ -59,7 +65,7 @@ internal fun DavScreen(account: Account, close: () -> Unit, proposedContact: Dav
 @Composable
 private fun CollectionView(
     account: Account, kind: DavKind, suggested: DavAddress?, consume: () -> Unit, close: () -> Unit,
-    related: ((ContactMailHit) -> Boolean)?, compose: (String) -> Unit
+    related: ((ContactMailHit) -> Boolean)?, compose: (String) -> Unit, tasks: TaskWriteSession
 ) {
     val files = viewModel<DavFileSession>()
     val edits = viewModel<ContactEditSession>()
@@ -76,7 +82,10 @@ private fun CollectionView(
     var collections by remember { mutableStateOf(emptyList<DavCollection>()) }
     var confirming by remember { mutableStateOf<DavLogin?>(null) }
     var query by remember { mutableStateOf("") }
-    var rows by remember { mutableStateOf<List<DavResource>>(emptyList()) }
+    var rows by remember { mutableStateOf(emptyList<DavResource>()) }
+    var steps by remember { mutableStateOf(TaskSteps(emptyList())) }
+    var refreshRequired by remember { mutableStateOf(false) }
+    var listedReview by remember { mutableStateOf<DavBinding?>(null) }
 
     var creating by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<DavResource?>(null) }
@@ -115,10 +124,20 @@ private fun CollectionView(
 
     val pending by rememberUpdatedState(suggested)
     suspend fun refresh(login: DavLogin) {
-        rows = withContext(Dispatchers.IO) {
-            book.list(login, kind)
+        val loaded = withContext(Dispatchers.IO) {
+            val entries = book.list(login, kind)
+            if (kind == DavKind.Task) {
+                val list = TaskSteps(entries)
+                list.ordered() to list
+            } else entries to null
         }
-        feedback = "${rows.size} Einträge"
+        rows = loaded.first
+        loaded.second?.let {
+            steps = it
+            listedReview = tasks.pending(account, login)
+        }
+        refreshRequired = false
+        feedback = if (rows.size == 1) "1 Eintrag" else "${rows.size} Einträge"
         val person = pending
         if (person != null && kind == DavKind.Contact && login.url.endsWith('/')) {
             consume()
@@ -145,7 +164,60 @@ private fun CollectionView(
     }
 
     val active = saved
-    val canWrite = active != null && active.url.endsWith('/') && !busy
+    val review = if (kind == DavKind.Task && active != null) tasks.pending(account, active) else null
+    val canWrite = active != null && active.url.endsWith('/') && !busy && !refreshRequired && review == null && !tasks.writing
+    fun closeTaskEditor() {
+        selectedDay = null
+        creating = false
+        editing = null
+        deleting = null
+        defaults = emptyMap()
+    }
+
+    fun submitTask(login: DavLogin, previous: DavResource?, fields: Map<String, String>?) {
+        val grant = files.access ?: return
+        if (!canWrite || kind != DavKind.Task || login != saved || busy || refreshRequired) return
+        val list = steps
+        if (previous != null && !list.contains(previous)) return
+        runTask {
+            val result = try {
+                tasks.submit(account, login) {
+                    withContext(Dispatchers.IO) {
+                        val job = currentCoroutineContext().job
+                        book.task(login, list, previous, fields) {
+                            job.ensureActive()
+                            grant.checkActive()
+                        }
+                    }
+                } ?: return@runTask
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: IllegalArgumentException) {
+                feedback = "Aufgabendaten prüfen. Titel, Datum, Wiederholung oder Erinnerung sind ungültig oder werden nicht unterstützt."
+                return@runTask
+            } catch (error: Exception) {
+                closeTaskEditor()
+                refreshRequired = true
+                feedback = if (error is DavConflict) "Andernorts geändert. Vor weiteren Änderungen neu abrufen."
+                    else "Änderung nicht bestätigt. Bitte erst abrufen und auf dem Server prüfen."
+                return@runTask
+            }
+            closeTaskEditor()
+            refreshRequired = true
+            rows = emptyList()
+            val notice = result.notice()
+            try {
+                grant.checkActive()
+                refresh(login)
+                feedback = notice + " · " + feedback
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                feedback = "$notice. Die Liste konnte nicht aktualisiert werden. Bitte erneut abrufen."
+            }
+        }
+    }
+
     val existing = duplicate
     if (existing != null && active != null) DuplicateAddress(existing, active, close) {
         duplicate = null
@@ -203,10 +275,11 @@ private fun CollectionView(
             editing = null
         }) { fields ->
             val previous = editing
-            runTask {
+            if (kind == DavKind.Task) submitTask(active, previous, fields)
+            else runTask {
                 withContext(Dispatchers.IO) {
                     if (original != null) Dav.modifyInstance(active, requireNotNull(previous), original, fields)
-                    else Dav.put(active, kind, previous, fields)
+                    else book.saveEntry(active, kind, previous, fields)
                 }
                 selectedDay = null
                 creating = false
@@ -220,19 +293,26 @@ private fun CollectionView(
         val original = selectedDay
         AlertDialog(onDismissRequest = { deleting = null }, title = {
             Text(when {
+                kind == DavKind.Task -> taskDeletePrompt(steps.children(row).size)
                 original != null -> "Nur diesen Termin löschen?"
                 row.document.field("RRULE").isNotBlank() -> "Ganze Serie löschen?"
                 else -> "Eintrag löschen?"
             })
         },
-            text = { Text(row.document.field(if (kind == DavKind.Contact) "FN" else "SUMMARY")) },
+            text = {
+                val title = row.document.field(if (kind == DavKind.Contact) "FN" else "SUMMARY")
+                val warning = if (kind == DavKind.Task && row.document.property("RRULE").isNotEmpty())
+                    "\nAlle verbleibenden Wiederholungen werden gelöscht." else ""
+                Text(title + warning)
+            },
             confirmButton = {
                 Button(onClick = {
                     deleting = null
-                    runTask {
+                    if (kind == DavKind.Task && active != null) submitTask(active, row, null)
+                    else runTask {
                         withContext(Dispatchers.IO) {
                             if (original != null) Dav.modifyInstance(requireNotNull(active), row, original, null)
-                            else Dav.delete(requireNotNull(active), row)
+                            else book.delete(requireNotNull(active), row)
                         }
                         selectedDay = null
                         rows = emptyList()
@@ -305,14 +385,16 @@ private fun CollectionView(
                 "Woche" -> start.plusWeeks(1)
                 else -> start.plusDays(1)
             }
-            rows.asSequence().flatMap { row ->
+            val matching = rows.asSequence().flatMap { row ->
                 if (view == "Alle") sequenceOf(row to null)
                 else row.document.days(start, until).asSequence().map { row to it }
             }.filter { (row, day) ->
                 val doc = day?.document ?: row.document
                 if (kind == DavKind.Contact) doc.matchesContact(query)
                 else kind.fields.keys.any { key -> doc.values(key).any { it.contains(query, true) } }
-            }.take(10000).sortedBy { (row, day) ->
+            }.take(10000)
+            if (kind == DavKind.Task && view == "Alle") matching.toList()
+            else matching.sortedBy { (row, day) ->
                 day?.date?.toString().orEmpty() + (day?.document ?: row.document)
                     .field(if (kind == DavKind.Contact) "FN" else whenKey).lowercase()
             }.toList()
@@ -329,6 +411,14 @@ private fun CollectionView(
             Text(account.email)
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (feedback.isNotEmpty()) Text(feedback)
+            if (review != null) {
+                Text("Ergebnis prüfen. Die Aufgabe oder einzelne Schritte wurden möglicherweise nur teilweise gespeichert.")
+                if (listedReview === review) {
+                    OutlinedButton(enabled = !busy, onClick = {
+                        if (!busy && listedReview === review) tasks.confirm(review)
+                    }) { Text("Ergebnis geprüft") }
+                } else Text("Bitte die Aufgaben erneut abrufen.")
+            }
         }
         val login = active
         if (showSetup) {
@@ -392,6 +482,7 @@ private fun CollectionView(
                     runTask {
                         withContext(Dispatchers.IO) { Dav.remove(context, account, kind) }
                         saved = null
+                        listedReview = null
                         rows = emptyList()
                         query = ""
                         password = ""
@@ -430,6 +521,8 @@ private fun CollectionView(
             items(results) { (row, occurrence) ->
                 val doc = occurrence?.document ?: row.document
                 if (kind == DavKind.Contact) ContactPreview(doc)
+                if (kind == DavKind.Task && steps.parentUid(row) != null)
+                    Text("Teilschritt", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 if (occurrence != null) Text(occurrence.date.toString(), style = MaterialTheme.typography.labelLarge)
                 Text(doc.field(if (kind == DavKind.Contact) "FN" else "SUMMARY"),
                     style = MaterialTheme.typography.titleMedium)
@@ -451,20 +544,37 @@ private fun CollectionView(
                     }) { Text("Alle E-Mails") }
                 }
                 if (kind == DavKind.Event) DavJoin(doc)
-                if ((row.document.writable || row.document.canEditOccurrence()) && runCatching { Dav.strong(row.etag); Dav.child(requireNotNull(login).url, row.href) }.isSuccess) {
+                if ((row.document.writable || kind == DavKind.Event && row.document.canEditOccurrence()) &&
+                    runCatching { Dav.strong(row.etag); Dav.child(requireNotNull(login).url, row.href) }.isSuccess) {
+                    if (kind == DavKind.Task && occurrence == null && login != null && steps.contains(row)) {
+                        TaskControls(steps, row, canWrite,
+                            status = { fields -> submitTask(login, row, fields) },
+                            add = { parent ->
+                                feedback = ""
+                                defaults = mapOf(taskParentKey to parent)
+                                creating = true
+                            })
+                    }
                     Row {
                         val series = row.document.field("RRULE").isNotBlank()
-                        val editLabel = if (kind == DavKind.Contact) Modifier.semantics {
-                            contentDescription = doc.field("FN") + " bearbeiten"
-                        } else Modifier
-                        TextButton(modifier = editLabel, enabled = canWrite, onClick = { selectedDay = null; editing = row }) {
+                        val editLabel = if (kind == DavKind.Event) Modifier else Modifier.semantics {
+                            contentDescription = doc.field(if (kind == DavKind.Contact) "FN" else "SUMMARY") + " bearbeiten"
+                        }
+                        val deleteLabel = if (kind != DavKind.Task) Modifier else Modifier.semantics {
+                            contentDescription = doc.field("SUMMARY") + " löschen"
+                        }
+                        TextButton(modifier = editLabel, enabled = canWrite, onClick = {
+                            if (kind == DavKind.Task) feedback = ""
+                            selectedDay = null
+                            editing = row
+                        }) {
                             Text(if (series) "Serie bearbeiten" else "Bearbeiten")
                         }
-                        TextButton(enabled = canWrite, onClick = { selectedDay = null; deleting = row }) {
+                        TextButton(modifier = deleteLabel, enabled = canWrite, onClick = { selectedDay = null; deleting = row }) {
                             Text(if (series) "Serie löschen" else "Löschen")
                         }
                     }
-                    if (occurrence != null && row.document.canEditOccurrence()) {
+                    if (kind == DavKind.Event && occurrence != null && row.document.canEditOccurrence()) {
                         Row {
                             TextButton(enabled = canWrite, onClick = { selectedDay = occurrence.original; editing = row }) { Text("Diesen ändern") }
                             TextButton(enabled = canWrite, onClick = { selectedDay = occurrence.original; deleting = row }) { Text("Diesen löschen") }
@@ -480,16 +590,25 @@ private fun CollectionView(
 @Composable
 private fun DavForm(kind: DavKind, doc: DavDocument?, busy: Boolean, feedback: String,
                     defaults: Map<String, String>, single: Boolean, close: () -> Unit, save: (Map<String, String>) -> Unit) {
-    val fields = remember { mutableStateMapOf<String, String>().apply {
-        kind.fields.keys.forEach { name ->
+    val fields = remember(kind, doc, defaults) { mutableStateMapOf<String, String>().apply {
+        if (kind == DavKind.Task) putAll(taskFormValues(doc, defaults))
+        else kind.fields.keys.forEach { name ->
             put(name, doc?.field(name) ?: defaults[name].orEmpty())
         }
     } }
+    val scroll = rememberScrollState()
+    LaunchedEffect(feedback) { if (kind == DavKind.Task && feedback.isNotEmpty()) scroll.scrollTo(0) }
     AlertDialog(
         onDismissRequest = { if (!busy) close() },
-        title = { Text(if (doc == null) "Neuer Eintrag" else "Eintrag bearbeiten") },
+        title = { Text(when {
+            kind == DavKind.Task && doc != null -> "Aufgabe bearbeiten"
+            kind == DavKind.Task && taskParentKey in fields -> "Neuer Schritt"
+            kind == DavKind.Task -> "Neue Aufgabe"
+            doc == null -> "Neuer Eintrag"
+            else -> "Eintrag bearbeiten"
+        }) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.verticalScroll(scroll)) {
                 if (feedback.isNotBlank()) Text(feedback)
                 Text("Datum: JJJJ-MM-TT, optional HH:mm. Z für UTC.")
                 if (doc?.field("RRULE")?.isNotEmpty() == true) Text("Änderungen betreffen die ganze Serie.")
@@ -497,8 +616,11 @@ private fun DavForm(kind: DavKind, doc: DavDocument?, busy: Boolean, feedback: S
                     if (key == "RRULE" && single) return@forEach
                     if (key == "STATUS") {
                         Row {
-                            Checkbox(fields[key] == "COMPLETED", {
-                                fields[key] = if (it) "COMPLETED" else "NEEDS-ACTION"
+                            val initial = doc != null && taskDone(doc)
+                            val done = fields[key]?.let { it == "COMPLETED" } ?: initial
+                            Checkbox(done, {
+                                if (it == initial) fields.remove(key)
+                                else fields[key] = if (it) "COMPLETED" else "NEEDS-ACTION"
                             }, enabled = !busy)
                             Text("Erledigt")
                         }
@@ -515,6 +637,7 @@ private fun DavForm(kind: DavKind, doc: DavDocument?, busy: Boolean, feedback: S
                             label = { Text(if (zone == null) label else "$label ($zone)") }, enabled = !busy && !(doc?.writable == false && key == "DTSTART"), singleLine = key !in listOf("NOTE", "DESCRIPTION"))
                     }
                 }
+                if (kind == DavKind.Task) TaskReminderField(doc, fields, !busy)
             }
         },
         confirmButton = { Button(enabled = !busy, onClick = { save(fields.toMap()) }) { Text("Speichern") } },

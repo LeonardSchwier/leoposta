@@ -28,6 +28,7 @@ type DeviceTest = Forward & {
   | { name: 'NativeDocumentsTest', port: 'tcp:19993', certificate: 'documentCert' }
   | { name: 'AlertLaunchTest', port: 'tcp:19998', certificate: 'alertCert' }
   | { name: 'ContactFieldsTest', port: 'tcp:19999', certificate: 'contactCert' }
+  | { name: 'TaskDetailsDeviceTest' | 'TaskLockTest', port: 'tcp:19989', certificate: 'taskCert' }
   | { name: 'CredentialLaunchTest', port: 'tcp:19994', certificate: 'unlockCert' }
   | { name: 'DavFileTest', port: 'tcp:19995', certificate: 'davCert' }
   | { name: 'RecoveryDeliveryTest', port: 'tcp:19996', certificate: 'recoveryCert', smtp: Forward & { port: 'tcp:19467' } }

@@ -82,6 +82,10 @@ export function integrationCases(output) {
     throw Error('Missing Radicale assertions: contact fields')
   }
   cases.push({ id: 'DavLive.main.contactFields', status: 'passed' })
+  if (!davLines.has('Weekly task advancement, step reopening, reminder and stale write checks passed')) {
+    throw Error('Missing Radicale assertions: task details')
+  }
+  cases.push({ id: 'DavLive.main.taskDetails', status: 'passed' })
   if (!davLines.has('Conditional DAV writes stop on HTTP 503 with Retry-After zero')) {
     throw Error('Missing Radicale assertions: no automatic mutation retries')
   }

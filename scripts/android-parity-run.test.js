@@ -8,6 +8,31 @@ const make = (...statuses) => ({
   ] }] }], errors: []
 })
 
+test('task details link to calendar writes, the editor, steps and actual stale versions', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const weekly = 'tasks.spec.ts#completing an imported weekly task keeps its details and reminder and reopens its completed step'
+  const external = 'tasks.spec.ts#a task from another app keeps its own properties, is completed, and a change made elsewhere is not overwritten'
+  for (const [id, linux, android] of [
+    ['two-way', 'tasks.spec.ts#a list, a repeating task with a step and a reminder are stored as VTODO and completing moves to the next date', 'DavLive.main.taskDetails'],
+    ['due', weekly, 'org.schwier.leoposta.DavEditTest.taskDatesAndCompletion'],
+    ['steps', weekly, 'org.schwier.leoposta.TaskStepsTest.advancingOnlyReopensCompletedDirectStepsFromTheSnapshot'],
+    ['recurrence', weekly, 'org.schwier.leoposta.TaskDetailsTest.completingAnOccurrenceOnTheWireMatchesTheSharedLinuxContract'],
+    ['reminders', weekly, 'org.schwier.leoposta.TaskDetailsTest.endRemindersAreExplicitAndAdvancedAlarmsStayUntouched'],
+    ['notes', external, 'org.schwier.leoposta.TaskDetailsTest.editingOnlyNotesPreservesEvenConflictingCompletionMetadata'],
+    ['preserve-properties', external, 'org.schwier.leoposta.TaskDetailsTest.advancedRulesAllowTextChangesButNeverSilentCompletionOrLoss'],
+    ['version-check', 'tasks.spec.ts#a task changed elsewhere since it was read is left as it is', 'DavLive.main.Task']
+  ]) {
+    const row = features.find(f => f.id === 'tasks.' + id)
+    assert.equal(row.linux, linux, id)
+    assert.equal(row.android, android, id)
+    assert.equal(row.androidDevice, 'android-tasks.device.ts#Android advances a weekly task, reopens and adds steps, changes an end reminder and keeps a concurrent edit', id)
+    if (id === 'steps') assert.deepEqual(row.additionalDeviceTests, [
+      'android-tasks.device.ts#Android locks after the parent deletion, leaves the step untouched and requires review after unlock'
+    ])
+  }
+})
+
 test('mail participants, exact folder routing and both creation paths have matching device journeys', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
@@ -166,6 +191,11 @@ test('catalogue selects actual Linux fixtures and JVM classes, scoped host runs 
     if (!android) continue
     if (android === 'Delivery.main') {
       assert.match(readFileSync('android/integration/Delivery.java', 'utf8'), /static void main/)
+    } else if (android === 'DavLive.main.taskDetails') {
+      const fixture = readFileSync('android/integration/davLive.java', 'utf8')
+      assert.match(fixture, /private static void taskDetails\(Dav dav, DavLogin login\)/)
+      assert.match(fixture.split('public static void main(')[1], /if \(kind == DavKind\.Task\) taskDetails\(dav, login\);/)
+      assert.ok(fixture.includes('Weekly task advancement, step reopening, reminder and stale write checks passed'))
     } else if (android.startsWith('DavLive.main.')) {
       assert.ok(readFileSync('android/integration/davLive.java', 'utf8').includes('case ' + android.split('.').at(-1)))
     } else {
@@ -213,11 +243,14 @@ test('real provider assertions include negative TLS validation and per-type DAV 
       ...['Contact', 'Event', 'Task'].map(kind => kind + ' create, edit, stale deletion rejection and delete passed'),
       ...['Contact', 'Event'].map(kind => kind + ' live file import, re-export and duplicate prevention passed'),
       'Contact photo, multiple values, birthday and conflict checks passed',
+      'Weekly task advancement, step reopening, reminder and stale write checks passed',
       'Conditional DAV writes stop on HTTP 503 with Retry-After zero'
     ].join('\n')
   }
   const cases = integrationCases(output)
-  assert.equal(cases.length, 7)
+  assert.equal(cases.length, 8)
+  assert.ok(cases.some(row => row.id === 'DavLive.main.taskDetails' && row.status === 'passed'))
+  assert.throws(() => integrationCases({ ...output, dav: output.dav.replace('Weekly task', 'Partial weekly task') }), /Missing Radicale assertions/)
   assert.ok(cases.some(row => row.id === 'DavLive.main.contactFields' && row.status === 'passed'))
   for (const kind of ['Contact', 'Event']) {
     assert.ok(cases.some(row => row.id === 'DavLive.main.files.' + kind && row.status === 'passed'))

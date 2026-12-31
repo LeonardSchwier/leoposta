@@ -10,9 +10,15 @@ import java.net.URI
 import java.security.MessageDigest
 
 internal class DavFileTarget(account: Account, val kind: DavKind, login: DavLogin) {
-    private val id = binding(account, login)
+    private val scope = DavBinding(account, kind, login)
 
     init { require(kind != DavKind.Task) }
+
+    fun matches(account: Account, login: DavLogin) = scope.matches(account, login)
+}
+
+internal class DavBinding(account: Account, private val kind: DavKind, login: DavLogin) {
+    private val id = binding(account, login)
 
     fun matches(account: Account, login: DavLogin) = id.contentEquals(binding(account, login))
 

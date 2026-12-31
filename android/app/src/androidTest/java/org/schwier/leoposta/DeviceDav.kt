@@ -12,7 +12,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import javax.net.ssl.SSLContext
 import okhttp3.OkHttpClient
 
-internal class DeviceDav(private val compose: ComposeTestRule, prefix: String) {
+internal class DeviceDav(private val compose: ComposeTestRule, prefix: String, listener: okhttp3.EventListener? = null) {
     val device = DeviceCredential(compose)
     private val args = InstrumentationRegistry.getArguments()
     val run = requireNotNull(args.getString(prefix + "Run")).also { require(it.matches(Regex("[a-f0-9]{16}"))) }
@@ -22,7 +22,15 @@ internal class DeviceDav(private val compose: ComposeTestRule, prefix: String) {
     val ui: UiAutomation get() = inst.uiAutomation
     private val trust = device.loopbackTrust(requireNotNull(args.getString(prefix + "Cert")))
     val tls: SSLContext = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
-    val client = DavClient { OkHttpClient.Builder().sslSocketFactory(tls.socketFactory, trust) }
+    val client = DavClient {
+        OkHttpClient.Builder().sslSocketFactory(tls.socketFactory, trust).apply {
+            if (listener != null) eventListener(listener)
+        }
+    }
+
+    fun editElsewhere(login: DavLogin, row: DavResource, changes: Map<String, String>) {
+        Dav.put(login, row.document.kind, row, changes, http = OkHttpClient.Builder().sslSocketFactory(tls.socketFactory, trust))
+    }
 
     fun install(activity: MainActivity) {
         compose.runOnIdle {

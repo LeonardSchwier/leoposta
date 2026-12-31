@@ -62,6 +62,104 @@ class DavLive {
         System.out.println("Contact photo, multiple values, birthday and conflict checks passed");
     }
 
+    private static void seedTask(DavLogin login, String uid, String body) throws Exception {
+        var url = java.net.URI.create(login.getUrl()).resolve(uid + ".ics");
+        var auth = (login.getUser() + ":" + login.getPassword()).getBytes(StandardCharsets.UTF_8);
+        var calendar = "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Test//EN\nBEGIN:VTODO\nUID:" + uid +
+            "\nDTSTAMP:20260101T000000Z\n" + body + "END:VTODO\nEND:VCALENDAR\n";
+        var request = java.net.http.HttpRequest.newBuilder(url)
+            .timeout(java.time.Duration.ofSeconds(15))
+            .header("Authorization", "Basic " + java.util.Base64.getEncoder().encodeToString(auth))
+            .header("Content-Type", "text/calendar; charset=utf-8")
+            .header("If-None-Match", "*")
+            .PUT(java.net.http.HttpRequest.BodyPublishers.ofString(calendar.replace("\n", "\r\n"))).build();
+        var result = java.net.http.HttpClient.newHttpClient().send(request, java.net.http.HttpResponse.BodyHandlers.discarding());
+        if (result.statusCode() != 201) throw new AssertionError("Task fixture creation failed: " + result.statusCode());
+    }
+
+    private static DavResource task(Dav dav, DavLogin login, String uid) {
+        return dav.fetch(login, DavKind.Task).stream()
+            .filter(row -> row.getDocument().field("UID").equals(uid)).findFirst().orElseThrow();
+    }
+
+    private static void taskDetails(Dav dav, DavLogin login) throws Exception {
+        DavKind kind = DavKind.Task;
+        String uid = "plant-care";
+        String stepUid = "fill-pot";
+        seedTask(login, uid, """
+            SUMMARY:Water plants
+            DESCRIPTION:Keep\\, don’t discard
+            DTSTART;VALUE=DATE:20260202
+            DUE;VALUE=DATE:20260203
+            RRULE:FREQ=WEEKLY;COUNT=4
+            STATUS:NEEDS-ACTION
+            SEQUENCE:7
+            PRIORITY:6
+            CATEGORIES:Garden
+            X-OTHER-COLOR:Teal
+            BEGIN:VALARM
+            ACTION:DISPLAY
+            DESCRIPTION:Leave alarm text alone
+            TRIGGER;RELATED=END:-PT15M
+            END:VALARM
+            """);
+        seedTask(login, stepUid, """
+            SUMMARY:Fill pot
+            RELATED-TO;RELTYPE=PARENT:plant-care
+            STATUS:COMPLETED
+            COMPLETED:20260202T080000Z
+            PERCENT-COMPLETE:100
+            X-STEP:keep
+            """);
+        var original = task(dav, login, uid);
+        var step = task(dav, login, stepUid);
+        if (!step.getDocument().field("STATUS").equals("COMPLETED")) throw new AssertionError("Missing completed step");
+        dav.put(login, kind, original, Map.of("STATUS", "COMPLETED"));
+        try {
+            dav.put(login, kind, original, Map.of("SUMMARY", "Stale edit"));
+            throw new AssertionError("Stale task write accepted");
+        } catch (Exception conflict) {
+            if (!(conflict instanceof DavConflict)) throw new IllegalStateException(conflict);
+        }
+        var advanced = task(dav, login, uid);
+        var doc = advanced.getDocument();
+        if (advanced.getEtag().equals(original.getEtag()) ||
+            !doc.property("DTSTART").equals("DTSTART;VALUE=DATE:20260209") ||
+            !doc.property("DUE").equals("DUE;VALUE=DATE:20260210") ||
+            !doc.field("RRULE").equals("FREQ=WEEKLY;COUNT=3") ||
+            !doc.field("STATUS").equals("NEEDS-ACTION") || !doc.field("SEQUENCE").equals("8") ||
+            !doc.field("SUMMARY").equals("Water plants") || !doc.field("DESCRIPTION").equals("Keep, don’t discard") ||
+            !doc.field("PRIORITY").equals("6") || !doc.field("CATEGORIES").equals("Garden") ||
+            !doc.field("X-OTHER-COLOR").equals("Teal") || !doc.field("COMPLETED").isEmpty() ||
+            !doc.field("PERCENT-COMPLETE").isEmpty()) throw new AssertionError("Incorrect weekly task advancement");
+        var alarm = java.util.List.of("BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Leave alarm text alone",
+            "TRIGGER;RELATED=END:-PT15M", "END:VALARM");
+        if (!doc.getRaw().lines().toList().containsAll(alarm)) throw new AssertionError("Lost weekly alarm");
+        dav.put(login, kind, step, Map.of("STATUS", "NEEDS-ACTION"));
+        var reopened = task(dav, login, stepUid);
+        var child = reopened.getDocument();
+        if (!child.field("STATUS").equals("NEEDS-ACTION") || !child.field("RELATED-TO").equals(uid) ||
+            !child.property("COMPLETED").isEmpty() || !child.property("PERCENT-COMPLETE").isEmpty() ||
+            !child.field("X-STEP").equals("keep")) throw new AssertionError("Step was not reopened intact");
+        dav.put(login, kind, advanced, Map.of("TASK-REMINDER", "30"));
+        var edited = task(dav, login, uid);
+        var triggers = edited.getDocument().getRaw().lines().filter(line -> line.startsWith("TRIGGER")).toList();
+        if (!triggers.equals(java.util.List.of("TRIGGER;RELATED=END:-PT30M")) ||
+            !edited.getDocument().getRaw().contains("DESCRIPTION:Leave alarm text alone"))
+            throw new AssertionError("Wrong task reminder");
+        dav.put(login, kind, null, Map.of("SUMMARY", "Check soil", "TASK-PARENT", uid));
+        var rows = dav.fetch(login, kind);
+        var added = rows.stream().filter(row -> row.getDocument().field("SUMMARY").equals("Check soil")).findFirst().orElseThrow();
+        var newUid = added.getDocument().field("UID");
+        if (rows.size() != 3 || newUid.isBlank() || newUid.equals(uid) || newUid.equals(stepUid) ||
+            !added.getDocument().field("RELATED-TO").equals(uid)) throw new AssertionError("Wrong new task relationship");
+        dav.delete(login, added);
+        dav.delete(login, reopened);
+        dav.delete(login, edited);
+        if (!dav.fetch(login, kind).isEmpty()) throw new AssertionError("Unexpected task left over");
+        System.out.println("Weekly task advancement, step reopening, reminder and stale write checks passed");
+    }
+
     private static void noReplay(Dav dav, int port) {
         DavKind kind = DavKind.Contact;
         DavLogin login = new DavLogin("https://localhost:" + port + "/files/", "fixture", "pass");
@@ -148,7 +246,7 @@ class DavLive {
         System.out.println(kind + " live file import, re-export and duplicate prevention passed");
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         Dav dav = Dav.INSTANCE;
         noReplay(dav, Integer.parseInt(args[0]));
         for (DavKind kind : DavKind.values()) {
@@ -204,7 +302,8 @@ class DavLive {
             if (!dav.fetch(login, kind).isEmpty()) throw new AssertionError();
             System.out.println(kind + " create, edit, stale deletion rejection and delete passed");
             if (kind == DavKind.Contact) contactFields(dav, login);
-            if (kind != DavKind.Task) exchangeFiles(dav, login, kind);
+            if (kind == DavKind.Task) taskDetails(dav, login);
+            else exchangeFiles(dav, login, kind);
         }
     }
 }
