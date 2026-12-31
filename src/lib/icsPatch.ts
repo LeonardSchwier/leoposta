@@ -110,7 +110,7 @@ export function unfold(ics: string): string[] {
   return ics.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n[ \t]/g, '').split('\n')
 }
 
-function eventBlocks(lines: string[], uid: string): { begin: number, end: number, override: boolean }[] {
+function eventBlocks(lines: string[], uid?: string): { begin: number, end: number, override: boolean }[] {
   const out: { begin: number, end: number, override: boolean }[] = []
   for (let i = 0; i < lines.length; i++) {
     if (!/^BEGIN:VEVENT$/i.test(lines[i].trim())) continue
@@ -126,7 +126,7 @@ function eventBlocks(lines: string[], uid: string): { begin: number, end: number
         if (p.name === 'RECURRENCE-ID') isOverride = true
       }
     }
-    if (isUid && j < lines.length) out.push({ begin: i, end: j, override: isOverride })
+    if ((uid === undefined || isUid) && j < lines.length) out.push({ begin: i, end: j, override: isOverride })
     i = j
   }
   return out
@@ -145,6 +145,24 @@ function topProps(body: string[]): { name: string, params: string, value: string
     if (!depth) out.push(splitProp(l))
   }
   return out
+}
+
+function protectedDates(lines: string[], uid?: string): boolean {
+  const blocks = eventBlocks(lines, uid)
+  let hasRule = false
+  let exceptions = false
+  for (const block of blocks) {
+    for (const prop of topProps(lines.slice(block.begin + 1, block.end))) {
+      if (prop.name === 'RDATE' || prop.name === 'EXRULE') return true
+      if (prop.name === 'RRULE' && !block.override && prop.value.trim()) hasRule = true
+      if (prop.name === 'EXDATE' || prop.name === 'RECURRENCE-ID') exceptions = true
+    }
+  }
+  return exceptions && !hasRule
+}
+
+export function needsSeriesReview(ics: string, uid: string): boolean {
+  return protectedDates(unfold(ics), uid)
 }
 
 function tzidOf(params: string): string | null {
@@ -268,6 +286,7 @@ export function weeklyStartMismatch(ics: string, uid: string): string | null {
 
 export function patchEventICS(ics: string, uid: string, edit: EventEdit): string | null {
   const lines = unfold(ics)
+  if (protectedDates(lines, uid)) return null
   const override = edit.recurrenceId ? findOverride(lines, uid, edit.recurrenceId) : null
   const found = override ?? findMaster(lines, uid)
   if (!found) return null
@@ -470,6 +489,7 @@ interface Occurrence { lines: string[], master: { begin: number, end: number }, 
 
 function occurrenceOf(ics: string, uid: string, recurrenceId: string): Occurrence | null {
   const lines = unfold(ics)
+  if (protectedDates(lines, uid)) return null
   const master = findMaster(lines, uid)
   const wanted = serverValueMs(recurrenceId)
   if (!master || wanted === null) return null
@@ -535,6 +555,7 @@ export function removeOccurrence(ics: string, uid: string, recurrenceId: string)
 
 export function dragRefusal(ics: string): string | null {
   const lines = unfold(ics)
+  if (protectedDates(lines)) return 'This series contains additional dates or exceptions. Review it in the editor.'
   if (lines.some((l) => ['ORGANIZER', 'ATTENDEE'].includes(splitProp(l).name))) return 'This is a meeting. Open it to change its time.'
   if (lines.some((l) => splitProp(l).name === 'RECURRENCE-ID' && /;RANGE=/i.test(splitProp(l).params))) return 'This series can only be changed in the editor'
   return null

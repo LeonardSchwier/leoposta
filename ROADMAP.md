@@ -454,6 +454,15 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     Android [task editing](docs/design/android-task-details.md) also handles
     repeating tasks, direct steps and end-relative reminders in a connected list.
     Delivery of due-time alerts is still open.
+  - [Calendar views](docs/design/android-calendar-views.md) add month, week,
+    day, 30-day agenda and year for one online calendar. Select an empty
+    hour to create an event. Preview and confirm moves or duration changes
+    for individual timed events. Linux and Android share dates and expected
+    provider times. Complex recurrences and multi-calendar overlays remain open.
+    Linux also checks the event revision before changing or deleting a
+    series. An offline edit checks the exact queued version so an older
+    window cannot replace a newer draft. Extra dates trigger a warning
+    before a whole series can be deleted.
   - [Encrypted offline DAV copies](docs/design/android-offline-dav.md) allow
     reading, search and edits to titles, names or notes of existing contacts,
     events and tasks. A transfer uses conditional writes and explicit review

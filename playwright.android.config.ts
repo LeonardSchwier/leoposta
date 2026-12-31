@@ -13,6 +13,7 @@ export default defineConfig({
   testDir: './tests/e2e-real',
   testMatch: [
     '**/android-addresses.device.ts',
+    '**/android-agenda.device.ts',
     '**/android-alerts.device.ts',
     '**/android-contact-fields.device.ts',
     '**/android-collections.device.ts',

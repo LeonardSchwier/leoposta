@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { requireDeviceStack, runDevice } from './android-device'
 import { Dav, ics } from './dav'
+import { observeDav } from './android-dav-observer'
 import { DAV_PORT } from './fixtures'
 import contract from '../../docs/contracts/dav-offline.json' with { type: 'json' }
 
@@ -14,76 +15,6 @@ function setup() {
   const run = randomBytes(8).toString('hex')
   const dav = new Dav('offline-' + run)
   return { dav, run, pin }
-}
-
-function observeDav() {
-  const writes: { method: string, path: string, conditional: boolean }[] = []
-  let invalid = false
-  return {
-    output() {},
-    watch(app: import('node:net').Socket) {
-      let request = true
-      let line = ''
-      let skip = 0
-      let length = 0
-      let conditional = false
-      let write: typeof writes[number] | undefined
-      let ignored = false
-      app.on('data', (chunk: Buffer) => {
-        for (let i = 0; i < chunk.length && !invalid; i++) {
-          if (skip > 0) {
-            const count = Math.min(skip, chunk.length - i)
-            skip -= count
-            i += count - 1
-            continue
-          }
-          if (chunk[i] === 13) continue
-          if (chunk[i] !== 10) {
-            if (ignored) continue
-            if (chunk[i] === 58 && !request && !/^(?:content-length|if-match|transfer-encoding)$/i.test(line)) {
-              ignored = true
-              continue
-            }
-            if (line.length >= 2048) invalid = true
-            else line += String.fromCharCode(chunk[i])
-            continue
-          }
-          if (request) {
-            const parts = /^([A-Z]+) (\/\S*) HTTP\/1\.[01]$/.exec(line)
-            if (!parts) {
-              invalid = true
-              return
-            }
-            if (!['GET', 'HEAD', 'OPTIONS', 'PROPFIND', 'REPORT'].includes(parts[1])) {
-              write = { method: parts[1], path: parts[2], conditional: false }
-              writes.push(write)
-            }
-            request = false
-          } else if (!line && !ignored) {
-            if (write) write.conditional = conditional
-            write = undefined
-            skip = length
-            request = true
-            conditional = false
-            length = 0
-          } else if (/^content-length:/i.test(line)) {
-            length = Number(line.slice(line.indexOf(':') + 1))
-            if (!Number.isSafeInteger(length) || length < 0) invalid = true
-          } else if (/^transfer-encoding:/i.test(line)) {
-            invalid = true
-          } else if (/^if-match:/i.test(line)) {
-            conditional = /^if-match:\s*"[^"]+"\s*$/i.test(line)
-          }
-          line = ''
-          ignored = false
-        }
-      })
-    },
-    verify(path?: string) {
-      expect(invalid).toBe(false)
-      expect(writes).toEqual(path ? [{ method: 'PUT', path, conditional: true }] : [])
-    },
-  }
 }
 
 async function journey(phase: Phase, final: string, checkpoint?: string) {

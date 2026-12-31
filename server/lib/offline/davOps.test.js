@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -9,6 +10,8 @@ import { queueSave, queueRemove, CHANGED, calendarUpdate, blocksMove, retryCalen
 import { uidHrefs } from '../davNames.js'
 import { eventOverlay } from './read.js'
 
+const digest = (data) => data === undefined ? undefined : createHash('sha256').update(data).digest('hex')
+
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-davops-'))
 const acct = { id: 'a1', email: 'erika@example.test' }
 const COL = '/dav/cal/work/'
@@ -18,7 +21,7 @@ const ics = (uid, summary) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\
 function seeded() {
   const s = openStore(tmp())
   s.setCollections('calendar', [{ href: COL, name: 'Work' }])
-  s.upsertObjects('calendar', COL, [{ href: `${COL}a.ics`, etag: 'e1', uid: 'a', data: ics('a', 'Planning') }])
+  s.upsertObjects('calendar', COL, [{ verified: true, href: `${COL}a.ics`, etag: 'e1', uid: 'a', data: ics('a', 'Planning') }])
   return s
 }
 
@@ -250,6 +253,7 @@ test('a delete that depends on another is not sent when that one fails', async (
 
 test('a conflict copy replaces a folded UID literally and preserves other properties', async () => {
   const s = seeded()
+  s.upsertObjects('calendar', COL, [{ verified: true, href: A, uid: 'a', etag: 'old', data: ics('a', 'Original') }])
   const data = ics('meeting-$$', 'Mine').replace('UID:meeting-$$', () => 'uid:meeting-\r\n $$\r\nUID-EXTRA:keep')
   put(s, A, data, { uid: 'meeting-$$', etag: 'old' })
   const d = server({ [`PUT ${A}`]: status(412) })
@@ -262,6 +266,7 @@ test('a conflict copy replaces a folded UID literally and preserves other proper
 test('the file name of a conflict copy does not take over characters of the UID that a server refuses in a path', async () => {
   const uid = `tag:meeting,'$*?"\``
   const s = seeded()
+  s.upsertObjects('calendar', COL, [{ verified: true, href: A, uid: 'a', etag: 'old', data: ics('a', 'Original') }])
   put(s, A, ics(uid, 'Mine'), { uid, etag: 'old' })
   const d = server({ [`PUT ${A}`]: status(412) })
   await flush(s, d)
@@ -342,9 +347,9 @@ test('an offline create whose UID the server refuses as a name moves to the othe
   assert.deepEqual(d.calls.map((c) => [c.urlPath, c.headers['If-None-Match']]), [[own, '*'], [fallback, '*']])
   assert.deepEqual(s.davObjects('calendar', COL).map((o) => o.href), [`${COL}a.ics`, fallback])
   assert.deepEqual(queueSave(s, { kind: 'calendar', collection: COL, uid, data: ics(uid, 'Again'), create: true }), { conflict: 'This event is already in your calendar.' })
-  queueSave(s, { kind: 'calendar', collection: COL, uid, href: own, data: ics(uid, 'Moved') })
+  queueSave(s, { kind: 'calendar', collection: COL, uid, href: own, seen: 'new1', data: ics(uid, 'Moved') })
   assert.deepEqual(s.pending().map((o) => o.payload.href), [fallback])
-  assert.deepEqual(queueRemove(s, { kind: 'calendar', collection: COL, uid }), { success: true, queued: true })
+  assert.deepEqual(queueRemove(s, { kind: 'calendar', collection: COL, uid, draftRevision: digest(ics(uid, 'Moved')) }), { success: true, queued: true })
   assert.deepEqual(s.pending().map((o) => [o.kind, o.payload.href]), [['dav-put', fallback], ['dav-delete', fallback]])
   s.close()
 })
@@ -354,7 +359,7 @@ test('an event created and deleted offline whose UID the server refuses as a nam
   const uid = 'a$b@example.test'
   const [own, fallback] = uidHrefs(COL, uid, '.ics')
   queueSave(s, { kind: 'calendar', collection: COL, uid, data: ics(uid, 'New'), create: true })
-  queueRemove(s, { kind: 'calendar', collection: COL, uid })
+  queueRemove(s, { kind: 'calendar', collection: COL, uid, draftRevision: digest(ics(uid, 'New')) })
   const d = server({ [`PUT ${own}`]: status(400) })
   assert.deepEqual(await flushDavOutbox({ acct, store: s, dav: d }), { done: 2, failed: 0 })
   assert.deepEqual(d.calls.map((c) => [c.method, c.urlPath]), [['PUT', own], ['PUT', fallback], ['DELETE', fallback]])
@@ -550,7 +555,7 @@ test('a move that finds the same event with more on it keeps the moved one as a 
     const s = seeded()
     const [own] = uidHrefs(COL, 'n', '.ics')
     queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE_ELSEWHERE })
-    if (edited) queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: own, data: ics('n', 'Moved on') })
+    if (edited) queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: own, draftRevision: digest(ics('n', 'Moved')), data: ics('n', 'Moved on') })
     const more = ics('n', edited ? 'Moved on' : 'Moved').replace('UID:n\r\n', 'UID:n\r\nLOCATION:Room 1\r\n')
     const d = live({ [own]: { data: more, etag: 'x1' } })
     assert.deepEqual(await flush(s, d), { done: 0, failed: 1 })
@@ -578,7 +583,7 @@ const MOVE_KEPT = 'The event could not be moved to the other calendar, so it was
 function moving() {
   const s = seeded()
   s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }])
-  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  s.upsertObjects('calendar', OTHER, [{ verified: true, href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
   queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE })
   queueRemove(s, { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE, moved: true })
   return s
@@ -617,7 +622,7 @@ test('explicit recreation after a queued deletion allows editing the new event',
   const event = { kind: 'calendar', collection: COL, uid: 'a', href: COL + 'a.ics' }
   assert.equal(queueRemove(s, event).queued, true)
   assert.equal(queueSave(s, { ...event, create: true, data: ics('a', 'New') }).queued, true)
-  assert.equal(queueSave(s, { ...event, data: ics('a', 'Revised') }).queued, true)
+  assert.equal(queueSave(s, { ...event, draftRevision: digest(ics('a', 'New')), data: ics('a', 'Revised') }).queued, true)
   assert.deepEqual(s.pending().map((op) => op.kind), ['dav-delete', 'dav-put'])
   assert.equal(s.davObjects('calendar', COL).at(0).data, ics('a', 'Revised'))
 })
@@ -627,7 +632,7 @@ test('editing a queued move target when DAV returns replays one revised event', 
   t.after(() => s.close())
   const d = origin()
   const data = ics('n', 'Revised')
-  const queued = calendarUpdate(s, TARGET, (store, href) => queueSave(store, { kind: 'calendar', collection: COL, uid: 'n', href, data }))
+  const queued = calendarUpdate(s, TARGET, (store, href) => queueSave(store, { kind: 'calendar', collection: COL, uid: 'n', href, draftRevision: digest(ics('n', 'Moved')), data }))
   if (!queued) await d.request('PUT', TARGET, data)
   assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
   assert.deepEqual([...d.files.keys()], [TARGET])
@@ -643,7 +648,7 @@ test('only the latest active move can redirect a live calendar edit into the que
   assert.equal(calendarUpdate(s, TARGET.replace('n.ics', '%6e.ics'), (_store, href) => href), TARGET)
   supersedeMoves(s, SOURCE)
   assert.equal(calendarUpdate(s, TARGET, unexpected), null)
-  queueRemove(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET })
+  queueRemove(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, draftRevision: digest(ics('n', 'Moved')) })
   assert.deepEqual(calendarUpdate(s, TARGET, unexpected), { conflict: CHANGED })
 })
 
@@ -655,7 +660,7 @@ test('a live calendar read overlays only pending paths and expands the queued se
   const stale = { href: TARGET.replace('n.ics', '%6e.ics'), summary: 'Old' }
   const liveRows = [fresh, stale]
   const data = ics('n', 'Revised').replace('SUMMARY:', 'RRULE:FREQ=DAILY;COUNT=4\r\nSUMMARY:')
-  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, data })
+  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, draftRevision: digest(ics('n', 'Moved')), data })
   const overlay = eventOverlay(s, query)
   assert.ok(overlay)
   const overlaid = overlay(liveRows)
@@ -693,7 +698,7 @@ test('a second move from the visible destination queues both writes and removes 
   const save = () => queueSave(s, { kind: 'calendar', collection: third, uid: 'n', data, from: TARGET })
   const queued = calendarUpdate(s, undefined, save, TARGET)
   if (!queued) await d.request('PUT', final, data)
-  if (blocksMove(s, TARGET, true)) queueRemove(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, moved: true })
+  if (blocksMove(s, TARGET, true)) queueRemove(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, draftRevision: digest(ics('n', 'Moved')), moved: true })
   else await d.request('DELETE', TARGET)
   assert.equal(d.calls.length, 0)
   assert.deepEqual(s.pending().map((op) => op.kind), ['dav-put', 'dav-delete', 'dav-put', 'dav-delete'])
@@ -714,7 +719,7 @@ const moveRequest = (changes = {}) => ({
 function sourceCopy(dir) {
   const s = openStore(dir)
   s.setCollections('calendar', [COL, OTHER, THIRD].map((href) => ({ href, name: 'List' })))
-  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  s.upsertObjects('calendar', OTHER, [{ verified: true, href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
   return s
 }
 
@@ -729,7 +734,7 @@ test('two opted-in moves each commit a complete pair and restart leaves exactly 
   assert.deepEqual(shown(s), [])
   assert.equal(s.pending().length, 2)
   const draft = ics('n', 'Second draft')
-  const save = () => queueSave(s, moveRequest({ collection: THIRD, from: TARGET, data: draft, moveSource: { calendar: COL } }))
+  const save = () => queueSave(s, moveRequest({ collection: THIRD, from: TARGET, draftRevision: digest(ics('n', 'New draft')), data: draft, moveSource: { calendar: COL } }))
   assert.equal(calendarUpdate(s, undefined, save, TARGET).sourceQueued, true)
   s.close()
   s = openStore(dir)
@@ -767,15 +772,15 @@ test('queued moves need a matching source address, UID and revision and cannot o
   conflict({ data: ics('other', 'Wrong') })
   conflict({ data: ics('n', 'Ambiguous').replace('UID:n', 'UID:different\r\nUID:n') })
   conflict({ data: ics('n', 'First').replace('END:VCALENDAR', ics('other', 'Second')) })
-  s.upsertObjects('calendar', COL, [{ href: TARGET, etag: 'remote', uid: 'else', data: ics('else', 'Existing') }])
+  s.upsertObjects('calendar', COL, [{ verified: true, href: TARGET, etag: 'remote', uid: 'else', data: ics('else', 'Existing') }])
   conflict({})
   s.removeObjects('calendar', [TARGET])
-  s.upsertObjects('calendar', COL, [{ href: A, etag: 't1', uid: 'n', data: ics('n', 'Other file') }])
+  s.upsertObjects('calendar', COL, [{ verified: true, href: A, etag: 't1', uid: 'n', data: ics('n', 'Other file') }])
   conflict({})
   s.removeObjects('calendar', [A])
-  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: '', uid: 'n', data: ics('n', 'Missing revision') }])
+  s.upsertObjects('calendar', OTHER, [{ verified: true, href: SOURCE, etag: '', uid: 'n', data: ics('n', 'Missing revision') }])
   conflict({ moveSource: { calendar: OTHER, etag: '' } })
-  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('other', 'Different') }])
+  s.upsertObjects('calendar', OTHER, [{ verified: true, href: SOURCE, etag: 'h1', uid: 'n', data: ics('other', 'Different') }])
   conflict({})
 })
 
@@ -799,7 +804,7 @@ test('empty revision is accepted only for the matching unconfirmed creation and 
   assert.equal(queueSave(s, legacy).sourceQueued, undefined)
   assert.equal(s.pending().length, 1)
   assert.deepEqual(shown(s), [SOURCE])
-  const next = moveRequest({ from: TARGET, collection: THIRD, moveSource: { calendar: COL, etag: '' } })
+  const next = moveRequest({ from: TARGET, draftRevision: digest(legacy.data), collection: THIRD, moveSource: { calendar: COL, etag: '' } })
   assert.ok(queueSave(s, { ...next, moveSource: { calendar: COL, etag: 'h1' } }).conflict)
   assert.equal(s.pending().length, 1)
   assert.equal(queueSave(s, next).sourceQueued, true)
@@ -810,15 +815,18 @@ test('empty revision is accepted only for the matching unconfirmed creation and 
 function chainedMove(dir, removeIntermediate = true) {
   const s = openStore(dir)
   s.setCollections('calendar', [COL, OTHER, THIRD].map((href) => ({ href, name: 'List' })))
-  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  s.upsertObjects('calendar', OTHER, [{ verified: true, href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
   for (const [source, from, collection] of [[OTHER, SOURCE, COL], [COL, TARGET, THIRD]]) {
     queueSave(s, { kind: 'calendar', collection, uid: 'n', data: ics('n', 'Moved'), from })
-    if (removeIntermediate || from !== TARGET) queueRemove(s, { kind: 'calendar', collection: source, uid: 'n', href: from, moved: true })
+    if (removeIntermediate || from !== TARGET) queueRemove(s, { kind: 'calendar', collection: source, uid: 'n', href: from, draftRevision: digest(ics('n', 'Moved')), moved: true })
   }
   return s
 }
 
-const reviseFinal = (s, title) => queueSave(s, { kind: 'calendar', collection: THIRD, href: FINAL, uid: 'n', data: ics('n', title) })
+function reviseFinal(s, title) {
+  const draft = s.pending().find((o) => o.payload.href === FINAL && o.kind === 'dav-put')
+  return queueSave(s, { kind: 'calendar', collection: THIRD, href: FINAL, uid: 'n', draftRevision: digest(draft.payload.data), data: ics('n', title) })
+}
 
 test('a refused intermediate move retains the last revision after reopening without creating a second event', async (t) => {
   const dir = tmp()
@@ -913,10 +921,10 @@ test('a renamed intermediate move refused at both names still permits a verified
   const [final] = uidHrefs(THIRD, uid, '.ics')
   const data = ics(uid, 'Renamed')
   s.setCollections('calendar', [COL, OTHER, THIRD].map((href) => ({ href, name: 'List' })))
-  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid, data }])
+  s.upsertObjects('calendar', OTHER, [{ verified: true, href: SOURCE, etag: 'h1', uid, data }])
   for (const [source, from, collection] of [[OTHER, SOURCE, COL], [COL, first, THIRD]]) {
     queueSave(s, { kind: 'calendar', collection, uid, data, from })
-    queueRemove(s, { kind: 'calendar', collection: source, uid, href: from, moved: true })
+    queueRemove(s, { kind: 'calendar', collection: source, uid, href: from, draftRevision: digest(data), moved: true })
   }
   const d = origin({ [SOURCE]: { etag: 'h1', data } })
   const restore = failing(d, 'PUT', first, status(403))
@@ -962,7 +970,7 @@ test('dismissal or a changed local original during verification prevents orphane
   await flush(s, d)
   const retry = calendarUpdate(s, FINAL, () => assert.fail()).retry
   const edit = { collection: THIRD, href: FINAL, uid: 'n', data: ics('n', 'New draft') }
-  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h2', uid: 'n', data: ics('n', 'New') }])
+  s.upsertObjects('calendar', OTHER, [{ verified: true, href: SOURCE, etag: 'h2', uid: 'n', data: ics('n', 'New') }])
   assert.deepEqual(retryCalendarMove(s, retry, edit, '"h1"'), { conflict: CHANGED })
   assert.deepEqual(calendarUpdate(s, FINAL, () => assert.fail()), { conflict: CHANGED })
   s.dismissFailed()
@@ -1127,7 +1135,7 @@ test('a move onto a different event of the same UID saves a copy and then delete
 test('a further offline edit of the moved event keeps the source delete behind the newest create', async () => {
   for (const refused of [false, true]) {
     const s = moving()
-    queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, data: ics('n', 'Moved on') })
+    queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, draftRevision: digest(ics('n', 'Moved')), data: ics('n', 'Moved on') })
     assert.deepEqual(s.pending().map((o) => o.kind), ['dav-put', 'dav-delete'])
     const d = origin()
     if (refused) failing(d, 'PUT', TARGET, status(403))
@@ -1141,7 +1149,7 @@ test('a further offline edit of the moved event keeps the source delete behind t
 test('a delete that is not part of the move is not held back by a failed one', () => {
   const s = seeded()
   s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }])
-  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  s.upsertObjects('calendar', OTHER, [{ verified: true, href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
   queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE })
   s.failOp(s.pending()[0].id, 'refused')
   const remove = { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE }
@@ -1155,7 +1163,7 @@ test('the order of a move survives a restart between queueing, create and delete
   const dir = tmp()
   let s = openStore(dir)
   s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }])
-  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  s.upsertObjects('calendar', OTHER, [{ verified: true, href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
   queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'Moved'), from: SOURCE })
   queueRemove(s, { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE, moved: true })
   s.close()
@@ -1230,9 +1238,9 @@ test('a delete of a source that is not in the copy is queued behind the pending 
 function editedTarget() {
   const s = seeded()
   s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }])
-  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
-  s.upsertObjects('calendar', COL, [{ href: TARGET, etag: 'x1', uid: 'n', data: ics('n', 'Theirs') }])
-  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, data: ics('n', 'Edited') })
+  s.upsertObjects('calendar', OTHER, [{ verified: true, href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  s.upsertObjects('calendar', COL, [{ verified: true, href: TARGET, etag: 'x1', uid: 'n', data: ics('n', 'Theirs') }])
+  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, seen: 'x1', data: ics('n', 'Edited') })
   return s
 }
 
@@ -1252,11 +1260,104 @@ test('a move onto an event with a queued edit still keeps the source until the c
 
 test('a later plain edit of a moved event keeps its source, and stays out of the way once superseded', () => {
   const s = moving()
-  const edit = () => queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, data: ics('n', 'Moved on') })
+  const edit = () => queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, draftRevision: digest(ics('n', 'Moved')), data: ics('n', 'Moved on') })
   edit()
   assert.equal(s.pending()[0].payload.from, SOURCE)
   supersedeMoves(s, SOURCE)
   edit()
   assert.equal(s.pending().find((o) => o.kind === 'dav-put').payload.superseded, true)
   s.close()
+})
+
+test('an old calendar delete without validator provenance is retained as failed without a provider request', async () => {
+  const s = seeded()
+  s.enqueue({ kind: 'dav-delete', folder: COL, uid: 0, payload: { type: 'calendar', href: A, etag: 'e1' } })
+  const dav = server()
+  assert.deepEqual(await flush(s, dav), { done: 0, failed: 1 })
+  assert.deepEqual(dav.calls, [])
+  assert.match(s.failedOps()[0].error, /verified/)
+  assert.equal(s.davObjects('calendar', COL)[0].href, A)
+  s.close()
+})
+
+test('a weak calendar PUT followed by a weak GET cannot authorize the queued deletion', async () => {
+  const s = seeded()
+  const data = ics('n', 'Local')
+  put(s, N, data, { create: true })
+  del(s, N)
+  const calls = []
+  const dav = {
+    async request(method, href) {
+      calls.push([method, href])
+      return { headers: { etag: 'W/"weak"' }, body: data }
+    },
+  }
+  assert.deepEqual(await flush(s, dav), { done: 1, failed: 1 })
+  assert.deepEqual(calls, [['PUT', N], ['GET', N], ['GET', N]])
+  assert.match(s.failedOps()[0].error, /verified/)
+  s.close()
+})
+
+test('an unverified copy cannot queue a move or a removal even when a stripped revision matches', () => {
+  const s = seeded()
+  s.setCollections('calendar', [{ href: COL, name: 'Work' }, { href: OTHER, name: 'Home' }])
+  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  const request = { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE, seen: 'h1' }
+  assert.match(queueRemove(s, request).conflict, /verified/)
+  assert.equal(queueSave(s, { ...request, collection: COL, href: undefined, data: ics('n', 'Moved'), from: SOURCE, moveSource: { calendar: OTHER, etag: 'h1' } }).conflict, CHANGED)
+  assert.deepEqual(s.pending(), [])
+  assert.deepEqual(shown(s), [SOURCE])
+  s.close()
+})
+
+test('calendar replay retains unverified legacy edits and still sends an old draft as create only', async () => {
+  const s = seeded()
+  s.enqueue({ kind: 'dav-put', folder: COL, uid: 0, payload: { type: 'calendar', href: A, uid: 'a', data: ics('a', 'Unsynced'), etag: 'e1' } })
+  s.enqueue({ kind: 'dav-put', folder: COL, uid: 0, payload: { type: 'calendar', href: N, uid: 'n', data: ics('n', 'Local'), etag: '', create: true } })
+  const dav = server()
+  assert.deepEqual(await flush(s, dav), { done: 1, failed: 1 })
+  assert.deepEqual(dav.calls.map((c) => [c.method, c.urlPath, c.headers['If-None-Match']]), [['PUT', N, '*']])
+  assert.equal(s.failedOps()[0].payload.data, ics('a', 'Unsynced'))
+  s.close()
+})
+
+test('a pending series edit binds update, move and delete to the displayed local contents at an unchanged provider revision', (t) => {
+  const initial = ics('n', 'Moving')
+  const revised = initial.replace('SUMMARY:', 'RRULE:FREQ=DAILY;COUNT=4\r\nEXDATE:20240302T100000Z\r\nSUMMARY:')
+  for (const action of ['put', 'move', 'delete']) {
+    const s = sourceCopy(tmp())
+    t.after(() => s.close())
+    const source = { kind: 'calendar', collection: OTHER, uid: 'n', href: SOURCE, seen: 'h1' }
+    assert.equal(queueSave(s, { ...source, data: revised }).queued, true)
+    const before = s.pending()
+    const save = () => ({ success: true, queued: true })
+    assert.deepEqual(calendarUpdate(s, SOURCE, save, undefined, undefined, { draftRevision: digest(initial) }), { conflict: CHANGED })
+    assert.equal(calendarUpdate(s, SOURCE, save, undefined, undefined, { draftRevision: digest(revised) }).queued, true)
+    const apply = (original) => {
+      const draftRevision = digest(original)
+      if (action === 'delete') return queueRemove(s, { ...source, draftRevision })
+      if (action === 'move') return queueSave(s, moveRequest({ draftRevision }))
+      return queueSave(s, { ...source, data: revised.replace('Moving', 'Renamed'), draftRevision })
+    }
+    for (const stale of [undefined, initial]) {
+      assert.deepEqual(apply(stale), { conflict: CHANGED })
+      assert.deepEqual(s.pending(), before)
+      assert.equal(s.davObjects('calendar', OTHER)[0].data, revised)
+    }
+    assert.equal(apply(revised).queued, true)
+    if (action === 'put') assert.match(s.pending()[0].payload.data, /EXDATE/)
+  }
+})
+
+test('a second move rejects a missing or stale destination draft even while the server revision is empty', (t) => {
+  const s = sourceCopy(tmp())
+  t.after(() => s.close())
+  assert.equal(queueSave(s, moveRequest()).sourceQueued, true)
+  const before = s.pending()
+  const next = (original) => queueSave(s, moveRequest({ from: TARGET, collection: THIRD, draftRevision: digest(original), moveSource: { calendar: COL, etag: '' } }))
+  for (const stale of [undefined, ics('n', 'Older')]) {
+    assert.equal(next(stale).conflict, CHANGED)
+    assert.deepEqual(s.pending(), before)
+  }
+  assert.equal(next(ics('n', 'New draft')).sourceQueued, true)
 })

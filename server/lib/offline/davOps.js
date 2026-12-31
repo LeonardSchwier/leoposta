@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { isDavLocked } from '../credentialLocks.js'
-import { davErrorResponse, sameHref } from '../dav.js'
+import { davErrorResponse, sameHref, strongCalendarTag, validCalendarRevision } from '../dav.js'
 import { realDav } from '../davCollections.js'
 import { uidHrefs, refusesName } from '../davNames.js'
 import { unfoldLines, parseProperty, unescapeText, uidText } from '../ics.js'
@@ -12,6 +12,8 @@ const KINDS = {
 }
 const UID_LINE = /^UID(?:;[^:\r\n]*)?:(.*(?:\r?\n[ \t].*)*)/im
 const DAV_OPS = new Set(['dav-put', 'dav-delete'])
+
+export const calendarDraftRevision = (ics) => crypto.createHash('sha256').update(ics).digest('hex')
 
 export const isDavOp = (op) => DAV_OPS.has(op.kind)
 
@@ -78,8 +80,9 @@ export function queuePut(store, { kind, collection, href, uid, data, etag, creat
     const waitsFor = from ? prerequisite?.id : earlier[0]?.payload.waitsFor
     const recovery = recovered || earlier[0]?.payload.recovery
     const bound = [...earlier.flatMap((put) => waitingFor(store, put.id)), ...(from ? supersedeMoves(store, from) : [])]
-    store.upsertObjects(kind, collection, [{ href, etag: base, uid: uid || uidOf(data), data }])
-    const id = store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: base, ...(created ? { create: true } : {}), ...(source ? { from: source } : {}), ...(waitsFor ? { waitsFor } : {}), ...(recovery ? { recovery: true } : {}), ...(superseded ? { superseded } : {}), ...(first ? { first } : {}) } })
+    const verified = kind === 'calendar' && !!base && store.objectEtags(kind, collection, true).get(href) === base
+    store.upsertObjects(kind, collection, [{ href, etag: base, verified, uid: uid || uidOf(data), data }])
+    const id = store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: base, ...(verified ? { verified: true } : {}), ...(created ? { create: true } : {}), ...(source ? { from: source } : {}), ...(waitsFor ? { waitsFor } : {}), ...(recovery ? { recovery: true } : {}), ...(superseded ? { superseded } : {}), ...(first ? { first } : {}) } })
     for (const op of bound) {
       if (op.kind === 'dav-put') {
         store.setPayload(op.id, { ...op.payload, waitsFor: id })
@@ -98,12 +101,13 @@ export function queueDelete(store, { kind, collection, href, etag, after, waitsF
     const made = pendingPuts(store, href).find((op) => op.payload.create)
     const versions = made ? [made.payload.first ?? made.payload.data, made.payload.data] : undefined
     store.removeObjects(kind, [href])
-    id = store.enqueue({ kind: 'dav-delete', folder: collection, uid: 0, payload: { type: kind, href, etag: etag || '', ...(versions ? { versions } : {}), ...(after ? { after } : {}), ...(waitsFor ? { waitsFor, object } : {}) } })
+    id = store.enqueue({ kind: 'dav-delete', folder: collection, uid: 0, payload: { type: kind, href, ...(kind === 'calendar' && etag ? { verified: true } : {}), etag: etag || '', ...(versions ? { versions } : {}), ...(after ? { after } : {}), ...(waitsFor ? { waitsFor, object } : {}) } })
   })
   return id
 }
 
 const stripQuotes = (value) => String(value || '').replace(/^W\//, '').replace(/"/g, '')
+const responseTag = (kind, response) => kind === 'calendar' ? strongCalendarTag(response.headers?.etag) : stripQuotes(response.headers?.etag)
 const quoted = (etag) => `"${etag}"`
 
 async function putCopy({ acct, store, dav, op }) {
@@ -113,7 +117,8 @@ async function putCopy({ acct, store, dav, op }) {
   const copyData = data.replace(new RegExp(UID_LINE.source, 'gim'), () => `UID:${copyUid}`)
   const copyHref = `${href.slice(0, href.lastIndexOf('/') + 1)}offline-${crypto.randomBytes(8).toString('hex')}${spec.ext}`
   const r = await dav.request('PUT', copyHref, copyData, spec.type, acct, undefined, { 'If-None-Match': '*' })
-  store.upsertObjects(type, op.folder, [{ href: copyHref, etag: stripQuotes(r.headers && r.headers.etag), uid: copyUid, data: copyData }])
+  const etag = responseTag(type, r)
+  store.upsertObjects(type, op.folder, [{ href: copyHref, etag, verified: type === 'calendar' && !!etag, uid: copyUid, data: copyData }])
 }
 
 const VOLATILE = /^(PRODID|VERSION|CALSCALE)[;:]/i
@@ -154,25 +159,25 @@ const sameFacts = (a, b) => holdsAll(a, b) && holdsAll(b, a)
 
 async function readServer({ acct, dav }, href) {
   const r = await dav.request('GET', href, null, null, acct)
-  return { data: r.body, etag: stripQuotes(r.headers && r.headers.etag) }
+  return { data: r.body, etag: stripQuotes(r.headers && r.headers.etag), strong: strongCalendarTag(r.headers?.etag) }
 }
 
 const deletesOf = (store, href) => store.pending().filter((op) => op.kind === 'dav-delete' && op.payload.href === href)
 
 function follow(store, href, etag) {
   if (!etag) return
-  for (const op of deletesOf(store, href)) store.setPayload(op.id, { ...op.payload, etag })
+  for (const op of deletesOf(store, href)) store.setPayload(op.id, { ...op.payload, etag, ...(op.payload.type === 'calendar' ? { verified: true } : {}) })
 }
 
 async function sendPut({ acct, store, dav, op }, headers) {
   const { type, href, data } = op.payload
   const r = await dav.request('PUT', href, data, KINDS[type].type, acct, undefined, headers)
-  let etag = stripQuotes(r.headers && r.headers.etag)
+  let etag = responseTag(type, r)
   if (!etag && deletesOf(store, href).length) {
     const current = await readServer({ acct, dav }, href)
-    if (sameObject(current.data, data)) etag = current.etag
+    if (sameObject(current.data, data)) etag = type === 'calendar' ? current.strong : current.etag
   }
-  store.upsertObjects(type, op.folder, [{ href, etag, uid: op.payload.uid, data }])
+  store.upsertObjects(type, op.folder, [{ href, etag, verified: type === 'calendar' && !!etag, uid: op.payload.uid, data }])
   follow(store, href, etag)
   finish(store, op.id)
   return 'done'
@@ -237,11 +242,14 @@ async function replayCreated(context) {
     return 'held'
   }
   if (sameFacts(server.data, data)) {
-    follow(store, href, server.etag)
+    follow(store, href, op.payload.type === 'calendar' ? server.strong : server.etag)
     finish(store, op.id)
     return 'done'
   }
-  if (first && sameFacts(server.data, first)) return sendPut(context, { 'If-Match': quoted(server.etag) })
+  if (first && sameFacts(server.data, first)) {
+    const revision = op.payload.type === 'calendar' ? server.strong : server.etag
+    if (revision) return sendPut(context, { 'If-Match': quoted(revision) })
+  }
   const sameUid = uidText(uidOf(server.data)) === uidText(uidOf(data))
   const moved = !sameUid && renamed(context)
   if (moved) return replayPut({ ...context, op: moved })
@@ -257,7 +265,12 @@ async function replayCreated(context) {
 
 async function replayPut(context) {
   const { store, op } = context
-  const { etag } = op.payload
+  const { etag, type, verified } = op.payload
+  if (type === 'calendar' && etag && (!verified || !validCalendarRevision(etag))) {
+    store.setPayload(op.id, { ...op.payload, unsaved: true })
+    store.failOp(op.id, 'The calendar revision could not be verified. Your changes remain on this computer.')
+    return 'failed'
+  }
   try {
     return await sendPut(context, etag ? { 'If-Match': quoted(etag) } : { 'If-None-Match': '*' })
   } catch (err) {
@@ -279,13 +292,18 @@ async function replayDelete({ acct, store, dav, op }) {
   const { href, versions } = op.payload
   let { etag } = op.payload
   try {
+    const calendar = op.payload.type === 'calendar'
+    if (calendar && etag && (!op.payload.verified || !validCalendarRevision(etag))) {
+      store.failOp(op.id, 'The calendar version could not be verified, so it was not deleted.')
+      return 'failed'
+    }
     if (!etag && versions) {
       const server = await readServer({ acct, dav }, href)
       if (!versions.some((v) => sameObject(server.data, v))) {
         store.failOp(op.id, KEPT)
         return 'failed'
       }
-      etag = server.etag
+      etag = calendar ? server.strong : server.etag
     }
     if (!etag) {
       store.failOp(op.id, 'The server version could not be verified, so it was not deleted.')

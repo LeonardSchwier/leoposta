@@ -124,6 +124,42 @@ because its contents cannot be checked.
 Leoposta. Background updates, offline creation, deletion and moves and
 Android system-wide synchronization remain open.
 
+### Calendar views
+
+Connect a CalDAV event calendar and choose **Kalenderansicht**. Use **Zu Datum**
+to enter a date such as `2027-02-10`. **Heute** returns to the current date.
+The month and year show counts. Select a date to inspect its events. **Agenda**
+shows the next 30 days including the selected date and omits empty dates.
+Day and week use the device time zone. Swipe across the week to see the
+remaining days. Open a day heading for its full list, including any events
+that could not fit side by side. **Zur Kalenderliste** returns to search and
+collection controls. Use **Alle** there to inspect items beyond the limits
+of the calendar preview.
+
+Select an empty hour for a new one-hour entry. Long press a timed event to
+move it in 15-minute increments. On taller blocks, use the lower edge to
+adjust the end. Tapping the event also exposes 15-minute adjustments. Review
+the proposed times and choose **Zeit übernehmen** to write them. Cancelling
+or leaving the app discards an unconfirmed proposal. After a conflict choose
+**Neu abrufen**. If the result is uncertain, check the latest server version
+before confirming **Ergebnis geprüft**.
+
+The [calendar views](../docs/design/android-calendar-views.md) use the
+selected online calendar. Quick changes are limited to supported individual
+events with an explicit end and an unambiguous time. Use the details for
+other actions. **Serie bearbeiten** and **Serie löschen** apply to every
+occurrence, including additional dates. A single-date action appears only
+when that date can be addressed independently. Unsupported series and time
+zones can leave gaps. Multiple calendars in one view and offline time edits
+remain open.
+
+When using another client on the same calendar, refresh before editing an
+older copy. On Linux, a stale date, gesture or deletion is rejected if the
+server version has changed. Changes queued from two offline windows also
+check which draft each window was showing. Open the latest version and
+reapply the change if it is still needed. A series with additional dates
+can span several days, including across daylight saving changes.
+
 ### Tasks in the connected CalDAV list
 
 Open **Kalender & Kontakte** and select **Aufgaben**. Task completion can
@@ -228,7 +264,7 @@ file mail. Cross-account filing and undo remain open.
 
 ## Release status
 
-See [the parity catalogue](../docs/android-parity.json) and [design](../docs/design/android.md). The branch workflow compares desktop tests with Android host and selected device results from the same commit. A feature can name a host test in `android`, a device journey in `androidDevice`, or both. Each named test is required. Full device parity remains open. Offline changes beyond flag updates, provider discovery beyond the database, invitation handling, key workflows, search and device coverage remain incomplete.
+See [the parity catalogue](../docs/android-parity.json) and [design](../docs/design/android.md). The branch workflow compares desktop tests with Android host and selected device results from the same commit. A feature can name a host test in `android`, a device journey in `androidDevice`, or both. Each named test is required. Full device parity remains open. Offline creation and moves, provider discovery beyond the database, invitation handling, key workflows, search and device coverage remain incomplete.
 
 Android loads the Rust notification decision through JNI. For the Linux desktop bundle install the Rust target with `rustup target add wasm32-unknown-unknown`. The bundle script compiles the same code to WebAssembly when available. Run `bash scripts/test-notification-core.sh` to check the packaged implementation against the standalone JavaScript fallback.
 

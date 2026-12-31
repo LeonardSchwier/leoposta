@@ -149,6 +149,8 @@ internal fun OfflineDavScreen(account: Account, kind: DavKind, login: DavLogin, 
                     }
                 }
                 section == CopySection.Edit && entry != null -> {
+                    if (snapshot.copy.byPath[entry.path]?.document?.eventSeries == true)
+                        Text("Änderungen betreffen die ganze Serie.")
                     OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
                         label = { Text(if (kind == DavKind.Contact) "Name" else "Titel") })
                     OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), enabled = !busy, minLines = 4,
@@ -276,6 +278,7 @@ private fun OfflineDetail(
         Text(change.mark.label(), style = MaterialTheme.typography.titleMedium)
         Text("Auf diesem Gerät", style = MaterialTheme.typography.labelLarge)
     }
+    if (copy.byPath[entry.path]?.document?.eventSeries == true) Text("Kalenderserie")
     OfflineFields(entry.title, entry.notes, entry.details)
     if (change?.mark == OfflineMark.Conflict) {
         HorizontalDivider()

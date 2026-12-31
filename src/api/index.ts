@@ -133,6 +133,7 @@ export interface ApiEvent {
   recurring?: boolean
   rrule?: string
   ics?: string
+  draftRevision?: string
 }
 export type SavePayload = Record<string, unknown>
 interface RawCollections { configured?: boolean, calendars?: CollectionEntry[], addressBooks?: CollectionEntry[], offline?: boolean }
@@ -270,12 +271,12 @@ export const CalendarAPI = {
   })),
   events: (calendar: string, start: string, end: string, email?: string, background = false) =>
     api<{ events?: ApiEvent[], offline?: boolean, failed?: boolean }>(`/calendar/events?calendar=${encodeURIComponent(calendar)}&start=${start}&end=${end}${background ? '&background=1' : ''}`, asAccount(email)),
-  saveEvent: (calendar: string, ics: string, uid?: string, href?: string, etag?: string, from?: string, moveSource?: { calendar: string, etag?: string }) =>
-    api<QueuedResult & { sourceQueued?: boolean }>('/calendar/event', { method: 'PUT', body: JSON.stringify({ calendar, ics, uid, href, etag, from, moveSource }) }),
+  saveEvent: (calendar: string, ics: string, uid?: string, href?: string, etag?: string, from?: string, moveSource?: { calendar: string, etag?: string }, draftRevision?: string) =>
+    api<QueuedResult & { sourceQueued?: boolean }>('/calendar/event', { method: 'PUT', body: JSON.stringify({ calendar, ics, uid, href, etag, from, moveSource, draftRevision }) }),
   createEvent: (calendar: string, ics: string, uid: string, email?: string) =>
     api<QueuedResult>('/calendar/event', { ...asAccount(email), method: 'PUT', body: JSON.stringify({ calendar, ics, uid, create: true }) }),
-  deleteEvent: (calendar: string, uid: string, href?: string, moved?: boolean) =>
-    api<QueuedResult>(`/calendar/event?calendar=${encodeURIComponent(calendar)}&uid=${encodeURIComponent(uid)}${href ? `&href=${encodeURIComponent(href)}` : ''}${moved ? '&moved=1' : ''}`, { method: 'DELETE' }),
+  deleteEvent: (calendar: string, uid: string, href?: string, moved?: boolean, etag?: string, draftRevision?: string) =>
+    api<QueuedResult>(`/calendar/event?calendar=${encodeURIComponent(calendar)}&uid=${encodeURIComponent(uid)}${href ? `&href=${encodeURIComponent(href)}` : ''}${moved ? '&moved=1' : ''}${etag ? `&etag=${encodeURIComponent(etag)}` : ''}`, { method: 'DELETE', body: draftRevision ? JSON.stringify({ draftRevision }) : undefined }),
   importICS: (calendar: string, ics: string): Promise<{ imported: number, total: number, failed?: { uid: string, error: string }[] }> =>
     api('/calendar/import', { method: 'POST', body: JSON.stringify({ calendar, ics }) }),
   exportICS: (calendar: string) => apiFetch(`${API_BASE}/api/calendar/export?calendar=${encodeURIComponent(calendar)}`),

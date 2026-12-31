@@ -26,9 +26,11 @@ test('moving an event offline to a rejected filename replays the edit and later 
   await sync()
   await expect.poll(async () => (await status()).dav, { timeout: 30000 }).toMatchObject({ state: 'idle', events: 1, calendars: 2 })
   const event = (title: string) => app.locator('.chip', { hasText: title })
+  let displayed = ''
+  let draftRevision = ''
   const staleSave = () => request.put(baseURL + '/api/calendar/event', {
     headers,
-    data: { calendar: home, href: home + 'source.ics', uid, ics: ics(uid, ['DTSTART;VALUE=DATE:' + ymd(day), 'SUMMARY:Stale']) }
+    data: { calendar: home, etag: displayed, href: home + 'source.ics', uid, ics: ics(uid, ['DTSTART;VALUE=DATE:' + ymd(day), 'SUMMARY:Stale']) }
   })
   let target = ''
   command('stop-dav')
@@ -37,7 +39,10 @@ test('moving an event offline to a rejected filename replays the edit and later 
     await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
     await event('Planning').click()
     await app.getByLabel('Target calendar').selectOption({ label: 'Work' })
+    const move = app.waitForRequest(req => req.method() === 'PUT' && new URL(req.url()).pathname === '/api/calendar/event')
     await app.getByRole('button', { name: 'Save changes' }).click()
+    displayed = (await move).postDataJSON().moveSource.etag
+    expect(displayed).toBeTruthy()
     await expect.poll(async () => (await status()).changes.pending).toBe(2)
     expect((await staleSave()).status()).toBe(409)
     expect((await status()).changes.pending).toBe(2)
@@ -46,18 +51,40 @@ test('moving an event offline to a rejected filename replays the edit and later 
     await app.getByLabel('Title').fill('Revised')
     const update = app.waitForRequest(req => req.method() === 'PUT' && new URL(req.url()).pathname === '/api/calendar/event')
     await app.getByRole('button', { name: 'Save changes' }).click()
-    target = (await update).postDataJSON().href
+    const revision = (await update).postDataJSON()
+    target = revision.href
+    expect(revision.calendar).toBe(work)
+    expect(revision.uid).toBe(uid)
+    expect(revision.ics).toContain('SUMMARY:Revised')
+    expect(revision.draftRevision).toMatch(/^[a-f0-9]{64}$/)
+    expect(revision).not.toHaveProperty('baseIcs')
     expect(target.startsWith(work)).toBe(true)
     await expect(event('Revised')).toBeVisible()
     await expect.poll(async () => (await status()).changes.pending).toBe(2)
+    const month = ymd(day).slice(0, 4) + '-' + ymd(day).slice(4, 6)
+    const copy = await request.get(baseURL + '/api/calendar/events', { headers, params: { calendar: work, start: month + '-01', end: month + '-28' } })
+    expect(copy.ok()).toBe(true)
+    const visible = (await copy.json()).events.find((item: { href: string }) => item.href === target)
+    expect(visible.summary).toBe('Revised')
+    expect(visible.ics).toContain('SUMMARY:Revised')
+    expect(visible.draftRevision).toMatch(/^[a-f0-9]{64}$/)
+    expect(visible.draftRevision).not.toBe(revision.draftRevision)
+    draftRevision = visible.draftRevision
   } finally {
     command('start-dav')
   }
   expect((await staleSave()).status()).toBe(409)
-  const updated = await request.put(baseURL + '/api/calendar/event', {
+  const revise = (draftRevision?: string) => request.put(baseURL + '/api/calendar/event', {
     headers,
-    data: { calendar: work, href: target, uid, ics: ics(uid, ['DTSTART;VALUE=DATE:' + ymd(day), 'SUMMARY:Revised', 'LOCATION:New room']) }
+    data: { calendar: work, href: target, uid, draftRevision, ics: ics(uid, ['DTSTART;VALUE=DATE:' + ymd(day), 'SUMMARY:Revised', 'LOCATION:New room']) }
   })
+  const missing = await revise()
+  expect(missing.status()).toBe(409)
+  const warning = (await missing.json()).error
+  expect(warning).toContain('Refresh the calendar online')
+  expect(warning).not.toMatch(/delet/i)
+  expect((await status()).changes.pending).toBe(2)
+  const updated = await revise(draftRevision)
   expect(updated.ok()).toBe(true)
   expect(await updated.json()).toMatchObject({ success: true, queued: true })
   expect((await status()).changes.pending).toBe(2)
@@ -75,6 +102,7 @@ test('moving an event offline to a rejected filename replays the edit and later 
   command('stop-dav')
   try {
     await event('Revised').click()
+    await expect(app.getByLabel('Location', { exact: true })).toHaveValue('New room')
     app.once('dialog', (dialog) => dialog.accept())
     await app.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect(event('Revised')).toHaveCount(0)
@@ -411,4 +439,115 @@ test('absolute task links and a calendar-only home work online and offline', asy
   await app.reload()
   await app.locator('.sidebar').getByRole('button', { name: /Tasks/ }).click()
   await expect(app.getByRole('button', { name: /^Meeting/ })).toBeVisible()
+})
+
+test.describe('Concurrent offline calendar edits', () => {
+  test.use({ allowApiErrors: [[/^PUT \/api\/calendar\/event -> 409 /, /status of 409/], { scope: 'test' }] })
+
+  test('a second offline window cannot restore a date removed by the first window at the same server revision', async ({ app, user, context, desktop, request, baseURL }) => {
+    test.setTimeout(150000)
+    const dav = new Dav(user)
+    const calendar = await dav.mkcalendar('daily', 'Daily')
+    const day = calendarDate()
+    day.setDate(10)
+    const stamp = ymd(day)
+    const month = stamp.slice(0, 4) + '-' + stamp.slice(4, 6)
+    const href = calendar + 'series.ics'
+    await dav.put(href, ics('series', ['DTSTART;TZID=Europe/Berlin:' + stamp + 'T100000', 'DTEND;TZID=Europe/Berlin:' + stamp + 'T103000', 'SUMMARY:Daily review', 'RRULE:FREQ=DAILY;COUNT=4']), 'text/calendar')
+    const sync = () => request.post(baseURL + '/api/offline/sync', { headers, data: { email: user } })
+    const status = () => offlineStatus(request, baseURL!, user)
+    await sync()
+    await expect.poll(async () => (await status()).dav, { timeout: 30000 }).toMatchObject({ state: 'idle', events: 1, calendars: 1 })
+    const first = await context.newPage()
+    if (desktop) await first.addInitScript((token) => { (window as unknown as Record<string, string>).__LEOPOSTA_DESKTOP_TOKEN__ = token }, TOKEN)
+    const excluded = first.locator('.cell[data-date="' + month + '-11"] .chip', { hasText: 'Daily review' })
+    command('stop-dav')
+    try {
+      await first.goto(app.url())
+      await app.reload()
+      for (const page of [first, app]) await page.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
+      await app.locator('.cell[data-date="' + month + '-10"] .chip', { hasText: 'Daily review' }).click()
+      await app.getByLabel('Title', { exact: true }).fill('Stale title')
+      await excluded.click()
+      first.once('dialog', (d) => d.accept())
+      const queued = first.waitForRequest((r) => r.method() === 'PUT' && new URL(r.url()).pathname === '/api/calendar/event')
+      await first.getByRole('button', { name: 'Delete this date' }).click()
+      const removal = (await queued).postDataJSON()
+      expect(removal.etag).toBeTruthy()
+      expect(removal.ics).toContain('EXDATE')
+      await expect(excluded).toHaveCount(0)
+      await expect.poll(async () => (await status()).changes.pending).toBe(1)
+      const save = app.waitForResponse((r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/calendar/event')
+      await app.getByRole('button', { name: 'Save changes' }).click()
+      const refused = await save
+      const stale = refused.request().postDataJSON()
+      expect(refused.status()).toBe(409)
+      expect(stale.etag).toBe(removal.etag)
+      expect(stale.draftRevision).toMatch(/^[a-f0-9]{64}$/)
+      expect(stale.draftRevision).toBe(removal.draftRevision)
+      expect(stale).not.toHaveProperty('baseIcs')
+      expect(stale.ics).not.toContain('EXDATE')
+      await expect(app.getByText('It was changed elsewhere meanwhile. Open it again.', { exact: true })).toBeVisible()
+      expect((await status()).changes.pending).toBe(1)
+    } finally {
+      command('start-dav')
+      await first.close()
+    }
+    await sync()
+    await expect.poll(async () => (await status()).changes, { timeout: 30000 }).toMatchObject({ pending: 0, failed: 0 })
+    const files = await dav.list(calendar)
+    expect(Object.keys(files)).toEqual([href])
+    const stored = files[href].replace(/\r?\n[ \t]/g, '')
+    expect(stored).toContain('SUMMARY:Daily review')
+    expect(stored).not.toContain('Stale title')
+    expect(stored).toMatch(new RegExp('EXDATE[^:]*:' + stamp.slice(0, 6) + '11T'))
+    expect(stored).toContain('RRULE:FREQ=DAILY;COUNT=4')
+  })
+})
+
+test('editing a provider event with a 600 KiB attachment transfers one calendar body and preserves every attachment byte', async ({ app, user, request, baseURL }) => {
+  test.setTimeout(150000)
+  const dav = new Dav(user)
+  const calendar = await dav.mkcalendar('attachments', 'Attachments')
+  const href = calendar + 'brief.ics'
+  const day = calendarDate()
+  day.setDate(13)
+  const payload = 'AQID'.repeat(150 * 1024)
+  const attachment = 'ATTACH;VALUE=BINARY;ENCODING=BASE64:' + payload.match(/.{1,72}/g)!.join('\r\n ')
+  await dav.put(href, ics('brief', ['DTSTART;VALUE=DATE:' + ymd(day), 'SUMMARY:Attached brief', attachment]), 'text/calendar')
+  const sync = () => request.post(baseURL + '/api/offline/sync', { headers, data: { email: user } })
+  const status = () => offlineStatus(request, baseURL!, user)
+  await sync()
+  await expect.poll(async () => (await status()).dav, { timeout: 30000 }).toMatchObject({ state: 'idle', events: 1, calendars: 1 })
+  const edit = async (before: string, title: string) => {
+    await app.locator('.chip', { hasText: before }).click()
+    await app.getByLabel('Title', { exact: true }).fill(title)
+    const result = app.waitForResponse((r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/calendar/event')
+    await app.getByRole('button', { name: 'Save changes' }).click()
+    const response = await result
+    expect(response.status()).toBe(200)
+    const sent = response.request().postDataJSON()
+    expect(sent).not.toHaveProperty('baseIcs')
+    expect(sent.draftRevision).toMatch(/^[a-f0-9]{64}$/)
+    expect(response.request().postDataBuffer()!.length).toBeLessThan(800 * 1024)
+    expect(sent.ics.length).toBeGreaterThanOrEqual(payload.length)
+    await expect(app.locator('.chip', { hasText: title })).toBeVisible()
+  }
+  command('stop-dav')
+  try {
+    await app.reload()
+    await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
+    await edit('Attached brief', 'Edited draft')
+    await edit('Edited draft', 'Final brief')
+    expect((await status()).changes.pending).toBe(1)
+  } finally {
+    command('start-dav')
+  }
+  await sync()
+  await expect.poll(async () => (await status()).changes, { timeout: 30000 }).toMatchObject({ pending: 0, failed: 0 })
+  const saved = await dav.list(calendar)
+  expect(Object.keys(saved)).toEqual([href])
+  const text = saved[href].replace(/\r?\n[ \t]/g, '')
+  expect(text).toContain('SUMMARY:Final brief')
+  expect(text.match(/^ATTACH[^:]*:(.*)$/m)?.[1]?.trim() === payload).toBe(true)
 })
