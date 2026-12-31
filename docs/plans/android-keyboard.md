@@ -43,3 +43,9 @@ and verify the actual Ctrl+K and question mark entries.
 While the Compose test waits for a network checkpoint, advance the UI
 through `waitUntil`. Block only the network worker on the fixture's
 release signal. Keep the existing deadlines and the request counts.
+
+In `$D/KeyboardMailTest.kt`, check the focused search field containing
+“Leave” and the matching clickable message in the list independently.
+Exclude editable fields from message matches. Keep the missing “Thread”
+row assertion, the paired Escape and J events and the server checks.
+Run `android-keyboard.device.ts` with both folder separators.

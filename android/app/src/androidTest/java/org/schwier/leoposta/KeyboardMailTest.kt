@@ -71,7 +71,7 @@ class KeyboardMailTest {
                 ViewModelProvider(activity)[UiSession::class.java]
             }
             ready(Page.Inbox)
-            shown(hasText("Thread") and hasClickAction())
+            shown(subjectRow("Thread"))
             if (phase == "browse") browse() else send()
             check(Vault.accounts(context) == listOf(account))
             check(drafts.read(account) == null)
@@ -129,9 +129,12 @@ class KeyboardMailTest {
         check(compose.runOnIdle { session.selected?.subject == subject && session.selected?.read == true })
     }
 
+    private fun subjectRow(subject: String) =
+        hasText(subject) and hasClickAction() and !hasSetTextAction() and hasAnyAncestor(hasScrollToIndexAction())
+
     private fun row(subject: String) {
         ready(Page.Inbox)
-        val match = hasText(subject) and hasClickAction()
+        val match = subjectRow(subject)
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(match)
         shown(match).performClick()
         reader(subject)
@@ -229,7 +232,7 @@ class KeyboardMailTest {
         shown(hasText("Ordner · INBOX"))
         key(KEYCODE_ENTER)
         ready(Page.Inbox)
-        shown(hasText("Thread") and hasClickAction())
+        shown(subjectRow("Thread"))
         key(KEYCODE_F10)
         ready(Page.Folders)
         shown(hasText("Konten & Ordner"))
@@ -258,7 +261,7 @@ class KeyboardMailTest {
         shown(hasSetTextAction() and hasText("asduvnjk?"))
         check(compose.runOnIdle { session.query == "asduvnjk?" })
         key(KEYCODE_ESCAPE)
-        shown(hasText("Thread") and hasClickAction())
+        shown(subjectRow("Thread"))
         check(compose.runOnIdle { session.query.isEmpty() })
         key(KEYCODE_SLASH)
         val search = hasSetTextAction() and isFocused()
@@ -273,19 +276,20 @@ class KeyboardMailTest {
         shown(hasSetTextAction()).performTextReplacement(route)
         click("Server durchsuchen · auch Empfänger und Text")
         ready(Page.Inbox)
-        shown(hasText("Leave") and hasClickAction())
+        shown(subjectRow("Leave"))
         check(compose.runOnIdle { session.serverQuery == route && session.letters.single().subject == "Leave" })
         click("Suche „$route“ beenden")
         ready(Page.Inbox)
-        shown(hasText("Thread") and hasClickAction())
+        shown(subjectRow("Thread"))
         key(KEYCODE_ESCAPE)
         check(Mail.list(account, "INBOX").all { !it.read && !it.starred })
         marker("Recipient and rejected searches confirmed")
 
         key(KEYCODE_SLASH)
         shown(search).performTextReplacement("Leave")
-        shown(hasText("Leave") and hasClickAction())
-        compose.onNode(hasText("Thread") and hasClickAction()).assertDoesNotExist()
+        shown(search and hasText("Leave"))
+        shown(subjectRow("Leave"))
+        compose.onNode(subjectRow("Thread")).assertDoesNotExist()
         compose.runOnIdle {
             for (code in listOf(KEYCODE_ESCAPE, KEYCODE_J)) {
                 for (action in listOf(ACTION_DOWN, ACTION_UP)) activity.window.decorView.dispatchKeyEvent(KeyEvent(action, code))
