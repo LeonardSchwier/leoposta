@@ -445,6 +445,11 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
   - The third build adds mandatory STARTTLS, sender identities, contact suggestions,
     delayed return of snoozed mail, offline read and star replay, attachment
     previews, recurring event edits and public calendar subscriptions.
+  - Recent development builds add the Android 10 device confirmation fix,
+    live CardDAV and CalDAV file transfers, [account colours and combined inbox actions](docs/design/android-inboxes.md).
+    The [catalogue comparison](docs/design/android-parity-continuity.md)
+    checks for lost test references and requires tests on both platforms for
+    new capability IDs. Cross-account filing and undo are still open.
   - Remaining work includes broader offline replay, device tests, key workflows,
     complete provider and calendar support and more shared rules.
   - The release APK must stay unsigned. Sign a separate copy for installation

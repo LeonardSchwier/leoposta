@@ -82,6 +82,33 @@ test('settings are exported without secrets and imported again', async ({ app, u
   await expect(app.getByRole('alert').filter({ hasText: 'Outside your mail domain' })).toContainText('imap.example.test')
 })
 
+test('duplicate accounts keep the first name and colour after confirmation', async ({ app, user, request, baseURL }) => {
+  const accounts = async () => {
+    const response = await request.get(`${baseURL}/api/accounts`, { headers: { 'x-leoposta-token': TOKEN, 'x-account': user } })
+    expect(response.status()).toBe(200)
+    return response.json()
+  }
+  const before = await accounts()
+  const file = {
+    format: 'leoposta-settings', version: 1,
+    accounts: [
+      { email: user, name: 'First', color: 'teal' },
+      { email: user.toUpperCase(), name: 'Second', color: 'red' },
+    ],
+  }
+  await openPreferences(app, 'General')
+  await app.getByTestId('settings-transfer').getByLabel('Import Settings').setInputFiles({
+    name: 'settings.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)),
+  })
+  const dialog = app.getByRole('dialog', { name: 'Import Settings' })
+  await expect(dialog.getByRole('checkbox')).toHaveCount(1)
+  expect(await accounts()).toEqual(before)
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click()
+  await expect(dialog.getByRole('status')).toHaveText('1 settings imported.')
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  expect(await accounts()).toMatchObject([{ email: user, name: 'First', color: 'teal' }])
+})
+
 test.describe('partial import', () => {
   test.use({ allowApiErrors: [['/api/preferences -> 400', /status of 400/], { scope: 'test' }] })
 

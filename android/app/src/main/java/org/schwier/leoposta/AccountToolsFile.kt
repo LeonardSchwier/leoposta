@@ -39,7 +39,7 @@ internal object AccountSettings {
         return Account(email, "", imap, smtp, incoming, outgoing, row.optBoolean("imapTls", true), row.optBoolean("smtpTls", true))
     }
 
-    fun export(accounts: List<Account>): String {
+    fun export(accounts: List<Account>, colors: Map<Account, AccountColor> = emptyMap()): String {
         val rows = JSONArray()
         for (a in accounts) {
             val row = JSONObject().put("email", a.email)
@@ -48,6 +48,7 @@ internal object AccountSettings {
                 .put("smtpHost", a.smtp).put("smtpPort", a.smtpPort)
                 .put("smtpTls", a.smtpTls).put("smtpUser", a.email)
             account(row, true)
+            colors[a]?.let { row.put("color", it.id) }
             rows.put(row)
         }
         val text = JSONObject().put("format", FORMAT).put("version", 1)
@@ -56,7 +57,10 @@ internal object AccountSettings {
         return text
     }
 
-    fun parse(text: String, allowStartTls: Boolean = false): List<Account> {
+    fun parse(text: String, allowStartTls: Boolean = false): List<Account> =
+        preview(text, allowStartTls).map { it.account }
+
+    fun preview(text: String, allowStartTls: Boolean = false): List<AccountAddition> {
         require(text.length <= LIMIT && text.toByteArray().size <= LIMIT)
         var depth = 0
         var quote: Char? = null
@@ -78,7 +82,8 @@ internal object AccountSettings {
         val rows = root.getJSONArray("accounts")
         return (0 until rows.length()).mapNotNull { i ->
             val row = rows.optJSONObject(i) ?: return@mapNotNull null
-            runCatching { account(row, allowStartTls) }.getOrNull()
-        }.distinctBy { it.email.lowercase() }
+            val valid = runCatching { account(row, allowStartTls) }.getOrNull() ?: return@mapNotNull null
+            AccountAddition(valid, AccountColor.parse(row.opt("color")))
+        }.distinctBy { it.account.email.lowercase() }
     }
 }

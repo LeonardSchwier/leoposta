@@ -28,7 +28,7 @@ import javax.mail.Session
 internal class AccountFiles(application: Application) : AndroidViewModel(application) {
     var open: (() -> Unit)? = null
     var create: (() -> Unit)? = null
-    var preview by mutableStateOf(emptyList<Account>())
+    var preview by mutableStateOf(emptyList<AccountAddition>())
     var feedback by mutableStateOf("")
     var busy by mutableStateOf(false)
     var pending by mutableStateOf<Pair<Uri, Boolean>?>(null)
@@ -62,7 +62,7 @@ internal class AccountFiles(application: Application) : AndroidViewModel(applica
                                 require(size > 0 && bytes.size() + size <= AccountSettings.LIMIT)
                                 bytes.write(buffer, 0, size)
                             }
-                            AccountSettings.parse(bytes.toByteArray().decodeToString(throwOnInvalidSequence = true), allowStartTls = true)
+                            AccountSettings.preview(bytes.toByteArray().decodeToString(throwOnInvalidSequence = true), allowStartTls = true)
                         }
                     }
                     feedback = if (preview.isEmpty()) "Keine unterstützten Konten gefunden."
@@ -142,35 +142,43 @@ private fun health(context: Context, a: Account): List<String> {
 }
 
 @Composable
-fun AccountTools(accounts: List<Account>, save: (Account) -> Unit, close: () -> Unit) {
+internal fun AccountTools(accounts: List<Account>, save: (AccountAddition) -> Unit, close: () -> Unit) {
     val files = viewModel<AccountFiles>()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current.applicationContext
     var checking by remember { mutableStateOf<Account?>(null) }
     var results by remember { mutableStateOf<Map<Account, List<String>>>(emptyMap()) }
-    var chosen by remember { mutableStateOf<Account?>(null) }
-    val busy = files.busy || checking != null
+    var chosen by remember { mutableStateOf<AccountAddition?>(null) }
+    var colors by remember(accounts) { mutableStateOf<AccountColors?>(null) }
+    var savingColor by remember { mutableStateOf(false) }
+    LaunchedEffect(accounts) { colors = loadAccountColors(context, accounts) }
+    val palette = colors
+    val busy = files.busy || checking != null || savingColor
     fun leave() {
         files.preview = emptyList()
         files.feedback = ""
         close()
     }
-    BackHandler { if (!files.busy) leave() }
+    BackHandler { if (!files.busy && !savingColor) leave() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(::leave, enabled = !files.busy) { Text("Zurück") }
+        TextButton(::leave, enabled = !files.busy && !savingColor) { Text("Zurück") }
         Text("Kontoeinstellungen", style = MaterialTheme.typography.headlineSmall)
-        Text("Übertragen werden E-Mail-Adressen, IMAP- und SMTP-Server und Ports mit direktem TLS. Der Benutzername entspricht der E-Mail-Adresse. Passwörter werden bei der Einrichtung neu eingegeben.")
+        Text("Übertragen werden E-Mail-Adressen, Kontofarben und die Server, Ports und TLS-Einstellungen für IMAP und SMTP. Der Benutzername entspricht der E-Mail-Adresse. Passwörter werden bei der Einrichtung neu eingegeben.")
         if (accounts.isNotEmpty()) {
             OutlinedButton({
                 try {
-                    files.exportText = AccountSettings.export(accounts)
+                    files.exportText = AccountSettings.export(accounts, checkNotNull(palette).choices)
                     checkNotNull(files.create).invoke()
                 } catch (_: Exception) {
                     files.exportText = null
                     files.feedback = "Export nicht möglich. Serverangaben prüfen."
                 }
-            }, enabled = !busy) { Text("Alle Konten exportieren") }
+            }, enabled = !busy && palette != null && palette.unavailable.isEmpty()) { Text("Alle Konten exportieren") }
+            if (palette != null && palette.unavailable.isNotEmpty()) {
+                Text("Mindestens eine Kontofarbe ist nicht lesbar. Für den Export die Kontoeinstellungen erneut öffnen.",
+                    color = MaterialTheme.colorScheme.error)
+            }
         }
         OutlinedButton({
             files.preview = emptyList()
@@ -183,17 +191,41 @@ fun AccountTools(accounts: List<Account>, save: (Account) -> Unit, close: () -> 
         }, enabled = !busy) { Text("Einstellungsdatei öffnen") }
         if (files.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (files.feedback.isNotEmpty()) Text(files.feedback)
-        for (candidate in files.preview) {
+        for (entry in files.preview) {
+            val candidate = entry.account
             val exists = accounts.any { it.email.equals(candidate.email, true) }
             Text(candidate.email)
             if (exists) Text("Bereits eingerichtet. Server und Passwort bleiben erhalten.")
-            else TextButton({ chosen = candidate }, enabled = !busy) { Text("Einrichtung prüfen") }
+            else TextButton({ chosen = entry }, enabled = !busy) { Text("Einrichtung prüfen") }
         }
         HorizontalDivider()
         Text("Kontozustand", style = MaterialTheme.typography.titleLarge)
         Text("Prüft die Anmeldung für Empfang und Versand sowie den Abruf eingerichteter DAV-Dienste. Es wird keine Nachricht versendet.")
-        for (account in accounts) {
+        for ((position, account) in accounts.withIndex()) {
             Text(account.email, style = MaterialTheme.typography.titleMedium)
+            if (palette == null) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else if (account in palette.unavailable) {
+                Text("Kontofarbe nicht lesbar", color = MaterialTheme.colorScheme.error)
+            } else {
+                AccountColorPicker(position, account.email, palette.choices[account], !busy) { value ->
+                    if (!savingColor) {
+                        savingColor = true
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { DraftStore(context).setColor(account, value) }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                files.feedback = "Kontofarbe konnte nicht gespeichert werden."
+                            } finally {
+                                colors = loadAccountColors(context, accounts)
+                                savingColor = false
+                            }
+                        }
+                    }
+                }
+            }
             if (checking == account) LinearProgressIndicator(Modifier.fillMaxWidth())
             for (line in results[account].orEmpty()) Text(line)
             TextButton({
@@ -209,14 +241,16 @@ fun AccountTools(accounts: List<Account>, save: (Account) -> Unit, close: () -> 
             }, enabled = !busy) { Text("Verbindung prüfen") }
         }
     }
-    val candidate = chosen
-    if (candidate != null) {
+    val entry = chosen
+    if (entry != null) {
+        val candidate = entry.account
         var password by remember(candidate) { mutableStateOf("") }
         AlertDialog(onDismissRequest = { chosen = null },
             title = { Text("Neues Konto importieren?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("Diese Server erhalten bei der Anmeldung das Passwort für ${candidate.email}:")
+                    Text("Kontofarbe · " + (entry.color?.label ?: "Automatisch"))
                     Text("IMAP · ${candidate.imap}:${candidate.imapPort} · ${if (candidate.imapTls) "TLS" else "STARTTLS"}")
                     Text("SMTP · ${candidate.smtp}:${candidate.smtpPort} · ${if (candidate.smtpTls) "TLS" else "STARTTLS"}")
                     if (!sameMailDomain(candidate.email, candidate.imap) || !sameMailDomain(candidate.email, candidate.smtp)) {
@@ -236,7 +270,7 @@ fun AccountTools(accounts: List<Account>, save: (Account) -> Unit, close: () -> 
                     chosen = null
                     files.preview = emptyList()
                     files.feedback = ""
-                    save(account)
+                    save(entry.copy(account = account))
                 }, enabled = password.isNotBlank() && accounts.none { it.email.equals(candidate.email, true) }) {
                     Text("Importieren")
                 }
