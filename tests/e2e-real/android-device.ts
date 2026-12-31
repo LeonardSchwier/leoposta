@@ -57,6 +57,10 @@ type DeviceTest = Forward & {
   | { name: 'CredentialLaunchTest', port: 'tcp:19994', certificate: 'unlockCert' }
   | { name: 'DavFileTest', port: 'tcp:19995', certificate: 'davCert' }
   | { name: 'RecoveryDeliveryTest', port: 'tcp:19996', certificate: 'recoveryCert', smtp: Forward & { port: 'tcp:19467' } }
+  | {
+    name: 'QueuedDeliveryDeviceTest', port: 'tcp:19972', certificate: 'queueCert', smtp: Forward & { port: 'tcp:19463' },
+    disconnectMailOn: string, reconnect: { connectOn: string, inspect: (signal: AbortSignal) => Promise<void> }
+  }
   | { name: 'FormattedReplyDeviceTest', port: 'tcp:19973', certificate: 'richReplyCert', smtp: Forward & { port: 'tcp:19464' } }
   | { name: 'KeyboardMailTest', port: 'tcp:19988', certificate: 'keyCert', smtp: Forward & { port: 'tcp:19468' } }
   | { name: 'InboxRulesTest', port: 'tcp:19987', certificate: 'ruleCert' }
@@ -159,7 +163,8 @@ export async function runDevice(test: DeviceTest) {
     signals.push(cycle.connectOn)
     if ((test.name === 'CopiesDeviceTest' || test.name === 'FolderOrderDeviceTest') && test.reconnect) signals.push(test.reconnect.disconnectOn)
   }
-  const routes = test.name === 'StatusDeviceTest' ? [test.port, test.smtp.port, test.dav.port] : [test.port]
+  const routes = test.name === 'StatusDeviceTest' ? [test.port, test.smtp.port, test.dav.port]
+    : test.name === 'QueuedDeliveryDeviceTest' ? [test.port, test.smtp.port] : [test.port]
   const cancel = new AbortController()
   const transitions = deviceTransitions(signals, disconnectMail, connectMail)
   const destinations = new Map<string, string>()

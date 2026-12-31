@@ -57,6 +57,28 @@ The Gradle build compiles both Rust targets. The wrapper verifies its Gradle dis
 - Configure first-match rules, export settings without passwords, and connect to CardDAV and CalDAV with separate credentials. Enter the HTTPS DAV root and choose a discovered collection, or supply its full URL. Discovery stays on the supplied origin. Select one collection per account and kind. Create, edit and delete contacts, tasks and calendar entries. Edit individual dates of supported recurring events, review duplicate contacts and add read-only public calendar subscriptions. Complex recurrence and invitations still need work.
 - The system lock gates the interface. Background jobs can use per-account Keystore keys after the first system unlock. Text protection is experimental. Inline OpenPGP and S/MIME support one peer and no encrypted attachments. S/MIME supports opaque signed data and authenticated envelopes with RSA and platform trust anchors, without online revocation checks. Only the recipient can decrypt an encrypted S/MIME Sent copy. Do not rely on this build for confidential mail.
 
+### Background mail jobs
+
+Leoposta declares Android’s [network state permission](https://developer.android.com/reference/android/Manifest.permission#ACCESS_NETWORK_STATE).
+It is a normal install-time permission. Android requires it for scheduling
+jobs with a network condition when [targeting Android 14 or later](https://developer.android.com/about/versions/14/behavior-changes-14).
+The permission covers the condition used for scheduled delivery, waking
+snoozed messages and periodic mail checks. The user still decides whether
+to turn on folder monitoring and grant notification access.
+
+By default, **Senden** holds the draft on this device for 30 seconds. The
+local outbox keeps the text and attachments encrypted while the job waits.
+Choose **Zurücknehmen** before it runs to return to the draft. The configured
+time is the earliest delivery time. Android can delay a job during sleep or
+without connectivity. If delivery is uncertain, check the mailbox before
+choosing to send again.
+
+The [shared delivery example](../docs/contracts/queued-delivery.json)
+checks one message with an attachment. The Android test disconnects both
+mail endpoints, queues the draft and reconnects before the job is due.
+The [test design](../docs/design/android-network-jobs.md) explains the
+limits of this check.
+
 ### Physical keyboards
 
 In a mailbox press **?** for the [shortcut list](../docs/contracts/mail-shortcuts.json)

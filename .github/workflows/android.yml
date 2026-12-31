@@ -108,6 +108,7 @@ jobs:
           echo 'Checked encrypted offline copies, a missing DAV receipt, a calendar conflict and a task edit across lock.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Checked all five calendar views, series warnings, new events, time changes and concurrent server edits.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Checked the first matching inbox rule, a disabled refresh, a folder move, flags and no replay against Dovecot.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked persisted network jobs for delivery, periodic mail checks and snoozing. Verified delivery after the two test mail services returned during the hold.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Verified individual instrumentation results for offline mail, protected storage, delivery scheduling and setup.' >> "$GITHUB_STEP_SUMMARY"
       # Only catalogue gaps are informational on porting branches. A failed
       # provider, test command or revision check always fails this job.

@@ -1,0 +1,17 @@
+# Android jobs with a network condition
+
+## Purpose
+
+Leoposta uses Android JobScheduler for delayed and scheduled delivery, waking snoozed mail and periodic checks for new mail. A job that requires a network must have a matching app permission on current Android. The app already targets API 36. The [Android 14 job requirements](https://developer.android.com/about/versions/14/behavior-changes-14) apply to all three paths.
+
+Declare ACCESS_NETWORK_STATE in the application manifest. Verify the permission in the finished unsigned APK. Keep job persistence, the network constraint and the current user controls. Do not start a connectivity observer, request location, change any endpoint, lower the target SDK or catch a missing permission as a successful schedule. Jobs may wait longer than the requested time under Android power management.
+
+## Registration on an Android device
+
+Use the real JobScheduler and app identity on a disposable emulator with no user accounts. Each path registers its own persisted jobs. Verify the receiving service and required network, the timed and periodic snooze jobs, the mail check interval and a delayed draft that can be withdrawn before submission. Only remove the test account and its own registrations. Record each test separately. Run the tests on API 29 and on an image that enforces the modern job permission.
+
+## Delivery after the mail services return
+
+Use the same [message and attachment](../contracts/queued-delivery.json) in the PWA, desktop and Android journeys. The Linux client accepts a message while the browser is offline and drains its outbox on reconnection. Android uses its normal 30-second hold and a persisted job with a network condition. A restored local draft already contains the attachment. Type the message and recipient in the normal Android editor with both test mail endpoints disconnected. Use the actual Send action. Verify a single pending job, the encrypted saved draft and an empty SMTP log before restoring both mail routes. Allow the real job to run without forcing execution. Check the original sender, sole recipient, subject, body, attachment bytes, message identity, Sent flags, single submission and empty outbox.
+
+This checks a disconnection while queuing and a recovery before dispatch. Android still requires review after an uncertain submission. Closing a browser connection and disconnecting a mail server exercise different boundaries. Neither test represents a reboot, a radio-level outage or unrestricted delivery through device sleep. The integration environment uses temporary loopback TLS and disposable accounts. No test trust is added to the application.

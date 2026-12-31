@@ -1,3 +1,4 @@
+import queuedDelivery from '../../docs/contracts/queued-delivery.json' with { type: 'json' }
 import formattedReply from '../../docs/contracts/formatted-reply.json' with { type: 'json' }
 import crypto from 'node:crypto'
 import { simpleParser } from 'mailparser'
@@ -407,15 +408,17 @@ test('double-clicking Send sends exactly once', async ({ app, mailbox }) => {
 
 test.describe('offline', () => {
   test.use({ allowApiErrors: [[/ERR_INTERNET_DISCONNECTED/, /Failed to fetch/, /Failed to load/], { scope: 'test' }] })
-  test('compose offline: queued, then sent exactly once when back online', async ({ app, context }) => {
+  test('compose offline: queued, then sent exactly once when back online', async ({ app, context, mailbox, user }) => {
+    const { body, attachment, submissions } = queuedDelivery
+    const file = Buffer.from(attachment.text, 'utf8')
     const rcpt = await newRecipient()
     const subject = unique('Offline')
     await openCompose(app)
     await waitSeeded(app)
     await typeRecipients(app, 'to', rcpt.email)
-    await fillMessage(app, subject, 'Written on a train.')
-    await app.locator('.modal.compose input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Offline notes') })
-    await expect(app.locator('.attachment-chip')).toContainText('notes.txt')
+    await fillMessage(app, subject, body)
+    await app.locator('.modal.compose input[type=file]').setInputFiles({ name: attachment.name, mimeType: 'text/plain', buffer: file })
+    await expect(app.locator('.attachment-chip')).toContainText(attachment.name)
     await context.setOffline(true)
     await app.locator('.modal.compose').getByRole('button', { name: 'Send', exact: true }).click()
     await expect(app.locator('.modal.compose')).toHaveCount(0)
@@ -425,14 +428,44 @@ test.describe('offline', () => {
 
     await context.setOffline(false)
     await expect(app.getByTestId('toast')).toContainText('1 queued message sent')
-    const [m] = await waitParsed(rcpt, 'INBOX')
+    const received = await waitParsed(rcpt, 'INBOX')
+    expect(received).toHaveLength(1)
+    const [m] = received
     expect(m.subject).toBe(subject)
-    expect(m.text?.trim()).toBe('Written on a train.')
-    expect(m.attachments[0].content.toString()).toBe('Offline notes')
+    expect(m.text?.trim()).toBe(body)
+    expect(m.attachments[0].content.toString()).toBe(attachment.text)
+    const copy = await mailbox.waitFor('Sent', rows => rows.find(row => row.subject === subject), 40_000)
+    await sentPath(mailbox)
+    expect(copy.flags).toContain('\\Seen')
+    const sent = await simpleParser(copy.source ?? '', { skipHtmlToText: true })
     await expect(app.locator('.queue-badge')).toHaveCount(0)
     await context.setOffline(true)
     await context.setOffline(false)
     await settled(app)
-    expect(await envelopesFor(subject)).toHaveLength(1)
+    const envelopes = await envelopesFor(subject)
+    expect(envelopes).toHaveLength(1)
+    expect(envelopes).toHaveLength(submissions)
+    const [envelope] = envelopes
+    expect(envelope.from).toBe(user)
+    expect(envelope.to).toEqual([rcpt.email])
+    expect(m.messageId).toBeTruthy()
+    for (const message of [envelope.parsed, m, sent]) {
+      expect(message.messageId).toBe(m.messageId)
+      expect(message.subject).toBe(subject)
+      expect(addrs(message.from)).toEqual([user])
+      expect(addrs(message.to)).toEqual([rcpt.email])
+      expect(addrs(message.cc)).toEqual([])
+      expect(addrs(message.bcc)).toEqual([])
+      expect(message.text?.trim()).toBe(body)
+      expect(message.attachments).toHaveLength(1)
+      expect(message.attachments[0].filename).toBe(attachment.name)
+      expect(message.attachments[0].contentType).toBe('text/plain')
+      expect(message.attachments[0].content).toEqual(file)
+    }
+    expect(await rcpt.messages('INBOX')).toMatchObject([{ subject }])
+    const filed = (await mailbox.messages('Sent')).filter(row => row.subject === subject)
+    expect(filed).toHaveLength(1)
+    expect(filed[0].uid).toBe(copy.uid)
+    await expect(app.locator('.queue-badge')).toHaveCount(0)
   })
 })

@@ -30,7 +30,10 @@ test('standalone device checks require real completions, including offline MIME 
     'OfflineTest.managedSelectionKeepsMailAndAttachmentsButRetiresTheOldCache',
     'OfflineTest.offlineMimeSurvivesReopeningWithinTheCurrentMailbox',
     'DeliveryTransferTest.accountCheckKeepsJobsDormantAndDoesNotResolveUncertainDeliveries',
-    'DeliveryTransferTest.delayedDuplicateFailsTheRecoveryProofEvenWhenTheComposeDraftIsGone']
+    'DeliveryTransferTest.delayedDuplicateFailsTheRecoveryProofEvenWhenTheComposeDraftIsGone',
+    'NetworkJobsTest.deferredMailHasOneNetworkJobAndCanBeTakenBack',
+    'NetworkJobsTest.catchUpKeepsOnePeriodicNetworkJob',
+    'NetworkJobsTest.snoozeKeepsBothNetworkChecksUntilRemoved']
   for (const id of required) assert.ok(deviceStorageTests.includes(id), id)
   const complete = report(deviceStorageTests)
   assert.equal(verifyStorageResults(complete), deviceStorageTests.length)

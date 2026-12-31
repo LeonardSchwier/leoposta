@@ -1,0 +1,9 @@
+{
+  "id": "offline.queue-mail",
+  "body": "Written on a train.",
+  "attachment": {
+    "name": "notes.txt",
+    "text": "Offline notes"
+  },
+  "submissions": 1
+}

@@ -8,6 +8,11 @@ badging=$("$tools/aapt" dump badging "$apk")
 grep -q "^package: name='org.schwier.leoposta'" <<<"$badging"
 grep -q "^sdkVersion:'29'" <<<"$badging"
 grep -q "^launchable-activity:" <<<"$badging"
+permissions=$("$tools/aapt" dump permissions "$apk")
+grep -Fxq "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'" <<<"$permissions" || {
+    echo 'Missing ACCESS_NETWORK_STATE for persisted delivery, mail checks and snoozing'
+    exit 1
+}
 if grep -Eq 'application-debuggable|google.android.gms|firebase|uses-permission: name=.android.permission.(READ_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE)' <<<"$badging"; then exit 1; fi
 manifest=$("$tools/aapt" dump xmltree "$apk" AndroidManifest.xml)
 grep -Eq 'android:launchMode.*0x2$' <<<"$manifest"

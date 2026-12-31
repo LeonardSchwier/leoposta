@@ -458,6 +458,11 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     and individual addresses in To, Cc and Bcc. Linux searches all connected
     books and Android reads the active book of the current account. The two
     platforms share examples for preserving previous and fully typed addresses.
+  - [Android background jobs](docs/design/android-network-jobs.md) declare
+    the network state permission required on modern Android. Test delayed
+    delivery, periodic mail checks and snooze registration. A shared
+    delivery case compares a queued message and its attachment on both
+    clients. Long power-saving cycles still need device coverage.
   - [Formatted replies](docs/design/android-formatted-replies.md) share
     a delivery example with Linux. Android keeps the initial plain answer
     and offers a formatted quotation on an untouched reply. Forwarding
