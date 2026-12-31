@@ -64,7 +64,8 @@ data class Upload(val name: String, val bytes: ByteArray) {
 
 internal class ParsedMail(val text: String, val files: List<Upload>, val html: String,
                           val headers: String, val from: String, val inlineIds: Map<String, Int> = emptyMap(),
-                          val people: List<DavAddress> = emptyList(), val offers: MailOffers? = null)
+                          val people: List<DavAddress> = emptyList(), val offers: MailOffers? = null,
+                          val quoteHtml: String = "")
 
 object Mail {
     private const val MAX_BYTES = 2 * 1024 * 1024
@@ -254,7 +255,10 @@ object Mail {
         var text: String? = null
         var remaining = 64
         var html: String? = null
-        fun extract(part: Part, depth: Int) {
+        var plainGroup: Multipart? = null
+        var htmlGroup: Multipart? = null
+        var unambiguous = true
+        fun extract(part: Part, depth: Int, group: Multipart? = null, quotable: Boolean = true) {
             if (depth > 8 || --remaining < 0) throw MessagingException("Complex message")
             if (depth == 0 && (part.isMimeType("application/pkcs7-mime") || part.isMimeType("application/x-pkcs7-mime"))) {
                 text = Smime.entity(part.contentType, bounded(part.inputStream, MAX_BYTES))
@@ -273,13 +277,29 @@ object Mail {
                 if (attachment) files.add(Upload(safeName(filename.orEmpty()), data))
                 return
             }
-            if (part.isMimeType("text/plain") && text == null) text = part.content as? String
-            if (part.isMimeType("text/html") && html == null) html = part.content as? String
+            if (part.isMimeType("text/plain")) {
+                if (!quotable || text != null) unambiguous = false
+                if (text == null) {
+                    plainGroup = group
+                    text = part.content as? String
+                    if (text == null) unambiguous = false
+                }
+            }
+            if (part.isMimeType("text/html")) {
+                if (!quotable || html != null) unambiguous = false
+                if (html == null) {
+                    htmlGroup = group
+                    html = part.content as? String
+                    if (html == null) unambiguous = false
+                }
+            }
             if (!part.isMimeType("multipart/*")) return
             val parts = part.content as Multipart
             if (parts.count > remaining) throw MessagingException("Too many parts")
+            val alternatives = parts.takeIf { part.isMimeType("multipart/alternative") }
+            val supported = quotable && (alternatives != null || part.isMimeType("multipart/mixed"))
             for (index in 0 until parts.count) {
-                extract(parts.getBodyPart(index), depth + 1)
+                extract(parts.getBodyPart(index), depth + 1, alternatives, supported)
             }
         }
         extract(message, 0)
@@ -289,7 +309,9 @@ object Mail {
         val headers = message.allHeaderLines.toList().take(300).joinToString("\r\n") { it.take(4096) }
         val from = signatureMailbox(message.getHeader("From")?.singleOrNull())
         val offers = calendar.offers(message, text.orEmpty(), html.orEmpty())
-        return ParsedMail(body, files, html.orEmpty(), headers, from, inlineIds, correspondents(message), offers)
+        val sameBody = text == null || (plainGroup != null && plainGroup === htmlGroup)
+        val quoteHtml = if (unambiguous && sameBody) html.orEmpty() else ""
+        return ParsedMail(body, files, html.orEmpty(), headers, from, inlineIds, correspondents(message), offers, quoteHtml)
     }
 
     internal fun setBody(message: MimeMessage, body: String, uploads: List<Upload>, richText: Boolean = false) {
@@ -297,7 +319,7 @@ object Mail {
         val formatted = richText && !body.trimStart().startsWith("-----BEGIN PGP") &&
             !(body.contains("S/MIME", true) && Smime.protectedBody(body))
         val alternatives = if (formatted) MimeMultipart("alternative").apply {
-            addBodyPart(MimeBodyPart().apply { setText(body, "UTF-8") })
+            addBodyPart(MimeBodyPart().apply { setText(RichText.plain(body), "UTF-8") })
             addBodyPart(MimeBodyPart().apply { setText(RichText.html(body), "UTF-8", "html") })
         } else null
         if (uploads.isEmpty()) {

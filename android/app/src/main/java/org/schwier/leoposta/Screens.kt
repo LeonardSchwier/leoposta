@@ -72,6 +72,8 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
     var sender by mutableStateOf("")
     var senders by mutableStateOf<Senders?>(null)
     var richText by mutableStateOf(false)
+    var formattedReply by mutableStateOf<FormattedReply?>(null)
+        private set
 
     private fun snapshot() = Draft(to, subject, body, replyFolder, replyUid, uploads, uncertain,
         cc, bcc, replyMessageId, replyReferences, richText, sender)
@@ -586,7 +588,17 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun useQuotation(choice: FormattedReply.Choice) {
+        if (page != Page.Write || account == null || busy || sending || restoring || uncertain || richText || armored) return
+        val updated = choice.choose(formattedReply, body) ?: return
+        formattedReply = null
+        body = updated
+        richText = true
+        autosave()
+    }
+
     private fun clearDraft() {
+        formattedReply = null
         richText = false
         sender = ""
         hasDraft = false
@@ -636,9 +648,15 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         }
         val source = folder
         val initial = composeFields(a.email, reply, content, signature, replyAll, forward, senders ?: Senders(a.email))
+        val original = parsed
+        val offer = if (reply != null && !forward && selected == reply && original != null &&
+            original.text == content && original.quoteHtml.length in 1..128 * 1024) {
+            FormattedReply(initial.body, reply.from, signature, original.quoteHtml)
+        } else null
         fun begin(files: List<Upload>) {
             selected = reply
             clearDraft()
+            formattedReply = offer
             if (reply != null && !forward) {
                 sender = senders?.forReply(reply.to, reply.cc) ?: a.email
                 replyFolder = source

@@ -256,6 +256,23 @@ addresses. Reopen the editor after switching books. Linux also searches
 other connected books. See the [common examples](../docs/contracts/contact-suggestions.json)
 and [selection rules](../docs/design/android-contact-suggestions.md).
 
+### Quoting a formatted message
+
+Choose **Antworten** or **Allen antworten**. The editor starts with the
+plain quote. Before editing the reply, tap **Formatiertes Zitat verwenden**
+to preserve supported emphasis, HTTPS links, bullets and nested quotations.
+Write above the quote and use **Vorschau** to check the result. The recipient
+gets a plain alternative with visible link destinations as well as HTML.
+Images and external styles are left out.
+
+The option uses the message already open on this account. It is available for
+a single HTML body or matching plain and HTML parts in a MIME alternative.
+Protected content, separate inline bodies, preformatted text and messages
+that exceed the conversion limits keep the plain reply. Forwarding and
+reopening a draft do not offer a fresh conversion. See the [common
+example](../docs/contracts/formatted-reply.json) and the [conversion
+rules](../docs/design/android-formatted-replies.md).
+
 ### Moving contact and calendar files
 
 Open the connected address book or calendar and choose **VCF-Datei** or **ICS-Datei**. To bring in data from another app, select a standard UTF-8 vCard 3.0/4.0 or iCalendar file with the system picker. Check the destination, the number of new entries and the reasons for any rejections before confirming. Import creates new entries. It skips existing UIDs, so it cannot update those records. If interrupted, reload the collection to check what arrived. Distinct UIDs can still describe the same person.

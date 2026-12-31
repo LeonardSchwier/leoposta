@@ -57,6 +57,7 @@ type DeviceTest = Forward & {
   | { name: 'CredentialLaunchTest', port: 'tcp:19994', certificate: 'unlockCert' }
   | { name: 'DavFileTest', port: 'tcp:19995', certificate: 'davCert' }
   | { name: 'RecoveryDeliveryTest', port: 'tcp:19996', certificate: 'recoveryCert', smtp: Forward & { port: 'tcp:19467' } }
+  | { name: 'FormattedReplyDeviceTest', port: 'tcp:19973', certificate: 'richReplyCert', smtp: Forward & { port: 'tcp:19464' } }
   | { name: 'KeyboardMailTest', port: 'tcp:19988', certificate: 'keyCert', smtp: Forward & { port: 'tcp:19468' } }
   | { name: 'InboxRulesTest', port: 'tcp:19987', certificate: 'ruleCert' }
   | { name: 'AgendaDeviceTest', port: 'tcp:19984', certificate: 'agendaCert' }

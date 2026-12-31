@@ -93,6 +93,7 @@ jobs:
           echo 'Checked service status across a disconnect and an explicit retry. Verified inline signer information and rejection of an unknown S/MIME issuer.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Checked contact photos through the Android picker, reauthentication, multiple values, birthdays and stale updates on CardDAV.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Checked recipient choices against the active CardDAV book, keyboard confirmation, exact SMTP recipients, Bcc privacy and the Sent copy.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked a formatted reply, removing bold from the answer, both MIME alternatives, threading and one delivery to the author.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Added message participants to CardDAV, declined a duplicate and opened a matching message in its original IMAP folder.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Opened and created VCF and ICS files in DocumentsUI, confirmed the device credential and verified changes made during export.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Native contact and event file imports, live exports and duplicate handling checked against Radicale with isolated Android documents.' >> "$GITHUB_STEP_SUMMARY"

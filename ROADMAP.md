@@ -458,6 +458,10 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     and individual addresses in To, Cc and Bcc. Linux searches all connected
     books and Android reads the active book of the current account. The two
     platforms share examples for preserving previous and fully typed addresses.
+  - [Formatted replies](docs/design/android-formatted-replies.md) share
+    a delivery example with Linux. Android keeps the initial plain answer
+    and offers a formatted quotation on an untouched reply. Forwarding
+    and restoring the original choice from a draft remain outside this path.
   - [Inbox order](docs/design/android-folder-order.md) starts at either
     end of an IMAP folder. The Linux and Android checks share a long
     mailbox, page through all messages and verify unchanged IMAP flags.
