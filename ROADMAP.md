@@ -459,6 +459,13 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     events and tasks. A transfer uses conditional writes and explicit review
     when confirmation is missing. Scheduled replay, offline creation, deletion
     and moves remain open on Android.
+  - [Invitations and appointments in mail](docs/design/android-mail-calendar.md)
+    support individual requests, changes of answer, explicit calendar actions
+    and a review after uncertain delivery. The reader also suggests selected
+    dates and bookings and asks before opening a meeting link. Both clients
+    check the source message online before acting on a calendar invitation.
+    Recurring scheduling, delegated identities and general time zone
+    definitions remain open on Android.
   - [Physical keyboard commands](docs/design/android-keyboard.md) connect
     folder and message search, selection, the reader and delivery. A shared
     fixture checks the bindings in Linux and Android. The single-pane

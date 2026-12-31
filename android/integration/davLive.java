@@ -390,6 +390,59 @@ class DavLive {
         System.out.println(kind + " live file import, re-export and duplicate prevention passed");
     }
 
+    private static MailEvent invitation(int sequence, String title) {
+        String raw = String.join("\r\n", "BEGIN:VCALENDAR", "VERSION:2.0", "METHOD:REQUEST", "PRODID:-//Test//EN",
+            "BEGIN:VEVENT", "UID:meeting-0915@example.test", "SEQUENCE:" + sequence, "DTSTAMP:20270102T090000Z",
+            "DTSTART:20270210T090000Z", "DTEND:20270210T103000Z", "SUMMARY:" + title, "LOCATION:Room 4",
+            "URL:https://meet.jit.si/WeeklyPlanning", "ORGANIZER:mailto:host@example.test",
+            "ATTENDEE:mailto:guest@example.test", "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT15M",
+            "DESCRIPTION:Private", "END:VALARM", "END:VEVENT", "END:VCALENDAR", "");
+        var parsed = Invitation.Companion.read(raw.getBytes(StandardCharsets.UTF_8), "REQUEST",
+            "host@example.test", "guest@example.test");
+        return MailEvent.Companion.of(parsed);
+    }
+
+    private static void mailCalendar(Dav dav, DavLogin login) {
+        var client = InviteCalendar.Companion.open(login);
+        var now = java.time.Instant.parse("2027-01-03T10:11:12Z");
+        kotlin.jvm.functions.Function0<kotlin.Unit> active = () -> kotlin.Unit.INSTANCE;
+        var item = invitation(2, "Weekly planning");
+        var first = client.preview(item, false, active);
+        if (first.getChange() != MailChange.Add) throw new AssertionError("Missing new invitation");
+        client.commit(first, now, active);
+        var raw = dav.fetch(login, DavKind.Event).get(0).getDocument().getRaw();
+        if (raw.contains("ATTENDEE") || raw.contains("ORGANIZER") || raw.contains("VALARM") || raw.contains("METHOD:"))
+            throw new AssertionError("Personal appointment retained scheduling or alarm data");
+        if (client.preview(item, false, active).getChange() != MailChange.Current)
+            throw new AssertionError("Provider round trip did not preserve the invitation");
+        var next = invitation(3, "Changed\\, weekly");
+        var update = client.preview(next, false, active);
+        if (update.getChange() != MailChange.Update) throw new AssertionError("Cannot update the private copy");
+        client.commit(update, now.plusSeconds(60), active);
+        if (client.preview(item, true, active).getChange() != MailChange.Protected)
+            throw new AssertionError("Old reply can remove a newer calendar entry");
+        var removal = client.preview(next, true, active);
+        if (removal.getChange() != MailChange.Remove) throw new AssertionError("Missing conditional removal");
+        client.commit(removal, now.plusSeconds(90), active);
+        if (!dav.fetch(login, DavKind.Event).isEmpty()) throw new AssertionError("Personal copy not removed");
+        client.commit(client.preview(next, false, active), now.plusSeconds(100), active);
+        var beforeEdit = client.preview(next, true, active);
+        var original = dav.fetch(login, DavKind.Event).get(0);
+        dav.put(login, DavKind.Event, original, Map.of("SUMMARY", "Independent edit"));
+        try {
+            client.commit(beforeEdit, now.plusSeconds(120), active);
+            throw new AssertionError("Old approval removed a newer event");
+        } catch (Exception conflict) {
+            if (!(conflict instanceof DavConflict)) throw new IllegalStateException(conflict);
+        }
+        if (client.preview(next, true, active).getChange() != MailChange.Protected)
+            throw new AssertionError("Calendar edit was silently discarded");
+        var edited = dav.fetch(login, DavKind.Event).get(0);
+        if (!edited.getDocument().field("SUMMARY").equals("Independent edit")) throw new AssertionError();
+        dav.delete(login, edited);
+        System.out.println("Mail calendar personal copy, conditional update, removal and independent edit passed");
+    }
+
     public static void main(String[] args) throws Exception {
         Dav dav = Dav.INSTANCE;
         noReplay(dav, Integer.parseInt(args[0]));
@@ -449,6 +502,7 @@ class DavLive {
             dav.delete(login, second);
             if (!dav.fetch(login, kind).isEmpty()) throw new AssertionError();
             System.out.println(kind + " create, edit, stale deletion rejection and delete passed");
+            if (kind == DavKind.Event) mailCalendar(dav, login);
             if (kind == DavKind.Contact) contactFields(dav, login);
             if (kind == DavKind.Task) taskDetails(dav, login);
             else exchangeFiles(dav, login, kind);

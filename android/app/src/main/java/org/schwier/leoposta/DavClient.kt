@@ -66,6 +66,8 @@ internal class DavClient(private val http: () -> OkHttpClient.Builder = { OkHttp
         })
     }
 
+    fun invitations(login: DavLogin) = InviteCalendar.open(login, http)
+
     fun files(login: DavLogin, kind: DavKind) = DavFileRemote(login, kind) { request ->
         Dav.execute(login, request.newBuilder(), http())
     }

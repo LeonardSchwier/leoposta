@@ -3,6 +3,8 @@ import type { Meeting } from './meeting'
 export type Partstat = 'ACCEPTED' | 'TENTATIVE' | 'DECLINED'
 
 export interface Invitation {
+  offline?: boolean
+  sourceDigest?: string
   method: string
   uid: string
   sequence: number
@@ -21,6 +23,7 @@ export interface Invitation {
 }
 
 export interface StoredCopy {
+  preview?: string
   href: string
   etag: string
   sequence: number

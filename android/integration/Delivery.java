@@ -32,6 +32,32 @@ public class Delivery {
         }
     }
 
+    static void lockWhileFiling() throws Exception {
+        Account owner = account();
+        Account organizer = account();
+        var entered = java.nio.file.Path.of(System.getProperty("test.filingSignal"));
+        if (java.nio.file.Files.exists(entered)) throw new AssertionError("Unexpected filing connection");
+        Account sending = new Account(owner.getEmail(), "pass", "localhost", "localhost",
+            Integer.parseInt(System.getProperty("test.filingPort")), 19465);
+        String raw = String.join("\r\n", "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Test//EN", "METHOD:REQUEST",
+            "BEGIN:VEVENT", "UID:local-meeting@example.test", "SEQUENCE:2", "DTSTAMP:20270102T090000Z",
+            "DTSTART:20270210T090000Z", "DTEND:20270210T103000Z", "SUMMARY:Weekly planning",
+            "ORGANIZER:mailto:" + organizer.getEmail(), "ATTENDEE:mailto:" + owner.getEmail(),
+            "END:VEVENT", "END:VCALENDAR", "");
+        var event = Invitation.Companion.read(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8), "REQUEST",
+            organizer.getEmail(), owner.getEmail());
+        var reply = event.reply(InviteAnswer.ACCEPTED, java.time.Instant.parse("2027-01-03T10:11:12Z"));
+        boolean filed = Mail.INSTANCE.sendInvitation(sending, reply, () -> {
+            if (java.nio.file.Files.exists(entered)) throw new java.util.concurrent.CancellationException();
+            return kotlin.Unit.INSTANCE;
+        });
+        if (!java.nio.file.Files.exists(entered)) throw new AssertionError("Did not reach the filing connection");
+        copies(organizer, "INBOX", 1);
+        copies(owner, Mailboxes.INSTANCE.special(owner, "Sent"), 0);
+        if (filed) throw new AssertionError("Unexpected Sent confirmation after lock");
+        System.out.println("PASS: lock during IMAP filing keeps one reply without starting APPEND");
+    }
+
     static void deliveryOutcomes() throws Exception {
         Mail mail = Mail.INSTANCE;
         Account sender = account();
@@ -312,6 +338,7 @@ public class Delivery {
         System.out.println("PASS: UID mapping, partial read, bulk star, reversible archive");
         System.out.println("PASS: folder create/rename/delete, unread, move, archive, search, trash");
         System.out.println("PASS: IMAP IDLE, TLS delivery, Sent copy, read, star, download");
+        lockWhileFiling();
         deliveryOutcomes();
         contactSearch();
     }

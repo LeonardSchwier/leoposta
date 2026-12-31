@@ -1135,6 +1135,7 @@ internal fun Mailbox(
                         Text(letter.from, color = MaterialTheme.colorScheme.primary)
                         Text(DateFormat.getDateTimeInstance().format(Date(letter.date)), style = MaterialTheme.typography.labelMedium)
                         s.parsed?.let { current ->
+                            MailCalendarCard(s, a, current, letter, files.access)
                             AddCorrespondent(current, !s.busy && !s.sending && !s.moving) { person ->
                                 if (s.account == a && s.page == Page.Reader && s.parsed === current) {
                                     proposedContact = person

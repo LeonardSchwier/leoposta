@@ -15,6 +15,9 @@ import javax.crypto.spec.GCMParameterSpec
 
 class Snapshot<T>(val value: T, val cached: Boolean)
 
+internal fun Snapshot<ByteArray>.parsedMessage(fetched: ParsedMail?): Snapshot<ParsedMail> =
+    Snapshot(if (cached || fetched == null) Mail.parse(value.inputStream()) else fetched, cached)
+
 internal fun refreshSnapshot(previous: List<Letter>, current: List<Letter>, limit: Int): List<Letter> {
     if (current.isEmpty() || current.size < limit) return current
     val oldest = current.last().uid
@@ -70,12 +73,13 @@ class Offline(private val context: Context) {
             copy?.invoke() ?: Mail.opened(a, folder, Folder.READ_WRITE) { box ->
                 val m = box.lookup(uid)
                 val bytes = Mail.raw(m.mimeStream)
-                parsed = Mail.parse(bytes.inputStream())
+                val origin = runCatching { MailOrigin.from(a, folder, box, m) }.getOrNull()
+                parsed = Mail.parse(bytes.inputStream(), origin)
                 m.setFlag(javax.mail.Flags.Flag.SEEN, true)
                 bytes
             }
         }, { Base64.getEncoder().encodeToString(it) }, { Base64.getDecoder().decode(it) }, copy != null)
-        return Snapshot(parsed ?: Mail.parse(raw.value.inputStream()), raw.cached)
+        return raw.parsedMessage(parsed)
     }
 
     private fun <T> load(a: Account, kind: String, folder: String, uid: Long,

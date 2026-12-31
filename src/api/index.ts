@@ -327,7 +327,7 @@ export const SubscriptionAPI = {
   events: (id: string, start: string, end: string): Promise<{ events?: ApiEvent[], warning?: string }> => api(`${subscriptionPath(id)}/events?start=${start}&end=${end}`),
 }
 
-export interface InvitationState { invitation: Invitation, stored: StoredCopy | null, calendar: boolean }
+export interface InvitationState { offline?: boolean, unverified?: boolean, invitation: Invitation, stored: StoredCopy | null, calendar: boolean }
 export interface InvitationResult { success: boolean, stored: StoredCopy | null, sent?: boolean, calendarError?: string }
 
 const invitationPath = (id: string, folder: string, calendar: string, action = '', confirmed = false) =>
@@ -335,9 +335,9 @@ const invitationPath = (id: string, folder: string, calendar: string, action = '
 
 export const InvitationAPI = {
   get: (id: string, folder: string, calendar: string): Promise<InvitationState> => api(invitationPath(id, folder, calendar)),
-  add: (id: string, folder: string, calendar: string, confirmed = false): Promise<InvitationResult> => api(invitationPath(id, folder, calendar, '/add', confirmed), { method: 'POST' }),
-  remove: (id: string, folder: string, calendar: string, confirmed = false): Promise<InvitationResult> => api(invitationPath(id, folder, calendar, '/remove', confirmed), { method: 'POST' }),
-  reply: (id: string, folder: string, calendar: string, partstat: Partstat, confirmed: boolean, request: { sendId: string, resend?: boolean }): Promise<InvitationResult> =>
+  add: (id: string, folder: string, calendar: string, confirmed = false, preview?: string): Promise<InvitationResult> => api(invitationPath(id, folder, calendar, '/add', confirmed), { method: 'POST', body: JSON.stringify({ preview }) }),
+  remove: (id: string, folder: string, calendar: string, confirmed = false, preview?: string): Promise<InvitationResult> => api(invitationPath(id, folder, calendar, '/remove', confirmed), { method: 'POST', body: JSON.stringify({ preview }) }),
+  reply: (id: string, folder: string, calendar: string, partstat: Partstat, confirmed: boolean, request: { sendId: string, resend?: boolean, preview?: string, attemptedAt?: string }): Promise<InvitationResult> =>
     api(invitationPath(id, folder, calendar, '/reply', confirmed), { method: 'POST', body: JSON.stringify({ partstat, ...request }) }),
 }
 

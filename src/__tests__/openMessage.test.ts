@@ -103,6 +103,16 @@ describe('every field of an opened message survives loading, list refreshes and 
   const invitation = { method: 'REQUEST', uid: 'u1', sequence: 0, dtstamp: '', summary: 'Plan', location: '', start: '20261215T090000Z', end: '', allDay: false, recurring: false, recurrenceId: '', organizer: null, attendees: [], own: null }
   const full = { body: 'b', bodyHtml: '<p>b</p>', attachments: [], cc: [], bcc: [], unsubscribe, auth, invitation, replyTo: ['r@example.test'], messageId: '<m@example.test>', references: ['<x@example.test>'] }
 
+  it('marks a copied invitation during body loading and keeps the read-only flag through a refresh', async () => {
+    const { update, deps } = setup(async () => ({ ...full, offline: true }))
+    await loadMessageBody('1', deps)
+    const patch = update.mock.calls[0][1]
+    expect(patch.invitation).toEqual({ ...invitation, offline: true })
+    expect(invitation).not.toHaveProperty('offline')
+    const visible = { ...msg('1', 'INBOX'), ...patch }
+    expect(keepLoadedBodies([visible], [msg('1', 'INBOX')])[0].invitation?.offline).toBe(true)
+  })
+
   it('loadMessageBody applies them all', async () => {
     const { update, deps } = setup(async () => full)
     await loadMessageBody('1', deps)

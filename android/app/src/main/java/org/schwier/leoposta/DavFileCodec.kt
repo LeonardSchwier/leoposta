@@ -44,6 +44,8 @@ internal object DavFileCodec {
         }
     }
 
+    fun eventSnapshot(documents: List<String>) = snapshot(DavKind.Event, documents)
+
     fun existingIds(kind: DavKind, documents: List<String>): Set<String> {
         val blocks = snapshot(kind, documents)
         return when (kind) {
@@ -164,7 +166,12 @@ internal class FileProperty(val raw: String) {
     }
 }
 
-private fun readFile(kind: DavKind, source: String): List<FileBlock> {
+internal fun readInvitationFile(source: String): FileBlock {
+    require(source.length in 1..262144)
+    return readFile(DavKind.Event, source, true).single()
+}
+
+private fun readFile(kind: DavKind, source: String, scheduling: Boolean = false): List<FileBlock> {
     require(kind != DavKind.Task)
     val root = if (kind == DavKind.Contact) "VCARD" else "VCALENDAR"
     val result = mutableListOf<FileBlock>()
@@ -205,7 +212,7 @@ private fun readFile(kind: DavKind, source: String): List<FileBlock> {
     require(stack.isEmpty() && result.isNotEmpty())
     if (kind == DavKind.Event) {
         require(result.size == 1 && result.first().one("VERSION") == "2.0")
-        require(result.first().fields("METHOD").isEmpty())
+        require(result.first().fields("METHOD").size <= if (scheduling) 1 else 0)
     }
     return result
 }

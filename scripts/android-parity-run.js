@@ -64,6 +64,7 @@ const delivery = [
   'PASS: folder create/rename/delete, unread, move, archive, search, trash',
   'PASS: IMAP IDLE, TLS delivery, Sent copy, read, star, download',
   'PASS: SMTP refusal, lost acknowledgement and missing Sent folder',
+  'PASS: lock during IMAP filing keeps one reply without starting APPEND',
   'PASS: attachment limits, eight files totaling 1 MiB and Unicode body',
   'PASS: valid reply threading and no duplicate deliveries',
   'PASS: exact contact mail across folders, private sent copy and unread state',
@@ -95,6 +96,10 @@ export function integrationCases(output) {
     throw Error('Missing Radicale assertions: offline DAV')
   }
   cases.push({ id: 'DavLive.main.offline', status: 'passed' })
+  if (!davLines.has('Mail calendar personal copy, conditional update, removal and independent edit passed')) {
+    throw Error('Missing Radicale assertions: calendar invitations')
+  }
+  cases.push({ id: 'DavLive.main.mailCalendar', status: 'passed' })
   if (!davLines.has('Conditional DAV writes stop on HTTP 503 with Retry-After zero')) {
     throw Error('Missing Radicale assertions: no automatic mutation retries')
   }

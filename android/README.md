@@ -188,6 +188,42 @@ restart may discard the pending choice.
 
 Export reads the full collection from the server and checks the listing against the records and their versions. It requires a reachable server, strong ETags and complete responses within the size limit. Choose a trusted destination. The exported file is unencrypted. If a provider fails after creating the destination, an empty or incomplete file may remain.
 
+### Incoming invitations and appointments
+
+Open a downloaded message in the reader with a live mailbox connection. A
+supported invitation shows the organizer, title, time and location. **Zusagen**,
+**Vielleicht** and **Absagen** open a preview. Check the actual **Antwort an**
+address and your own account. The reply goes to one organizer after you
+choose **Antwort senden**. A matching From address alone cannot establish
+who wrote the message.
+
+At confirmation the app verifies the original mailbox, message identity
+and flags with IMAP. If the check fails, reopen the message when online.
+The cached body remains readable. Replies and calendar actions require
+the live original even if SMTP and CalDAV still work.
+
+A reply and a calendar change are separate operations. In the preview you
+can choose to keep a personal copy in the selected calendar. Removing one
+requires an extra choice. The personal copy includes a recognized meeting
+link, but leaves out the original alarms, attendee list and scheduling
+fields. A meeting opens only after you confirm the HTTPS destination.
+Use **Zum Kalender hinzufügen** to save an event independently of a reply.
+If the calendar change fails after sending, retry the calendar part alone.
+
+A lost SMTP acknowledgement blocks further replies for the same meeting,
+including after restart. Check the original invitation version, contact the
+organizer if necessary and choose the matching outcome. Marking delivery as
+confirmed never sends a message. The app keeps up to 512 encrypted receipt
+records per account, including all unresolved replies. Removing the account
+also removes this history. A confirmed delivery may still lack its Sent copy.
+
+Supported German and English dates with a time and some inline booking
+formats can show a **Terminvorschlag** when an online calendar is configured.
+Check the time and calendar before saving. Older offline mail, junk folders,
+ambiguous invitations, recognized authentication failures and unsupported
+series are excluded. See the [examples](../docs/contracts/mail-calendar.json)
+and [scope of the implementation](../docs/design/android-mail-calendar.md).
+
 ## Inbox rules
 
 Choose **Konten und Ordner** and **Filterregeln**. Add up to twenty
@@ -270,6 +306,14 @@ Android Keystore, opens the native mailbox, composes a message, disables the sen
 taps Send. An independent host process checks the SMTP envelope and reads both the recipient
 Inbox and the sender's Sent folder over IMAP. Both copies must carry the same Message-ID,
 addresses, subject and body. Full device parity and GrapheneOS release validation remain open.
+
+The [mail and calendar journeys](../tests/e2e-real/android-invite.device.ts)
+use a disposable IMAP and SMTP pair and an event calendar behind three local
+TLS endpoints. They compare received messages, Sent copies, conditional
+calendar writes and the stored events. The lost acknowledgement check stops
+the test process, opens a newer version and then returns to the original
+invitation for review. The transport runner separately withdraws permission
+during IMAP filing and checks that no APPEND follows.
 
 ## Device lock and launcher
 

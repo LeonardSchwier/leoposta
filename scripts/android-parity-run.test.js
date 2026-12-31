@@ -8,6 +8,54 @@ const make = (...statuses) => ({
   ] }] }], errors: []
 })
 
+test('mail calendar actions require shared examples, Linux journeys, Android device checks and conditional provider writes', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const linux = [
+    'mail-calendar.spec.ts#calendar.invitation-add and calendar.join-invitation with calendar.invitation-accept, calendar.invitation-maybe, calendar.invitation-decline and calendar.invitation-reply',
+    'mail-calendar.spec.ts#calendar.date-de, calendar.date-en and calendar.booking-markup require calendar.confirm-add and preserve the shared identity',
+    'mail-calendar.spec.ts#calendar.exclude-junk and calendar.exclude-auth-fail suppress the same structured booking',
+    'mail-calendar.spec.ts#calendar.join-event exposes the shared invitation destination in the calendar editor'
+  ]
+  const device = [
+    'android-invite.device.ts#Android accepts, changes to maybe and declines a meeting with three exact replies and confirmed calendar removal and blocks another reply when IMAP is down',
+    'android-invite.device.ts#Android adds a German date, an English date and a structured booking only after confirmation',
+    'android-invite.device.ts#Android excludes Junk and failed senders, revokes a preview on lock and confirms meeting links in mail and calendar',
+    'android-invite.device.ts#Android keeps a reply blocked across a process restart after a missing SMTP acknowledgement'
+  ]
+  const offline = features.find(f => f.id === 'offline.live-rsvp')
+  assert.equal(offline.linux, 'offline-invitation.spec.ts#a live invitation loses its actions when IMAP stops and its copy cannot send a reply or change the reachable calendar')
+  assert.equal(offline.android, 'org.schwier.leoposta.InviteConfirmTest.losingTheOriginalAtConfirmationStopsMailAndCalendarBeforeEitherIsSubmitted')
+  assert.equal(offline.androidDevice, device[0])
+  assert.ok(offline.partial && !('equivalent' in offline))
+  for (const [name, desktop, phone, android, extra] of [
+    ['invitation-accept', 0, 0, 'InviteCalendarTest.anInvitationBecomesAPersonalCopyNotAServerSideSchedulingRequest', []],
+    ['invitation-maybe', 0, 0, 'InviteDeliveryTest.uncertainReplySurvivesReopeningAndOnlyAnExplicitReviewCanClearIt', [3]],
+    ['invitation-decline', 0, 0, 'InviteCalendarTest.onlyAHigherRevisionMayReplaceTheExactUntouchedCopyAndRemovalRequiresApproval', []],
+    ['invitation-reply', 0, 0, 'InviteDeliveryTest.outboundContainsOneAddressOneCalendarAndNoCopiedMessageParts', [3]],
+    ['invitation-add', 0, 2, 'DavLive.main.mailCalendar', [0]],
+    ['booking-markup', 1, 1, 'MailAppointmentsTest.sharedExamples', []],
+    ['date-de', 1, 1, 'MailAppointmentsTest.datesAndRanges', []],
+    ['date-en', 1, 1, 'MailAppointmentsTest.defaultsAndInvalidZones', []],
+    ['confirm-add', 1, 1, 'InviteCalendarTest.bookingIsCreateOnlyAndNoAddressOrMailBodyGoesIntoTheCalendar', [2]],
+    ['exclude-junk', 2, 2, 'InvitationTest.noJunkTrashDraftsOrNegativeAuthenticationCanOfferActions', []],
+    ['exclude-auth-fail', 2, 2, 'InvitationTest.noJunkTrashDraftsOrNegativeAuthenticationCanOfferActions', []],
+    ['join-event', 3, 2, 'InviteCalendarTest.anInvitationBecomesAPersonalCopyNotAServerSideSchedulingRequest', []],
+    ['join-invitation', 0, 0, 'InvitationTest.anInlineAndAttachedInvitationIdentifyTheExactOrganizerAndAttendee', []]
+  ]) {
+    const row = features.find(f => f.id === 'calendar.' + name)
+    assert.equal(row.linux, linux[desktop], name)
+    assert.equal(row.androidDevice, device[phone], name)
+    assert.equal(row.android, android.startsWith('DavLive.') ? android : 'org.schwier.leoposta.' + android, name)
+    assert.deepEqual(row.additionalDeviceTests ?? [], extra.map(i => device[i]), name)
+    assert.ok(row.partial && !('equivalent' in row), name)
+  }
+  for (const file of ['tests/e2e-real/mail-calendar.spec.ts', 'tests/e2e-real/android-invite.device.ts',
+    'server/lib/mailCalendarContract.test.js', 'android/app/src/test/java/org/schwier/leoposta/InvitationTest.kt']) {
+    assert.ok(readFileSync(file, 'utf8').includes('docs/contracts/mail-calendar.json'), file)
+  }
+})
+
 test('offline DAV needs matching Linux fixtures, Android provider results and the locked device cases', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
@@ -330,6 +378,11 @@ test('catalogue selects actual Linux fixtures and JVM classes, scoped host runs 
     if (!android) continue
     if (android === 'Delivery.main') {
       assert.match(readFileSync('android/integration/Delivery.java', 'utf8'), /static void main/)
+    } else if (android === 'DavLive.main.mailCalendar') {
+      const fixture = readFileSync('android/integration/davLive.java', 'utf8')
+      assert.ok(fixture.includes('private static void mailCalendar(Dav dav, DavLogin login)'))
+      assert.ok(fixture.split('public static void main(')[1].includes('mailCalendar(dav, login);'))
+      assert.ok(fixture.includes('Mail calendar personal copy, conditional update, removal and independent edit passed'))
     } else if (android === 'DavLive.main.offline') {
       const fixture = readFileSync('android/integration/davLive.java', 'utf8')
       assert.match(fixture, /private static void offline\(Dav dav, String\[\] values\)/)
@@ -382,6 +435,7 @@ test('real provider assertions include negative TLS validation and per-type DAV 
     'PASS: IMAP rejected the untrusted test certificate',
     'PASS: SMTP rejected the untrusted test certificate',
     'PASS: SMTP refusal, lost acknowledgement and missing Sent folder',
+    'PASS: lock during IMAP filing keeps one reply without starting APPEND',
     'PASS: attachment limits, eight files totaling 1 MiB and Unicode body',
     'PASS: valid reply threading and no duplicate deliveries',
     'PASS: exact contact mail across folders, private sent copy and unread state',
@@ -396,6 +450,7 @@ test('real provider assertions include negative TLS validation and per-type DAV 
       'Contact photo, multiple values, birthday and conflict checks passed',
       'Weekly task advancement, step reopening, reminder and stale write checks passed',
       'Calendar homes, task-list creation and independent collection selection passed',
+      'Mail calendar personal copy, conditional update, removal and independent edit passed',
       'Offline contact receipt, concurrent calendar edit and conditional task update passed',
       'Conditional DAV writes stop on HTTP 503 with Retry-After zero'
     ].join('\n')
@@ -404,7 +459,9 @@ test('real provider assertions include negative TLS validation and per-type DAV 
     assert.throws(() => integrationCases({ ...output, [layout]: lines.slice(0, -1).join('\n') }))
   }
   const cases = integrationCases(output)
-  assert.equal(cases.length, 10)
+  assert.equal(cases.length, 11)
+  assert.ok(cases.some(row => row.id === 'DavLive.main.mailCalendar' && row.status === 'passed'))
+  assert.throws(() => integrationCases({ ...output, dav: output.dav.replace('Mail calendar personal', 'Partial calendar personal') }), /Missing Radicale assertions/)
   assert.ok(cases.some(row => row.id === 'DavLive.main.offline' && row.status === 'passed'))
   assert.throws(() => integrationCases({ ...output, dav: output.dav.replace('Offline contact', 'Partial contact') }), /Missing Radicale assertions/)
   assert.ok(cases.some(row => row.id === 'DavLive.main.collections' && row.status === 'passed'))

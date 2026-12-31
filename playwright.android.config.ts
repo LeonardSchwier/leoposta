@@ -18,6 +18,7 @@ export default defineConfig({
     '**/android-collections.device.ts',
     '**/android-credential.device.ts', '**/android-dav.device.ts',
     '**/android-documents.device.ts',
+    '**/android-invite.device.ts',
     '**/android-keyboard.device.ts',
     '**/android-offline.device.ts',
     '**/android-rules.device.ts',
