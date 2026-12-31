@@ -34,7 +34,6 @@ class MainActivity : ComponentActivity() {
     private var prompt: CancellationSignal? = null
     private var loading: Job? = null
     private var writing by mutableStateOf(false)
-    private val service get() = Intent(this, MailMonitor::class.java)
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it && !accounts.isNullOrEmpty()) monitor(true) else notice("Benachrichtigungen sind deaktiviert.")
     }
@@ -271,13 +270,13 @@ class MainActivity : ComponentActivity() {
             if (enable) {
                 MonitorPlan.schedule(this)
                 try {
-                    startForegroundService(service)
+                    MailMonitor.request(this)
                 } catch (_: IllegalStateException) {
                     notice("Hintergrunddienst gesperrt. E-Mails werden regelmäßig geprüft.")
                 }
             } else {
                 MonitorPlan.cancel(this)
-                stopService(service)
+                MailMonitor.stop(this)
             }
             monitoring = enable
         } catch (_: RuntimeException) {

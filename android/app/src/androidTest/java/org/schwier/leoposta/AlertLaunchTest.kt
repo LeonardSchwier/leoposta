@@ -135,7 +135,7 @@ class AlertLaunchTest {
                 if (Vault.accounts(context) == accounts) {
                     Vault.setMonitoring(context, false)
                     MonitorPlan.cancel(context)
-                    context.stopService(Intent(context, MailMonitor::class.java))
+                    inst.runOnMainSync { MailMonitor.stop(context) }
                     for (notice in alerts.activeNotifications.filter { it.id in 1..3 }) {
                         alerts.cancel(notice.tag, notice.id)
                     }

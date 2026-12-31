@@ -78,6 +78,9 @@ jobs:
             echo "::add-mask::$LEOPOSTA_TEST_PIN"
             export LEOPOSTA_TEST_PIN
             "${device[@]}" shell svc power stayon true
+            for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
+              "${device[@]}" shell settings put global "$scale" 0
+            done
             "${device[@]}" shell wm dismiss-keyguard
             "${device[@]}" shell locksettings set-pin "$LEOPOSTA_TEST_PIN" >/dev/null
             "${device[@]}" shell input keyevent KEYCODE_HOME
@@ -86,7 +89,8 @@ jobs:
             npx playwright test -c playwright.android.config.ts
           )
           echo 'Android 10 launcher, relocking, retry, activity recreation, read status and private IMAP IDLE notification verified.' >> "$GITHUB_STEP_SUMMARY"
-          echo 'Checked blocked notification access and authenticated folder selection, including cancellation and unread status.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked the foreground notification and stop action, blocked notification access and authenticated folder selection, including cancellation and unread status.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked service status across a disconnect and an explicit retry. Verified inline signer information and rejection of an unknown S/MIME issuer.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Checked contact photos through the Android picker, reauthentication, multiple values, birthdays and stale updates on CardDAV.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Added message participants to CardDAV, declined a duplicate and opened a matching message in its original IMAP folder.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Opened and created VCF and ICS files in DocumentsUI, confirmed the device credential and verified changes made during export.' >> "$GITHUB_STEP_SUMMARY"

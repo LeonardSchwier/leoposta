@@ -421,8 +421,13 @@ backgrounding, cancellation, manual retry and recreation during confirmation.
 When the app is in the background and Dovecot has acknowledged IMAP IDLE,
 the runner adds another unread message. It requires the same connection to
 receive EXISTS and checks Android for a notification with secret visibility,
-a generic title and no mail text. Use a fresh test profile and keep personal
-credentials out of the runner.
+a generic title and no mail text. The runner also checks the foreground
+status and uses **Beenden** to stop the service. The monitor switch, the
+system notifications and the catch-up job must all be off afterwards.
+See [monitor startup](../docs/design/android-monitor-start.md).
+Use a fresh test profile and keep personal credentials out of the runner.
+The CI launcher tests disable system animations on the disposable emulator
+as recommended by the [Espresso setup guide](https://developer.android.com/training/testing/espresso/setup).
 
 The [notification journeys](../tests/e2e-real/android-alerts.device.ts) use
 the same isolated Android 10 device. The permission case temporarily blocks

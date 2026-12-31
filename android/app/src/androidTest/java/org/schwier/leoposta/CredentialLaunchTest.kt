@@ -100,7 +100,7 @@ class CredentialLaunchTest {
             if (saved != null && saved.email == account) {
                 Vault.setMonitoring(context, false)
                 MonitorPlan.cancel(context)
-                context.stopService(Intent(context, MailMonitor::class.java))
+                instrumentation.runOnMainSync { MailMonitor.stop(context) }
                 context.getSystemService(NotificationManager::class.java).cancel(2)
                 MonitorPlan.remove(context, saved)
                 Vault.replace(context, emptyList())
@@ -122,6 +122,14 @@ class CredentialLaunchTest {
         compose.onNodeWithText("Mailüberwachung aktivieren").performScrollTo().performClick()
         compose.onNodeWithText("Überwachung für alle Konten beenden").performScrollTo().assertIsDisplayed()
         compose.waitUntil(90_000) { manager.activeNotifications.any { it.id == 1 } }
+        val foreground = manager.activeNotifications.single { it.id == 1 }.notification
+        check(foreground.channelId == "monitor" && foreground.visibility == Notification.VISIBILITY_SECRET)
+        check(foreground.flags and Notification.FLAG_FOREGROUND_SERVICE != 0)
+        check(foreground.flags and Notification.FLAG_ONGOING_EVENT != 0)
+        check(foreground.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == "Mailüberwachung aktiv")
+        check(foreground.extras.getCharSequence(Notification.EXTRA_TEXT).isNullOrEmpty())
+        val stop = foreground.actions.single()
+        check(stop.title.toString() == "Beenden" && stop.actionIntent.creatorPackage == activity.packageName)
         background(activity)
         check(manager.activeNotifications.none { it.id == 2 })
         instrumentation.sendStatus(0, Bundle().apply {
@@ -136,6 +144,17 @@ class CredentialLaunchTest {
             check(mail.extras.getCharSequence(key).isNullOrEmpty())
         }
         check(mail.tickerText.isNullOrEmpty())
+        check(manager.activeNotifications.count { it.id == 2 } == 1)
+        stop.actionIntent.send()
+        compose.waitUntil(90_000) {
+            !Vault.monitoring(activity) && manager.activeNotifications.none { it.id in 1..3 }
+        }
+        check(activity.getSystemService(android.app.job.JobScheduler::class.java).allPendingJobs.none {
+            it.service.className == MailCatchUp::class.java.name
+        })
+        instrumentation.sendStatus(0, Bundle().apply {
+            putString(Instrumentation.REPORT_KEY_STREAMRESULT, "\nForeground status and stop verified $run\n")
+        })
         instrumentation.sendStatus(0, Bundle().apply {
             putString(Instrumentation.REPORT_KEY_STREAMRESULT, "\nPrivate IDLE notification passed $run\n")
         })

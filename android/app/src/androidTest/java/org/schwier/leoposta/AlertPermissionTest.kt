@@ -109,7 +109,7 @@ class AlertPermissionTest {
                     if (Vault.accounts(c) == listOf(account)) {
                         Vault.setMonitoring(c, false)
                         MonitorPlan.cancel(c)
-                        c.stopService(Intent(c, MailMonitor::class.java))
+                        inst.runOnMainSync { MailMonitor.stop(c) }
                         MonitorPlan.remove(c, account)
                         Offline(c).remove(account)
                         OfflineFlags(c).remove(account)
