@@ -16,6 +16,7 @@ internal class DavClient(private val http: () -> OkHttpClient.Builder = { OkHttp
     fun select(
         context: android.content.Context, account: Account, options: DavChoices, action: DavAction, checkActive: () -> Unit
     ) = options.select(action, checkActive, {
+        check(!OfflineDavStore.exists(context, account, options.kind))
         if (options.previous == null) check(account in Vault.accounts(context))
         Dav.load(context, account, options.kind)
     }, { creation ->
@@ -47,6 +48,23 @@ internal class DavClient(private val http: () -> OkHttpClient.Builder = { OkHttp
             if (update == null) delete(login, requireNotNull(row))
             else Dav.putTask(login, row, update, http())
         }
+
+    fun offline(
+        login: DavLogin, book: OfflineDavBook, store: OfflineDavStore, previous: OfflineDavCopy?,
+        checkActive: () -> Unit
+    ): OfflineDavTransfer {
+        var expected = previous
+        return OfflineDavTransfer(book, checkActive, {
+            store.checkCurrent(expected)
+            list(login, book.kind)
+        }, { row, fields ->
+            store.checkCurrent(expected)
+            saveEntry(login, book.kind, row, fields)
+        }, { before, after ->
+            store.save(before, after)
+            expected = after
+        })
+    }
 
     fun files(login: DavLogin, kind: DavKind) = DavFileRemote(login, kind) { request ->
         Dav.execute(login, request.newBuilder(), http())

@@ -99,6 +99,31 @@ list needs explicit VTODO support. If the result is uncertain, search again
 and check which lists exist on the server before creating another one.
 See the [selection and creation rules](../docs/design/android-dav-collections.md).
 
+### An offline address book, event calendar or task list
+
+Choose **Offline-Kopie** on the connected collection. Confirm **Kopie
+anlegen** to store a private encrypted copy. **Neu abrufen** reads the latest
+server data. The local view shows how old the copy is, its size and any
+unsent changes. Searching the copy and saving a name, title or notes locally
+works while disconnected. Unsupported items are read-only.
+
+Open a pending item and choose **Übertragen** to request a single conditional
+update. If the response is lost, use **Neu abrufen** to check the stored
+version. Do this before another attempt. For a conflict, compare both versions
+and decide whether to discard the local change. Discarding it has no effect
+on the stored server item.
+
+The copy stays bound to the displayed collection and username. **DAV-Passwort
+ändern** tests a new password at that location. To switch collections or
+remove the saved DAV login, resolve the pending changes and choose **Kopie
+entfernen** first. Removing the whole mail account also deletes its offline
+data, including unsent changes. A damaged copy requires separate confirmation
+because its contents cannot be checked.
+
+[Offline DAV storage](../docs/design/android-offline-dav.md) is local to
+Leoposta. Background updates, offline creation, deletion and moves and
+Android system-wide synchronization remain open.
+
 ### Tasks in the connected CalDAV list
 
 Open **Kalender & Kontakte** and select **Aufgaben**. Task completion can
@@ -110,7 +135,7 @@ to the checkbox changes completion when editing notes.
 
 The [task editor](../docs/design/android-task-details.md) saves one supported
 display reminder relative to the due time. Leave the minutes blank to remove
-it. Android due-time notifications and offline task edits remain open.
+it. Android due-time notifications remain open.
 Weekly tasks created with one date use the same start and
 due date as the Linux editor. Strict providers can refuse this convention.
 
@@ -299,6 +324,12 @@ picker. The test selects its own temporary PNG by name, confirms the PIN
 again and checks the resulting JPEG. Playwright reads both vCards from
 Radicale independently. The test-only client trusts the local fixture
 certificate for the activity. No test certificate is installed on Android.
+
+The [offline device suite](../tests/e2e-real/android-offline.device.ts) uses
+the [same examples](../docs/contracts/dav-offline.json) as the Linux clients.
+It covers local edits, conflict review, a missing response, the device lock,
+credential renewal, ciphertext substitution, removal and the number of
+conditional writes observed by the provider.
 
 The same Playwright configuration runs two [DAV document journeys](../docs/design/android-dav-files.md)
 on the emulator. The contact test checks the direct setup and correction dialogs,

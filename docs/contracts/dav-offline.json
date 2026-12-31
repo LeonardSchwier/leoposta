@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "contact": {
+    "slug": "people",
+    "display": "People",
+    "file": "erika.vcf",
+    "uid": "erika",
+    "title": "Erika Muster",
+    "edited": "Erika Sommer",
+    "email": "erika@example.test",
+    "notes": "Travel plans",
+    "newNotes": "Zürich, Gruppe B"
+  },
+  "event": {
+    "slug": "personal",
+    "display": "Personal",
+    "file": "standup.ics",
+    "uid": "standup-1",
+    "title": "Standup",
+    "edited": "Standup moved",
+    "remote": "Standup changed elsewhere"
+  },
+  "task": {
+    "slug": "chores",
+    "display": "Chores",
+    "file": "water.ics",
+    "uid": "water-1",
+    "title": "Water plants",
+    "edited": "Water garden",
+    "notes": "Morning",
+    "newNotes": "Before breakfast"
+  },
+  "extra": "X-LEO-KEEP:original"
+}

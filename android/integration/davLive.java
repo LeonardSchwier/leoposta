@@ -160,6 +160,71 @@ class DavLive {
         System.out.println("Weekly task advancement, step reopening, reminder and stale write checks passed");
     }
 
+    private static void offline(Dav dav, String[] values) {
+        for (DavKind kind : DavKind.values()) {
+            DavLogin login = new DavLogin("https://localhost:19894/fixture/" + kind.name() + "/", "fixture", "pass");
+            var book = new OfflineDavBook(login.getUrl(), kind);
+            var codec = new OfflineDavCodec(book);
+            var writes = new java.util.concurrent.atomic.AtomicInteger();
+            var disk = new java.util.concurrent.atomic.AtomicReference<OfflineDavCopy>();
+            var lost = new IllegalStateException();
+            String[] example = switch (kind) {
+                case Contact -> java.util.Arrays.copyOfRange(values, 1, 5);
+                case Event -> java.util.Arrays.copyOfRange(values, 5, 9);
+                case Task -> java.util.Arrays.copyOfRange(values, 9, 13);
+            };
+            var fields = new java.util.LinkedHashMap<String, String>();
+            fields.put(book.getTitleKey(), example[0]);
+            if (kind == DavKind.Event) fields.put("DTSTART", "2027-02-03 09:00:00Z");
+            else fields.put(book.getNotesKey(), example[2]);
+            dav.put(login, kind, null, fields);
+            var transfer = new OfflineDavTransfer(book, () -> kotlin.Unit.INSTANCE, () -> dav.fetch(login, kind),
+                (row, change) -> {
+                    if (disk.get().getChanges().get(0).getMark() != OfflineMark.Verify)
+                        throw new AssertionError("Missing verification before transfer");
+                    writes.incrementAndGet();
+                    dav.put(login, kind, row, change);
+                    if (kind == DavKind.Contact) throw lost;
+                    return kotlin.Unit.INSTANCE;
+                }, (old, next) -> {
+                    var copy = codec.decode(codec.encode(next));
+                    var last = disk.get();
+                    if ((old == null) != (last == null) || (old != null && !old.getRevision().equals(last.getRevision())) ||
+                            !disk.compareAndSet(last, copy)) throw new AssertionError("Stale revision");
+                    return kotlin.Unit.INSTANCE;
+                }, System::currentTimeMillis);
+            transfer.refresh(null);
+            var before = disk.get().getResources().get(0);
+            String path = before.getHref();
+            var local = book.edit(disk.get(), path, example[1], kind == DavKind.Event ? "" : example[3]);
+            disk.set(codec.decode(codec.encode(local)));
+            if (kind == DavKind.Event) dav.put(login, kind, before, Map.of("SUMMARY", example[3]));
+            try {
+                transfer.send(disk.get(), path);
+                if (kind == DavKind.Contact) throw new AssertionError("Missing simulated lost receipt");
+            } catch (IllegalStateException error) {
+                if (error != lost || disk.get().getChanges().get(0).getMark() != OfflineMark.Verify) throw error;
+            }
+            transfer.refresh(disk.get());
+            var changes = disk.get().getChanges();
+            if (kind == DavKind.Event) {
+                if (writes.get() != 0 || changes.size() != 1 || changes.get(0).getMark() != OfflineMark.Conflict ||
+                        !example[1].equals(changes.get(0).getTitle())) throw new AssertionError("Calendar conflict lost");
+            } else if (writes.get() != 1 || !changes.isEmpty()) throw new AssertionError("Unexpected offline replay");
+            var remote = dav.fetch(login, kind);
+            if (remote.size() != 1) throw new AssertionError("Unexpected duplicate");
+            var item = remote.get(0);
+            if (!Dav.INSTANCE.child(login.getUrl(), item.getHref()).toString().equals(path) ||
+                    !item.getDocument().field("UID").equals(before.getDocument().field("UID")) ||
+                    !item.getDocument().field(book.getTitleKey()).equals(kind == DavKind.Event ? example[3] : example[1]))
+                throw new AssertionError("Unexpected offline destination or title");
+            if (kind != DavKind.Event && !item.getDocument().field(book.getNotesKey()).equals(example[3]))
+                throw new AssertionError("Offline notes changed");
+            dav.delete(login, item);
+        }
+        System.out.println("Offline contact receipt, concurrent calendar edit and conditional task update passed");
+    }
+
     private static void collections(Dav dav) {
         String base = "https://localhost:19894/fixture/";
         DavKind kind = DavKind.Task;
@@ -286,6 +351,7 @@ class DavLive {
     public static void main(String[] args) throws Exception {
         Dav dav = Dav.INSTANCE;
         noReplay(dav, Integer.parseInt(args[0]));
+        offline(dav, args);
         for (DavKind kind : DavKind.values()) {
             DavLogin login = new DavLogin("https://localhost:19894/fixture/" + kind.name() + "/", "fixture", "pass");
             var collections = dav.discover(new DavLogin("https://localhost:19894/", "fixture", "pass"), kind);

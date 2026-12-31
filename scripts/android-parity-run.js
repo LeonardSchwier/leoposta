@@ -91,6 +91,10 @@ export function integrationCases(output) {
     throw Error('Missing Radicale assertions: collection selection')
   }
   cases.push({ id: 'DavLive.main.collections', status: 'passed' })
+  if (!davLines.has('Offline contact receipt, concurrent calendar edit and conditional task update passed')) {
+    throw Error('Missing Radicale assertions: offline DAV')
+  }
+  cases.push({ id: 'DavLive.main.offline', status: 'passed' })
   if (!davLines.has('Conditional DAV writes stop on HTTP 503 with Retry-After zero')) {
     throw Error('Missing Radicale assertions: no automatic mutation retries')
   }

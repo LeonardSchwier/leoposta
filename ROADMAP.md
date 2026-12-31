@@ -452,7 +452,12 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     and [adding correspondents, finding their mail and selecting VCF and ICS files](docs/design/android-address-book.md).
     Android [task editing](docs/design/android-task-details.md) also handles
     repeating tasks, direct steps and end-relative reminders in a connected list.
-    Delivery of due-time alerts and offline task edits are still open.
+    Delivery of due-time alerts is still open.
+  - [Encrypted offline DAV copies](docs/design/android-offline-dav.md) allow
+    reading, search and edits to titles, names or notes of existing contacts,
+    events and tasks. A transfer uses conditional writes and explicit review
+    when confirmation is missing. Scheduled replay, offline creation, deletion
+    and moves remain open on Android.
   - [Physical keyboard commands](docs/design/android-keyboard.md) connect
     folder and message search, selection, the reader and delivery. A shared
     fixture checks the bindings in Linux and Android. The single-pane

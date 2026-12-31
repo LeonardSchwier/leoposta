@@ -48,14 +48,18 @@ internal object Dav {
     }
 
     fun remove(c: Context, a: Account, calendar: Boolean) {
-        remove(c, a, if (calendar) DavKind.Event else DavKind.Contact)
-        if (calendar) {
-            remove(c, a, DavKind.Task)
-            DavSubscriptions(c, a).clear()
+        val kinds = if (calendar) listOf(DavKind.Event, DavKind.Task) else listOf(DavKind.Contact)
+        synchronized(this) {
+            for (kind in kinds) {
+                OfflineDavStore.clear(c, a, kind)
+                file(c, a, kind).delete()
+            }
         }
+        if (calendar) DavSubscriptions(c, a).clear()
     }
 
     @Synchronized fun remove(c: Context, a: Account, kind: DavKind) {
+        check(!OfflineDavStore.exists(c, a, kind))
         file(c, a, kind).delete()
     }
 
@@ -69,12 +73,18 @@ internal object Dav {
         synchronized(Vault) {
             checkActive()
             check(load(c, a, kind) == previous)
-            store(c, a, kind, login, checkActive)
+            store(c, a, kind, login, verified = true, checkActive)
         }
     }
 
-    private fun store(c: Context, a: Account, kind: DavKind, login: DavLogin, checkActive: () -> Unit) {
+    private fun store(
+        c: Context, a: Account, kind: DavKind, login: DavLogin, verified: Boolean = false, checkActive: () -> Unit
+    ) {
         validate(login)
+        if (OfflineDavStore.exists(c, a, kind)) {
+            val previous = checkNotNull(load(c, a, kind))
+            OfflineDavStore.checkBinding(previous, login, verified)
+        }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, requireNotNull(Vault.keyFor(c, a)))
         cipher.updateAAD(scope(a, kind))

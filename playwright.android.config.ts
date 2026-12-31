@@ -19,6 +19,7 @@ export default defineConfig({
     '**/android-credential.device.ts', '**/android-dav.device.ts',
     '**/android-documents.device.ts',
     '**/android-keyboard.device.ts',
+    '**/android-offline.device.ts',
     '**/android-rules.device.ts',
     '**/android-tasks.device.ts',
     '**/android-inboxes.device.ts', '**/android-local.device.ts', '**/android-recovery.device.ts'

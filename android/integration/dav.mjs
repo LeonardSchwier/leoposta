@@ -5,6 +5,16 @@ import { connect } from 'node:net'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 
+const shared = JSON.parse(readFileSync(new URL('../../docs/contracts/dav-offline.json', import.meta.url), 'utf8'))
+const { contact, event, task } = shared
+const examples = [
+  contact.title, contact.edited, contact.notes, contact.newNotes,
+  event.title, event.edited, '', event.remote,
+  task.title, task.edited, task.notes, task.newNotes,
+]
+if (shared.version !== 1 || examples.some(value => typeof value !== 'string' || value.length > 256)) {
+  throw Error('Invalid offline DAV contract')
+}
 const dir = process.argv[2]
 const tls = { key: readFileSync(dir + '/key.pem'), cert: readFileSync(dir + '/cert.pem') }
 const server = createServer(tls, client => {
@@ -44,7 +54,7 @@ busy.listen(0, '127.0.0.1')
 await once(busy, 'listening')
 const test = spawn('java', ['-Djava.net.preferIPv4Stack=true', '-Djavax.net.ssl.trustStore=' + dir + '/trust',
   '-Djavax.net.ssl.trustStorePassword=fixture', '-cp', process.argv[3], 'android/integration/davLive.java',
-  String(busy.address().port)], { stdio: 'inherit' })
+  String(busy.address().port), ...examples], { stdio: 'inherit' })
 const [status] = await once(test, 'exit')
 busy.close()
 server.close()

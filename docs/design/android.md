@@ -64,6 +64,8 @@ Wrap per-account encryption keys with Android Keystore and encrypt the database 
 
 Persist a durable outbox before scheduling. Give each send one owning device. Show delays when offline or suspended. Reconcile uncertain SMTP completion against Sent and require user intervention when ambiguous. Never retry an uncertain delivery automatically. Queue offline edits transactionally and surface conflicts. Test concurrent Linux and Android actions on the same mailbox, including duplicate rule execution and snooze recovery.
 
+The [offline DAV copy](android-offline-dav.md) stores each selected collection separately. Keep manual synchronization explicit. Preserve pending drafts across lock, compare the live UID, ETag and original text, and verify any interrupted update against the server before offering another write. The system contacts and calendar databases are outside this scope.
+
 ## Google-free notifications
 
 Off by default. Request notification permission on opt-in. Start a user-visible foreground service from the user's action for continuous monitoring, with a stop action and separate quiet status and mail channels. Verify the foreground service type and restrictions for each target SDK before enabling it. Do not assume unlimited data-sync runtime. Watch selected folders with IMAP IDLE within provider connection limits. Renew before timeout and reconcile UIDs after each reconnect. Establish a baseline without notifying old mail. Persist deduplication per account, mailbox generation and UID. Stop on removal, disable or revoked credentials. Back off with jitter on transient failures. Use scheduled catch-up for unsupported IDLE, excess folders or service restrictions. Surface degraded mode and last sync. Doze and provider limits may delay delivery.

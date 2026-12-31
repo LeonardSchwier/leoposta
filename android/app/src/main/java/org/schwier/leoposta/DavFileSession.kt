@@ -22,6 +22,8 @@ internal class DavBinding(account: Account, private val kind: DavKind, login: Da
 
     fun matches(account: Account, login: DavLogin) = id.contentEquals(binding(account, login))
 
+    fun sameCollection(other: DavBinding) = id.contentEquals(other.id)
+
     private fun binding(a: Account, dav: DavLogin): ByteArray {
         val fields = listOf(a.email, a.imap, a.imapPort.toString(), a.imapTls.toString(),
             kind.name, dav.url, dav.user)

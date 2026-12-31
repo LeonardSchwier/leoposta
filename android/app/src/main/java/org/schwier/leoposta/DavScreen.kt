@@ -44,6 +44,12 @@ internal fun DavScreen(account: Account, close: () -> Unit, proposedContact: Dav
         DavFeedView(account) { feeds = false }
         return
     }
+    var offline by remember(account, kind) { mutableStateOf<DavLogin?>(null) }
+    val local = offline
+    if (local != null) {
+        OfflineDavScreen(account, kind, local) { offline = null }
+        return
+    }
     val tasks = viewModel<TaskWriteSession>()
     val switches = viewModel<DavSelectionSession>()
     fun canLeave() = !tasks.writing && !switches.busy
@@ -61,7 +67,9 @@ internal fun DavScreen(account: Account, close: () -> Unit, proposedContact: Dav
             TextButton(enabled = canLeave(), onClick = { if (canLeave()) feeds = true }) { Text("Kalenderabonnements") }
         }
         key(account, kind) {
-            CollectionView(account, kind, suggested, { suggested = null }, ::leave, related, compose, tasks, switches)
+            CollectionView(account, kind, suggested, { suggested = null }, ::leave, related, compose, tasks, switches) { login ->
+                if (canLeave()) offline = login
+            }
         }
     }
 }
@@ -70,7 +78,7 @@ internal fun DavScreen(account: Account, close: () -> Unit, proposedContact: Dav
 private fun CollectionView(
     account: Account, kind: DavKind, suggested: DavAddress?, consume: () -> Unit, close: () -> Unit,
     related: ((ContactMailHit) -> Boolean)?, compose: (String) -> Unit,
-    tasks: TaskWriteSession, switches: DavSelectionSession
+    tasks: TaskWriteSession, switches: DavSelectionSession, openOffline: (DavLogin) -> Unit
 ) {
     val files = viewModel<DavFileSession>()
     val edits = viewModel<ContactEditSession>()
@@ -78,6 +86,8 @@ private fun CollectionView(
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var saved by remember { mutableStateOf<DavLogin?>(null) }
+    var hasCopy by remember { mutableStateOf(false) }
+    var readOnlyRefresh by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(true) }
     var feedback by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
@@ -159,10 +169,17 @@ private fun CollectionView(
 
     LaunchedEffect(Unit) {
         runTask {
-            snapshotFlow { switches.busy }.first { !it }
-            val login = withContext(Dispatchers.IO) { Dav.load(context, account, kind) }
-            saved = login
-            if (login != null) refresh(login)
+            try {
+                snapshotFlow { switches.busy }.first { !it }
+                val (login, stored) = withContext(Dispatchers.IO) {
+                    Dav.load(context, account, kind) to OfflineDavStore.exists(context, account, kind)
+                }
+                hasCopy = stored
+                saved = login
+                if (login != null) refresh(login)
+            } finally {
+                readOnlyRefresh = false
+            }
         }
     }
 
@@ -524,6 +541,13 @@ private fun CollectionView(
             item {
                 if (login != null) {
                     Text(login.url)
+                    if (login.url.endsWith('/')) {
+                        val available = (!busy || readOnlyRefresh) && !tasks.writing && !switches.busy && files.access != null
+                        OutlinedButton(enabled = available, onClick = {
+                            if ((!busy || readOnlyRefresh) && saved == login && files.access != null) openOffline(login)
+                        }) { Text("Offline-Kopie") }
+                        if (hasCopy) Text("Zum Wechseln oder Löschen des Zugangs zuerst die Offline-Kopie entfernen.")
+                    }
                     if (!login.url.endsWith('/')) {
                         Text("Zum Bearbeiten und für den Dateiaustausch muss die Sammlungsadresse mit / enden.")
                         OutlinedButton(enabled = !busy, onClick = { propose(login) }) { Text("Sammlungsadresse prüfen") }
@@ -538,12 +562,23 @@ private fun CollectionView(
                         TextButton(enabled = canWrite, onClick = { participants = true }) { Text("Aus E-Mails hinzufügen") }
                         TextButton(enabled = canWrite && rows.size > 1, onClick = { duplicates = true }) { Text("Duplikate finden") }
                     }
-                    Button(onClick = { runTask { refresh(login) } }, enabled = !busy) { Text("Abrufen") }
+                    Button(onClick = {
+                        if (busy || saved != login) return@Button
+                        readOnlyRefresh = true
+                        runTask {
+                            try {
+                                refresh(login)
+                            } finally {
+                                readOnlyRefresh = false
+                            }
+                        }
+                    }, enabled = !busy) { Text("Abrufen") }
                     if (kind != DavKind.Task) DavFileButton(account, kind, login, files, canWrite)
-                    OutlinedButton(enabled = !busy && !tasks.writing && !switches.busy && files.access != null,
-                        onClick = { if (!busy && saved == login) discovering = login }) { Text("Sammlung wechseln") }
+                    OutlinedButton(enabled = !busy && !hasCopy && !tasks.writing && !switches.busy && files.access != null,
+                        onClick = { if (!busy && !hasCopy && saved == login) discovering = login }) { Text("Sammlung wechseln") }
                 }
-                TextButton(enabled = !busy, onClick = {
+                TextButton(enabled = !busy && !hasCopy, onClick = {
+                    if (busy || hasCopy) return@TextButton
                     runTask {
                         withContext(Dispatchers.IO) { Dav.remove(context, account, kind) }
                         saved = null

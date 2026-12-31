@@ -8,6 +8,38 @@ const make = (...statuses) => ({
   ] }] }], errors: []
 })
 
+test('offline DAV needs matching Linux fixtures, Android provider results and the locked device cases', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const linux = 'offline-dav-shared.spec.ts#Offline contacts and tasks update in place while a concurrent calendar edit keeps both versions'
+  const device = [
+    'android-offline.device.ts#Android edits a contact offline and verifies a lost receipt without a second write',
+    'android-offline.device.ts#Android keeps the local calendar edit and the concurrent server version until discard',
+    'android-offline.device.ts#Android keeps an offline task edit across lock and removes only the local copy after upload',
+    'android-offline.device.ts#Android protects offline copies from stale edits, different accounts, tampering and lock',
+    'android-offline.device.ts#Android opens an offline copy during manual refresh and after a locked password check',
+    'android-offline.device.ts#Android saves an offline task after unlock during a pending contact transfer'
+  ]
+  for (const [id, proof, journey] of [
+    ['tasks.offline-existing', 'org.schwier.leoposta.OfflineDavBookTest.localEditsReplaceOnlyChangedFieldsAndRevertingClearsTheDraft', 2],
+    ['offline.calendars', 'org.schwier.leoposta.OfflineDavBookTest.sharedExamplesPreserveParametersAndUnknownMetadataForEveryKind', 1],
+    ['offline.tasks', 'DavLive.main.offline', 2],
+    ['offline.contacts', 'org.schwier.leoposta.OfflineDavTransferTest.anInterruptedReplyLeavesVerificationOnDiskAndNoReplayAfterReload', 0],
+    ['offline.conflicts', 'org.schwier.leoposta.OfflineDavTransferTest.aPreconditionFailureReadsTheOtherVersionAndLeavesTheLocalTextIntact', 1],
+    ['offline.storage', 'org.schwier.leoposta.OfflineDavCodecTest.allDocumentKindsKeepTheirOriginalPropertiesAndLocalChanges', 0]
+  ]) {
+    const row = features.find(f => f.id === id)
+    assert.equal(row.linux, linux, id)
+    assert.equal(row.android, proof, id)
+    assert.equal(row.androidDevice, device[journey], id)
+    assert.ok(row.partial && !('equivalent' in row), id)
+    if (id === 'offline.storage') assert.deepEqual(row.additionalDeviceTests, [device[3], device[4], device[5]])
+  }
+  for (const file of ['tests/e2e-real/offline-dav-shared.spec.ts', 'tests/e2e-real/android-offline.device.ts', 'android/integration/dav.mjs']) {
+    assert.ok(readFileSync(file, 'utf8').includes('docs/contracts/dav-offline.json'))
+  }
+})
+
 test('a default and a new task list each require a Linux and Android provider check plus the unlocked activity', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
@@ -298,6 +330,11 @@ test('catalogue selects actual Linux fixtures and JVM classes, scoped host runs 
     if (!android) continue
     if (android === 'Delivery.main') {
       assert.match(readFileSync('android/integration/Delivery.java', 'utf8'), /static void main/)
+    } else if (android === 'DavLive.main.offline') {
+      const fixture = readFileSync('android/integration/davLive.java', 'utf8')
+      assert.match(fixture, /private static void offline\(Dav dav, String\[\] values\)/)
+      assert.match(fixture.split('public static void main(')[1], /offline\(dav, args\);/)
+      assert.ok(fixture.includes('Offline contact receipt, concurrent calendar edit and conditional task update passed'))
     } else if (android === 'DavLive.main.collections') {
       const fixture = readFileSync('android/integration/davLive.java', 'utf8')
       assert.match(fixture, /private static void collections\(Dav dav\)/)
@@ -359,6 +396,7 @@ test('real provider assertions include negative TLS validation and per-type DAV 
       'Contact photo, multiple values, birthday and conflict checks passed',
       'Weekly task advancement, step reopening, reminder and stale write checks passed',
       'Calendar homes, task-list creation and independent collection selection passed',
+      'Offline contact receipt, concurrent calendar edit and conditional task update passed',
       'Conditional DAV writes stop on HTTP 503 with Retry-After zero'
     ].join('\n')
   }
@@ -366,7 +404,9 @@ test('real provider assertions include negative TLS validation and per-type DAV 
     assert.throws(() => integrationCases({ ...output, [layout]: lines.slice(0, -1).join('\n') }))
   }
   const cases = integrationCases(output)
-  assert.equal(cases.length, 9)
+  assert.equal(cases.length, 10)
+  assert.ok(cases.some(row => row.id === 'DavLive.main.offline' && row.status === 'passed'))
+  assert.throws(() => integrationCases({ ...output, dav: output.dav.replace('Offline contact', 'Partial contact') }), /Missing Radicale assertions/)
   assert.ok(cases.some(row => row.id === 'DavLive.main.collections' && row.status === 'passed'))
   assert.throws(() => integrationCases({ ...output, dav: output.dav.replace('Calendar homes', 'Partial calendar homes') }), /Missing Radicale assertions/)
   assert.ok(cases.some(row => row.id === 'DavLive.main.taskDetails' && row.status === 'passed'))
