@@ -52,7 +52,7 @@
   let fZip = $state('')
   let fBookUri = $state('')
 
-  const focusName = (el: HTMLElement) => { void tick().then(() => focusOnMount(el)) }
+  const focusName = (el: HTMLElement) => { void tick().then(() => { if (!busy) focusOnMount(el) }) }
 
   let defaultBook = $state('')
   let offlineCopy = $state(false)
@@ -103,9 +103,15 @@
   let converting = $state(false)
 
   function closeEditor() {
+    if (busy) return
+    dismissEditor()
+  }
+
+  function dismissEditor() {
     photoRequest++
     converting = false
     showEditor = false
+    editingContact = null
   }
 
   async function choosePhoto(e: Event) {
@@ -128,6 +134,7 @@
   }
 
   function openCreate() {
+    if (busy) return
     editingUid = null
     editingContact = null
     fName = ''; fEmails = [{ value: '' }]; fPhones = [{ value: '' }]; fOrg = ''
@@ -139,6 +146,7 @@
   }
 
   function openEdit(c: ApiContact) {
+    if (busy) return
     selectedUid = c.uid
     editingUid = c.uid
     editingContact = c
@@ -168,6 +176,8 @@
     if (!targetUri) { showToast('No address book available'); return }
     try {
       busy = true
+      const form = e.currentTarget as HTMLFormElement
+      form.closest<HTMLElement>('[role="dialog"]')?.focus()
       const orig = editingUid ? editingContact : null
       const uid = editingUid || ('leoposta-' + crypto.randomUUID())
       const vcf = contactToVCFObj({
@@ -180,23 +190,32 @@
         uid,
       }, orig?.vcf)
       const saved = await ContactsAPI.saveContact(targetUri, vcf, orig?.href)
-      closeEditor()
-      await loadContacts(q)
+      dismissEditor()
+      contacts = contacts.filter(c => c.uid !== uid)
       showToast(saved?.queued === true ? QUEUED_NOTE : editingUid ? 'Contact updated' : 'Contact created')
-    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false }
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : String(e), 5000)
+      return
+    } finally { busy = false }
+    await loadContacts(q)
   }
 
   async function deleteContact(c: { uid: string, href?: string }) {
     const bookUri = currentBook?.uri || fBookUri || books[0]?.uri || ''
-    if (!bookUri) return
+    if (busy || !bookUri) return
     if (!confirm('Delete this contact?')) return
     try {
       busy = true
       const removed = await ContactsAPI.deleteContact(bookUri, c.uid, c.href)
+      if (showEditor) dismissEditor()
       selectedUid = null
-      await loadContacts(q)
+      contacts = contacts.filter(row => row.uid !== c.uid)
       showToast(removed?.queued === true ? QUEUED_NOTE : 'Contact deleted')
-    } catch (e) { showToast(e instanceof Error ? e.message : String(e), 5000) } finally { busy = false }
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : String(e), 5000)
+      return
+    } finally { busy = false }
+    await loadContacts(q)
   }
 
   async function exportVcf() {
@@ -253,7 +272,7 @@
   <aside class="c-side">
     <div class="c-side-head">
       <h2>Address Books</h2>
-      <button class="add-c" onclick={openCreate} disabled={!books.length}>+ New contact</button>
+      <button class="add-c" onclick={openCreate} disabled={!books.length || (busy && !showEditor)}>+ New contact</button>
     </div>
     <div class="c-list">
       {#each books as book (book.uri)}
@@ -300,7 +319,7 @@
           {@const name = c.name || c.displayName || (c.emails && c.emails[0]) || '(unnamed)'}
           {@const photo = c.vcf ? cardExtras(c.vcf).photo : ''}
           <div class="row" class:sel={selectedUid === c.uid}>
-            <button type="button" class="row-open" onclick={() => openEdit(c)} aria-label={`Edit contact ${name}`}>
+            <button type="button" class="row-open" disabled={busy} onclick={() => openEdit(c)} aria-label={`Edit contact ${name}`}>
             {#if photo}<img class="av" src={photo} alt="" />{:else}<span class="av" class:unknown={!(c.emails || c.email)}>{initial(name) || '?'}</span>{/if}
             <div class="meta">
               <div class="nm">{name}</div>
@@ -314,7 +333,7 @@
             {#if addressesOf(c).length}
               <button class="del" onclick={() => { mailOf = { name, addresses: addressesOf(c) } }} title="All mail with this contact" aria-label={`All mail with ${name}`}><Icon name="search" /></button>
             {/if}
-            <button class="del" onclick={(e) => { e.stopPropagation(); deleteContact(c) }} title="Delete contact" aria-label={`Delete contact ${c.name || c.uid}`}><Icon name="trash" /></button>
+            <button class="del" disabled={busy} onclick={(e) => { e.stopPropagation(); deleteContact(c) }} title="Delete contact" aria-label={`Delete contact ${c.name || c.uid}`}><Icon name="trash" /></button>
           </div>
         {/each}
       {/if}
@@ -332,48 +351,48 @@
 
   {#if showEditor}
     <Dialog label={editingUid ? 'Edit contact' : 'New contact'} showTitle={false} onClose={closeEditor}>
-      <form class="editor" onsubmit={saveContact} novalidate>
+      <form class="editor" onsubmit={saveContact} novalidate aria-busy={busy}>
         <h4>{editingUid ? 'Edit contact' : 'New contact'}</h4>
         <label>
           <span>{editingUid ? 'Address book' : 'Create in'}</span>
-          <select bind:value={fBookUri} disabled={editingUid !== null}>
+          <select bind:value={fBookUri} disabled={busy || editingUid !== null}>
             {#each books as b (b.uri)}
               <option value={b.uri}>{b.name}</option>
             {/each}
           </select>
         </label>
-        <label><span>Name</span><input type="text" bind:value={fName} {@attach focusName} placeholder="Jane Appleseed" /></label>
+        <label><span>Name</span><input disabled={busy} type="text" bind:value={fName} {@attach focusName} placeholder="Jane Appleseed" /></label>
         {#each fEmails as row, i (i)}
           <div class="value-row">
-            <label><span>{i ? `Email ${i + 1}` : 'Email'}</span><input type="email" bind:value={row.value} placeholder="jane@example.com" /></label>
-            {#if fEmails.length > 1}<button type="button" class="ghost-small" aria-label={`Remove address ${i + 1}`} onclick={() => fEmails.splice(i, 1)}><Icon name="close" /></button>{/if}
+            <label><span>{i ? `Email ${i + 1}` : 'Email'}</span><input disabled={busy} type="email" bind:value={row.value} placeholder="jane@example.com" /></label>
+            {#if fEmails.length > 1}<button type="button" class="ghost-small" disabled={busy} aria-label={`Remove address ${i + 1}`} onclick={() => fEmails.splice(i, 1)}><Icon name="close" /></button>{/if}
           </div>
         {/each}
-        <button type="button" class="add-row" onclick={() => fEmails.push({ value: '' })}>Add email</button>
+        <button type="button" class="add-row" disabled={busy} onclick={() => fEmails.push({ value: '' })}>Add email</button>
         {#each fPhones as row, i (i)}
           <div class="value-row">
-            <label><span>{i ? `Phone ${i + 1}` : 'Phone'}</span><input type="tel" bind:value={row.value} placeholder="+1 555 0100" /></label>
-            {#if fPhones.length > 1}<button type="button" class="ghost-small" aria-label={`Remove number ${i + 1}`} onclick={() => fPhones.splice(i, 1)}><Icon name="close" /></button>{/if}
+            <label><span>{i ? `Phone ${i + 1}` : 'Phone'}</span><input disabled={busy} type="tel" bind:value={row.value} placeholder="+1 555 0100" /></label>
+            {#if fPhones.length > 1}<button type="button" class="ghost-small" disabled={busy} aria-label={`Remove number ${i + 1}`} onclick={() => fPhones.splice(i, 1)}><Icon name="close" /></button>{/if}
           </div>
         {/each}
-        <button type="button" class="add-row" onclick={() => fPhones.push({ value: '' })}>Add phone</button>
-        <label><span>Birthday</span><input type="date" bind:value={fBirthday} /></label>
+        <button type="button" class="add-row" disabled={busy} onclick={() => fPhones.push({ value: '' })}>Add phone</button>
+        <label><span>Birthday</span><input disabled={busy} type="date" bind:value={fBirthday} /></label>
         <div class="photo-row">
           {#if fPhoto}<img class="photo" src={fPhoto} alt="Contact" />{/if}
           <label><span>Photo</span><input type="file" accept="image/*" disabled={busy || converting} onchange={choosePhoto} /></label>
           {#if fPhoto}<button type="button" class="add-row" disabled={busy || converting} onclick={() => { fPhoto = ''; photoChanged = initialPhoto !== '' }}>Remove photo</button>{/if}
         </div>
-        <label><span>Organization</span><input type="text" bind:value={fOrg} /></label>
-        <label><span>Notes</span><textarea bind:value={fNotes} rows="2" placeholder="Notes about this contact"></textarea></label>
-        <label><span>Website</span><input type="url" bind:value={fWebsite} placeholder="https://example.com" /></label>
-        <label><span>Street</span><input type="text" bind:value={fStreet} placeholder="Street number and name" /></label>
-        <label><span>City</span><input type="text" bind:value={fCity} placeholder="City" /></label>
-        <label><span>State</span><input type="text" bind:value={fRegion} placeholder="State/Province" /></label>
-        <label><span>ZIP / Postal code</span><input type="text" bind:value={fZip} placeholder="12345" /></label>
+        <label><span>Organization</span><input disabled={busy} type="text" bind:value={fOrg} /></label>
+        <label><span>Notes</span><textarea disabled={busy} bind:value={fNotes} rows="2" placeholder="Notes about this contact"></textarea></label>
+        <label><span>Website</span><input disabled={busy} type="url" bind:value={fWebsite} placeholder="https://example.com" /></label>
+        <label><span>Street</span><input disabled={busy} type="text" bind:value={fStreet} placeholder="Street number and name" /></label>
+        <label><span>City</span><input disabled={busy} type="text" bind:value={fCity} placeholder="City" /></label>
+        <label><span>State</span><input disabled={busy} type="text" bind:value={fRegion} placeholder="State/Province" /></label>
+        <label><span>ZIP / Postal code</span><input disabled={busy} type="text" bind:value={fZip} placeholder="12345" /></label>
         <div class="actions">
-          {#if editingUid}<button type="button" class="danger" onclick={() => { closeEditor(); if (editingContact) deleteContact(editingContact) }}>Delete</button>{/if}
+          {#if editingUid}<button type="button" class="danger" disabled={busy} onclick={() => editingContact && deleteContact(editingContact)}>Delete</button>{/if}
           <span class="spacer"></span>
-          <button type="button" class="ghost" onclick={closeEditor}>Cancel</button>
+          <button type="button" class="ghost" disabled={busy} onclick={closeEditor}>Cancel</button>
           <button type="submit" class="primary" disabled={busy || converting}>{editingUid ? 'Save changes' : 'Create'}</button>
         </div>
       </form>

@@ -1,6 +1,7 @@
-import { queuePut, queueDelete, MOVE_KEPT } from './davOps.js'
+import { queuePut, queueDelete, MOVE_KEPT, isKeptMove } from './davOps.js'
 import { targetHrefs } from '../davNames.js'
 import { sameHref } from '../dav.js'
+import { blocks, unfoldLines, parseProperty, uidText } from '../ics.js'
 
 function known(store, kind, collection) {
   return typeof collection === 'string' && collection.startsWith('/') && store.collections(kind).some((c) => c.href === collection)
@@ -8,7 +9,27 @@ function known(store, kind, collection) {
 
 export const CHANGED = 'It was changed elsewhere meanwhile. Open it again.'
 
-const queuedKind = (store, href) => store.pending().filter((op) => (op.kind === 'dav-put' || op.kind === 'dav-delete') && sameHref(op.payload.href, href)).at(-1)?.kind
+const latestAt = (store, href, kind) => store.pending().findLast((op) =>
+  (op.kind === 'dav-put' || op.kind === 'dav-delete') && (!kind || op.payload.type === kind) && sameHref(op.payload.href, href))
+
+const queuedKind = (store, href) => latestAt(store, href)?.kind
+
+export function calendarUpdate(store, href, save, from, moveSource) {
+  const path = href || from
+  if (typeof path !== 'string' || !path) return null
+  const op = latestAt(store, path, 'calendar')
+  if (op?.kind === 'dav-delete') {
+    const retry = !href && op.payload.waitsFor && store.failedOps().some((put) =>
+      put.id === op.payload.waitsFor && movesAway(path)(put) && !put.payload.copied)
+    return retry ? null : { conflict: CHANGED }
+  }
+  if (!op) {
+    const kept = retainedMove(store, path)
+    if (kept) return href && save ? kept : { conflict: CHANGED }
+  }
+  if (save && op && !op.payload.superseded && (op.payload.from || (!href && moveSource !== undefined))) return save(store, href ? op.payload.href : undefined) ?? { conflict: CHANGED }
+  return null
+}
 
 const queuedAt = (store, href) => queuedKind(store, href) === 'dav-put'
 
@@ -18,7 +39,54 @@ const extOf = (kind) => (kind === 'card' ? '.vcf' : '.ics')
 
 const ALREADY = { calendar: 'This event is already in your calendar.', task: 'This task already exists.', card: 'This contact already exists.' }
 
-export function queueSave(store, { kind, collection, uid, href, data, create, seen, from }) {
+function eventMatches(data, uid) {
+  const events = blocks(unfoldLines(data), 'VEVENT')
+  return events.length > 0 && events.every((event) => {
+    let depth = 0
+    let found = false
+    for (const line of event.slice(1, -1)) {
+      if (/^BEGIN:/i.test(line)) depth++
+      else if (/^END:/i.test(line)) depth--
+      else if (!depth && /^UID[;:]/i.test(line)) {
+        if (found || uidText(parseProperty(line)?.value) !== uidText(uid)) return false
+        found = true
+      }
+    }
+    return found
+  })
+}
+
+function queueCalendarMove(store, { kind, collection, uid, href, data, create, from, moveSource }) {
+  const source = moveSource?.calendar
+  if (kind !== 'calendar' || href || create || typeof from !== 'string' || !from.startsWith('/') ||
+      !known(store, kind, source) || !known(store, kind, collection) || sameHref(source, collection) ||
+      !sameHref(from.slice(0, from.lastIndexOf('/')), source) || typeof uid !== 'string' || !uid.trim()) return { conflict: CHANGED }
+  const original = store.davObjects(kind, source).find((row) => row.href === from)
+  if (!original || !original.uid || uidText(original.uid) !== uidText(uid) ||
+      !eventMatches(original.data, uid) || !eventMatches(data, uid)) return { conflict: CHANGED }
+  const revision = moveSource.etag === undefined ? '' : moveSource.etag
+  const op = latestAt(store, from, kind)
+  if (revision !== original.etag || op?.kind === 'dav-delete') return { conflict: CHANGED }
+  if (!revision && !(op?.payload.create && op.folder === source && op.payload.data === original.data)) return { conflict: CHANGED }
+  if (revision && !/^[!#-~]+$/.test(revision)) return { conflict: CHANGED }
+  const targets = targetHrefs(collection, uid, '.ics')
+  if (targets.some((t) => latestAt(store, t, kind)) || store.davObjects(kind, collection).some((o) =>
+    targets.some((t) => sameHref(t, o.href)) || uidText(o.uid) === uidText(uid))) return { conflict: ALREADY.calendar }
+  return store.transaction(() => {
+    const waitsFor = queuePut(store, { kind, collection, href: targets[0], uid, data, create: true, from })
+    const { etag, uid: originalUid, data: originalData } = original
+    queueDelete(store, { kind, collection: source, href: from, etag, waitsFor, object: { etag, uid: originalUid, data: originalData } })
+    return { success: true, uid, etag: '', queued: true, sourceQueued: true }
+  })
+}
+
+export function queueSave(store, request) {
+  const { kind, collection, uid, href, data, create, seen, from, moveSource } = request
+  if (moveSource !== undefined) return queueCalendarMove(store, request)
+  if (kind === 'calendar' && !create && (href || from)) {
+    const conflict = calendarUpdate(store, href, undefined, from)
+    if (conflict) return conflict
+  }
   if (!known(store, kind, collection)) return null
   const targets = targetHrefs(collection, uid, extOf(kind), href)
   const target = targets.find((t) => storedEtag(store, kind, collection, t) !== undefined || queuedAt(store, t)) ?? targets[0]
@@ -28,6 +96,44 @@ export function queueSave(store, { kind, collection, uid, href, data, create, se
   const isNew = create || (!href && seen === undefined && stored === undefined && !queuedAt(store, target))
   queuePut(store, { kind, collection, href: target, uid, data, etag: create ? '' : stored ?? seen ?? '', create: isNew, from })
   return { success: true, uid, etag: '', queued: true }
+}
+
+function retainedMove(store, href) {
+  const failed = store.failedOps()
+  const held = failed.filter((op) => isKeptMove(op) && sameHref(op.payload.href, href))
+  if (!held.length) return null
+  if (held.length !== 1) return { conflict: CHANGED }
+  const [last] = held
+  let root = last
+  while (root.payload.waitsFor) {
+    const previous = failed.find((op) => op.id === root.payload.waitsFor)
+    if (!previous || previous.id >= root.id || previous.kind !== 'dav-put' || previous.payload.type !== 'calendar' ||
+        previous.payload.copied || previous.payload.superseded || !sameHref(previous.payload.href, root.payload.from)) return { conflict: CHANGED }
+    root = previous
+  }
+  const removals = failed.filter((op) => op.kind === 'dav-delete' && op.payload.waitsFor === root.id)
+  const removal = removals[0]
+  if (removals.length !== 1 || !removal.payload.object || !root.payload.from ||
+      !sameHref(removal.payload.href, root.payload.from) || latestAt(store, root.payload.from, 'calendar')) return { conflict: CHANGED }
+  const { href: source, etag, object } = removal.payload
+  if (!etag || !/^[!#-~]+$/.test(etag) || object.etag !== etag || !object.uid || object.uid !== last.payload.uid ||
+      storedEtag(store, 'calendar', removal.folder, source) !== etag) return { conflict: CHANGED }
+  return { retry: { id: last.id, href: source, collection: removal.folder, etag } }
+}
+
+export function retryCalendarMove(store, retry, { href, collection, uid, data }, observed) {
+  const previous = retainedMove(store, href)?.retry
+  if (previous?.id !== retry.id || previous.etag !== retry.etag || previous.href !== retry.href ||
+      observed !== '"' + retry.etag + '"' || latestAt(store, href, 'calendar')) return { conflict: CHANGED }
+  const held = store.failedOps().find((op) => op.id === retry.id)
+  if (held.folder !== collection || held.payload.uid !== uid || !known(store, 'calendar', collection) ||
+      !known(store, 'calendar', previous.collection) || storedEtag(store, 'calendar', collection, href) !== '') return { conflict: CHANGED }
+  return store.transaction(() => {
+    queuePut(store, { kind: 'calendar', collection, href: held.payload.href, data, create: true, uid, from: retry.href })
+    const removed = queueRemove(store, { kind: 'calendar', collection: previous.collection, href: retry.href, uid, seen: retry.etag, moved: true })
+    if (!removed?.queued) throw new Error(CHANGED)
+    return { success: true, uid, etag: '', queued: true }
+  })
 }
 
 const movesAway = (href) => (op) => op.kind === 'dav-put' && !!op.payload.from && !op.payload.superseded && sameHref(op.payload.from, href)

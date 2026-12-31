@@ -5,8 +5,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { openStore } from './store.js'
 import { queuePut, queueDelete, flushDavOutbox, supersedeMoves } from './davOps.js'
-import { queueSave, queueRemove } from './davQueue.js'
+import { queueSave, queueRemove, CHANGED, calendarUpdate, blocksMove, retryCalendarMove } from './davQueue.js'
 import { uidHrefs } from '../davNames.js'
+import { eventOverlay } from './read.js'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-davops-'))
 const acct = { id: 'a1', email: 'erika@example.test' }
@@ -593,6 +594,448 @@ const failing = (d, method, path, err) => {
   }
   return () => { d.request = request }
 }
+
+test('a stale event edit cannot bring back the source of a queued move', (t) => {
+  const s = moving()
+  t.after(() => s.close())
+  const pending = s.pending()
+  const home = s.davObjects('calendar', OTHER)
+  assert.equal(pending.length, 2)
+  assert.deepEqual(home, [])
+  for (const href of [SOURCE, SOURCE.replace('n.ics', '%6E.ics')]) {
+    assert.deepEqual(calendarUpdate(s, href, () => assert.fail()), { conflict: CHANGED })
+    const result = queueSave(s, { kind: 'calendar', collection: OTHER, uid: 'n', href, data: ics('n', 'Stale') })
+    assert.deepEqual(result, { conflict: CHANGED })
+    assert.deepEqual(s.pending(), pending)
+    assert.deepEqual(s.davObjects('calendar', OTHER), home)
+  }
+})
+
+test('explicit recreation after a queued deletion allows editing the new event', (t) => {
+  const s = seeded()
+  t.after(() => s.close())
+  const event = { kind: 'calendar', collection: COL, uid: 'a', href: COL + 'a.ics' }
+  assert.equal(queueRemove(s, event).queued, true)
+  assert.equal(queueSave(s, { ...event, create: true, data: ics('a', 'New') }).queued, true)
+  assert.equal(queueSave(s, { ...event, data: ics('a', 'Revised') }).queued, true)
+  assert.deepEqual(s.pending().map((op) => op.kind), ['dav-delete', 'dav-put'])
+  assert.equal(s.davObjects('calendar', COL).at(0).data, ics('a', 'Revised'))
+})
+
+test('editing a queued move target when DAV returns replays one revised event', async (t) => {
+  const s = moving()
+  t.after(() => s.close())
+  const d = origin()
+  const data = ics('n', 'Revised')
+  const queued = calendarUpdate(s, TARGET, (store, href) => queueSave(store, { kind: 'calendar', collection: COL, uid: 'n', href, data }))
+  if (!queued) await d.request('PUT', TARGET, data)
+  assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
+  assert.deepEqual([...d.files.keys()], [TARGET])
+  assert.equal(d.files.get(TARGET).data, data)
+})
+
+test('only the latest active move can redirect a live calendar edit into the queue', (t) => {
+  const s = moving()
+  t.after(() => s.close())
+  const unexpected = () => assert.fail()
+  assert.equal(calendarUpdate(s, A, unexpected), null)
+  assert.equal(calendarUpdate(s, undefined, unexpected), null)
+  assert.equal(calendarUpdate(s, TARGET.replace('n.ics', '%6e.ics'), (_store, href) => href), TARGET)
+  supersedeMoves(s, SOURCE)
+  assert.equal(calendarUpdate(s, TARGET, unexpected), null)
+  queueRemove(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET })
+  assert.deepEqual(calendarUpdate(s, TARGET, unexpected), { conflict: CHANGED })
+})
+
+test('a live calendar read overlays only pending paths and expands the queued series in range', async (t) => {
+  const s = moving()
+  t.after(() => s.close())
+  const query = { calendar: COL, start: '2024-03-01', end: '2024-03-03' }
+  const fresh = { href: A, summary: 'Fresh on server' }
+  const stale = { href: TARGET.replace('n.ics', '%6e.ics'), summary: 'Old' }
+  const liveRows = [fresh, stale]
+  const data = ics('n', 'Revised').replace('SUMMARY:', 'RRULE:FREQ=DAILY;COUNT=4\r\nSUMMARY:')
+  queueSave(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, data })
+  const overlay = eventOverlay(s, query)
+  assert.ok(overlay)
+  const overlaid = overlay(liveRows)
+  assert.deepEqual(overlaid.events.map((ev) => ev.summary), ['Fresh on server', 'Revised', 'Revised', 'Revised'])
+  assert.deepEqual(liveRows, [fresh, stale])
+  assert.deepEqual(eventOverlay(s, { ...query, calendar: OTHER })([{ href: SOURCE }]).events, [])
+  assert.deepEqual(eventOverlay(s, { ...query, start: '2024-04-01', end: '2024-05-01' })(liveRows).events, [fresh])
+  assert.equal(eventOverlay(s, { ...query, calendar: '/dav/cal/another/' }), null)
+  await flush(s, origin())
+  assert.deepEqual(overlay(liveRows), overlaid)
+  assert.equal(eventOverlay(s, query), null)
+})
+
+test('a stale move from the hidden source cannot add a second destination', (t) => {
+  const s = moving()
+  t.after(() => s.close())
+  const third = '/dav/cal/third/'
+  s.setCollections('calendar', [COL, OTHER, third].map((href) => ({ href, name: 'List' })))
+  const pending = s.pending()
+  const save = () => queueSave(s, { kind: 'calendar', collection: third, uid: 'n', data: ics('n', 'Stale'), from: SOURCE })
+  assert.deepEqual(save(), { conflict: CHANGED })
+  assert.deepEqual(calendarUpdate(s, undefined, save, SOURCE), { conflict: CHANGED })
+  assert.deepEqual(s.pending(), pending)
+  assert.deepEqual(s.davObjects('calendar', third), [])
+})
+
+test('a second move from the visible destination queues both writes and removes only after both puts', async (t) => {
+  const s = moving()
+  t.after(() => s.close())
+  const third = '/dav/cal/third/'
+  const final = third + 'n.ics'
+  s.setCollections('calendar', [COL, OTHER, third].map((href) => ({ href, name: 'List' })))
+  const d = origin()
+  const data = ics('n', 'Final')
+  const save = () => queueSave(s, { kind: 'calendar', collection: third, uid: 'n', data, from: TARGET })
+  const queued = calendarUpdate(s, undefined, save, TARGET)
+  if (!queued) await d.request('PUT', final, data)
+  if (blocksMove(s, TARGET, true)) queueRemove(s, { kind: 'calendar', collection: COL, uid: 'n', href: TARGET, moved: true })
+  else await d.request('DELETE', TARGET)
+  assert.equal(d.calls.length, 0)
+  assert.deepEqual(s.pending().map((op) => op.kind), ['dav-put', 'dav-delete', 'dav-put', 'dav-delete'])
+  assert.deepEqual(await flush(s, d), { done: 4, failed: 0 })
+  assert.deepEqual(d.calls.map((c) => c.slice(0, 2)), [['PUT', TARGET], ['DELETE', SOURCE], ['PUT', final], ['DELETE', TARGET]])
+  assert.deepEqual([...d.files.keys()], [final])
+  assert.equal(d.files.get(final).data, data)
+})
+
+const THIRD = '/dav/cal/third/'
+const FINAL = THIRD + 'n.ics'
+
+const moveRequest = (changes = {}) => ({
+  kind: 'calendar', collection: COL, uid: 'n', data: ics('n', 'New draft'), from: SOURCE,
+  moveSource: { calendar: OTHER, etag: 'h1' }, ...changes,
+})
+
+function sourceCopy(dir) {
+  const s = openStore(dir)
+  s.setCollections('calendar', [COL, OTHER, THIRD].map((href) => ({ href, name: 'List' })))
+  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  return s
+}
+
+test('two opted-in moves each commit a complete pair and restart leaves exactly one final event', async (t) => {
+  const dir = tmp()
+  let s = sourceCopy(dir)
+  t.after(() => s.close())
+  assert.equal(calendarUpdate(s, undefined, () => assert.fail(), SOURCE), null)
+  const first = queueSave(s, moveRequest())
+  assert.equal(first.queued, true)
+  assert.equal(first.sourceQueued, true)
+  assert.deepEqual(shown(s), [])
+  assert.equal(s.pending().length, 2)
+  const draft = ics('n', 'Second draft')
+  const save = () => queueSave(s, moveRequest({ collection: THIRD, from: TARGET, data: draft, moveSource: { calendar: COL } }))
+  assert.equal(calendarUpdate(s, undefined, save, TARGET).sourceQueued, true)
+  s.close()
+  s = openStore(dir)
+  const [firstPut, firstDelete, secondPut, secondDelete] = s.pending()
+  assert.equal(s.pending().length, 4)
+  assert.equal(firstDelete.payload.waitsFor, firstPut.id)
+  assert.equal(firstDelete.payload.etag, 'h1')
+  assert.equal(secondPut.payload.waitsFor, firstPut.id)
+  assert.equal(secondDelete.payload.waitsFor, secondPut.id)
+  assert.deepEqual(s.davObjects('calendar', COL), [])
+  const d = origin()
+  assert.deepEqual(await flush(s, d), { done: 4, failed: 0 })
+  assert.deepEqual([...d.files.keys()], [FINAL])
+  assert.equal(d.files.get(FINAL).data, draft)
+  assert.deepEqual(d.calls, [['PUT', TARGET, undefined], ['DELETE', SOURCE, '"h1"'], ['PUT', FINAL, undefined], ['DELETE', TARGET, '"s1"']])
+  assert.deepEqual(s.pending(), [])
+})
+
+test('queued moves need a matching source address, UID and revision and cannot overwrite a destination', (t) => {
+  const s = sourceCopy(tmp())
+  t.after(() => s.close())
+  const conflict = (fields) => {
+    const before = [s.pending(), s.failedOps(), ...[OTHER, COL, THIRD].map((folder) => s.davObjects('calendar', folder))]
+    assert.ok(queueSave(s, moveRequest(fields))?.conflict)
+    assert.deepEqual([s.pending(), s.failedOps(), ...[OTHER, COL, THIRD].map((folder) => s.davObjects('calendar', folder))], before)
+  }
+  for (const moveSource of [null, true, {}, { calendar: COL, etag: 'h1' }, { calendar: OTHER },
+    { calendar: OTHER, etag: 'other' }, { calendar: OTHER, etag: '' }, { calendar: OTHER, etag: 1 }]) conflict({ moveSource })
+  for (const from of ['', OTHER + 'missing.ics', '/unrelated/n.ics', SOURCE.replace('n.ics', '%6e.ics')]) conflict({ from })
+  conflict({ collection: OTHER })
+  conflict({ collection: '/unknown/' })
+  conflict({ create: true })
+  conflict({ href: A })
+  conflict({ uid: 'other' })
+  conflict({ data: ics('other', 'Wrong') })
+  conflict({ data: ics('n', 'Ambiguous').replace('UID:n', 'UID:different\r\nUID:n') })
+  conflict({ data: ics('n', 'First').replace('END:VCALENDAR', ics('other', 'Second')) })
+  s.upsertObjects('calendar', COL, [{ href: TARGET, etag: 'remote', uid: 'else', data: ics('else', 'Existing') }])
+  conflict({})
+  s.removeObjects('calendar', [TARGET])
+  s.upsertObjects('calendar', COL, [{ href: A, etag: 't1', uid: 'n', data: ics('n', 'Other file') }])
+  conflict({})
+  s.removeObjects('calendar', [A])
+  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: '', uid: 'n', data: ics('n', 'Missing revision') }])
+  conflict({ moveSource: { calendar: OTHER, etag: '' } })
+  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('other', 'Different') }])
+  conflict({})
+})
+
+test('an error while enqueuing the source removal rolls the destination and original back together', (t) => {
+  const s = sourceCopy(tmp())
+  t.after(() => s.close())
+  const failingStore = { ...s, enqueue(op) {
+    if (op.kind === 'dav-delete') throw new Error('test interruption')
+    return s.enqueue(op)
+  } }
+  assert.throws(() => queueSave(failingStore, moveRequest()), /test interruption/)
+  assert.deepEqual(s.pending(), [])
+  assert.deepEqual(shown(s), [SOURCE])
+  assert.deepEqual(s.davObjects('calendar', COL), [])
+})
+
+test('empty revision is accepted only for the matching unconfirmed creation and legacy requests stay unpaired', (t) => {
+  const s = sourceCopy(tmp())
+  t.after(() => s.close())
+  const { moveSource, ...legacy } = moveRequest()
+  assert.equal(queueSave(s, legacy).sourceQueued, undefined)
+  assert.equal(s.pending().length, 1)
+  assert.deepEqual(shown(s), [SOURCE])
+  const next = moveRequest({ from: TARGET, collection: THIRD, moveSource: { calendar: COL, etag: '' } })
+  assert.ok(queueSave(s, { ...next, moveSource: { calendar: COL, etag: 'h1' } }).conflict)
+  assert.equal(s.pending().length, 1)
+  assert.equal(queueSave(s, next).sourceQueued, true)
+  assert.equal(s.pending().length, 3)
+  assert.deepEqual(shown(s), [SOURCE])
+})
+
+function chainedMove(dir, removeIntermediate = true) {
+  const s = openStore(dir)
+  s.setCollections('calendar', [COL, OTHER, THIRD].map((href) => ({ href, name: 'List' })))
+  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid: 'n', data: ics('n', 'Moving') }])
+  for (const [source, from, collection] of [[OTHER, SOURCE, COL], [COL, TARGET, THIRD]]) {
+    queueSave(s, { kind: 'calendar', collection, uid: 'n', data: ics('n', 'Moved'), from })
+    if (removeIntermediate || from !== TARGET) queueRemove(s, { kind: 'calendar', collection: source, uid: 'n', href: from, moved: true })
+  }
+  return s
+}
+
+const reviseFinal = (s, title) => queueSave(s, { kind: 'calendar', collection: THIRD, href: FINAL, uid: 'n', data: ics('n', title) })
+
+test('a refused intermediate move retains the last revision after reopening without creating a second event', async (t) => {
+  const dir = tmp()
+  let s = chainedMove(dir)
+  t.after(() => s.close())
+  reviseFinal(s, 'First revision')
+  reviseFinal(s, 'Last revision')
+  s.close()
+  s = openStore(dir)
+  const d = origin()
+  const restore = failing(d, 'PUT', TARGET, status(403))
+  await flush(s, d)
+  assert.deepEqual([...d.files.keys()], [SOURCE])
+  assert.equal(d.calls.length, 0)
+  assert.deepEqual(shown(s), [SOURCE])
+  assert.deepEqual(s.davObjects('calendar', COL), [])
+  assert.deepEqual(s.pending(), [])
+  assert.equal(s.failedOps().length, 4)
+  const kept = s.failedOps().find((op) => op.kind === 'dav-put' && op.payload.href === FINAL)
+  assert.equal(kept.payload.unsaved, true)
+  assert.equal(kept.payload.data, ics('n', 'Last revision'))
+  s.close()
+  s = openStore(dir)
+  restore()
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 0 })
+  assert.deepEqual([...d.files.keys()], [SOURCE])
+  const overlay = eventOverlay(s, { calendar: THIRD, start: '2024-03-01', end: '2024-03-03' })
+  assert.deepEqual(overlay([]).events.map((event) => event.summary), ['Last revision'])
+  assert.deepEqual(moveAgain(s, THIRD), { success: true, queued: true })
+  assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
+  assert.deepEqual([...d.files.keys()], [FINAL])
+  assert.equal(d.files.get(FINAL).data, ics('n', 'Moved again'))
+  assert.equal(eventOverlay(s, { calendar: THIRD }), null)
+})
+
+test('saving the held edit explicitly retries from the verified original and dismissal leaves it on the server', async (t) => {
+  const s = chainedMove(tmp())
+  t.after(() => s.close())
+  const d = origin()
+  const restore = failing(d, 'PUT', TARGET, status(403))
+  reviseFinal(s, 'Retained')
+  await flush(s, d)
+  restore()
+  const retry = calendarUpdate(s, FINAL, () => assert.fail())?.retry
+  assert.ok(retry)
+  assert.equal(retry.href, SOURCE)
+  assert.equal(retry.etag, 'h1')
+  const data = ics('n', 'Explicit retry')
+  const edit = { collection: THIRD, href: FINAL, uid: 'n', data }
+  for (const seen of [null, '', 'W/"h1"', '"different"']) {
+    assert.deepEqual(retryCalendarMove(s, retry, edit, seen), { conflict: CHANGED })
+    assert.deepEqual(s.pending(), [])
+  }
+  assert.deepEqual(retryCalendarMove(s, retry, { ...edit, uid: 'other' }, '"h1"'), { conflict: CHANGED })
+  assert.deepEqual(retryCalendarMove(s, retry, { ...edit, collection: COL }, '"h1"'), { conflict: CHANGED })
+  assert.equal(retryCalendarMove(s, retry, edit, '"h1"').queued, true)
+  assert.deepEqual(retryCalendarMove(s, retry, edit, '"h1"'), { conflict: CHANGED })
+  assert.equal(s.pending().length, 2)
+  assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
+  assert.deepEqual([...d.files.keys()], [FINAL])
+  assert.equal(d.files.get(FINAL).data, data)
+  assert.deepEqual(d.calls.find(([method]) => method === 'DELETE'), ['DELETE', SOURCE, '"h1"'])
+  assert.equal(eventOverlay(s, { calendar: THIRD }), null)
+  s.dismissFailed()
+  assert.equal(s.davObjects('calendar', THIRD)[0].data, data)
+  assert.deepEqual([...d.files.keys()], [FINAL])
+})
+
+test('a later change to the original prevents a retry delete even after the initial verification', async (t) => {
+  const s = chainedMove(tmp())
+  t.after(() => s.close())
+  const d = origin()
+  const restore = failing(d, 'PUT', TARGET, status(403))
+  await flush(s, d)
+  restore()
+  const retry = calendarUpdate(s, FINAL, () => assert.fail())?.retry
+  assert.ok(retry)
+  const edit = { collection: THIRD, href: FINAL, uid: 'n', data: ics('n', 'Explicit retry') }
+  assert.equal(retryCalendarMove(s, retry, edit, '"h1"').queued, true)
+  d.files.set(SOURCE, { data: ics('n', 'Changed externally'), etag: 'h2' })
+  assert.deepEqual(await flush(s, d), { done: 1, failed: 1 })
+  assert.equal(d.files.get(SOURCE).etag, 'h2')
+  assert.equal(d.files.get(FINAL).data, edit.data)
+})
+
+test('a renamed intermediate move refused at both names still permits a verified retry after restart', async (t) => {
+  const dir = tmp()
+  let s = openStore(dir)
+  t.after(() => s.close())
+  const uid = 'a/b'
+  const [first, fallback] = uidHrefs(COL, uid, '.ics')
+  const [final] = uidHrefs(THIRD, uid, '.ics')
+  const data = ics(uid, 'Renamed')
+  s.setCollections('calendar', [COL, OTHER, THIRD].map((href) => ({ href, name: 'List' })))
+  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h1', uid, data }])
+  for (const [source, from, collection] of [[OTHER, SOURCE, COL], [COL, first, THIRD]]) {
+    queueSave(s, { kind: 'calendar', collection, uid, data, from })
+    queueRemove(s, { kind: 'calendar', collection: source, uid, href: from, moved: true })
+  }
+  const d = origin({ [SOURCE]: { etag: 'h1', data } })
+  const restore = failing(d, 'PUT', first, status(403))
+  const restoreFallback = failing(d, 'PUT', fallback, status(403))
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 4 })
+  restoreFallback()
+  restore()
+  assert.deepEqual([...d.files.keys()], [SOURCE])
+  s.close()
+  s = openStore(dir)
+  const retry = calendarUpdate(s, final, () => assert.fail())?.retry
+  assert.ok(retry)
+  const edit = { collection: THIRD, href: final, uid, data: ics(uid, 'Retried') }
+  assert.equal(retryCalendarMove(s, retry, edit, '"h1"').queued, true)
+  assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
+  assert.deepEqual([...d.files.keys()], [final])
+  assert.equal(d.files.get(final).data, edit.data)
+})
+
+test('a refused explicit retry keeps the original and the updated recovery text', async (t) => {
+  const s = chainedMove(tmp())
+  t.after(() => s.close())
+  const d = origin()
+  failing(d, 'PUT', TARGET, status(403))
+  await flush(s, d)
+  const retry = calendarUpdate(s, FINAL, () => assert.fail()).retry
+  const edit = { collection: THIRD, href: FINAL, uid: 'n', data: ics('n', 'Updated recovery') }
+  assert.equal(retryCalendarMove(s, retry, edit, '"h1"').queued, true)
+  failing(d, 'PUT', FINAL, status(403))
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 2 })
+  assert.deepEqual([...d.files.keys()], [SOURCE])
+  assert.deepEqual(shown(s), [SOURCE])
+  assert.equal(s.failedOps().filter((o) => o.payload.unsaved).length, 1)
+  assert.equal(s.failedOps().find((o) => o.payload.unsaved).payload.data, edit.data)
+  assert.ok(calendarUpdate(s, FINAL, () => assert.fail())?.retry)
+})
+
+test('dismissal or a changed local original during verification prevents orphaned recovery writes', async (t) => {
+  const s = chainedMove(tmp())
+  t.after(() => s.close())
+  const d = origin()
+  failing(d, 'PUT', TARGET, status(403))
+  await flush(s, d)
+  const retry = calendarUpdate(s, FINAL, () => assert.fail()).retry
+  const edit = { collection: THIRD, href: FINAL, uid: 'n', data: ics('n', 'New draft') }
+  s.upsertObjects('calendar', OTHER, [{ href: SOURCE, etag: 'h2', uid: 'n', data: ics('n', 'New') }])
+  assert.deepEqual(retryCalendarMove(s, retry, edit, '"h1"'), { conflict: CHANGED })
+  assert.deepEqual(calendarUpdate(s, FINAL, () => assert.fail()), { conflict: CHANGED })
+  s.dismissFailed()
+  assert.deepEqual(retryCalendarMove(s, retry, edit, '"h1"'), { conflict: CHANGED })
+  assert.deepEqual(s.pending(), [])
+})
+
+for (const count of [3, 4]) {
+  test('five inconclusive checks never release a delete or the final upload after reopening with ' + count + ' operations', async (t) => {
+    const dir = tmp()
+    let s = chainedMove(dir, count === 4)
+    t.after(() => s.close())
+    reviseFinal(s, 'Latest')
+    s.close()
+    s = openStore(dir)
+    assert.equal(s.pending().length, count)
+    const d = origin({ [TARGET]: { data: ics('n', 'Unverified'), etag: 'x9' } })
+    failing(d, 'GET', TARGET, status(500))
+    failing(d, 'PUT', FINAL, status(403))
+    for (let i = 0; i < 4; i++) {
+      assert.deepEqual(await flush(s, d), { done: 0, failed: 0 })
+      assert.equal(s.pending().length, count)
+      assert.equal(d.files.has(SOURCE), true)
+    }
+    assert.deepEqual(await flush(s, d), { done: 0, failed: count })
+    assert.equal(d.files.size, 2)
+    assert.equal(d.files.get(SOURCE).etag, 'h1')
+    assert.equal(d.files.get(TARGET).etag, 'x9')
+    assert.equal(d.calls.some(([method]) => method === 'DELETE'), false)
+    assert.deepEqual(shown(s), [SOURCE])
+    assert.deepEqual(s.davObjects('calendar', COL), [])
+    assert.equal(s.failedOps().find((op) => op.payload.unsaved).payload.data, ics('n', 'Latest'))
+  })
+}
+
+test('an unrelated resource at the first destination never releases a chained create', async (t) => {
+  const s = chainedMove(tmp())
+  t.after(() => s.close())
+  const d = origin({ [TARGET]: { data: ics('n', 'Concurrent'), etag: 'else' } })
+  await flush(s, d)
+  assert.equal(d.files.has(FINAL), false)
+  assert.equal(d.files.has(SOURCE), true)
+  assert.equal(d.files.get(TARGET).data, ics('n', 'Concurrent'))
+})
+
+test('a held first move keeps the revised destination pending and replay resumes after a restart', async (t) => {
+  const dir = tmp()
+  let s = chainedMove(dir)
+  t.after(() => s.close())
+  const d = origin({ [TARGET]: { data: ics('n', 'Moved'), etag: 'x1' } })
+  const restore = failing(d, 'GET', TARGET, status(500))
+  assert.deepEqual(await flush(s, d), { done: 0, failed: 0 })
+  assert.equal(s.pending().length, 4)
+  assert.equal(d.files.has(FINAL), false)
+  assert.deepEqual(shown(s), [SOURCE])
+  reviseFinal(s, 'Revised while waiting')
+  s.close()
+  s = openStore(dir)
+  restore()
+  assert.deepEqual(await flush(s, d), { done: 4, failed: 0 })
+  assert.deepEqual([...d.files.keys()], [FINAL])
+  assert.equal(d.files.get(FINAL).data, ics('n', 'Revised while waiting'))
+})
+
+test('failure of the final move restores the confirmed intermediate event', async (t) => {
+  const s = chainedMove(tmp())
+  t.after(() => s.close())
+  const d = origin()
+  failing(d, 'PUT', FINAL, status(403))
+  assert.deepEqual(await flush(s, d), { done: 2, failed: 2 })
+  assert.deepEqual([...d.files.keys()], [TARGET])
+  assert.equal(s.davObjects('calendar', COL).some((o) => o.href === TARGET), true)
+})
 
 test('a move deletes the source only after the create in the target, and hides it meanwhile', async () => {
   const s = moving()

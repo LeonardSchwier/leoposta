@@ -170,3 +170,88 @@ it.each([true, false])('rechecks references and describes pending deletions (lis
     vi.restoreAllMocks()
   }
 })
+
+describe('contact write ownership', () => {
+  async function edit() {
+    const view = await open()
+    target.querySelector<HTMLButtonElement>('.row-open')!.click()
+    flushSync()
+    const form = target.querySelector<HTMLFormElement>('form.editor')!
+    const name = form.querySelector<HTMLInputElement>('input[type=text]')!
+    name.value = 'Changed locally'
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+    flushSync()
+    return { view, form, name }
+  }
+
+  it('keeps the active save through Escape and repeated clicks and retires its row even if reloading fails', async () => {
+    const { view, form, name } = await edit()
+    let releaseWrite!: () => void
+    let releaseRefresh!: () => void
+    const writing = new Promise<void>(resolve => { releaseWrite = resolve })
+    const refreshing = new Promise<void>(resolve => { releaseRefresh = resolve })
+    let saves = 0
+    let reads = 0
+    setFetch(async (url, init) => {
+      if (init?.method === 'PUT') {
+        saves++
+        await writing
+        return jsonResponse(200, { success: true })
+      }
+      if (url.includes('/contacts/calendars')) return jsonResponse(200, { configured: true, addressBooks: [{ uri: 'a', name: 'A' }] })
+      if (url.includes('/defaults')) return jsonResponse(200, { addressBook: '' })
+      if (++reads === 1) {
+        await refreshing
+        return jsonResponse(503, { error: 'Refresh failed' })
+      }
+      return jsonResponse(200, { contacts: [{ uid: 'c1', name: 'Changed locally' }] })
+    })
+    const cancel = byText('Cancel')
+    try {
+      form.requestSubmit()
+      await sleep(1)
+      name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      flushSync()
+      expect(form.isConnected).toBe(true)
+      expect(cancel.disabled).toBe(true)
+      expect(byText('Delete').disabled).toBe(true)
+      expect(name.matches(':disabled')).toBe(true)
+      name.focus()
+      expect(document.activeElement).not.toBe(name)
+      cancel.click()
+      form.requestSubmit()
+      await sleep(1)
+      expect(saves).toBe(1)
+      releaseWrite()
+      await sleep(1)
+      expect(reads).toBe(1)
+      expect(target.querySelector('.row-open')).toBeNull()
+      releaseRefresh()
+      await sleep(1)
+      expect(target.querySelector('[role=alert]')).not.toBeNull()
+      expect(target.querySelector('.row-open')).toBeNull()
+      byText('Retry').click()
+      await sleep(1)
+      expect(target.querySelector('.row-open')?.textContent).toContain('Changed locally')
+    } finally {
+      releaseWrite()
+      releaseRefresh()
+      await unmount(view)
+    }
+  })
+
+  it('allows cancellation and keeps contact input after a rejected write', async () => {
+    const { view, form, name } = await edit()
+    setFetch(async () => jsonResponse(409, { error: 'Changed' }))
+    form.requestSubmit()
+    await sleep(1)
+    expect(form.isConnected).toBe(true)
+    expect(name.value).toBe('Changed locally')
+    expect(byText('Save changes').disabled).toBe(false)
+    expect(byText('Cancel').disabled).toBe(false)
+    byText('Cancel').click()
+    flushSync()
+    expect(form.isConnected).toBe(false)
+    await unmount(view)
+  })
+})

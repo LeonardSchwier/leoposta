@@ -45,6 +45,14 @@ function keptAsCopy(store, op, message) {
   })
 }
 
+export const isKeptMove = (op) => op.kind === 'dav-put' && op.payload.unsaved && !!(op.payload.waitsFor || op.payload.recovery)
+
+function replaceKeptEdit(store, href) {
+  const kept = store.failedOps().filter((op) => isKeptMove(op) && sameHref(op.payload.href, href))
+  for (const op of kept) store.setPayload(op.id, { ...op.payload, unsaved: false, superseded: true })
+  return kept.length > 0
+}
+
 export function supersedeMoves(store, from) {
   const puts = [...store.pending(), ...store.failedOps()].filter((op) => op.kind === 'dav-put' && op.payload.from && sameHref(op.payload.from, from))
   for (const op of puts) store.setPayload(op.id, { ...op.payload, superseded: true })
@@ -56,7 +64,8 @@ function showSource(store, { folder, payload: { type, href, object } }) {
 }
 
 export function queuePut(store, { kind, collection, href, uid, data, etag, create, from }) {
-  store.transaction(() => {
+  return store.transaction(() => {
+    const recovered = kind === 'calendar' && replaceKeptEdit(store, href)
     const earlier = pendingPuts(store, href)
     for (const op of earlier) store.completeOp(op.id)
     const base = earlier.length ? earlier[0].payload.etag : etag || ''
@@ -64,13 +73,22 @@ export function queuePut(store, { kind, collection, href, uid, data, etag, creat
     const first = earlier.length && created ? earlier[0].payload.first ?? earlier[0].payload.data : undefined
     const source = from || earlier[0]?.payload.from
     const superseded = !from && earlier[0]?.payload.superseded
+    const prerequisite = from && kind === 'calendar' && store.pending().findLast((op) =>
+      op.kind === 'dav-put' && op.payload.type === kind && op.payload.from && !op.payload.superseded && sameHref(op.payload.href, from))
+    const waitsFor = from ? prerequisite?.id : earlier[0]?.payload.waitsFor
+    const recovery = recovered || earlier[0]?.payload.recovery
     const bound = [...earlier.flatMap((put) => waitingFor(store, put.id)), ...(from ? supersedeMoves(store, from) : [])]
     store.upsertObjects(kind, collection, [{ href, etag: base, uid: uid || uidOf(data), data }])
-    const id = store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: base, ...(created ? { create: true } : {}), ...(source ? { from: source } : {}), ...(superseded ? { superseded } : {}), ...(first ? { first } : {}) } })
+    const id = store.enqueue({ kind: 'dav-put', folder: collection, uid: 0, payload: { type: kind, href, uid: uid || uidOf(data), data, etag: base, ...(created ? { create: true } : {}), ...(source ? { from: source } : {}), ...(waitsFor ? { waitsFor } : {}), ...(recovery ? { recovery: true } : {}), ...(superseded ? { superseded } : {}), ...(first ? { first } : {}) } })
     for (const op of bound) {
+      if (op.kind === 'dav-put') {
+        store.setPayload(op.id, { ...op.payload, waitsFor: id })
+        continue
+      }
       store.completeOp(op.id)
       store.enqueue({ kind: op.kind, folder: op.folder, uid: 0, payload: { ...op.payload, waitsFor: id } })
     }
+    return id
   })
 }
 
@@ -169,7 +187,12 @@ function renamed({ store, op }) {
       store.removeObjects(type, [href])
       store.upsertObjects(type, op.folder, [{ href: fallback, etag, uid, data }])
     }
-    for (const o of store.pending().filter((o) => isDavOp(o) && o.payload.href === href)) store.setPayload(o.id, { ...o.payload, href: fallback })
+    for (const o of store.pending().filter(isDavOp)) {
+      if (o.payload.href === href) store.setPayload(o.id, { ...o.payload, href: fallback })
+      if (o.kind === 'dav-put' && o.payload.waitsFor === op.id && sameHref(o.payload.from, href)) {
+        store.setPayload(o.id, { ...o.payload, from: fallback })
+      }
+    }
   })
   return store.pending().find((o) => o.id === op.id)
 }
@@ -182,6 +205,7 @@ const MAX_CHECKS = 5
 
 async function giveUp(context) {
   const { acct, store, op } = context
+  if (waitingFor(store, op.id).some((o) => o.kind === 'dav-put')) throw new Error(MOVE_KEPT)
   if (deletesOf(store, op.payload.href).length) {
     finish(store, op.id)
     return 'done'
@@ -221,6 +245,7 @@ async function replayCreated(context) {
   const sameUid = uidText(uidOf(server.data)) === uidText(uidOf(data))
   const moved = !sameUid && renamed(context)
   if (moved) return replayPut({ ...context, op: moved })
+  if (waitingFor(store, op.id).some((o) => o.kind === 'dav-put')) throw new Error(MOVE_KEPT)
   if (deletesOf(store, href).length || (sameUid && !first && !op.payload.from && holdsAll(server.data, data))) {
     finish(store, op.id)
     return 'done'
@@ -296,8 +321,24 @@ export async function flushDavOutbox({ acct, store, dav = realDav, shouldStop = 
     if (!op || waits(op)) continue
     if (op.payload.waitsFor) {
       store.transaction(() => {
-        showSource(store, op)
-        store.failOp(op.id, MOVE_KEPT)
+        if (op.kind === 'dav-put') {
+          const previous = store.failedOps().find((put) => put.id === op.payload.waitsFor)
+          if (previous?.payload.create && sameHref(previous.payload.href, op.payload.from)) {
+            const { type, href, data } = previous.payload
+            const draft = store.davObjects(type, previous.folder).find((row) => row.href === href)
+            if (draft && !draft.etag && draft.data === data) store.removeObjects(type, [href])
+          }
+          const bound = waitingFor(store, op.id)
+          for (const removal of bound.filter((o) => o.kind === 'dav-delete')) {
+            const { object, ...payload } = removal.payload
+            store.setPayload(removal.id, payload)
+          }
+          if (!bound.some((o) => o.kind === 'dav-put')) store.setPayload(op.id, { ...op.payload, unsaved: true })
+          store.failOp(op.id, 'The previous move failed. Your latest change is kept on this computer until you dismiss it.')
+        } else {
+          showSource(store, op)
+          store.failOp(op.id, MOVE_KEPT)
+        }
       })
       counts.failed += 1 + failDependents(store, op.id)
       continue
@@ -317,6 +358,7 @@ export async function flushDavOutbox({ acct, store, dav = realDav, shouldStop = 
         store.noteAttempt(op.id, err.message)
         throw err
       }
+      if (op.payload.recovery) store.setPayload(op.id, { ...op.payload, unsaved: true })
       store.failOp(op.id, String((err && err.message) || 'The change could not be applied').slice(0, 200))
       counts.failed += 1 + failDependents(store, op.id)
     }

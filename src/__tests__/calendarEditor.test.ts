@@ -11,6 +11,11 @@ let events: Record<string, unknown>[]
 let saved: { calendar: string, ics: string }[]
 let toasts: string[]
 let holdSave: Promise<void> | null
+let holdEvents: Promise<void> | null
+let failedLoad: boolean
+let rejectDelete: boolean
+let moveResult: { queued?: boolean, sourceQueued?: boolean }
+let deletes: string[]
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -20,14 +25,28 @@ beforeEach(() => {
   saved = []
   toasts = []
   holdSave = null
+  holdEvents = null
+  failedLoad = false
+  rejectDelete = false
+  moveResult = {}
+  deletes = []
   setFetch(async (input: string, init?: TestInit) => {
     const url = String(input)
     if (url.includes('/calendar/calendars')) return jsonResponse(200, { calendars: [{ href: 'cal1', displayname: 'Work' }, { href: 'cal2', displayname: 'Home' }] })
-    if (url.includes('/calendar/events')) return jsonResponse(200, { events: url.includes('cal1') ? events : [] })
+    if (url.includes('/calendar/events')) {
+      await holdEvents
+      if (failedLoad) return jsonResponse(503, { error: 'Calendar unavailable' })
+      return jsonResponse(200, { events: url.includes('cal1') ? events : [] })
+    }
+    if (url.includes('/calendar/event') && init?.method === 'DELETE') {
+      deletes.push(url)
+      await holdSave
+      return rejectDelete ? jsonResponse(409, { error: 'Not deleted' }) : jsonResponse(200, { success: true })
+    }
     if (url.includes('/calendar/event') && init?.method === 'PUT') {
       await holdSave
       saved.push(JSON.parse(init.body ?? '{}'))
-      return jsonResponse(200, { success: true })
+      return jsonResponse(200, { success: true, ...moveResult })
     }
     if (url.includes('/contacts/calendars')) return jsonResponse(200, { addressBooks: [] })
     if (url.includes('/defaults')) return jsonResponse(200, { calendar: '', addressBook: '' })
@@ -208,6 +227,118 @@ describe('editor keyboard', () => {
     key(last, 'Escape')
     await tick()
     expect(q('.modal')).toBeNull()
+  })
+})
+
+describe('event identity during a DAV update', () => {
+  const planned = { uid: 'plan', href: 'cal1/project.ics', summary: 'Planning', start: '20260313', allDay: true }
+
+  it('includes the original collection and ETag and skips the second request for an atomic move', async () => {
+    moveResult = { queued: true, sourceQueued: true }
+    events = [{ ...planned, etag: '"original"' }]
+    await start()
+    q('.chip').click()
+    await tick()
+    await set('Target calendar', 'cal2')
+    button('Save changes').click()
+    await tick()
+    expect(deletes).toEqual([])
+    expect(saved).toMatchObject([{
+      calendar: 'cal2', from: planned.href,
+      moveSource: { calendar: 'cal1', etag: '"original"' }
+    }])
+    expect(q('.modal')).toBeNull()
+  })
+
+  for (const [result, description] of [[{}, 'direct'], [{ queued: true }, 'legacy queued']] as const) {
+    it('sends the source removal after a ' + description + ' save', async () => {
+      moveResult = result
+      events = [planned]
+      await start()
+      q('.chip').click()
+      await tick()
+      await set('Target calendar', 'cal2')
+      button('Save changes').click()
+      await tick()
+      expect(saved).toHaveLength(1)
+      expect(deletes).toHaveLength(1)
+      const parameters = new URL(deletes[0], 'https://app.example.test').searchParams
+      expect(parameters.get('calendar')).toBe('cal1')
+      expect(parameters.get('href')).toBe(planned.href)
+      expect(parameters.get('moved')).toBe('1')
+    })
+  }
+
+  it('retires all old occurrences before a delayed response, including when a calendar fails to reload', async () => {
+    events = [planned, { ...planned, start: '20260314' }, { ...planned, href: 'cal1/other.ics', start: '20260315', summary: 'Other' }]
+    await start()
+    expect(target.querySelectorAll('.chip')).toHaveLength(3)
+    q('.chip').click()
+    await tick()
+    await set('Target calendar', 'cal2')
+    let release!: () => void
+    holdEvents = new Promise<void>(resolve => { release = resolve })
+    try {
+      button('Save changes').click()
+      await tick()
+      expect(saved).toMatchObject([{ calendar: 'cal2', from: planned.href }])
+      expect(q('.modal')).toBeNull()
+      expect([...target.querySelectorAll('.chip')].map(entry => entry.textContent?.trim())).toEqual(['Other'])
+    } finally {
+      failedLoad = true
+      release()
+      await tick()
+    }
+    expect(q('.cal-err')?.textContent).toContain('Calendar unavailable')
+    expect(q('.chip')).toBeNull()
+    events = []
+    failedLoad = false
+    button('Retry').click()
+    await tick()
+    expect(q('.cal-err')).toBeNull()
+    expect(q('.chip')).toBeNull()
+  })
+
+  it('prevents opening a context-deleted series while its request is pending', async () => {
+    events = [planned, { ...planned, start: '20260314' }]
+    await start()
+    let release!: () => void
+    holdSave = new Promise<void>(resolve => { release = resolve })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const old = q('.chip')
+    try {
+      old.dispatchEvent(new MouseEvent('contextmenu', { cancelable: true, bubbles: true }))
+      await tick()
+      expect(q('.chip')).toBeNull()
+      old.click()
+      old.dispatchEvent(new MouseEvent('contextmenu', { cancelable: true, bubbles: true }))
+      await tick()
+      expect(q('.modal')).toBeNull()
+      expect(confirm).toHaveBeenCalledOnce()
+    } finally {
+      events = []
+      release()
+      await tick()
+      confirm.mockRestore()
+    }
+    expect(q('.chip')).toBeNull()
+  })
+
+  it('keeps the original resource available after a rejected deletion', async () => {
+    events = [planned]
+    await start()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    try {
+      rejectDelete = true
+      q('.chip').dispatchEvent(new MouseEvent('contextmenu', { cancelable: true, bubbles: true }))
+      await tick()
+      expect(toasts.join(' ')).toContain('Not deleted')
+      q('.chip').click()
+      await tick()
+      expect(field('Title').value).toBe('Planning')
+    } finally {
+      confirm.mockRestore()
+    }
   })
 })
 
