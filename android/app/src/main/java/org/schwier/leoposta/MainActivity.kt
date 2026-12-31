@@ -79,11 +79,15 @@ class MainActivity : ComponentActivity() {
     internal val mailInput = MailInputFocus()
     internal var mailKeys: ((KeyEvent) -> Boolean)? = null
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (accounts != null && !writing && hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED &&
-            !mailInput.typingSecret && mailKeys?.invoke(event) == true) return true
-        return super.dispatchKeyEvent(event)
-    }
+    internal fun handleMailKey(event: KeyEvent): Boolean =
+        accounts != null && !writing && hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED &&
+            !mailInput.typingSecret && mailKeys?.invoke(event) == true
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        handleMailKey(event) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean =
+        handleMailKey(event) || super.onKeyShortcut(keyCode, event)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

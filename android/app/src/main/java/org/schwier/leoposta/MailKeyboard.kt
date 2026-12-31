@@ -5,8 +5,15 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.viewmodel.compose.viewModel
+
+@Composable
+internal fun Modifier.previewMailKeys(): Modifier {
+    val activity = LocalActivity.current as? MainActivity ?: return this
+    return onPreviewKeyEvent { activity.handleMailKey(it.nativeKeyEvent) }
+}
 
 internal class MailInputFocus {
     private var owner: Any? = null

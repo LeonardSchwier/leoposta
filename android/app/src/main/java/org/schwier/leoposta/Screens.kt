@@ -979,7 +979,7 @@ internal fun Mailbox(
         blocked = { panel != null || confirm || confirmDelete || dav || combined || copyMail || scheduled || rules },
         back = { back() }, show = { panel = it }, delete = { confirmDelete = true })
     Scaffold(
-        modifier = Modifier.imePadding(),
+        modifier = Modifier.imePadding().previewMailKeys(),
         topBar = {
             TopAppBar(
                 title = {

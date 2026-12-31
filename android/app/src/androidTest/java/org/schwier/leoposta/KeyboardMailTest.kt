@@ -283,7 +283,7 @@ class KeyboardMailTest {
         compose.onNode(hasText("Thread") and hasClickAction()).assertDoesNotExist()
         compose.runOnIdle {
             for (code in listOf(KEYCODE_ESCAPE, KEYCODE_J)) {
-                for (action in listOf(ACTION_DOWN, ACTION_UP)) activity.dispatchKeyEvent(KeyEvent(action, code))
+                for (action in listOf(ACTION_DOWN, ACTION_UP)) activity.window.decorView.dispatchKeyEvent(KeyEvent(action, code))
             }
         }
         reader("Thread")
