@@ -61,9 +61,9 @@ internal object Outbox {
             prefs(c).all.keys.none { id(it) == id(candidate) } && scheduler(c).getPendingJob(id(candidate)) == null
         }
         val item = store(c, token)
-        item.save(a, draft)
+        val queued = item.saveScheduled(a, draft, compose)
         try {
-            if (compose) DraftStore(c).stageTransfer(a, draft, token, undo = false)
+            if (compose) DraftStore(c).stageTransfer(a, queued, token, undo = false)
             register(c, token, due)
             check(prefs(c).edit().putLong(token, due).commit())
         } catch (e: Exception) {
@@ -141,7 +141,7 @@ internal object Outbox {
     fun dispatch(c: Context, token: String, current: () -> Boolean = { true }): Boolean {
         val a: Account
         val slot = store(c, token)
-        val draft = synchronized(this) {
+        val prepared = synchronized(this) {
             if (!current() || !indexed(c, token)) return false
             a = Vault.accounts(c).singleOrNull { token.startsWith(prefix(it)) } ?: return false
             val due = prefs(c).getLong(token, 0)
@@ -150,20 +150,16 @@ internal object Outbox {
             if (!canDispatch(due, System.currentTimeMillis(), item.uncertain)) return true
             DraftStore(c).clearTransfer(a, token)
             if (!current()) return false
-            DraftStore(c).senders(a).resolve(item.sender)
-            slot.beginSend(a, item)
+            val submission = slot.beginSend(a, item)
             if (!current()) {
                 slot.reconcile(a)
                 return true
             }
             active.add(token)
-            item
+            submission
         }
         try {
-            val filed = Mail.send(a, draft.to, draft.subject, draft.body, draft.folder, draft.uid,
-                uploads = draft.uploads, cc = draft.cc, bcc = draft.bcc,
-                replyMessageId = draft.messageId.ifBlank { null }, references = draft.references, richText = draft.richText,
-                profile = DraftStore(c).senders(a), sender = draft.sender)
+            val filed = prepared.send(a)
             synchronized(this) {
                 if (filed) {
                     check(prefs(c).edit().remove(token).commit())

@@ -690,26 +690,15 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
             return
         }
         val draft = snapshot()
-        val files = uploads
-        val recipient = to.trim()
-        val title = subject
-        val message = body
         val version = generation
         sending = true
         feedback = ""
         viewModelScope.launch {
             try {
-                val uid = draft.uid
-                val source = draft.folder
-                withContext(draftIO) { store.beginSend(a, draft) }
+                val prepared = withContext(draftIO) { store.beginSend(a, draft) }
                 uncertain = true
                 val sentFolder = folders.firstOrNull { it.equals("Sent", true) || it.equals("Gesendet", true) }
-                val copied = withContext(Dispatchers.IO) {
-                    Mail.send(a, recipient, title, message, source, uid, sentFolder, uploads = files,
-                        cc = draft.cc, bcc = draft.bcc, replyMessageId = draft.messageId.ifBlank { null },
-                        references = draft.references, richText = draft.richText,
-                        profile = store.senders(a), sender = draft.sender)
-                }
+                val copied = withContext(Dispatchers.IO) { prepared.send(a, sentFolder) }
                 withContext(draftIO) { store.delete(a) }
                 if (version != generation) return@launch
                 clearDraft()

@@ -67,6 +67,7 @@ const delivery = [
   'PASS: lock during IMAP filing keeps one reply without starting APPEND',
   'PASS: attachment limits, eight files totaling 1 MiB and Unicode body',
   'PASS: valid reply threading and no duplicate deliveries',
+  'PASS: deliberate resend keeps the same outbound Message-ID and separate reply headers',
   'PASS: offline copy uses delivery dates in three zones and keeps the source unread',
   'PASS: exact contact mail across folders, private sent copy and unread state',
   'PASS: IMAP search refusal reported for the affected folder only',

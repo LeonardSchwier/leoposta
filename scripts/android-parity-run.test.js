@@ -475,6 +475,26 @@ test('native immediate delivery and recovery use the real launcher alongside the
   assert.match(blocked.partial, /retry/i)
 })
 
+test('manual resend requires the same outbound ID on both platforms and a separate native decision', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const contract = JSON.parse(readFileSync('docs/contracts/manual-resend.json'))
+  assert.deepEqual(contract, {
+    id: 'send.manual-resend', confirmation: 'missing-after-acceptance',
+    beforeDecision: 1, afterExplicitResend: 2, sameMessageId: true, replyIdSeparate: true
+  })
+  const row = features.find(f => f.id === contract.id)
+  assert.equal(row.linux, 'send-reliability.spec.ts#Compose says the mail may be out, sends nothing by itself, and repeats it with the same Message-ID on request')
+  assert.equal(row.android, 'org.schwier.leoposta.SubmissionTest.onlyAnExplicitlyReviewedUnchangedMessageCanReuseItsOutboundId')
+  assert.equal(row.androidDevice, 'android-recovery.device.ts#Android unlocks an unconfirmed draft after restart and resends only on a separate Send with the same Message-ID')
+  assert.ok(row.partial && !('equivalent' in row))
+  for (const proof of [row.linux, row.androidDevice]) {
+    const source = readFileSync('tests/e2e-real/' + proof.split('#')[0], 'utf8')
+    assert.ok(source.includes('docs/contracts/manual-resend.json'))
+    assert.ok(source.includes(proof.split('#')[1]))
+  }
+})
+
 test('normalizes only actual passing desktop results, rejecting failures, skips, retries and wrong projects', () => {
   assert.deepEqual(desktopCases(make('passed')), [{ id: 'one.spec.ts#works', status: 'passed' }])
   for (const statuses of [['failed'], ['skipped'], [], ['failed', 'passed']]) {
@@ -597,6 +617,7 @@ test('real provider assertions include negative TLS validation and per-type DAV 
     'PASS: lock during IMAP filing keeps one reply without starting APPEND',
     'PASS: attachment limits, eight files totaling 1 MiB and Unicode body',
     'PASS: valid reply threading and no duplicate deliveries',
+    'PASS: deliberate resend keeps the same outbound Message-ID and separate reply headers',
     'PASS: offline copy uses delivery dates in three zones and keeps the source unread',
     'PASS: exact contact mail across folders, private sent copy and unread state',
     'PASS: IMAP search refusal reported for the affected folder only',
@@ -617,6 +638,8 @@ test('real provider assertions include negative TLS validation and per-type DAV 
   }
   for (const layout of ['slash', 'dot']) {
     assert.throws(() => integrationCases({ ...output, [layout]: lines.slice(0, -1).join('\n') }))
+    const missingResend = lines.filter(line => !line.startsWith('PASS: deliberate resend'))
+    assert.throws(() => integrationCases({ ...output, [layout]: missingResend.join('\n') }), /Missing Delivery assertions/)
     const incomplete = lines.filter(line => !line.startsWith('PASS: offline copy uses delivery dates'))
     assert.throws(() => integrationCases({ ...output, [layout]: incomplete.join('\n') }), /Missing Delivery assertions/)
   }

@@ -455,6 +455,14 @@ After a new PIN confirmation the second process must show the blocked draft.
 The test chooses **Als gesendet abschließen** and checks that every recipient
 still has exactly one message and that no second submission occurred.
 
+A [second recovery test](../docs/design/android-manual-resend.md) chooses
+**Geprüft – nicht zugestellt** instead. This unlocks the draft for editing.
+The runner checks that nothing was sent on unlock. Only the next explicit
+press of **Senden** submits it again. The unchanged message uses the same
+Message-ID. Editing the message or changing the sender creates a new ID.
+An SMTP server can deliver both copies even when their identifiers match.
+Check the recipient and Sent folders before deciding to send again.
+
 The standalone device checks also run under Playwright. The runner requires
 individual successful AndroidJUnitRunner results for the cases in
 [`deviceStorageTests`](../scripts/android-parity-local.js). Add a case there

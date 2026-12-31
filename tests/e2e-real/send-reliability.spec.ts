@@ -1,12 +1,13 @@
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
+import resend from '../../docs/contracts/manual-resend.json' with { type: 'json' }
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import type { APIRequestContext, Page, Route } from '@playwright/test'
 import { test, expect, TOKEN, accountBody } from './fixtures'
 import { settled, trackRequests } from './settled'
-import { openCompose, typeRecipients, fillMessage, sendAndClose, newRecipient, waitParsed, waitSeeded, envelopesFor, unique } from './helpers-sending'
+import { openCompose, typeRecipients, fillMessage, sendAndClose, newRecipient, addrs, waitParsed, waitSeeded, envelopesFor, unique } from './helpers-sending'
 import { openPreferences, toast } from './helpers-actions'
 import { copied, offlineStatus } from './helpers-offline'
 
@@ -133,7 +134,7 @@ test.describe('browser outbox', () => {
 test.describe('the mail server does not confirm', () => {
   test.use({ allowApiErrors: [[/POST \/api\/send -> 409 .*send_unknown/, /status of 409/], { scope: 'test' }] })
 
-  test('Compose says the mail may be out, sends nothing by itself, and repeats it with the same Message-ID on request', async ({ app }) => {
+  test('Compose says the mail may be out, sends nothing by itself, and repeats it with the same Message-ID on request', async ({ app, user, mailbox }) => {
     const rcpt = await newRecipient('dropped-once-')
     const subject = unique('No confirmation')
     await write(app, rcpt.email, subject)
@@ -144,12 +145,36 @@ test.describe('the mail server does not confirm', () => {
     await expect(compose(app).locator('#compose-subject')).toHaveValue(subject)
     await pressSend(app)
     await expect(question).toBeVisible()
-    expect(await envelopesFor(subject)).toHaveLength(1)
+    const before = await envelopesFor(subject)
+    expect(before).toHaveLength(1)
+    const first = await waitParsed(rcpt, 'INBOX', resend.beforeDecision)
+    expect(first).toHaveLength(resend.beforeDecision)
+    const id = before[0].parsed.messageId
+    expect(id).toMatch(/^<[^<>\s]+@[^<>\s]+>$/)
+    expect(first[0].messageId).toBe(id)
+    expect(await envelopesFor(subject)).toHaveLength(resend.beforeDecision)
     await question.getByRole('button', { name: 'Send again' }).click()
     await expect(compose(app)).toHaveCount(0)
+    const received = await waitParsed(rcpt, 'INBOX', resend.afterExplicitResend)
+    const copies = await waitParsed(mailbox, 'Sent')
     const sent = await envelopesFor(subject)
     expect(sent).toHaveLength(2)
     expect(sent[0].parsed.messageId).toBe(sent[1].parsed.messageId)
+    expect(sent).toHaveLength(resend.afterExplicitResend)
+    expect(received).toHaveLength(resend.afterExplicitResend)
+    expect(copies).toHaveLength(1)
+    for (const envelope of sent) {
+      expect(envelope.from).toBe(user)
+      expect(envelope.to).toEqual([rcpt.email])
+    }
+    const messages = [...sent.map(entry => entry.parsed), ...received, ...copies]
+    expect(messages.every(message => message.messageId === id)).toBe(resend.sameMessageId)
+    for (const message of messages) {
+      expect(message.subject).toBe(subject)
+      expect(addrs(message.from)).toEqual([user])
+      expect(addrs(message.to)).toEqual([rcpt.email])
+      expect(message.text?.trim()).toBe('One copy is enough.')
+    }
   })
 })
 
