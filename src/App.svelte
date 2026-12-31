@@ -41,7 +41,7 @@
   import Banner from './components/Banner.svelte'
   import { pwaUpdate, watchPwaUpdates, checkPwaUpdate } from './lib/pwaUpdate'
   import HeaderBar from './components/HeaderBar.svelte'
-  import { type Folder, type MailMessage, store, getState, setActiveAccount, setFolders, setActiveFolder, selectMessage, setMessages, adjustUnseen, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, toggleSelection, clearCompose, focusAccountOf, listScope, showAllInboxes, setComposeAccount, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
+  import { type Folder, type MailMessage, store, getState, setActiveAccount, setFolders, setActiveFolder, selectMessage, setMessages, setError, setIsLoading, updateMessage, deleteMessages, extendSelectionTo, toggleSelection, clearCompose, focusAccountOf, listScope, showAllInboxes, setComposeAccount, setComposing, setComposeTo, setComposeCc, setComposeBcc, setComposeSubject, setComposeBody, setComposeDraft, bootstrapRefreshMode } from './store'
   import { startReply } from './lib/reply'
   import { startRefresh, stopRefresh } from './refresh'
   import { loadAccounts, rememberActiveAccount } from './lib/accountsBootstrap'
@@ -51,7 +51,7 @@
   import { loadMessageBody, keepLoadedBodies } from './lib/openMessage'
   import { ApiError, MailAPI, NewMailAPI } from './api'
   import MovePicker from './components/MovePicker.svelte'
-  import { runMessageAction, isBusy, QUEUED_NOTE, hasFlag, type MessageAction, type UndoMove } from './lib/messageActions'
+  import { runMessageAction, isBusy, QUEUED_NOTE, hasFlag, takeFlag, type MessageAction, type UndoMove } from './lib/messageActions'
   import { batchNote, undoNote } from './lib/undo'
   import { encodeBase64, type OutboundAttachment } from './lib/attachments'
   import { flushQueue, releaseHeldMessages, queueCount, QUEUE_CHANGED } from './lib/offlineQueue'
@@ -779,37 +779,56 @@
   function handleSelectMessage(id: string, open = false, extend = false) {
     const folder = getState().activeFolder
     if (open && isDraftsFolder(folder)) { void openDraft(id, folder); return }
-    bodyRequested.add(bodyKey(folder, id))
     if (extend) extendSelectionTo(id)
     else selectMessage(id)
     fetchBody(id)
   }
 
-  const bodyRequested = new Set<string>()
-  const bodyKey = (folder: string, id: string) => `${getState().activeAccountId ?? ''}\u0000${folder}\u0000${id}`
+  type Opening = { read?: 'read' | 'unread', star?: Promise<void> }
+  const bodyRequested = new Map<string, Opening>()
+  const pendingStars = new Map<string, Promise<void>>()
+  let openScope = ''
+  const bodyKey = (folder: string, id: string) => `${listScope() ?? ''}\u0000${folder}\u0000${id}`
   function fetchBody(id: string) {
     const folder = getState().activeFolder
     const key = bodyKey(folder, id)
+    if (bodyRequested.has(key)) return
+    const request: Opening = { star: pendingStars.get(key) }
+    bodyRequested.set(key, request)
     const opened = getState().messages.find((m) => m.id === id)
     const wasUnread = !!opened && !hasFlag(opened, '\\Seen')
-    if (opened && wasUnread) {
-      updateMessage(id, { flags: [...(opened.flags || []), '\\Seen'] })
-      adjustUnseen(folder, -1)
-    }
     loadMessageBody(id, {
       fetchMessage: (mid, f) => MailAPI.message(mid, f),
       context: () => ({ activeFolder: getState().activeFolder, activeAccountId: listScope() }),
-      update: updateMessage,
-      onGone: messageGone
-    }).then(() => {
-      if (wasUnread) loadFolders()
-    }).finally(() => { bodyRequested.delete(key) })
+      update: (mid, patch) => {
+        if (bodyRequested.get(key) !== request) return
+        if (request.star && patch.flags) {
+          const row = getState().messages.find(m => m.id === mid)
+          if (row) patch.flags = takeFlag(patch.flags, row.flags || [], '\\Flagged')
+        }
+        updateMessage(mid, patch)
+      },
+      onGone: mid => { if (bodyRequested.get(key) === request) messageGone(mid) }
+    }).finally(async () => {
+      if (request.read && request.star) await request.star
+      if (bodyRequested.get(key) !== request) return
+      bodyRequested.delete(key)
+      const row = getState().messages.find(m => m.id === id)
+      if (!row) return
+      if (wasUnread && hasFlag(row, '\\Seen')) loadFolders()
+      if (request.read) act(id, request.read)
+    })
   }
   let shownInPane: string | null = null
   let startingBatch = false
   function followRemovedSelection() {
     if (startingBatch) return
     const s = getState()
+    const scope = bodyKey(s.activeFolder, '')
+    if (openScope !== scope) {
+      bodyRequested.clear()
+      openScope = scope
+    }
     const before = shownInPane
     const followed = !!before && before !== s.selectedMessageId && !s.messages.some((m) => m.id === before)
     shownInPane = s.selectedMessageId
@@ -819,9 +838,6 @@
     const s = getState()
     const m = s.selectedMessageId ? s.messages.find((x) => x.id === s.selectedMessageId) : undefined
     if (!m || m.bodyLoaded || m.loadError || isBusy(m.id) || isDraftsFolder(s.activeFolder)) return
-    const key = bodyKey(s.activeFolder, m.id)
-    if (bodyRequested.has(key)) return
-    bodyRequested.add(key)
     fetchBody(m.id)
   }
 
@@ -835,14 +851,27 @@
     const notes: string[] = []
     const undos: UndoMove[] = []
     function start(id: string) {
+      const key = bodyKey(folder, id)
+      const opening = bodyRequested.get(key)
+      if (opening && (action === 'read' || action === 'unread')) {
+        opening.read = action
+        return Promise.resolve()
+      }
+      const star = !isBusy(id, folder) && (action === 'star' || action === 'unstar' || action === 'toggleStar')
       actionEpoch++
-      return runMessageAction(id, action, {
+      const result = runMessageAction(id, action, {
         notify: (t, undo) => { notes.push(t); if (undo) undos.push(undo) },
         changed: () => { loadFolders() },
       }).then(() => {
         actionEpoch++
         if (listScope() === account && getState().activeFolder === folder && !getState().messages.some((m) => m.id === id)) listTotal = Math.max(0, listTotal - 1)
       }).finally(loadSelectedBody)
+      if (star) {
+        pendingStars.set(key, result)
+        if (opening) opening.star = result
+        void result.finally(() => { if (pendingStars.get(key) === result) pendingStars.delete(key) })
+      }
+      return result
     }
     let runs: Promise<void>[]
     startingBatch = true
@@ -901,7 +930,12 @@
   }
   function toggleFlagOnSelected(flag: string, set: MessageAction, unset: MessageAction) {
     const ids = selectedIdsForAction()
-    const every = getState().messages.filter((m) => ids.includes(m.id)).every((m) => hasFlag(m, flag))
+    const { messages, activeFolder } = getState()
+    const every = messages.filter(m => ids.includes(m.id)).every(m => {
+      const opening = bodyRequested.get(bodyKey(activeFolder, m.id))
+      if (opening && flag === '\\Seen') return opening.read !== 'unread'
+      return hasFlag(m, flag)
+    })
     actMany(ids, every ? unset : set)
   }
 
@@ -1133,7 +1167,7 @@
     connectOfflineStatus()
     window.addEventListener('focus', connectOfflineStatus)
     document.addEventListener('visibilitychange', onVisible)
-    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopInboxes(); window.removeEventListener('focus', refreshAllInboxes); stopBodies(); stopAccountWatch(); stopSpell(); stopNewMail(); newMail.apply(false); stopReminders(); stopCards(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', recheckLocked); window.removeEventListener('focus', syncNewMail); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible); stopDrawer(); stopComposeDrawer(); stopLayout() }
+    return () => { window.removeEventListener('keydown', handleKeydown); window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); window.removeEventListener(QUEUE_CHANGED, refreshQueueCount); stopRefresh(); stopRememberingAccount(); stopInboxes(); window.removeEventListener('focus', refreshAllInboxes); stopBodies(); bodyRequested.clear(); stopAccountWatch(); stopSpell(); stopNewMail(); newMail.apply(false); stopReminders(); stopCards(); stopFailureNotice(); window.removeEventListener('focus', checkForUpdate); window.removeEventListener('focus', recheckLocked); window.removeEventListener('focus', syncNewMail); window.removeEventListener('focus', connectOfflineStatus); disconnectOfflineStatus(); document.removeEventListener('visibilitychange', onVisible); stopDrawer(); stopComposeDrawer(); stopLayout() }
   })
 
   let reminderAccounts = ''

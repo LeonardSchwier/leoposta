@@ -16,6 +16,7 @@ const domTests = [
   'src/__tests__/appSearch.test.ts',
   'src/__tests__/appFocus.test.ts',
   'src/__tests__/appNavigation.test.ts',
+  'src/__tests__/appOpenUnread.test.ts',
   'src/__tests__/appBulk.test.ts',
   'src/__tests__/appPalette.test.ts',
   'src/__tests__/appSelection.test.ts',

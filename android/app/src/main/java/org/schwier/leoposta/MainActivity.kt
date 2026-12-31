@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity() {
                         SmimeKeys(applicationContext).delete(a)
                         MonitorPlan.remove(applicationContext, a)
                         Outbox.remove(applicationContext, a)
-                        Offline(applicationContext).remove(a)
+                        Offline(applicationContext).removeAccount(a)
                         OfflineFlags(applicationContext).remove(a)
                         MailRules.remove(applicationContext, a)
                         DraftStore(applicationContext).delete(a)

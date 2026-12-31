@@ -6,9 +6,7 @@ import javax.mail.Folder
 import java.util.Base64
 import android.util.AtomicFile
 import org.json.JSONArray
-import java.net.SocketException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
+import java.io.IOException
 import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -32,15 +30,23 @@ class Offline(private val context: Context) {
 
     fun remove(a: Account) {
         for (root in listOf(context.cacheDir, context.noBackupFilesDir)) {
-            root.resolve(directory(a)).deleteRecursively()
+            val file = root.resolve(directory(a))
+            if (file.exists() && !file.deleteRecursively()) throw IOException()
         }
     }
+
+    internal fun copies(a: Account, check: () -> Unit = {}) = MailCopyStore(
+        context.noBackupFilesDir, a, { Vault.keyFor(context, a) }, check,
+        clearCache = { remove(a) }, accountLock = Vault
+    )
+
+    internal fun removeAccount(a: Account) = copies(a).eraseAccount()
 
     fun folders(a: Account) = load(a, "folders", "", 0,
         { Mail.folders(a) }, { JSONArray(it).toString() }, {
             val names = JSONArray(it)
             List(names.length()) { i -> names.getString(i) }
-        })
+        }, managed = { folders() })
 
     fun list(a: Account, folder: String, limit: Int = 100, durable: Boolean = false) = load(a, "list", folder, 0,
         { Mail.list(a, folder, limit) }, { entries ->
@@ -57,11 +63,13 @@ class Offline(private val context: Context) {
                     row.getLong(3), row.getBoolean(4), row.getBoolean(5), row.getString(6),
                     row.optString(7), row.optString(8), row.optString(9), row.optString(10))
             }
-        }, durable, { previous, current -> refreshSnapshot(previous, current, limit) })
+        }, durable, { previous, current -> refreshSnapshot(previous, current, limit) }, { list(folder)?.take(limit) })
 
     fun read(a: Account, folder: String, uid: Long,
              fetch: () -> String = { Mail.read(a, folder, uid) }) =
-        load(a, "body", folder, uid, fetch, { it }, { it })
+        load(a, "body", folder, uid, fetch, { it }, { it }, managed = {
+            message(folder, uid)?.let { Mail.parse(it.inputStream()).text }
+        })
 
     internal fun message(a: Account, folder: String, uid: Long,
                          copy: (() -> ByteArray)? = null): Snapshot<ParsedMail> {
@@ -74,12 +82,15 @@ class Offline(private val context: Context) {
                 m.setFlag(javax.mail.Flags.Flag.SEEN, true)
                 bytes
             }
-        }, { Base64.getEncoder().encodeToString(it) }, { Base64.getDecoder().decode(it) }, copy != null)
-        return Snapshot(parsed ?: Mail.parse(raw.value.inputStream()), raw.cached)
+        }, { Base64.getEncoder().encodeToString(it) }, { Base64.getDecoder().decode(it) }, copy != null,
+            managed = { message(folder, uid) })
+        return Snapshot(if (raw.cached || parsed == null) Mail.parse(raw.value.inputStream()) else checkNotNull(parsed), raw.cached)
     }
 
     private fun <T> load(a: Account, kind: String, folder: String, uid: Long,
-                         fetch: () -> T, encode: (T) -> String, decode: (String) -> T, durable: Boolean = false, merge: ((T, T) -> T)? = null): Snapshot<T> {
+                         fetch: () -> T, encode: (T) -> String, decode: (String) -> T, durable: Boolean = false,
+                         merge: ((T, T) -> T)? = null, managed: MailCopyStore.() -> T?): Snapshot<T> {
+        val store = copies(a)
         val scope = JSONArray().put(kind).put(a.email).put(a.imap).put(a.imapPort)
             .put(folder).put(uid.toString()).toString().toByteArray()
         val digest = MessageDigest.getInstance("SHA-256").digest(scope)
@@ -97,34 +108,35 @@ class Offline(private val context: Context) {
         val value = try {
             fetch()
         } catch (e: Exception) {
-            val causes = generateSequence<Throwable>(e) { it.cause }.take(12).toList()
-            if (causes.none { it is UnknownHostException || it is SocketTimeoutException || it is SocketException } ||
-                causes.any { it is javax.net.ssl.SSLException || it is javax.mail.AuthenticationFailedException }) throw e
-            try {
-                return Snapshot(cached(if (mirror.baseFile.exists()) mirror else file), true)
+            if (!canReadMailCopy(e)) throw e
+            val saved = store.managed() ?: try {
+                store.legacy(key) { cached(if (mirror.baseFile.exists()) mirror else file) } ?: throw e
             } catch (_: Exception) {
                 throw e
             }
+            return Snapshot(saved, true)
         }
         try {
-            val pinned = mirror.baseFile.exists()
-            val snapshot = if (pinned && !durable && merge != null) merge(cached(mirror), value) else value
-            cipher.init(Cipher.ENCRYPT_MODE, key)
-            cipher.updateAAD(digest)
-            val payload = cipher.doFinal(encode(snapshot).toByteArray())
-            val destination = if (durable || pinned) mirror else file
-            val output = destination.startWrite()
-            try {
-                output.write(cipher.iv)
-                output.write(payload)
-                destination.finishWrite(output)
-                if (destination === mirror) {
-                    check(mirror.baseFile.exists())
-                    file.delete()
+            store.legacy(key) {
+                val pinned = mirror.baseFile.exists()
+                val snapshot = if (pinned && !durable && merge != null) merge(cached(mirror), value) else value
+                cipher.init(Cipher.ENCRYPT_MODE, key)
+                cipher.updateAAD(digest)
+                val payload = cipher.doFinal(encode(snapshot).toByteArray())
+                val destination = if (durable || pinned) mirror else file
+                val output = destination.startWrite()
+                try {
+                    output.write(cipher.iv)
+                    output.write(payload)
+                    destination.finishWrite(output)
+                    if (destination === mirror) {
+                        check(mirror.baseFile.exists())
+                        file.delete()
+                    }
+                } catch (e: Exception) {
+                    destination.failWrite(output)
+                    throw e
                 }
-            } catch (e: Exception) {
-                destination.failWrite(output)
-                throw e
             }
         } catch (e: Exception) {
             if (durable) throw e

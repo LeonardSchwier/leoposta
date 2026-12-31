@@ -1,6 +1,26 @@
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { normalizeScope, sinceOf, isCopied, DEFAULT_SCOPE } from './scope.js'
+
+const examples = JSON.parse(readFileSync(new URL('../../../docs/contracts/mail-copy.json', import.meta.url), 'utf8'))
+
+test('a calendar month window includes the final day of a shorter month and leap February', () => {
+  for (const { today, months, first } of examples.cutoffs) {
+    const start = sinceOf(months + 'm', new Date(today + 'T20:33:21.000Z'))
+    assert.equal(start.toISOString(), first + 'T00:00:00.000Z', today)
+  }
+})
+
+test('the shared offline windows include the boundary day and never exclude Inbox', () => {
+  const now = new Date(examples.asOf)
+  for (const { months, archive, total } of examples.windows) {
+    const config = normalizeScope({ scope: months ? months + 'm' : 'all', skip: archive ? [] : ['Archive', 'Inbox'] })
+    const start = sinceOf(config.scope, now)
+    const visible = examples.samples.filter(row => isCopied(config, row.folder) && (!start || new Date(row.internal) >= start))
+    assert.equal(visible.length, total)
+  }
+})
 
 test('the default copies everything', () => {
   assert.deepEqual(DEFAULT_SCOPE, { scope: 'all', skip: [] })

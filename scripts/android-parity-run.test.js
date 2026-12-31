@@ -8,6 +8,52 @@ const make = (...statuses) => ({
   ] }] }], errors: []
 })
 
+test('offline mail windows, omitted bodies and transfer controls require Linux and Android results', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const linux = [
+    'offline-scope.spec.ts#Offline mail windows use delivery dates through the boundary, retain Inbox and never delete source messages',
+    'offline-large.spec.ts#a message over 100 MiB keeps its offline metadata and stays unread when its uncopied body cannot be opened',
+    'offline-read.spec.ts#with the mail server stopped, folders, lists, mail, attachments and search all work from the copy; when it is back the note is gone',
+    'offline-pause.spec.ts#Pause in Preferences > Offline stops the copy of new mail, Resume copies it'
+  ]
+  const device = [
+    'android-copies.device.ts#Android replaces three offline mail windows, excludes Archive and reads the saved folder after IMAP disconnects',
+    'android-copies.device.ts#Android pauses and cancels an offline download, locks, resumes a new one and reviews a damaged copy',
+    'android-copies.device.ts#Android keeps the saved MIME message, headers and attachment after failure and never marks a missing body read'
+  ]
+  for (const [id, source, proof, journey] of [
+    ['folders', 2, 'StoreTest.replacementSurvivesReopeningAndRetiresOnlyThePreviousGeneration', 0],
+    ['lists', 2, 'IndexTest.packedIdentitiesPreserveUnsignedUidOrderAndRequireMatchingValidity', 0],
+    ['metadata-only', 1, 'TransferTest.anOversizedMessageKeepsItsListEntryAndDoesNotTriggerABodyRead', 2],
+    ['missing-body', 1, 'ChoiceTest.encryptedPayloadUsageAndMissingContentAreReportedIndependently', 2],
+    ['progress', 3, 'ChoiceTest.encryptedPayloadUsageAndMissingContentAreReportedIndependently', 1],
+    ['scope-all', 0, 'TransferTest.readsAtMostFiveThousandRecentPositionsInSmallBatches', 0],
+    ['scope-year', 0, 'IndexTest.contractWindowsIncludeBoundaryDaysAndClampMonthEnds', 0],
+    ['scope-quarter', 0, 'IndexTest.contractWindowsIncludeBoundaryDaysAndClampMonthEnds', 0],
+    ['exclude-folders', 0, 'ChoiceTest.inboxIsAlwaysSelectedAndNewCopiesStartSmall', 0],
+    ['local-only-removal', 0, 'StoreTest.localClearingSurvivesAnInterruptedRetirement', 0],
+    ['pause-mail', 3, 'StoreTest.cancellingTheJobAfterTheLastWriteLeavesTheFormerCopyCurrent', 1]
+  ]) {
+    const row = features.find(f => f.id === 'offline.' + id)
+    assert.equal(row.linux, linux[source], id)
+    assert.equal(row.android, 'org.schwier.leoposta.MailCopy' + proof, id)
+    assert.equal(row.androidDevice, device[journey], id)
+    assert.ok(row.partial && !('equivalent' in row), id)
+    if (id === 'local-only-removal') assert.deepEqual(row.additionalDeviceTests, [device[2]])
+  }
+  for (const id of ['bodies', 'headers', 'attachments', 'flags']) {
+    const row = features.find(f => f.id === 'offline.' + id)
+    assert.ok(row.androidDevice.startsWith('android-local.device.ts#'), id)
+    assert.deepEqual(row.additionalDeviceTests, [device[2]], id)
+  }
+  for (const file of ['tests/e2e-real/offline-scope.spec.ts', 'tests/e2e-real/android-copies.device.ts']) {
+    const source = readFileSync(file, 'utf8')
+    assert.ok(source.includes('./helpers-mail-copy') && source.includes('copyWindows'))
+  }
+  assert.ok(readFileSync('tests/e2e-real/helpers-mail-copy.ts', 'utf8').includes('docs/contracts/mail-copy.json'))
+})
+
 test('offline DAV needs matching Linux fixtures, Android provider results and the locked device cases', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
@@ -33,7 +79,11 @@ test('offline DAV needs matching Linux fixtures, Android provider results and th
     assert.equal(row.android, proof, id)
     assert.equal(row.androidDevice, device[journey], id)
     assert.ok(row.partial && !('equivalent' in row), id)
-    if (id === 'offline.storage') assert.deepEqual(row.additionalDeviceTests, [device[3], device[4], device[5]])
+    if (id === 'offline.storage') assert.deepEqual(row.additionalDeviceTests, [
+      device[3], device[4], device[5],
+      'android-copies.device.ts#Android replaces three offline mail windows, excludes Archive and reads the saved folder after IMAP disconnects',
+      'android-copies.device.ts#Android keeps the saved MIME message, headers and attachment after failure and never marks a missing body read'
+    ])
   }
   for (const file of ['tests/e2e-real/offline-dav-shared.spec.ts', 'tests/e2e-real/android-offline.device.ts', 'android/integration/dav.mjs']) {
     assert.ok(readFileSync(file, 'utf8').includes('docs/contracts/dav-offline.json'))
@@ -384,6 +434,7 @@ test('real provider assertions include negative TLS validation and per-type DAV 
     'PASS: SMTP refusal, lost acknowledgement and missing Sent folder',
     'PASS: attachment limits, eight files totaling 1 MiB and Unicode body',
     'PASS: valid reply threading and no duplicate deliveries',
+    'PASS: offline copy uses delivery dates in three zones and keeps the source unread',
     'PASS: exact contact mail across folders, private sent copy and unread state',
     'PASS: IMAP search refusal reported for the affected folder only',
     'PASS: folder search matches To and reports rejection without local fallback'
@@ -402,6 +453,8 @@ test('real provider assertions include negative TLS validation and per-type DAV 
   }
   for (const layout of ['slash', 'dot']) {
     assert.throws(() => integrationCases({ ...output, [layout]: lines.slice(0, -1).join('\n') }))
+    const incomplete = lines.filter(line => !line.startsWith('PASS: offline copy uses delivery dates'))
+    assert.throws(() => integrationCases({ ...output, [layout]: incomplete.join('\n') }), /Missing Delivery assertions/)
   }
   const cases = integrationCases(output)
   assert.equal(cases.length, 10)

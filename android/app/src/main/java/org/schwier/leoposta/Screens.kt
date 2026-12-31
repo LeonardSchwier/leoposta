@@ -291,12 +291,16 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
                 success(result)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 ensureActive()
                 searching = false
                 busy = false
                 moving = false
-                feedback = failure
+                feedback = when (e) {
+                    is BodyUnavailable -> "Nachricht nicht offline verfügbar. Bitte Verbindung herstellen."
+                    is MailCopyDamage -> "Offline-Kopie nicht lesbar. Unter „Offline lesen“ prüfen."
+                    else -> failure
+                }
             }
         }
     }
@@ -471,6 +475,23 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         query = ""
         letters = emptyList()
         refresh()
+    }
+
+    fun beginMailCopy(): List<String> {
+        val choices = folders
+        navigate(Page.Inbox)
+        preview.set(generation, folder)
+        letters = emptyList()
+        selected = null
+        parsed = null
+        content = ""
+        attachments = null
+        headerText = null
+        download = null
+        query = ""
+        serverQuery = ""
+        folders = listOf("INBOX")
+        return choices
     }
 
     fun showFolders(move: Boolean = false) {
@@ -866,9 +887,17 @@ internal fun Mailbox(
         }
         return
     }
-    var copyMail by remember { mutableStateOf(false) }
-    if (copyMail) {
-        OfflineCopy(a, s.folders) { copyMail = false }
+    val files = viewModel<DavFileSession>()
+    val access = files.access
+    var copyFolders by remember(a, access) { mutableStateOf<List<String>?>(null) }
+    val choices = copyFolders
+    if (choices != null && access != null) {
+        key(a, access) {
+            OfflineCopy(a, choices, access) {
+                copyFolders = null
+                s.showFolders()
+            }
+        }
         return
     }
     var scheduled by remember { mutableStateOf(false) }
@@ -884,7 +913,6 @@ internal fun Mailbox(
     var proposedContact by remember(a) { mutableStateOf<DavAddress?>(null) }
     val contactEdits = viewModel<ContactEditSession>()
     var dav by remember { mutableStateOf(contactEdits.current != null) }
-    val files = viewModel<DavFileSession>()
     var collection by remember { mutableStateOf(DavKind.Contact) }
     val target = files.target
     if (target != null) {
@@ -976,7 +1004,7 @@ internal fun Mailbox(
             focusSearch = true
         },
         typing = { typing },
-        blocked = { panel != null || confirm || confirmDelete || dav || combined || copyMail || scheduled || rules },
+        blocked = { panel != null || confirm || confirmDelete || dav || combined || copyFolders != null || scheduled || rules },
         back = { back() }, show = { panel = it }, delete = { confirmDelete = true })
     Scaffold(
         modifier = Modifier.imePadding().previewMailKeys(),
@@ -1071,7 +1099,9 @@ internal fun Mailbox(
                             MonitorSettings(a, s.folders, monitoring, toggle)
                             ListItem(headlineContent = { Text("Offline lesen") },
                                 leadingContent = { Icon(Icons.Default.CloudDownload, null) },
-                                modifier = Modifier.clickable { copyMail = true })
+                                modifier = Modifier.clickable(enabled = !s.busy && access != null) {
+                                    copyFolders = s.beginMailCopy()
+                                })
                             FolderEditor(s)
                             HorizontalDivider()
                         }

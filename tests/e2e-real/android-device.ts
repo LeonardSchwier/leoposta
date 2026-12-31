@@ -28,6 +28,7 @@ type DeviceTest = Forward & {
   | { name: 'AddressBookTest', port: 'tcp:19991', certificate: 'addressCert', dav: Forward & { port: 'tcp:19992' } }
   | { name: 'NativeDocumentsTest', port: 'tcp:19993', certificate: 'documentCert' }
   | { name: 'AlertLaunchTest', port: 'tcp:19998', certificate: 'alertCert' }
+  | { name: 'CopiesDeviceTest', disconnectMailOn?: string, port: 'tcp:19981', certificate: 'copiesCert' }
   | { name: 'ContactFieldsTest', port: 'tcp:19999', certificate: 'contactCert' }
   | { name: 'TaskDetailsDeviceTest' | 'TaskLockTest', port: 'tcp:19989', certificate: 'taskCert' }
   | { name: 'CredentialLaunchTest', port: 'tcp:19994', certificate: 'unlockCert' }
@@ -116,19 +117,41 @@ export async function cleanupRecovery(run: string) {
 }
 
 export async function runDevice(test: DeviceTest) {
-  const adb = await connectEmulator(test.observe)
+  const stop = 'disconnectMailOn' in test ? test.disconnectMailOn : undefined
+  let interrupted: Promise<boolean> | undefined
+  let tail = ''
+  const adb = await connectEmulator(!stop ? test.observe : {
+    watch: (app, server) => test.observe?.watch(app, server),
+    output: (chunk) => {
+      test.observe?.output(chunk)
+      if (interrupted) return
+      tail += chunk.toString('utf8')
+      if (tail.includes(stop)) interrupted = disconnectMail()
+      tail = tail.slice(-stop.length)
+    },
+  })
   const dir = await mkdtemp(join(tmpdir(), 'leoposta-device-'))
   const sockets = new Set<Socket>()
   const servers: Server[] = []
-  const mapped: string[] = []
+  const mapped = new Set<string>()
+  async function disconnectMail() {
+    if (!('disconnectMailOn' in test) || !mapped.has(test.port)) return false
+    try {
+      await adb('reverse', '--remove', test.port)
+      return mapped.delete(test.port)
+    } catch {
+      return false
+    }
+  }
   try {
     await execute('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
       '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost',
       '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem')])
     const cert = await readFile(join(dir, 'cert.pem'))
     const key = await readFile(join(dir, 'key.pem'))
-    const endpoints = 'smtp' in test ? [test, test.smtp]
-      : test.name === 'AddressBookTest' ? [test, test.dav] : [test]
+    const endpoints: Forward[] = [test]
+    if ('smtp' in test) endpoints.push(test.smtp)
+    if ('dav' in test) endpoints.push(test.dav)
     for (const { provider, port } of endpoints) {
       const server = createServer({ cert, key, minVersion: 'TLSv1.2' }, client => {
         const local = connect(provider, '127.0.0.1')
@@ -150,12 +173,13 @@ export async function runDevice(test: DeviceTest) {
       const address = server.address()
       if (!address || typeof address === 'string') throw new Error('Missing TLS endpoint')
       await adb('reverse', '--no-rebind', port, 'tcp:' + address.port)
-      mapped.push(port)
+      mapped.add(port)
     }
     const output = await adb('shell', 'am', 'instrument', '-w', '-e', 'class',
       'org.schwier.leoposta.' + test.name, ...test.args, '-e', test.certificate,
       new X509Certificate(cert).raw.toString('base64url'),
       'org.schwier.leoposta.test/androidx.test.runner.AndroidJUnitRunner')
+    if (stop) expect(await interrupted).toBe(true)
     if (test.name === 'DavFileTest') expect(output).toMatch(/^OK \(2 tests\)/m)
     else expect(output).toMatch(/^OK \(1 test\)/m)
     return output
@@ -163,7 +187,8 @@ export async function runDevice(test: DeviceTest) {
     for (const socket of sockets) socket.destroy()
     for (const server of servers) if (server.listening) server.close()
     try {
-      const results = await Promise.allSettled(mapped.map(port => adb('reverse', '--remove', port)))
+      await interrupted
+      const results = await Promise.allSettled([...mapped].map(port => adb('reverse', '--remove', port)))
       for (const result of results) if (result.status === 'rejected') throw result.reason
     } finally {
       await rm(dir, { recursive: true, force: true })

@@ -66,6 +66,7 @@ const delivery = [
   'PASS: SMTP refusal, lost acknowledgement and missing Sent folder',
   'PASS: attachment limits, eight files totaling 1 MiB and Unicode body',
   'PASS: valid reply threading and no duplicate deliveries',
+  'PASS: offline copy uses delivery dates in three zones and keeps the source unread',
   'PASS: exact contact mail across folders, private sent copy and unread state',
   'PASS: IMAP search refusal reported for the affected folder only',
   'PASS: folder search matches To and reports rejection without local fallback'

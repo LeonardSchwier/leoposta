@@ -49,7 +49,7 @@ The Gradle build compiles both Rust targets. The wrapper verifies its Gradle dis
 - Use the full address as login. Enter settings manually or explicitly look up the domain in the Thunderbird provider database. Review the hosts before signing in. IMAP and SMTP each support implicit TLS or mandatory STARTTLS. OAuth and separate SMTP passwords are pending.
 - In an individual folder, search the server, change sort direction, select multiple rows, swipe, archive, undo supported moves, flag, mark unread and manage folders. Moving requires IMAP MOVE. Reversible moves also require UIDPLUS.
 - With at least two accounts, open **Konten und Ordner** and **Alle Posteingänge**. Each row shows the account address and colour. Tap the star on one row or long press and select across accounts to change read status or stars. The result separates confirmed changes, queued changes and failures. Reopen or refresh the list for new mail. A restored draft takes precedence over opening a message.
-- The reader presents a restricted HTML subset without a WebView or remote images. It supports conversation lookup, explicit local image and PDF previews, and a destination prompt for links. Raw messages are limited to 2 MiB. A manual encrypted offline snapshot covers up to 5,000 headers per chosen folder, with a choice of date range for message bodies and attachments. It stops on leaving the screen. Refresh the snapshot manually after changes. Offline read and star changes are queued for synchronization. Snooze deadlines are local to the scheduling device and may be delayed by Android.
+- The reader presents a restricted HTML subset without a WebView or remote images. It supports conversation lookup, explicit local image and PDF previews, and a destination prompt for links. Raw messages are limited to 2 MiB. Use **Offline lesen** to select a time window and folders for a manual download. Offline read and star changes are queued for synchronization. Snooze deadlines are local to the scheduling device and may be delayed by Android.
 - Compose with aliases, catch-all domains, CardDAV suggestions, To, Cc, Bcc, reply all, forwarding, signatures, formatted paste, optional Markdown formatting and up to eight attachments totalling 1 MiB. Each account has one encrypted local draft. The default undo window is 30 seconds. Android may defer scheduled delivery. Check Sent manually after an uncertain submission. A provider might also file its own Sent copy.
 - Enable monitoring under **Konten und Ordner** and choose folders per account. Allow notifications in Android first. A visible foreground service maintains up to three direct IMAP IDLE connections. A persisted job requests checks every 15 minutes. Android power management, network loss and force-stop can interrupt or delay notifications. Reopen the app to resume continuous monitoring after interruption.
 - Each monitored folder has its own [private notification](../docs/design/android-alerts.md). Tapping **Neue E-Mail** opens the corresponding folder after authentication, leaving the messages unread. The notification hides the account, folder, sender and mail text. An active editor, a restored draft or an outstanding action takes precedence. If Android blocks the mail channel, monitoring stays off.
@@ -98,6 +98,29 @@ calendar home. Check the home and name before choosing **Anlegen**. A new
 list needs explicit VTODO support. If the result is uncertain, search again
 and check which lists exist on the server before creating another one.
 See the [selection and creation rules](../docs/design/android-dav-collections.md).
+
+### Save mail for offline reading
+
+Open **Konten und Ordner** and **Offline lesen** in a single account.
+Choose **3 Monate**, **12 Monate** or **Alle**. The first selection covers
+three months of Inbox. Include other folders below **Ordner auswählen**
+and confirm **Jetzt kopieren**. You can select up to 100 folders including
+Inbox. Dates refer to delivery, including the first day of the interval.
+
+Each download checks the newest 5,000 positions per folder. A message
+over 2 MiB keeps its list entry and needs a connection to open. The
+screen reports encrypted payload sizes by folder. Keep enough free space
+for the new copy alongside the old one. **Pause** takes effect between
+requests. Choose **Fortsetzen** to continue or **Stoppen** to cancel.
+Leaving this screen or locking the app stops a running download.
+
+During a connection failure, open the account and its folders as usual.
+The [encrypted copy](../docs/design/android-mail-copies.md) stays as
+downloaded until you replace or remove it. A failed transfer preserves
+the last complete copy. A successful replacement also clears the earlier
+automatic cache for that account. **Kopie entfernen** removes the local
+mail copy. The mail on the server, drafts and pending read or star changes
+remain. The automatic cache can fill again when you use the mailbox online.
 
 ### An offline address book, event calendar or task list
 
@@ -315,6 +338,13 @@ individual successful AndroidJUnitRunner results for the cases in
 when introducing a new standalone instrumentation class. The same
 [MIME message](app/src/androidTest/assets/offline-mail.eml) exercises the
 Linux offline reader, the Android MIME parser and the Android cache.
+
+The [offline mail journeys](../tests/e2e-real/android-copies.device.ts)
+use the [same delivery windows](../docs/contracts/mail-copy.json) as
+Linux. They replace and shrink a copy, disconnect the emulator from IMAP,
+check an unavailable body and an attachment, interrupt a transfer,
+require another unlock and confirm local removal. The host checks that
+Dovecot kept the original messages and flags.
 
 The [contact editor test](../tests/e2e-real/android-contact-fields.device.ts)
 edits an existing v4 photo contact, removes one address and the photo, then

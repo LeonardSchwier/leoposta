@@ -68,6 +68,11 @@ function withFlags(flags: string[], { add, remove }: FlagChange): string[] {
   return [...flags.filter((f) => !removed.has(bare(f))), ...add]
 }
 
+export function takeFlag(flags: string[], source: string[], flag: string): string[] {
+  const values = source.filter(f => f === flag || f === flag.replace(/^\\/, ''))
+  return withFlags(flags, { add: values, remove: [flag] })
+}
+
 export async function runMessageAction(id: string, action: MessageAction, hooks: ActionHooks): Promise<boolean> {
   const s = getState()
   const folder = s.activeFolder
@@ -134,8 +139,10 @@ export async function runMessageAction(id: string, action: MessageAction, hooks:
       return false
     }
     if (stillHere()) {
-      if (change) updateMessage(id, { flags: before })
-      else {
+      if (change) {
+        const current = getState().messages.find(m => m.id === id)
+        if (current) updateMessage(id, { flags: takeFlag(current.flags || [], before, change.add[0] ?? change.remove[0]) })
+      } else {
         restoreMessage(msg, index)
         if (wasSelected) {
           selectMessage(id)

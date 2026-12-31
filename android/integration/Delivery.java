@@ -196,6 +196,55 @@ public class Delivery {
         System.out.println("PASS: folder search matches To and reports rejection without local fallback");
     }
 
+    static void copySelection() throws Exception {
+        var user = account();
+        var mail = Mail.INSTANCE;
+        var zone = java.util.TimeZone.getDefault();
+        try (var store = mail.connect(user, false)) {
+            var batch = new ArrayList<javax.mail.Message>();
+            for (var day : List.of("2026-09-29", "2026-09-30", "2026-10-01")) {
+                var base = (javax.mail.internet.MimeMessage) contactMessage("From", "sender@example.test", day);
+                var delivered = java.util.Date.from(java.time.Instant.parse(day + "T12:00:00Z"));
+                batch.add(new javax.mail.internet.MimeMessage(base) {
+                    public java.util.Date getReceivedDate() { return delivered; }
+                });
+            }
+            store.getFolder("INBOX").appendMessages(batch.toArray(new javax.mail.Message[0]));
+        }
+        try {
+            for (var id : List.of("Pacific/Kiritimati", "America/Los_Angeles", "Europe/Berlin")) {
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(id));
+                try (var folder = MailCopyImap.open(user, "INBOX")) {
+                    if (folder.getCount() != 3 || folder.getValidity() < 1) throw new AssertionError("Wrong mailbox");
+                    var hits = folder.batch(1, 3, java.time.LocalDate.parse("2026-09-30"));
+                    if (hits.size() != 2 || !hits.get(0).getLetter().getSubject().equals("2026-10-01") ||
+                        !hits.get(1).getLetter().getSubject().equals("2026-09-30")) throw new AssertionError("Wrong delivery window");
+                    for (var row : hits) {
+                        var bytes = folder.read(row.getLetter().getUid());
+                        if (bytes.length != row.getSize() || bytes.length == 0) throw new AssertionError("Wrong body size");
+                    }
+                    if (folder.batch(2, 3, null).size() != 2) throw new AssertionError("Wrong range");
+                    folder.verify();
+                }
+            }
+        } finally {
+            java.util.TimeZone.setDefault(zone);
+        }
+        var denied = new Account(user.getEmail(), "pass", "localhost", "localhost",
+            Integer.parseInt(System.getProperty("test.refuseInboxSearch")), 19465);
+        try (var folder = MailCopyImap.open(denied, "INBOX")) {
+            try {
+                folder.batch(1, 3, java.time.LocalDate.parse("2026-09-30"));
+                throw new AssertionError("Rejected delivery window used local fallback");
+            } catch (Exception failure) {
+                if (!(failure instanceof javax.mail.MessagingException) || !failure.toString().contains("Search unavailable")) throw failure;
+            }
+        }
+        var untouched = mail.list(user, "INBOX", 100);
+        if (untouched.size() != 3 || untouched.stream().anyMatch(Letter::getRead)) throw new AssertionError("Changed source");
+        System.out.println("PASS: offline copy uses delivery dates in three zones and keeps the source unread");
+    }
+
     public static void main(String[] args) throws Exception {
         Account sender = account();
         Account target = account();
@@ -313,6 +362,7 @@ public class Delivery {
         System.out.println("PASS: folder create/rename/delete, unread, move, archive, search, trash");
         System.out.println("PASS: IMAP IDLE, TLS delivery, Sent copy, read, star, download");
         deliveryOutcomes();
+        copySelection();
         contactSearch();
     }
 }

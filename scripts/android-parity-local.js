@@ -10,6 +10,7 @@ export const deviceStorageTests = [
   'DraftStoreTest.interruptedDeliveryRequiresReviewAndRetainsReplyAndFiles',
   'OfflineFlagsPersistenceTest.encryptedQueueSurvivesRestartAndIsAccountScoped',
   'OfflineTest.cachedMailIsBoundToCurrentAccountGeneration',
+  'OfflineTest.managedSelectionKeepsMailAndAttachmentsButRetiresTheOldCache',
   'OfflineTest.offlineMimeSurvivesReopeningWithinTheCurrentMailbox',
   'PgpStorageTest.secretIsBoundToOneAccountAndSurvivesReopening',
   'ScreensJourneyTest.launchChecksSetupBeforeSaving',

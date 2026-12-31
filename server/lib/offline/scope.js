@@ -19,8 +19,8 @@ export function normalizeScope(value) {
 export function sinceOf(scope, now = new Date()) {
   const months = MONTHS[scope]
   if (!months) return null
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-  d.setUTCMonth(d.getUTCMonth() - months)
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months + 1, 0))
+  d.setUTCDate(Math.min(now.getUTCDate(), d.getUTCDate()))
   return d
 }
 

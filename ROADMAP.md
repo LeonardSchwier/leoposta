@@ -454,6 +454,10 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     Android [task editing](docs/design/android-task-details.md) also handles
     repeating tasks, direct steps and end-relative reminders in a connected list.
     Delivery of due-time alerts is still open.
+  - [Encrypted offline mail](docs/design/android-mail-copies.md) supports
+    manual downloads, delivery windows, folder choices, pause, cancellation
+    and local removal. Android checks at most 5,000 positions per selected
+    folder. Automatic refresh and a full offline text index remain open.
   - [Encrypted offline DAV copies](docs/design/android-offline-dav.md) allow
     reading, search and edits to titles, names or notes of existing contacts,
     events and tasks. A transfer uses conditional writes and explicit review
