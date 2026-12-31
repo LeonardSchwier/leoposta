@@ -127,9 +127,7 @@ internal fun AgendaScreen(
         if (hint.isNotEmpty()) Text(hint, color = MaterialTheme.colorScheme.error)
         if (!loaded) {
             if (!busy) Button(onClick = refresh) { Text("Kalender erneut laden") }
-            return@Column
-        }
-        key(login, rows, days, zone, mode) {
+        } else key(login, rows, days, zone, mode) {
             val result by produceState<AgendaProjection?>(null) {
                 value = withContext(Dispatchers.Default) {
                     val context = currentCoroutineContext()
@@ -145,57 +143,57 @@ internal fun AgendaScreen(
             val projection = result
             if (projection == null) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                return@key
-            }
-            if (projection.incomplete) {
-                Text("Einige Termine fehlen hier. Bitte auch die Kalenderliste prüfen.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-            var detail by remember { mutableStateOf<AgendaItem?>(null) }
-            var dateList by remember { mutableStateOf<LocalDate?>(null) }
-            var proposal by remember { mutableStateOf<AgendaChange?>(null) }
-            fun open(item: AgendaItem) {
-                if (busy) return
-                hint = ""
-                dateList = null
-                detail = item
-            }
-            fun propose(item: AgendaItem, dayDelta: Int, minutes: Int, resize: Boolean) {
-                if (!available || proposal != null || !item.row.editableIn(login)) return
-                val next = AgendaChange.prepare(item, dayDelta, minutes, resize, zone)
-                detail = null
-                if (next != null && next.current(login, rows, ZoneId.systemDefault())) {
-                    proposal = next
+            } else {
+                if (projection.incomplete) {
+                    Text("Einige Termine fehlen hier. Bitte auch die Kalenderliste prüfen.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                var detail by remember { mutableStateOf<AgendaItem?>(null) }
+                var dateList by remember { mutableStateOf<LocalDate?>(null) }
+                var proposal by remember { mutableStateOf<AgendaChange?>(null) }
+                fun open(item: AgendaItem) {
+                    if (busy) return
                     hint = ""
-                } else hint = "Diese Zeitänderung ist nicht möglich."
-            }
-            dateList?.let { date ->
-                AgendaDayList(date, projection.days[date].orEmpty(), available, { dateList = null },
-                    { dateList = null; select(it) }, ::open, { day, hour -> dateList = null; create(day, hour) })
-            }
-            detail?.let { item ->
-                AgendaDetails(item, available, login, zone, { detail = null }, { row, day, remove ->
-                    if (detail === item) {
-                        detail = null
-                        edit(row, day, remove)
-                    }
-                }, ::propose)
-            }
-            proposal?.let { selected ->
-                AgendaConfirmation(selected, { proposal = null }) {
-                    if (proposal === selected && available) {
-                        proposal = null
-                        submit(selected)
+                    dateList = null
+                    detail = item
+                }
+                fun propose(item: AgendaItem, dayDelta: Int, minutes: Int, resize: Boolean) {
+                    if (!available || proposal != null || !item.row.editableIn(login)) return
+                    val next = AgendaChange.prepare(item, dayDelta, minutes, resize, zone)
+                    detail = null
+                    if (next != null && next.current(login, rows, ZoneId.systemDefault())) {
+                        proposal = next
+                        hint = ""
+                    } else hint = "Diese Zeitänderung ist nicht möglich."
+                }
+                dateList?.let { date ->
+                    AgendaDayList(date, projection.days[date].orEmpty(), available, { dateList = null },
+                        { dateList = null; select(it) }, ::open, { day, hour -> dateList = null; create(day, hour) })
+                }
+                detail?.let { item ->
+                    AgendaDetails(item, available, login, zone, { detail = null }, { row, day, remove ->
+                        if (detail === item) {
+                            detail = null
+                            edit(row, day, remove)
+                        }
+                    }, ::propose)
+                }
+                proposal?.let { selected ->
+                    AgendaConfirmation(selected, { proposal = null }) {
+                        if (proposal === selected && available) {
+                            proposal = null
+                            submit(selected)
+                        }
                     }
                 }
-            }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (mode) {
-                    AgendaMode.Month -> AgendaMonthPage(focus, days, projection, ::choose, ::select, ::open, available, ::create)
-                    AgendaMode.Year -> AgendaYearPage(focus, projection, ::select)
-                    AgendaMode.Agenda -> AgendaListPage(projection, ::select, ::open)
-                    AgendaMode.Week, AgendaMode.Day -> AgendaGrid(focus, days, projection, available, login, zone, ::open,
-                        { if (!busy) dateList = it }, ::create, ::propose)
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when (mode) {
+                        AgendaMode.Month -> AgendaMonthPage(focus, days, projection, ::choose, ::select, ::open, available, ::create)
+                        AgendaMode.Year -> AgendaYearPage(focus, projection, ::select)
+                        AgendaMode.Agenda -> AgendaListPage(projection, ::select, ::open)
+                        AgendaMode.Week, AgendaMode.Day -> AgendaGrid(focus, days, projection, available, login, zone, ::open,
+                            { if (!busy) dateList = it }, ::create, ::propose)
+                    }
                 }
             }
         }

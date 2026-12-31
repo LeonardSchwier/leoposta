@@ -207,7 +207,11 @@ private class AgendaWindow(
                 output.add(entry.item(date, 1, visibleZone))
                 continue
             }
-            while (active.isNotEmpty() && active.peek().visualBottom <= entry.visualTop) free.add(active.remove().lane)
+            while (true) {
+                val earliest = active.peek() ?: break
+                if (earliest.visualBottom > entry.visualTop) break
+                free.add(active.remove().lane)
+            }
             if (active.isEmpty()) emit()
             entry.lane = free.poll() ?: width++
             active.add(entry)

@@ -22,3 +22,10 @@ Use [the calendar design](../design/android-calendar-views.md). Begin on a clean
 - Check requests for a large event near the normal limit. Avoid sending the previous event body twice. Keep the existing request size limit. Verify older and current behavior using independent server reads.
 
 - A queued calendar move can finish under a fallback filename while the calendar is still open. In `src/__tests__/calendarEditor.test.ts` check the displayed location, path and revision on reopening, including a disappearing entry and a delayed response. In `src/components/Calendar.svelte` reload the last visible range before opening an unversioned draft. Only open a matching appointment that is still selected. Keep the existing provider deletion check in `tests/e2e-real/dav-replay.spec.ts` and assert the fresh details in the editor.
+
+- Assemble both a debug app and the instrumentation package before
+  running the calendar journeys. A host test alone missed an invalid
+  return in the inline Compose key. In `AgendaScreen.kt`, render
+  progress or the ready projection using explicit branches. Keep
+  calendar lane reuse inclusive at the previous event's end and run
+  the projection tests with the build.
