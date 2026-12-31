@@ -7,6 +7,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.*
 
 @Composable
@@ -49,18 +53,42 @@ internal fun SenderControls(s: UiSession, a: Account) {
 @Composable
 internal fun ContactSuggestions(a: Account, s: UiSession) {
     val context = LocalContext.current.applicationContext
-    val contacts by produceState(emptyList<String>(), a) {
-        try {
-            value = withContext(Dispatchers.IO) {
-                val login = Dav.load(context, a, DavKind.Contact) ?: return@withContext emptyList()
-                Dav.fetch(login, DavKind.Contact).flatMap { it.document.values("EMAIL") }
-                    .filter(::validRecipient).distinctBy(String::lowercase).sorted()
+    val client = viewModel<DavClient>()
+    val session = viewModel<ContactEditSession>()
+    val access = session.access
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    key(a, client, access) {
+        var contacts by remember { mutableStateOf(emptyList<RecipientChoice>()) }
+        val allowed = !s.sending && !s.uncertain && !s.armored && !s.restoring
+        LaunchedEffect(lifecycle, allowed) {
+            if (!allowed || access == null) return@LaunchedEffect
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                if (session.access !== access) return@repeatOnLifecycle
+                try {
+                    val login = withContext(Dispatchers.IO) { Dav.load(context, a, DavKind.Contact) }
+                        ?: return@repeatOnLifecycle
+                    val rows = client.contactChoices(login)
+                    if (session.access !== access) return@repeatOnLifecycle
+                    contacts = rows
+                    awaitCancellation()
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { return@repeatOnLifecycle }
+                finally { contacts = emptyList() }
             }
-        } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { value = emptyList() }
+        }
+        fun editable() = session.access === access && s.account == a && s.page == Page.Write &&
+            !s.restoring && !s.sending && !s.busy && !s.uncertain && !s.armored
+        RecipientField("An", { s.to }, ::editable, { contacts }, { listOf(s.cc, s.bcc) }) {
+            s.to = it
+            s.autosave()
+        }
+        RecipientField("Cc", { s.cc }, ::editable, { contacts }, { listOf(s.to, s.bcc) }) {
+            s.cc = it
+            s.autosave()
+        }
+        RecipientField("Bcc", { s.bcc }, ::editable, { contacts }, { listOf(s.to, s.cc) }) {
+            s.bcc = it
+            s.autosave()
+        }
     }
-    val enabled = !s.sending && !s.uncertain && !s.armored
-    AddressField("An", s.to, enabled, contacts) { s.to = it; s.autosave() }
-    AddressField("Cc", s.cc, enabled, contacts) { s.cc = it; s.autosave() }
-    AddressField("Bcc", s.bcc, enabled, contacts) { s.bcc = it; s.autosave() }
 }

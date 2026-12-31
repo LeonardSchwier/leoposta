@@ -1019,7 +1019,7 @@ internal fun Mailbox(
         blocked = { panel != null || confirm || confirmDelete || dav || combined || copyFolders != null || scheduled || rules },
         back = { back() }, show = { panel = it }, delete = { confirmDelete = true })
     Scaffold(
-        modifier = Modifier.imePadding().previewMailKeys(),
+        modifier = Modifier.imePadding().previewMailKeys(s.page == Page.Write),
         topBar = {
             TopAppBar(
                 title = {
@@ -1335,21 +1335,6 @@ internal fun DocumentPickers(session: UiSession, unlocked: Boolean) {
     }
     LaunchedEffect(unlocked, session.pendingUri) {
         if (unlocked) session.pendingUri?.let(session::processDocument)
-    }
-}
-
-@Composable
-internal fun AddressField(label: String, value: String, enabled: Boolean, contacts: List<String>, change: (String) -> Unit) {
-    OutlinedTextField(value, change, Modifier.fillMaxWidth(), enabled = enabled,
-        label = { Text(label) }, singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-        isError = value.isNotBlank() && recipients(value, "", "") == null)
-    val boundary = maxOf(value.lastIndexOf(','), value.lastIndexOf(';')) + 1
-    val prefix = value.substring(boundary).trim()
-    if (enabled && prefix.length >= 2) {
-        contacts.asSequence().filter { it.contains(prefix, true) && !it.equals(prefix, true) }.take(4).toList().forEach { email ->
-            TextButton({ change(value.take(boundary) + (if (boundary > 0) " " else "") + email) }) { Text(email) }
-        }
     }
 }
 

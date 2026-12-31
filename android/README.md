@@ -241,6 +241,21 @@ Opening a result loads its message in the original folder. Returning to the
 list loads the other messages there.
 These operations require a reachable mail server and address book.
 
+### Choosing recipients
+
+In a new message, type the beginning of a name or part of an email address
+in **An**, **Cc** or **Bcc**. Each address has its own row. Tap a row, or use
+the arrow keys and press Enter on the highlighted address. Escape dismisses
+the list. Moving the cursor away from the end or switching fields leaves the
+text alone. An already complete mailbox stays as typed.
+
+The editor reads the active CardDAV book of this account when you open it.
+It matches text locally and shows up to eight choices after excluding earlier
+addresses in that field. If the book is unavailable, you can still type the
+addresses. Reopen the editor after switching books. Linux also searches
+other connected books. See the [common examples](../docs/contracts/contact-suggestions.json)
+and [selection rules](../docs/design/android-contact-suggestions.md).
+
 ### Moving contact and calendar files
 
 Open the connected address book or calendar and choose **VCF-Datei** or **ICS-Datei**. To bring in data from another app, select a standard UTF-8 vCard 3.0/4.0 or iCalendar file with the system picker. Check the destination, the number of new entries and the reasons for any rejections before confirming. Import creates new entries. It skips existing UIDs, so it cannot update those records. If interrupted, reload the collection to check what arrived. Distinct UIDs can still describe the same person.

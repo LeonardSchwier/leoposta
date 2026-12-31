@@ -13,25 +13,7 @@ function revision() {
 
 export default defineConfig({
   testDir: './tests/e2e-real',
-  testMatch: [
-    '**/android-addresses.device.ts',
-    '**/android-agenda.device.ts',
-    '**/android-alerts.device.ts',
-    '**/android-contact-fields.device.ts',
-    '**/android-order.device.ts',
-    '**/android-copies.device.ts',
-    '**/android-collections.device.ts',
-    '**/android-credential.device.ts', '**/android-dav.device.ts',
-    '**/android-documents.device.ts',
-    '**/android-invite.device.ts',
-    '**/android-keyboard.device.ts',
-    '**/android-offline.device.ts',
-    '**/android-rules.device.ts',
-    '**/android-status.device.ts',
-    '**/android-signers.device.ts',
-    '**/android-tasks.device.ts',
-    '**/android-inboxes.device.ts', '**/android-local.device.ts', '**/android-recovery.device.ts'
-  ],
+  testMatch: ['**/android-*.device.ts'],
   projects: [{ name: 'android-device' }],
   workers: 1,
   retries: 0,

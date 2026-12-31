@@ -1,5 +1,8 @@
 package org.schwier.leoposta
 
+internal const val MAX_RECIPIENT_CHARS = 8192
+internal const val MAX_RECIPIENTS = 100
+
 private val addressPattern = Regex("""[\w.%+\-]+@[\w\-]+(?:\.[\w\-]+)+""")
 
 internal fun validRecipient(value: String) = addressPattern.matches(value)
@@ -18,6 +21,8 @@ internal class Recipients(
     private val cc: List<javax.mail.internet.InternetAddress>,
     private val bcc: List<javax.mail.internet.InternetAddress>
 ) {
+    fun addressKeys() = (to + cc + bcc).mapTo(mutableSetOf()) { it.address.lowercase() }
+
     fun restoreBlindCopy(message: javax.mail.internet.MimeMessage) {
         if (bcc.isNotEmpty()) message.setRecipients(javax.mail.Message.RecipientType.BCC, bcc.toTypedArray())
     }
@@ -33,7 +38,7 @@ internal fun recipients(to: String, cc: String, bcc: String): Recipients? {
     val seen = mutableSetOf<String>()
     fun parse(value: String): List<javax.mail.internet.InternetAddress> {
         if (value.isBlank()) return emptyList()
-        require(value.length <= 8192 && value.none { it.isISOControl() })
+        require(value.length <= MAX_RECIPIENT_CHARS && value.none { it.isISOControl() })
         return javax.mail.internet.InternetAddress.parse(value.replace(';', ','), true).filter {
             require(!it.isGroup && validRecipient(it.address))
             it.validate()
@@ -42,7 +47,7 @@ internal fun recipients(to: String, cc: String, bcc: String): Recipients? {
     }
     return try {
         val people = Recipients(parse(to), parse(cc), parse(bcc))
-        people.takeIf { seen.isNotEmpty() && seen.size <= 100 }
+        people.takeIf { seen.isNotEmpty() && seen.size <= MAX_RECIPIENTS }
     } catch (_: javax.mail.internet.AddressException) {
         null
     } catch (_: IllegalArgumentException) {

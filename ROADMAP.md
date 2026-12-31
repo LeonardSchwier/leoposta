@@ -454,6 +454,10 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     Android [task editing](docs/design/android-task-details.md) also handles
     repeating tasks, direct steps and end-relative reminders in a connected list.
     Delivery of due-time alerts is still open.
+  - [Recipient suggestions](docs/design/android-contact-suggestions.md) match names
+    and individual addresses in To, Cc and Bcc. Linux searches all connected
+    books and Android reads the active book of the current account. The two
+    platforms share examples for preserving previous and fully typed addresses.
   - [Inbox order](docs/design/android-folder-order.md) starts at either
     end of an IMAP folder. The Linux and Android checks share a long
     mailbox, page through all messages and verify unchanged IMAP flags.

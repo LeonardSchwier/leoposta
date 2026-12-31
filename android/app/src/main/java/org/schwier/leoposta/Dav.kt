@@ -2,6 +2,7 @@ package org.schwier.leoposta
 
 import android.content.Context
 import android.util.AtomicFile
+import okhttp3.Call
 import okhttp3.Credentials
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -159,12 +160,14 @@ internal object Dav {
     }
 
     internal fun execute(login: DavLogin, request: Request.Builder,
-                         http: OkHttpClient.Builder = OkHttpClient.Builder()): String {
+                         http: OkHttpClient.Builder = OkHttpClient.Builder(), onCall: (Call) -> Unit = {}): String {
         request.header("Authorization", Credentials.basic(login.user, login.password, Charsets.UTF_8))
         val client = http.followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).callTimeout(35, TimeUnit.SECONDS).build()
         try {
-            return client.newCall(request.build().singleWrite()).execute().use { response ->
+            val call = client.newCall(request.build().singleWrite())
+            onCall(call)
+            return call.execute().use { response ->
                 if (response.code == 412) throw DavConflict()
                 if (response.request.method == "REPORT" && response.code in setOf(401, 403)) {
                     throw DavAccessDenied(response.code == 401)
@@ -222,7 +225,8 @@ internal object Dav {
     }
 
     @JvmOverloads fun fetch(
-        login: DavLogin, kind: DavKind, http: OkHttpClient.Builder = OkHttpClient.Builder()
+        login: DavLogin, kind: DavKind, http: OkHttpClient.Builder = OkHttpClient.Builder(),
+        onCall: (Call) -> Unit = {}
     ): List<DavResource> {
         val report = if (kind != DavKind.Contact) {
             """<c:calendar-query xmlns:d="DAV:" xmlns:c="$CAL">
@@ -236,7 +240,7 @@ internal object Dav {
         }
         val request = Request.Builder().url(endpoint(login.url)).header("Depth", "1")
             .method("REPORT", report.toRequestBody("application/xml; charset=utf-8".toMediaType()))
-        return resources(execute(login, request, http), kind, DavDiscovery.forCollection(login).url)
+        return resources(execute(login, request, http, onCall), kind, DavDiscovery.forCollection(login).url)
     }
 
     @JvmOverloads fun put(

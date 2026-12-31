@@ -1,5 +1,6 @@
-import { test, expect, TOKEN, accountBody } from './fixtures'
+import { test, expect, TOKEN, accountBody, smtpLog } from './fixtures'
 import { Dav } from './dav'
+import contract from '../../docs/contracts/contact-suggestions.json' with { type: 'json' }
 import type { Page } from '@playwright/test'
 
 const H = { 'x-leoposta-token': TOKEN }
@@ -153,6 +154,107 @@ test.describe('contacts', () => {
     await expect(list.getByText('bob@example.test')).toBeVisible()
     await to.press('Enter')
     await expect(to).toHaveValue('bob@example.test')
+  })
+
+  test('Compose offers both addresses by name and preserves a quoted earlier recipient when choosing each one', async ({ app, user }) => {
+    const dav = new Dav(user)
+    const book = await dav.mkaddressbook('people', 'People')
+    const { contact, first } = contract
+    await dav.put(book + 'both.vcf', card('both', ['FN:' + contact.name, ...contact.addresses.map(email => 'EMAIL:' + email)]), 'text/vcard')
+    const before = await dav.list(book)
+    expect(Object.keys(before)).toHaveLength(1)
+    const earlier = `"Example, First" <${first}>`
+    await app.locator('.compose-btn').click()
+    const to = app.locator('#compose-to')
+    const list = app.getByRole('listbox')
+    await to.fill(earlier + '; ' + contact.query)
+    await expect(list.locator('.sug-name')).toHaveText([contact.name, contact.name])
+    for (const address of contact.addresses) await expect(list.getByText(address, { exact: true })).toBeVisible()
+    const [work, home] = contact.addresses
+    await list.getByText(home, { exact: true }).click()
+    await expect(to).toHaveValue([earlier, home].join(', '))
+    await to.pressSequentially(', ' + contact.query)
+    await expect(list.locator('.sug-email')).toHaveText([work])
+    await to.press('Enter')
+    await expect(to).toHaveValue([earlier, home, work].join(', '))
+    await expect(app.locator('.modal.compose')).toBeVisible()
+    expect(smtpLog().filter(entry => entry.from === user)).toHaveLength(0)
+    expect(await dav.list(book)).toEqual(before)
+  })
+
+  test('Compose offers the ninth matching address after eight earlier recipients and keeps all nine', async ({ app, user }) => {
+    const dav = new Dav(user)
+    const book = await dav.mkaddressbook('people', 'People')
+    const { crowd, limit } = contract
+    for (const [i, address] of crowd.addresses.entries()) {
+      const uid = 'round-' + i
+      await dav.put(book + uid + '.vcf', card(uid, ['FN:' + crowd.name, 'EMAIL:' + address]), 'text/vcard')
+    }
+    const before = await dav.list(book)
+    expect(Object.keys(before)).toHaveLength(crowd.addresses.length)
+    await app.locator('.compose-btn').click()
+    const to = app.locator('#compose-to')
+    const choices = app.getByRole('listbox').locator('.sug-email')
+    await to.fill(crowd.query)
+    await expect(choices).toHaveCount(limit)
+    const first = (await choices.allTextContents()).map(text => text.trim())
+    expect(new Set(first).size).toBe(limit)
+    const remaining = crowd.addresses.filter(address => !first.includes(address))
+    expect(remaining).toHaveLength(1)
+    await to.fill([...first, crowd.query].join(', '))
+    await expect(choices).toHaveText(remaining)
+    await choices.click()
+    await expect(to).toHaveValue([...first, ...remaining].join(', '))
+    await expect(app.locator('.modal.compose')).toBeVisible()
+    expect(smtpLog().filter(entry => entry.from === user)).toHaveLength(0)
+    expect(await dav.list(book)).toEqual(before)
+  })
+
+  test('Compose offers no replacement inside an unfinished quoted name when Enter is pressed', async ({ app, user }) => {
+    const dav = new Dav(user)
+    const book = await dav.mkaddressbook('people', 'People')
+    const { crowd, limit } = contract
+    await dav.put(book + 'crowd.vcf', card('crowd', ['FN:' + crowd.name, ...crowd.addresses.map(email => 'EMAIL:' + email)]), 'text/vcard')
+    const before = await dav.list(book)
+    await app.locator('.compose-btn').click()
+    const to = app.locator('#compose-to')
+    await to.fill(crowd.query)
+    const choices = app.getByRole('listbox').locator('.sug-email')
+    await expect(choices).toHaveCount(limit)
+    const first = (await choices.allTextContents()).map(text => text.trim())
+    const unfinished = [...first, '"Unfinished <' + crowd.query].join('; ')
+    await to.fill(unfinished)
+    await to.press('Enter')
+    await expect(to).toHaveValue(unfinished)
+    await expect(app.getByRole('listbox')).toHaveCount(0)
+    await expect(app.locator('.modal.compose')).toBeVisible()
+    expect(smtpLog().filter(entry => entry.from === user)).toHaveLength(0)
+    expect(await dav.list(book)).toEqual(before)
+  })
+
+  test('Compose offers no stale recipient when the input changes just before a mouse selection', async ({ app, user }) => {
+    const dav = new Dav(user)
+    const book = await dav.mkaddressbook('people', 'People')
+    const { contact, first } = contract
+    await dav.put(book + 'both.vcf', card('both', ['FN:' + contact.name, ...contact.addresses.map(email => 'EMAIL:' + email)]), 'text/vcard')
+    const before = await dav.list(book)
+    await app.locator('.compose-btn').click()
+    const to = app.locator('#compose-to')
+    await to.fill(contact.query)
+    await expect(app.getByRole('listbox').getByRole('option')).toHaveCount(2)
+    await to.evaluate((element, manual) => {
+      const input = element as HTMLInputElement
+      const row = input.closest('.ra')?.querySelector('[role=option]')
+      if (!row) throw Error('Missing contact row')
+      input.value = manual
+      input.dispatchEvent(new InputEvent('input', { bubbles: true }))
+      row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+    }, first)
+    await expect(app.getByRole('listbox')).toHaveCount(0)
+    await expect(to).toHaveValue(first)
+    await expect(app.locator('.modal.compose')).toBeVisible()
+    expect(smtpLog().filter(entry => entry.from === user)).toHaveLength(0)
+    expect(await dav.list(book)).toEqual(before)
   })
 
   test('an account without CardDAV shows "not set up" instead of errors', async ({ page, request, baseURL, user, mailbox }) => {

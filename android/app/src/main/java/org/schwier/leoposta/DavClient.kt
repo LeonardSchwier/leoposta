@@ -1,6 +1,10 @@
 package org.schwier.leoposta
 
 import androidx.lifecycle.ViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 internal class DavClient(private val http: () -> OkHttpClient.Builder = { OkHttpClient.Builder() }) : ViewModel() {
@@ -33,6 +37,18 @@ internal class DavClient(private val http: () -> OkHttpClient.Builder = { OkHttp
     })
 
     fun list(login: DavLogin, kind: DavKind = DavKind.Contact) = Dav.fetch(login, kind, http())
+
+    suspend fun contactChoices(login: DavLogin) = withContext(Dispatchers.IO) {
+        suspendCancellableCoroutine<List<RecipientChoice>> { read ->
+            read.resumeWith(runCatching {
+                val rows = Dav.fetch(login, DavKind.Contact, http()) { call ->
+                    read.invokeOnCancellation { call.cancel() }
+                }
+                ensureActive()
+                recipientChoices(rows.map { it.document })
+            })
+        }
+    }
 
     fun save(login: DavLogin, original: DavResource?, fields: Map<String, String>, photo: ContactPhotoEdit) =
         Dav.put(login, DavKind.Contact, original, fields, photo, http())

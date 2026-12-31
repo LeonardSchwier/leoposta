@@ -42,6 +42,10 @@ type DeviceTest = Forward & {
   }
   | { name: 'SignerDeviceTest', port: 'tcp:19978', certificate: 'signersCert' }
   | { name: 'AddressBookTest', port: 'tcp:19991', certificate: 'addressCert', dav: Forward & { port: 'tcp:19992' } }
+  | {
+    name: 'ContactSuggestionsDeviceTest', port: 'tcp:19975', certificate: 'suggestCert',
+    dav: Forward & { port: 'tcp:19974' }, smtp: Forward & { port: 'tcp:19465' }
+  }
   | { name: 'NativeDocumentsTest', port: 'tcp:19993', certificate: 'documentCert' }
   | { name: 'AlertLaunchTest', port: 'tcp:19998', certificate: 'alertCert' }
   | {
