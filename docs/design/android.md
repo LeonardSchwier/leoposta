@@ -61,6 +61,8 @@ Off by default. Request notification permission on opt-in. Start a user-visible 
 
 ## Keeping releases aligned
 
+The [catalogue comparison](android-parity-continuity.md) protects existing case references during the port. New feature IDs require tests on both platforms even while older gaps are being closed.
+
 Add a versioned capability catalogue with stable IDs for every documented behaviour, linked Linux and Android scenario IDs, reviewed OS equivalents and expected provider-side effects. Require catalogue review for feature changes. CI must reject missing, skipped or failing scenarios, stale test references and unreviewed exclusions. Match results from the same commit. A reviewer must check for features absent from the catalogue. Until initial coverage is complete, publish coverage gaps and block APK release. After parity, gate feature merges on both platforms.
 
 Run Playwright against real Dovecot, SMTP and Radicale with both folder layouts. Run corresponding Compose instrumentation against the same isolated fixtures and assert server state independently. Include offline/restart, interrupted sends, stale UIDs, malformed mail, denied permissions, idle reconnect, large mailboxes and locked screen tests. Run Linux WebKitGTK smoke and repository gates. Verify on a Google-free emulator and GrapheneOS device before release, using a separate test-signed build with fictional accounts. Inspect release manifest, dependencies, native ABIs, alignment and absence of signatures. Produce SHA-256 and unsigned APK from CI without signing secrets. Installation requires separate signing.

@@ -8,6 +8,43 @@ const make = (...statuses) => ({
   ] }] }], errors: []
 })
 
+test('reader, composition, search and mailbox checks distinguish Android host tests from UI evidence', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  for (const [ids, file, method] of [
+    [['reader.route'], 'native-ui', 'ReaderParityTest.showsOnlyLocalCidBindingsAndReceivedTrace'],
+    [['search.subject', 'search.sender'], 'search', 'ScreensTest.searchMatchesEitherField'],
+    [['compose.bold', 'compose.italic', 'compose.lists', 'compose.rich-text'], 'format-bar',
+      'RichTextTest.formattingIsOptInAndOriginalTextRemainsAvailable'],
+    [['compose.paste-text'], 'formatted-paste', 'RichEditorTest.pasteAsPlainProtectsMarkdownAndFormattingCanBeRemoved'],
+    [['compose.plain-part'], 'formatted-paste', 'RichTextTest.formattingIsOptInAndOriginalTextRemainsAvailable'],
+    [['list.unread', 'list.star'], 'reading', 'Delivery.main'],
+    [['folder.special'], 'folders', 'Delivery.main']
+  ]) {
+    for (const id of ids) {
+      const row = features.find(f => f.id === id)
+      assert.equal(row.linux?.split('#')[0], file + '.spec.ts', id)
+      assert.equal(row.android, method === 'Delivery.main' ? method : 'org.schwier.leoposta.' + method, id)
+      assert.ok(row.partial, id + ' host evidence must state its limitation')
+    }
+  }
+})
+
+test('native immediate delivery and recovery use the real launcher alongside the existing provider evidence', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const journey = 'android-recovery.device.ts#Android delivers To, Cc and Bcc once and keeps a lost SMTP confirmation blocked after restart'
+  for (const id of ['compose.cc', 'compose.bcc', 'send.immediate', 'send.disable-undo', 'send.uncertain-no-retry']) {
+    const row = features.find(f => f.id === id)
+    assert.ok(row.linux, id)
+    assert.equal(row.androidDevice, journey, id)
+    if (id !== 'send.disable-undo') assert.equal(row.android, 'Delivery.main', id)
+    assert.ok(!row.pendingDevice, id)
+  }
+  const blocked = features.find(f => f.id === 'send.uncertain-no-retry')
+  assert.match(blocked.partial, /retry/i)
+})
+
 test('normalizes only actual passing desktop results, rejecting failures, skips, retries and wrong projects', () => {
   assert.deepEqual(desktopCases(make('passed')), [{ id: 'one.spec.ts#works', status: 'passed' }])
   for (const statuses of [['failed'], ['skipped'], [], ['failed', 'passed']]) {

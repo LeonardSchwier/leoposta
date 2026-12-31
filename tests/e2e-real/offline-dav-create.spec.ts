@@ -16,9 +16,12 @@ const objectName = (uid: string, ext: string) => `${encodeURIComponent(uid)}${ex
 
 test.use({ timezoneId: 'Europe/Berlin', allowApiErrors: [/api\/idle/] })
 
-async function listed(request: APIRequestContext, base: string, user: string, want: { calendars: number, books: number }) {
-  await request.post(`${base}/api/offline/sync`, { headers: H, data: { email: user } })
-  await expect.poll(async () => (await offlineStatus(request, base, user)).dav, { timeout: 30_000 }).toMatchObject({ state: 'idle', ...want })
+async function copiedDavFixtures(request: APIRequestContext, base: string, user: string, want: { calendars: number, books: number, events: number }) {
+  const started = await request.post(`${base}/api/offline/sync`, { headers: H, data: { email: user } })
+  expect(started.status()).toBe(202)
+  await expect.poll(async () => (await offlineStatus(request, base, user)).dav, { timeout: 30_000 }).toMatchObject({
+    state: 'idle', ...want, contacts: 0, failed: [], error: '',
+  })
 }
 
 async function sent(app: Page, path: string, action: () => Promise<void>): Promise<Record<string, string>> {
@@ -36,7 +39,7 @@ test('a create replayed onto an object that is already there is done when it is 
   const book = await d.mkaddressbook('people', 'People')
   const day = new Date(); day.setDate(14)
   const cell = app.locator(`.cell[data-date="${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-14"]`)
-  await listed(request, base, user, { calendars: 1, books: 1 })
+  await copiedDavFixtures(request, base, user, { calendars: 1, books: 1, events: 0 })
 
   const events: Record<string, Record<string, string>> = {}
   let task: Record<string, string>
@@ -94,7 +97,7 @@ test('a create replayed onto an object that is already there is done when it is 
 test('with the server stopped, an account without an address book or task list says so and shows no error', async ({ app, request, baseURL, user }) => {
   const d = new Dav(user)
   await d.mkcalendar('personal', 'Personal')
-  await listed(request, baseURL!, user, { calendars: 1, books: 0 })
+  await copiedDavFixtures(request, baseURL!, user, { calendars: 1, books: 0, events: 0 })
   davCmd('stop-dav')
   try {
     await app.reload()
@@ -117,8 +120,9 @@ test('after a lost answer a later edit updates the contact in place, and a move 
   const work = await d.mkcalendar('work', 'Work')
   const book = await d.mkaddressbook('people', 'People')
   const day = new Date(); day.setDate(14)
+  await copiedDavFixtures(request, base, user, { calendars: 2, books: 1, events: 0 })
   await d.put(`${home}move.ics`, ics('move-1', [`DTSTART;VALUE=DATE:${ymd(day)}`, 'SUMMARY:Moving', 'LOCATION:Old room']), 'text/calendar')
-  await listed(request, base, user, { calendars: 2, books: 1 })
+  await copiedDavFixtures(request, base, user, { calendars: 2, books: 1, events: 1 })
 
   let first: Record<string, string>
   let moved: Record<string, string>
@@ -167,7 +171,7 @@ test('a concurrent change to organization fields keeps the remote contact and th
   const dav = new Dav(user)
   const book = await dav.mkaddressbook('people', 'People')
   await dav.mkcalendar('personal', 'Personal')
-  await listed(request, baseURL!, user, { calendars: 1, books: 1 })
+  await copiedDavFixtures(request, baseURL!, user, { calendars: 1, books: 1, events: 0 })
   let first: Record<string, string>
   davCmd('stop-dav')
   try {
@@ -210,7 +214,7 @@ test('a move the target calendar refuses leaves the event where it was and says 
   const day = new Date(); day.setDate(14)
   const event = (summary: string) => ics('stay-1', [`DTSTART;VALUE=DATE:${ymd(day)}`, `SUMMARY:${summary}`])
   await d.put(`${home}stay.ics`, event('Staying'), 'text/calendar')
-  await listed(request, base, user, { calendars: 2, books: 1 })
+  await copiedDavFixtures(request, base, user, { calendars: 2, books: 1, events: 1 })
   const summaries = async (calendar: string) => unfold(await d.list(calendar)).map((o) => /SUMMARY:(.*?)\r?$/m.exec(o.text)![1])
   const openCalendar = () => app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
 

@@ -11,7 +11,10 @@ function revision() {
 
 export default defineConfig({
   testDir: './tests/e2e-real',
-  testMatch: ['**/android-credential.device.ts', '**/android-dav.device.ts'],
+  testMatch: [
+    '**/android-credential.device.ts', '**/android-dav.device.ts',
+    '**/android-local.device.ts', '**/android-recovery.device.ts'
+  ],
   projects: [{ name: 'android-device' }],
   workers: 1,
   retries: 0,

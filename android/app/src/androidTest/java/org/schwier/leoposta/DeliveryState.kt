@@ -5,6 +5,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DeliveryTransferTest {
+    @Test fun delayedDuplicateFailsTheRecoveryProofEvenWhenTheComposeDraftIsGone() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val account = Account("delivery-proof@example.test", "fixture", "localhost", "localhost", 19996, 19467)
+        val draft = Draft("dest@example.test", "already submitted", "body", null, null, emptyList(), false)
+        check(Vault.accounts(context).isEmpty())
+        requireEmptyOutbox(context, account)
+        try {
+            Vault.replace(context, listOf(account))
+            Outbox.queue(context, account, draft, System.currentTimeMillis() + 86400000L)
+            assertNull(DraftStore(context).read(account))
+            assertThrows(IllegalStateException::class.java) { requireEmptyOutbox(context, account) }
+        } finally {
+            Outbox.remove(context, account)
+            Vault.replace(context, emptyList())
+        }
+        requireEmptyOutbox(context, account)
+    }
+
     @Test fun persistedJobCanBeWithdrawnWithoutDelivery() {
         val c = InstrumentationRegistry.getInstrumentation().targetContext
         val a = Account("queued@example.test", "fixture", "imap.example.test", "smtp.example.test")

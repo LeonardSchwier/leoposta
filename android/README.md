@@ -11,9 +11,16 @@ sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'ndk
 rustup target add aarch64-linux-android x86_64-linux-android
 cargo test --locked --manifest-path core/Cargo.toml
 cd android
-./gradlew testReleaseUnitTest lintRelease assembleRelease
+./gradlew --no-build-cache --rerun-tasks -Pkotlin.incremental=false :app:clean :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
 ./verify-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk
 ```
+
+Use a clean checkout and the command above when comparing unsigned releases.
+Incremental Kotlin compilation can change the generated Compose code and
+the baseline profile even when the final application sources match. To
+reproduce a local build, use the same SDK, JDK and Rust toolchain in another
+checkout, run the same command and compare the two unsigned APK files with
+`cmp` before signing a test copy. Keep the SHA-256 printed by `verify-apk.sh`.
 
 The Gradle build compiles both Rust targets. The wrapper verifies its Gradle distribution checksum. No signing key is needed for the release variant. Run `./gradlew connectedDebugAndroidTest` only with a clean isolated emulator or dedicated test device. These tests require an empty app profile and use fictional accounts.
 
@@ -47,6 +54,19 @@ Export reads the full collection from the server and checks the listing against 
 See [the parity catalogue](../docs/android-parity.json) and [design](../docs/design/android.md). The branch workflow compares desktop tests with Android host and selected device results from the same commit. A feature can name a host test in `android`, a device journey in `androidDevice`, or both. Each named test is required. Full device parity remains open. Offline changes beyond flag updates, provider discovery beyond the database, invitation handling, key workflows, search and device coverage remain incomplete.
 
 Android loads the Rust notification decision through JNI. For the Linux desktop bundle install the Rust target with `rustup target add wasm32-unknown-unknown`. The bundle script compiles the same code to WebAssembly when available. Run `bash scripts/test-notification-core.sh` to check the packaged implementation against the standalone JavaScript fallback.
+
+## Adding a feature
+
+Update the [feature inventory](../docs/features.md) and review the [catalogue](../docs/android-parity.json) together. Give new capabilities stable IDs. Include a Linux Playwright test and an Android test on the JVM or device for each new ID. Add a review reference for a platform-specific equivalent. Name the real cases, including their expected effects on the server. An incomplete new feature remains open until both implementations and tests are ready.
+
+The [comparison](../docs/design/android-parity-continuity.md) runs on pull requests, merge groups and pushes to main. It rejects deleted IDs and lost Linux, Android host or device references. An existing reference may point to a renamed test. The normal workflow requires each mapped test to pass on the proposed revision. Reviewers still check the scope of each case and identify missing entries.
+
+To check a local branch against an up-to-date main, run the following from the repository root.
+
+```sh
+node scripts/android-parity-continuity.js "$(git merge-base HEAD origin/main)"
+node --test scripts/android-parity*.test.js
+```
 
 ## Local transport integration
 
@@ -85,6 +105,22 @@ the runner adds another unread message. It requires the same connection to
 receive EXISTS and checks Android for a notification with secret visibility,
 a generic title and no mail text. Use a fresh test profile and keep personal
 credentials out of the runner.
+
+The [delivery and recovery test](../docs/design/android-parity-continuity.md)
+launches the same activity in two separate app processes. The first sends one
+message to To, Cc and Bcc, then another to a local recipient whose SMTP server
+delivers the mail and drops the confirmation. The runner compares the SMTP
+envelopes with Dovecot, including the saved copy, before it stops the app.
+After a new PIN confirmation the second process must show the blocked draft.
+The test chooses **Als gesendet abschließen** and checks that every recipient
+still has exactly one message and that no second submission occurred.
+
+The standalone device checks also run under Playwright. The runner requires
+individual successful AndroidJUnitRunner results for the cases in
+[`deviceStorageTests`](../scripts/android-parity-local.js). Add a case there
+when introducing a new standalone instrumentation class. The same
+[MIME message](app/src/androidTest/assets/offline-mail.eml) exercises the
+Linux offline reader, the Android MIME parser and the Android cache.
 
 The same Playwright configuration runs two [DAV document journeys](../docs/design/android-dav-files.md)
 on the emulator. The contact test checks the direct setup and correction dialogs,

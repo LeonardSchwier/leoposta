@@ -1,6 +1,8 @@
 import { settled } from './settled'
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { test, expect, TOKEN } from './fixtures'
+import { moreMenu, openRow } from './helpers-actions'
 import { expectList, specialItem } from './helpers-folders'
 import { copied } from './helpers-offline'
 
@@ -9,6 +11,41 @@ const NOTE = 'Offline — showing the copy on this computer'
 const imap = (cmd: 'stop-imap' | 'start-imap') => execFileSync('bash', ['tests/stack/stack.sh', cmd], { stdio: 'pipe' })
 
 test.use({ allowApiErrors: [/api\/idle/] })
+
+test('the shared offline MIME message keeps its raw headers, body and binary attachment when IMAP is down', async ({ app, request, baseURL, user, mailbox }) => {
+  test.setTimeout(120_000)
+  const raw = readFileSync('android/app/src/androidTest/assets/offline-mail.eml', 'utf8').replace(/\r?\n/g, '\r\n')
+  await mailbox.with(c => c.append('INBOX', Buffer.from(raw)))
+  const messages = await mailbox.messages('INBOX')
+  expect(messages).toHaveLength(1)
+  const original = messages[0].source?.split('\r\n\r\n')[0]
+  expect(original).toContain('X-Fixture: header only')
+  await request.post(`${baseURL}/api/offline/sync`, { headers: H, data: { email: user } })
+  await copied(request, baseURL!, user, 1)
+  imap('stop-imap')
+  try {
+    await app.reload()
+    await expect(app.getByText(NOTE)).toBeVisible()
+    await openRow(app, 'Offline attachment')
+    await expect(app.locator('.message-content')).toContainText('Text from the saved copy.')
+    await expect(app.locator('.attachments')).toContainText('offline.bin')
+    await moreMenu(app, /^Show Headers/)
+    const dialog = app.getByRole('dialog', { name: 'Message Headers' })
+    const shown = dialog.getByTestId('raw-headers')
+    await expect(shown).toContainText('X-Fixture: header only')
+    await expect.poll(async () => (await shown.textContent())?.trim()).toBe(original?.trim())
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    const path = `${baseURL}/api/message/${messages[0].uid}`
+    const detail = await (await request.get(path + '?folder=INBOX', { headers: H })).json()
+    expect(detail.offline).toBe(true)
+    expect(detail.attachments).toHaveLength(1)
+    const file = await request.get(path + '/attachment/' + detail.attachments[0].id + '?folder=INBOX', { headers: H })
+    expect(file.status()).toBe(200)
+    expect(await file.body()).toEqual(Buffer.from([0, 1, 2, 255, 128]))
+  } finally {
+    imap('start-imap')
+  }
+})
 
 test('with the mail server stopped, folders, lists, mail, attachments and search all work from the copy; when it is back the note is gone', async ({ app, request, baseURL, user, mailbox }) => {
   test.setTimeout(120_000)
