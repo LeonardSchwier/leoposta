@@ -12,3 +12,13 @@ Follow the [design](../design/android-dav-collections.md). Use a new local workt
 8. In `$D/DavCollectionsTest.kt`, `tests/e2e-real/android-collections.device.ts`, `tests/e2e-real/android-device.ts` and `playwright.android.config.ts`, launch the real activity on a dedicated Android 10 emulator with the existing credential and process-local provider fixture. Inspect independent Radicale results, cancellation and stored defaults. Exercise missing and failed selections. Check discovery and registration with `npx playwright test -c playwright.android.config.ts --list`. Run against the pre-change APK, then on each layout after step 9.
 9. In `$M/DavScreen.kt` and `$M/DavCollectionDialog.kt` implement the confirmed steps, explicit switching and task-list creation. Use the current activity grant. Prevent double submits, old responses, stale rows and further writes after lock. Keep direct setup and correction tests. Run `:app:assembleDebug :app:assembleDebugAndroidTest` and both device journeys from step 8.
 10. Add coverage assertions in `scripts/android-parity-run.test.js`. Extend `docs/android-parity.json`, `android/README.md`, `docs/design/android.md`, `ROADMAP.md`, `.github/workflows/android.yml` and `android/app/build.gradle.kts`. Use development build 0.3.12-dev with version code 15. Run `node --test scripts/android-parity*.test.js`. Keep the multiple-calendar display limitation visible. Request independent review, verify all fixes and run the complete repository gates for the final tree.
+
+Use the actual launcher and check the folder menu before opening the
+collections screen. After locking, verify the active account in the
+folder menu before resuming the review. When confirming server lookup,
+require the expected URL and the enabled search button within the same
+dialog. The underlying collection filter also uses the label “Suchen”.
+
+While the Compose test waits for a network checkpoint, advance the UI
+through `waitUntil`. Block only the network worker on the fixture's
+release signal. Keep the existing deadlines and the request counts.

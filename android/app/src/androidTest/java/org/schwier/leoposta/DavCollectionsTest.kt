@@ -46,22 +46,26 @@ class DavCollectionsTest {
     }
 
     private fun openCollections() {
-        dav.shown(hasContentDescription("Konten und Ordner")).performClick()
         dav.click("Kalender & Kontakte")
+    }
+
+    private fun confirmSearch(login: DavLogin) {
+        val inDialog = hasAnyAncestor(isDialog())
+        dav.shown(hasText("Sammlungen suchen?") and inDialog)
+        dav.shown(hasText(login.url) and inDialog)
+        dav.shown(hasText("Suchen") and hasClickAction() and isEnabled() and inDialog).performClick()
+        dav.shown(hasText("Sammlung auswählen") and inDialog)
     }
 
     private fun browse(login: DavLogin) {
         dav.click("Sammlung wechseln")
-        dav.shown(hasText("Sammlungen suchen?"))
-        dav.shown(hasText(login.url, substring = true) and hasAnyAncestor(isDialog()))
-        dav.click("Suchen")
-        dav.shown(hasText("Sammlung auswählen"))
+        confirmSearch(login)
     }
 
     private fun pick(title: String, login: DavLogin) {
         val choice = hasText(title) and hasText(login.url) and hasClickAction()
         val list = hasScrollToIndexAction() and hasAnyAncestor(isDialog())
-        compose.onNode(list).performScrollToNode(choice)
+        dav.shown(list).performScrollToNode(choice)
         dav.shown(choice).performClick()
         dav.shown(hasText("Als Standard verwenden?"))
         dav.shown(hasText(login.url, substring = true) and hasAnyAncestor(isDialog()))
@@ -84,6 +88,7 @@ class DavCollectionsTest {
         dav.launch(account, home, DavKind.Contact, expected = people) {
             try {
                 Dav.save(dav.context, account, DavKind.Event, personal)
+                dav.foldersFromInbox()
                 openCollections()
                 showing(home, "1 Eintrag")
                 browse(home)
@@ -142,6 +147,7 @@ class DavCollectionsTest {
         dav.launch(account, personal, DavKind.Event) {
             try {
                 Dav.save(dav.context, account, DavKind.Task, first)
+                dav.foldersFromInbox()
                 openCollections()
                 dav.click("Aufgaben")
                 showing(first, "0 Einträge")
@@ -213,8 +219,7 @@ class DavCollectionsTest {
         fill("DAV-Benutzername", base.user)
         fill("DAV-Passwort", base.password)
         dav.click("Sammlungen suchen")
-        dav.click("Suchen")
-        dav.shown(hasText("Sammlung auswählen"))
+        confirmSearch(base)
     }
 
     private fun lockAfterCreation(receipt: ListReceipt) {
@@ -226,6 +231,7 @@ class DavCollectionsTest {
                     registry[DavFileSession::class.java] to registry[DavSelectionSession::class.java]
                 }
                 val grant = compose.runOnUiThread { requireNotNull(files.access) }
+                dav.foldersFromInbox()
                 searchLists()
                 dav.shown(hasText("Keine passende Sammlung gefunden."))
                 dav.click("Neue Aufgabenliste")
@@ -233,7 +239,7 @@ class DavCollectionsTest {
                 dav.click("Weiter")
                 try {
                     dav.click("Anlegen")
-                    check(receipt.arrived.await(120, TimeUnit.SECONDS))
+                    compose.waitUntil(120_000) { receipt.arrived.count == 0L }
                     dav.shown(hasText("Anlegen") and hasClickAction()).assertIsNotEnabled()
                     check(compose.runOnUiThread { session.busy && activity.moveTaskToBack(true) })
                     compose.waitUntil(120_000) {
@@ -249,7 +255,7 @@ class DavCollectionsTest {
                 check(saved(DavKind.Task) == null && saved(DavKind.Event) == personal)
                 dav.marker("Creation interrupted")
                 dav.context.startActivity(Intent(dav.context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                dav.device.confirmPin(dav.ui, dav.pin, account.email)
+                dav.unlockFolders(account)
                 check(compose.runOnUiThread { files.access != null && files.access !== grant })
                 searchLists()
                 dav.shown(hasText("Die letzte Erstellung wurde nicht bestätigt.", substring = true))

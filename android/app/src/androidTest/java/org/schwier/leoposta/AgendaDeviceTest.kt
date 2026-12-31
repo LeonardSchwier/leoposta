@@ -36,6 +36,7 @@ class AgendaDeviceTest {
         focus = LocalDate.parse(data.getString("focus"))
         login = DavLogin("https://localhost:19984/$owner/schedule/", owner, "pass")
         dav.launch(account, login, DavKind.Event) { activity ->
+            dav.foldersFromInbox()
             open()
             when (requireNotNull(args.getString("agendaPhase"))) {
                 "views" -> views()
@@ -46,7 +47,6 @@ class AgendaDeviceTest {
     }
 
     private fun open() {
-        dav.shown(hasContentDescription("Konten und Ordner")).performClick()
         dav.click("Kalender & Kontakte")
         dav.click("Kalender")
         val count = data.getJSONArray("events").length() + if (data.getBoolean("extraDate")) 1 else 0
@@ -68,7 +68,7 @@ class AgendaDeviceTest {
     private fun original() = meeting("09:00", "10:30")
 
     private fun listItem(matcher: SemanticsMatcher) {
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(matcher)
+        dav.shown(hasScrollToIndexAction()).performScrollToNode(matcher)
         dav.shown(matcher)
     }
 
@@ -77,9 +77,11 @@ class AgendaDeviceTest {
         dav.shown(hasContentDescription(data.getString("monthEnd") + " · 0 Termine"))
         dav.shown(hasContentDescription(focus.plusDays(2).toString() + " · 1 Termin"))
         dav.click("Jahr")
+        dav.shown(hasText(focus.year.toString()))
         listItem(hasContentDescription("2027-02-28 · 1 Termin"))
         listItem(hasContentDescription("2027-03-01 · 1 Termin"))
         dav.click("Agenda")
+        dav.shown(hasText("$focus – ${focus.plusDays(29)}"))
         for (i in 0 until data.getJSONArray("days").length()) {
             val day = data.getJSONArray("days").getJSONObject(i)
             val n = day.getJSONArray("uids").length()
@@ -195,7 +197,7 @@ class AgendaDeviceTest {
             compose.runOnUiThread { activity.lifecycle.currentState == Lifecycle.State.CREATED && files.access == null }
         }
         dav.context.startActivity(Intent(dav.context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        dav.device.confirmPin(dav.ui, dav.pin, account.email)
+        dav.unlockFolders(account)
         check(compose.runOnUiThread { files.access != null && files.access !== grant })
         compose.onNodeWithText("Zeit übernehmen").assertDoesNotExist()
         check(selected().etag == before.etag)

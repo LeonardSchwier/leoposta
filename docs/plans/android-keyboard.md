@@ -34,3 +34,12 @@ Use [the keyboard design](../design/android-keyboard.md). Paths start in the rep
 16. In `$T/OfflineFlagsTest.kt`, show pending flags on a fresh page of search results without replaying or discarding them. Confirm previously acknowledged flags cannot hide a new value from another client. In `$M/OfflineFlags.kt` use a read-only projection of pending flags for searches. The normal inbox and replay paths keep their existing acknowledgement handling. Check `:app:testReleaseUnitTest --tests '*OfflineFlagsTest'`.
 17. In `$D/KeyboardMailTest.kt` hold a successful and a refused IMAP result at the boundary between the provider and the session until a newer request has started. Release and await the cancelled request before verifying the new job is still busy with the expected query and original UIDs. Release the second result and verify its subject and UID. Check the length of the masked synthetic password. Use the actual provider with no sleeps or changes to the normal trust settings. In `$M/Screens.kt` factor the lookup callback and return the request job for deterministic synchronisation. Re-run the same native and Linux gates.
 18. Release lint rejects the restricted AndroidX key dispatch override. Keep the existing unlock, window focus, lifecycle, password and command gates in a single method. Use public Compose preview on the mail surface and the activity's public unhandled key and shortcut callbacks. Send the paired test events through the window's decor view. Run `:app:lintRelease :app:assembleDebugAndroidTest` and both physical keyboard journeys. Retain the lint rule.
+
+Check the shortcut dialog title separately from the help entry named
+“Tastenkürzel”. When filtering the command palette with that name,
+require the selected, clickable list row. Open help with both routes
+and verify the actual Ctrl+K and question mark entries.
+
+While the Compose test waits for a network checkpoint, advance the UI
+through `waitUntil`. Block only the network worker on the fixture's
+release signal. Keep the existing deadlines and the request counts.

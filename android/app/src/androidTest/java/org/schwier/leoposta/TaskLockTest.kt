@@ -42,7 +42,6 @@ class TaskLockTest {
     }
 
     private fun openTasks(dav: DeviceDav, count: Int) {
-        dav.shown(hasContentDescription("Konten und Ordner")).performClick()
         dav.click("Kalender & Kontakte")
         dav.click("Aufgaben")
         dav.shown(hasText(if (count == 1) "1 Eintrag" else "$count Einträge"))
@@ -62,6 +61,7 @@ class TaskLockTest {
             }
             val grant = compose.runOnUiThread { requireNotNull(files.access) }
             val step = dav.client.list(login, DavKind.Task).single { it.document.field("UID") == "stay" }
+            dav.foldersFromInbox()
             openTasks(dav, 2)
             val delete = hasContentDescription("Parent löschen") and hasClickAction() and isEnabled()
             compose.onNode(hasScrollToIndexAction()).performScrollToNode(delete)
@@ -69,7 +69,7 @@ class TaskLockTest {
             dav.shown(hasText("Aufgabe und 1 Schritt löschen?"))
             try {
                 dav.shown(hasText("Löschen") and hasClickAction() and isEnabled() and hasAnyAncestor(isDialog())).performClick()
-                check(receipt.arrived.await(120, TimeUnit.SECONDS))
+                compose.waitUntil(120_000) { receipt.arrived.count == 0L }
                 dav.shown(hasText("Kontakte") and hasClickAction()).assertIsNotEnabled()
                 dav.shown(hasText("Zurück") and hasClickAction()).assertIsNotEnabled()
                 check(compose.runOnUiThread { session.writing && activity.moveTaskToBack(true) })
@@ -86,7 +86,7 @@ class TaskLockTest {
             val current = dav.client.list(login, DavKind.Task).single()
             check(current.href == step.href && current.etag == step.etag && current.document.raw == step.document.raw)
             dav.context.startActivity(Intent(dav.context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            dav.device.confirmPin(dav.ui, dav.pin, account.email)
+            dav.unlockFolders(account)
             check(compose.runOnUiThread { files.access != null && files.access !== grant })
             openTasks(dav, 1)
             dav.shown(hasText("Ergebnis prüfen", substring = true))

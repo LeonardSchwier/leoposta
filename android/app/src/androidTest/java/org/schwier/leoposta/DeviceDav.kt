@@ -91,7 +91,17 @@ internal class DeviceDav(
         return node.assertIsDisplayed()
     }
 
-    fun click(text: String) = shown(hasText(text) and hasClickAction() and isEnabled()).performClick()
+    fun click(text: String) = shown(hasText(text) and hasClickAction() and !hasSetTextAction() and isEnabled()).performClick()
+
+    fun foldersFromInbox() {
+        shown(hasContentDescription("Konten und Ordner")).performClick()
+        shown(hasText("Konten & Ordner"))
+    }
+
+    fun unlockFolders(account: Account) {
+        device.confirmPin(ui, pin, "Konten & Ordner")
+        shown(hasText(account.email) and hasClickAction() and hasContentDescription("Aktiv"))
+    }
 
     fun marker(value: String) {
         inst.sendStatus(0, Bundle().apply {
