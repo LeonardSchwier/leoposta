@@ -23,17 +23,18 @@ internal class DeviceCredential(private val compose: ComposeTestRule) {
     }
 
     private fun focusedWindow(ui: UiAutomation): String {
-        val window = ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand("dumpsys window"))
-        return window.bufferedReader().useLines { lines ->
-            lines.firstOrNull { "mCurrentFocus=" in it }.orEmpty()
+        val window = ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand("dumpsys window displays"))
+        val matches = window.bufferedReader().useLines { lines ->
+            lines.filter { "mCurrentFocus=" in it }.toList()
         }
+        return matches.singleOrNull().orEmpty()
     }
 
     fun credentialWindow(ui: UiAutomation): String {
         var window = ""
         compose.waitUntil(240_000) {
             window = focusedWindow(ui)
-            "com.android.settings/com.android.settings.password.ConfirmLockPassword" in window
+            window.trimEnd().endsWith(" com.android.settings/com.android.settings.password.ConfirmLockPassword}")
         }
         return window
     }
@@ -54,6 +55,7 @@ internal class DeviceCredential(private val compose: ComposeTestRule) {
         val first = credentialWindow(ui)
         check(pending == null || first == pending) { "Activity recreation replaced the confirmation dialog" }
         require(pin.matches(Regex("[0-9]{6}")))
+        check(focusedWindow(ui) == first) { "Android changed the focused credential window" }
         input(ui, "text $pin")
         input(ui, "keyevent KEYCODE_ENTER")
         compose.waitUntil(180_000) {
