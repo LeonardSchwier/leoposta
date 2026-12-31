@@ -1,5 +1,6 @@
 import { test, expect, mbox, type Mailbox } from './fixtures'
 import { appendRaw, openMessage, rawMessage, row } from './helpers-reading'
+import { expectMessageWindow } from './helpers-folders'
 import { settled } from './settled'
 import order from '../../docs/contracts/mailbox-order.json' with { type: 'json' }
 
@@ -497,17 +498,7 @@ test('both date orders page through all 125 messages in a virtual list without c
     const seen: string[] = []
     for (let offset = 0; offset < order.count; offset += visible) {
       await list.evaluate((el, top) => el.scrollTo(0, top), offset * height)
-      const window = expected.slice(offset, offset + visible)
-      await expect.poll(async () => {
-        const rendered = (await rows.allTextContents()).map(text => text.trim())
-        const start = rendered.indexOf(window[0])
-        return start < 0 ? [] : rendered.slice(start, start + window.length)
-      }).toEqual(window)
-      const rendered = (await rows.allTextContents()).map(text => text.trim())
-      expect(rendered.length).toBeLessThanOrEqual(visible + 10)
-      const from = expected.indexOf(rendered[0])
-      expect(from).toBeGreaterThanOrEqual(0)
-      expect(rendered).toEqual(expected.slice(from, from + rendered.length))
+      const { rendered, from } = await expectMessageWindow(rows, expected, offset, visible)
       seen.push(...rendered.slice(offset - from, offset - from + visible))
     }
     expect(seen).toEqual(expected)

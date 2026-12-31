@@ -2,7 +2,7 @@ import { settled } from './settled'
 import { execFileSync } from 'node:child_process'
 import { test, expect, TOKEN, Mailbox, uniqueUser, accountBody } from './fixtures'
 import { row } from './helpers-actions'
-import { expectList } from './helpers-folders'
+import { expectList, expectMessageWindow } from './helpers-folders'
 import { copied } from './helpers-offline'
 
 const H = { 'x-leoposta-token': TOKEN }
@@ -123,10 +123,16 @@ test('loading the last page after a deletion closes the gap and stays correct af
     const selection = new Set<string>()
     const { height, step } = await list.evaluate(el => ({ height: el.scrollHeight, step: el.clientHeight }))
     expect(step).toBeGreaterThan(0)
+    const rowHeight = await list.locator('.message-row').first().evaluate(el => el.getBoundingClientRect().height)
+    expect(rowHeight).toBeGreaterThan(0)
+    const visible = Math.ceil(step / rowHeight)
+    const expected = remaining.map(m => m.subject).reverse()
     for (let y = 0; y < height; y += step) {
       await list.evaluate((el, top) => el.scrollTo(0, top), y)
       await settled(app)
-      for (const subject of await rows.allTextContents()) subjects.add(subject.trim())
+      const offset = Math.floor(Math.min(y, height - step) / rowHeight)
+      const { rendered } = await expectMessageWindow(rows, expected, offset, visible)
+      for (const subject of rendered) subjects.add(subject)
       for (const subject of await selected.allTextContents()) selection.add(subject.trim())
     }
     expect([...subjects]).toEqual(remaining.map(m => m.subject).reverse())
