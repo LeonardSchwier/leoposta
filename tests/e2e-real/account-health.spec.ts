@@ -34,6 +34,7 @@ test('Account Health names a broken outgoing server, opens the account settings,
 
 test('Account Health resumes a paused account', async ({ app, request, baseURL, user }) => {
   expect((await request.post(`${baseURL}/api/offline/pause`, { headers: H, data: { email: user, paused: true } })).status()).toBe(200)
+  expect((await offlineStatus(request, baseURL!, user) as { paused?: string }).paused).toBe('user')
   await openPreferences(app, 'Account Health')
   await app.getByTestId('health-paused').getByRole('button', { name: 'Resume' }).click()
   await expect(app.getByTestId('health-paused')).toHaveCount(0)

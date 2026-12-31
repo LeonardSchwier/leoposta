@@ -248,6 +248,177 @@ test('the status says when the copy is paused for lack of disk space', async () 
   m.stop()
 })
 
+test('Account Health sees a pause accepted during logout before and after the sync finishes', async () => {
+  const dataDir = tmp()
+  const wait = Promise.withResolvers()
+  const logout = Promise.withResolvers()
+  const makeClient = () => ({ ...client(), logout: () => { logout.resolve(); return wait.promise } })
+  const create = () => createManager({ dataDir, accounts: () => [acct], hasRoom: () => true, makeClient })
+  const m = create()
+  const updates = []
+  const stop = m.subscribe(({ accounts }) => updates.push(accounts[0].paused))
+  const copy = m.syncNow(acct.email)
+  try {
+    await logout.promise
+    assert.equal(await m.setPaused(acct.email, true), true)
+    assert.equal(m.status().accounts[0].paused, 'user')
+    assert.equal(updates.at(-1), 'user')
+    wait.resolve()
+    await copy
+    assert.equal(m.status().accounts[0].paused, 'user')
+    assert.equal(updates.at(-1), 'user')
+    const afterRestart = create()
+    try {
+      assert.equal(afterRestart.status().accounts[0].paused, 'user')
+    } finally {
+      afterRestart.stop()
+    }
+  } finally {
+    wait.resolve()
+    await copy
+    stop()
+    m.stop()
+  }
+})
+
+test('Account Health shows the last user choice during a connection error', async () => {
+  const waiting = Promise.withResolvers()
+  const started = Promise.withResolvers()
+  const makeClient = () => ({ ...client(), connect: () => { started.resolve(); return waiting.promise } })
+  const m = createManager({ dataDir: tmp(), accounts: () => [acct], makeClient })
+  const copy = m.syncNow(acct.email)
+  try {
+    await started.promise
+    for (const paused of [true, false, true]) {
+      await m.setPaused(acct.email, paused)
+      assert.equal(m.status().accounts[0].paused, paused ? 'user' : '')
+    }
+    waiting.reject(new Error('offline'))
+    await copy
+    const saved = m.status().accounts[0]
+    assert.equal(saved.paused, 'user')
+    assert.equal(saved.state, 'error')
+  } finally {
+    waiting.resolve()
+    await copy
+    m.stop()
+  }
+})
+
+test('a user pause takes precedence over a disk warning and resume reveals the warning', async () => {
+  const m = createManager({ dataDir: tmp(), accounts: () => [acct], makeClient: () => client(), hasRoom: () => false })
+  try {
+    await m.syncNow(acct.email)
+    assert.equal(m.status().accounts[0].paused, 'low-disk')
+    await m.setPaused(acct.email, true)
+    assert.equal(m.status().accounts[0].paused, 'user')
+    await m.setPaused(acct.email, false)
+    assert.equal(m.status().accounts[0].paused, 'low-disk')
+  } finally {
+    m.stop()
+  }
+})
+
+for (const mode of ['pause', 'scope']) {
+  for (const action of ['set', 'reset', 'remove']) {
+    test(`rejected ${mode} ${action} keeps the saved offline preference active`, async () => {
+      const dataDir = tmp()
+      const create = () => createManager({ dataDir, accounts: () => [acct], hasRoom: () => true, makeClient: () => client() })
+      const m = create()
+      const file = path.join(dataDir, 'offline', mode === 'pause' ? 'paused.json' : 'scope.json')
+      const store = (limited) => mode === 'pause' ? m.setPaused(acct.email, limited)
+        : m.setScope(acct.email, { scope: limited ? '3m' : 'all', skip: [] })
+      const limited = action !== 'set'
+      const verify = (manager) => {
+        const status = manager.status().accounts[0]
+        if (mode === 'pause') {
+          assert.equal(manager.isPaused(acct), limited)
+          assert.equal(status.paused, limited ? 'user' : '')
+        } else {
+          assert.equal(status.scope.scope, limited ? '3m' : 'all')
+        }
+      }
+      try {
+        await store(limited)
+        const directory = path.join(dataDir, 'offline', acct.id)
+        if (action === 'remove') {
+          fs.mkdirSync(directory)
+          await m.setPaused(acct.email, true)
+          await m.setScope(acct.email, { scope: '3m', skip: [] })
+        }
+        if (limited) fs.renameSync(file, file + '.old')
+        fs.mkdirSync(file, { recursive: true })
+        try {
+          await assert.rejects(action === 'remove' ? m.removeCopy(acct) : store(!limited), { code: /EISDIR|ERR_FS_EISDIR|EPERM|EACCES/ })
+        } finally {
+          fs.rmdirSync(file)
+          if (limited) fs.renameSync(file + '.old', file)
+        }
+        if (action === 'remove') {
+          assert.equal(fs.existsSync(directory), false)
+          if (mode === 'pause') assert.equal(m.scopeOf(acct).scope, 'all')
+          else assert.equal(m.isPaused(acct), false)
+        }
+        verify(m)
+        const fresh = create()
+        try {
+          verify(fresh)
+        } finally {
+          fresh.stop()
+        }
+      } finally {
+        m.stop()
+      }
+    })
+  }
+}
+
+for (const mode of ['pause', 'scope']) {
+  test(`unreadable ${mode} delays copying and is retried before another account can overwrite it`, async () => {
+    const dataDir = tmp()
+    const other = { email: 'alex@example.test', id: 'acct-2' }
+    let connections = 0
+    const makeClient = () => { connections++; return client() }
+    const create = () => createManager({ dataDir, accounts: () => [acct, other], makeClient, hasRoom: () => true })
+    const update = (m, account) => mode === 'pause' ? m.setPaused(account.email, true)
+      : m.setScope(account.email, { scope: '3m', skip: ['Archive'] })
+    const first = create()
+    await update(first, acct)
+    first.stop()
+    const file = path.join(dataDir, 'offline', mode === 'pause' ? 'paused.json' : 'scope.json')
+    const m = create()
+    fs.renameSync(file, file + '.old')
+    fs.mkdirSync(file)
+    try {
+      const current = m.status().accounts[0]
+      assert.equal(current.state, 'error')
+      assert.equal(current.error, 'Offline preferences could not be read.')
+      await m.syncNow(acct.email)
+      assert.equal(connections, 0)
+      await assert.rejects(update(m, other))
+    } finally {
+      fs.rmdirSync(file)
+      fs.renameSync(file + '.old', file)
+    }
+    await update(m, other)
+    const fresh = create()
+    try {
+      for (const manager of [m, fresh]) {
+        for (const saved of manager.status().accounts) {
+          if (mode === 'pause') assert.equal(saved.paused, 'user')
+          else assert.deepEqual(saved.scope, { scope: '3m', skip: ['Archive'] })
+        }
+      }
+      await m.syncNow(acct.email)
+      assert.equal(m.status().accounts[0].state, 'idle')
+      assert.equal(connections, mode === 'pause' ? 0 : 1)
+    } finally {
+      fresh.stop()
+      m.stop()
+    }
+  })
+}
+
 test('a paused account downloads nothing, still sends waiting changes, and keeps the choice across a restart', async () => {
   const dir = tmp()
   const messages = { 1: Buffer.from('Subject: a\r\n\r\nhi') }
