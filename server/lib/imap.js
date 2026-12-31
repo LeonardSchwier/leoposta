@@ -23,14 +23,11 @@ function safeLogout(c) {
 
 export function createImapClient(acct, { qresync = false } = {}) {
   if (isMailLocked(acct)) throw new LockedPassword('IMAP')
-  const isIP = /^[0-9.]+$/.test(acct.imapHost)
-  const servername = isIP ? 'imap.example.com' : acct.imapHost
   const client = new ImapFlow({
     host: acct.imapHost,
     port: acct.imapPort,
     secure: acct.imapTls,
     doSTARTTLS: mustStartTls(acct.imapTls, acct.imapHost) ? true : undefined,
-    tls: { servername },
     auth: {
       user: acct.imapUser || acct.email,
       pass: acct.imapPass
@@ -223,7 +220,6 @@ export async function verifyAccount(acct, deps = {}) {
   const makeImap = deps.makeImap || ((a) => new ImapFlow({
     host: a.imapHost, port: a.imapPort, secure: a.imapTls,
     doSTARTTLS: mustStartTls(a.imapTls, a.imapHost) ? true : undefined,
-    tls: { servername: /^[0-9.]+$/.test(a.imapHost || '') ? undefined : a.imapHost },
     auth: { user: a.imapUser || a.email, pass: a.imapPass || '' },
     logger: false,
     connectionTimeout: VERIFY_TIMEOUT_MS, greetingTimeout: VERIFY_TIMEOUT_MS, socketTimeout: VERIFY_TIMEOUT_MS

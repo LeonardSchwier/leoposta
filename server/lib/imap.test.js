@@ -1,6 +1,22 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { makePool, isUsable, getPoolFor } from './imap.js'
+import { makePool, isUsable, getPoolFor, createImapClient } from './imap.js'
+
+test('IMAP preserves the configured TLS identity on implicit and upgraded connections', () => {
+  for (const host of ['192.0.2.1', '2001:db8::1', 'mail.example.test']) {
+    for (const implicit of [true, false]) {
+      const client = createImapClient({
+        email: 'identity@example.test', imapHost: host, imapPort: implicit ? 993 : 143,
+        imapTls: implicit, imapPass: 'test'
+      })
+      const expected = host === 'mail.example.test' ? host : false
+      assert.equal(client.options.tls?.servername ?? client.servername, expected)
+      assert.equal(client.host, host)
+      assert.equal(client.options.doSTARTTLS, implicit ? undefined : true)
+      assert.notEqual(client.options.tls?.rejectUnauthorized, false)
+    }
+  }
+})
 
 function factory({ failFirst = 0 } = {}) {
   const made = []

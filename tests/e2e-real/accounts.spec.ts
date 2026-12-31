@@ -1,9 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test, expect, Mailbox, uniqueUser, accountBody, smtpLog, TOKEN, IMAP_PORT, SMTP_PORT, PASSWORD, DAV_PORT } from './fixtures'
-import { openPreferences } from './helpers-actions'
+import { flagsOf, openPreferences, openRow, row } from './helpers-actions'
+import { withImapTls } from './imap-tls-fixture'
+import { stackId } from './stateDir'
 import type { APIRequestContext, Page } from '@playwright/test'
 
 const H = { 'x-leoposta-token': TOKEN }
@@ -224,14 +227,33 @@ test.describe('accounts', () => {
 })
 
 test.describe('persistence', () => {
-  const SID = Number(process.env.E2E_STACK_ID || 0)
-  const PORT = 3205 + 10 * SID
+  const PORT = 13205 + 10 * stackId()
 
-  async function startServer(dataDir: string, out: string[]): Promise<ChildProcess> {
+  async function stop(child: ChildProcess, signal: NodeJS.Signals = 'SIGTERM') {
+    if (child.exitCode !== null || child.signalCode !== null) return
+    const exited = once(child, 'exit')
+    child.kill(signal)
+    await exited
+  }
+
+  async function dispose(dir: string, child?: ChildProcess) {
+    try {
+      if (child) await stop(child)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  async function startServer(dataDir: string, out: string[], tls?: { certificate: string, desktop: boolean }): Promise<ChildProcess> {
     const busy = await fetch(`http://127.0.0.1:${PORT}/api/health`).then(() => true, () => false)
     if (busy) throw new Error(`port ${PORT} is already in use by another server; stop it first`)
     const child = spawn(process.execPath, ['server/index.js'], {
-      env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', LEOPOSTA_TOKEN: TOKEN, LEOPOSTA_DATA_DIR: dataDir, LEOPOSTA_DIST_DIR: 'dist-e2e', ALLOWED_ORIGINS: `http://127.0.0.1:${PORT}`, LEOPOSTA_GOA: 'off' },
+      env: {
+        ...process.env, PORT: String(PORT), HOST: '127.0.0.1', LEOPOSTA_TOKEN: TOKEN,
+        LEOPOSTA_DATA_DIR: dataDir, LEOPOSTA_DIST_DIR: tls?.desktop ? 'dist-e2e-desktop' : 'dist-e2e',
+        ALLOWED_ORIGINS: `http://127.0.0.1:${PORT}`, LEOPOSTA_GOA: 'off', LEOPOSTA_KEYRING: 'off',
+        ...(tls ? { NODE_EXTRA_CA_CERTS: tls.certificate } : {})
+      },
       stdio: ['ignore', 'pipe', 'pipe']
     })
     child.stdout!.on('data', (d) => out.push(String(d)))
@@ -242,20 +264,67 @@ test.describe('persistence', () => {
     try {
       await expect.poll(healthy, { timeout: 20_000, intervals: [200] }).toBe(true)
     } catch {
-      child.kill('SIGKILL')
-      throw new Error('server did not start: ' + out.join(''))
+      await stop(child, 'SIGKILL')
+      throw new Error('Isolated account server did not start on port ' + PORT)
     }
     return child
   }
-  const stop = (c: ChildProcess) => new Promise<void>((r) => { c.once('exit', () => r()); c.kill('SIGTERM') })
+
+  test('a trusted IMAP IP certificate works in setup and when reading new mail', async ({ page, desktop, mailbox, request, baseURL }) => {
+    const subject = 'Open after verification'
+    await mailbox.seed('INBOX', [{ subject, text: 'Delivered to the configured endpoint' }])
+    const [original] = await mailbox.messages('INBOX')
+    await withImapTls(IMAP_PORT, async endpoint => {
+      const accounts = baseURL + '/api/accounts'
+      const before = await (await request.get(accounts, { headers: H })).json()
+      const rejected = await request.post(accounts, {
+        headers: H, data: accountBody(mailbox.email, { imapPort: endpoint.port, imapTls: true, verify: true })
+      })
+      expect(rejected.status()).toBe(400)
+      expect(await rejected.json()).toMatchObject({
+        field: 'imap', code: 'verify_failed', error: expect.stringMatching(/certificate/i)
+      })
+      expect(await (await request.get(accounts, { headers: H })).json()).toEqual(before)
+      expect(endpoint.connections()).toBe(0)
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-e2e-imap-'))
+      const origin = 'http://127.0.0.1:' + PORT
+      let server: ChildProcess | undefined
+      try {
+        server = await startServer(dir, [], { certificate: endpoint.certificate, desktop })
+        if (!desktop) {
+          expect((await page.request.post(origin + '/api/session', { headers: H })).status()).toBe(200)
+        }
+        await page.goto(origin)
+        await page.getByRole('button', { name: 'Set up an account' }).click()
+        await fillAccountForm(page, mailbox.email, PASSWORD)
+        await page.locator('#imap-port').fill(String(endpoint.port))
+        await page.getByLabel('IMAP SSL/TLS').check()
+        await page.getByRole('button', { name: 'Add Account', exact: true }).click()
+        await expect(page.locator('.settings-modal')).toHaveCount(0)
+        await expect(row(page, subject)).toBeVisible()
+        expect(endpoint.connections()).toBeGreaterThanOrEqual(2)
+        expect(await flagsOf(mailbox, 'INBOX', subject)).not.toContain('\\Seen')
+        await openRow(page, subject)
+        await expect.poll(() => flagsOf(mailbox, 'INBOX', subject)).toContain('\\Seen')
+        const stored = await mailbox.messages('INBOX')
+        expect(stored).toHaveLength(1)
+        expect(stored[0].uid).toBe(original.uid)
+        expect(stored[0].source).toBe(original.source)
+        await page.goto('about:blank')
+      } finally {
+        await dispose(dir, server)
+      }
+    })
+  })
 
   test('accounts survive a server restart; the file lives in LEOPOSTA_DATA_DIR (0600); passwords never reach the log', async () => {
+    const mb = await newMailbox('persist')
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-e2e-persist-'))
     const out: string[] = []
-    const mb = await newMailbox('persist')
     const secret = 'Wr0ng-S3cret-' + Date.now()
-    let srv = await startServer(dataDir, out)
+    let srv: ChildProcess | undefined
     try {
+      srv = await startServer(dataDir, out)
       const api = (p: string, init: RequestInit = {}) => fetch(`http://127.0.0.1:${PORT}${p}`, { ...init, headers: { ...H, 'content-type': 'application/json' } })
       const bad = await api('/api/accounts', { method: 'POST', body: JSON.stringify({ ...accountBody(mb.email, { imapPass: secret, smtpPass: secret }), verify: true }) })
       expect(bad.status).toBe(400)
@@ -279,8 +348,7 @@ test.describe('persistence', () => {
       expect(log).not.toContain(secret)
       expect(log).not.toMatch(new RegExp(`(?:pass(?:word)?["':= ]+)${PASSWORD}\\b`, 'i'))
     } finally {
-      await stop(srv)
-      fs.rmSync(dataDir, { recursive: true, force: true })
+      await dispose(dataDir, srv)
     }
   })
 })

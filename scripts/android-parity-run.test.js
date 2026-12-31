@@ -8,6 +8,16 @@ const make = (...statuses) => ({
   ] }] }], errors: []
 })
 
+test('TLS requires the real Linux account journey, the native identity settings and an unlocked device', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const row = features.find(f => f.id === 'account.tls-required')
+  assert.equal(row.linux, 'accounts.spec.ts#a trusted IMAP IP certificate works in setup and when reading new mail')
+  assert.equal(row.android, 'org.schwier.leoposta.MailTest.requiresVerifiedImplicitTls')
+  assert.equal(row.androidDevice, 'android-credential.device.ts#Android 10 unlocks once, reads the selected message and notifies in the background via IMAP IDLE')
+  assert.ok(row.partial && !('equivalent' in row))
+})
+
 test('signature results require explicit coverage of the message author and visible limitations', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
