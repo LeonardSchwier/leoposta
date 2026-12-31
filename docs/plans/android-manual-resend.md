@@ -42,3 +42,9 @@
    draft send path between the editor and the queue so that both use
    only the stored parent values. Keep the existing direct live-reply
    check for callers that request a parent lookup.
+
+Check the fixed **Senden** button in the top bar after scrolling the
+draft fields. Require the button to be displayed and enabled before
+announcing the unlocked state to the host. Keep both the separate
+explicit click and the server-side check for premature delivery in
+`android-recovery.device.ts`.

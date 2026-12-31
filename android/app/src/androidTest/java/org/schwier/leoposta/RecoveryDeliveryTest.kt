@@ -95,7 +95,7 @@ class RecoveryDeliveryTest {
                         checkDraft(store, account, run, uncertain = false)
                         requireEmptyOutbox(context, account)
                         val send = compose.onNodeWithText("Senden")
-                        send.performScrollTo().assertIsEnabled()
+                        send.assertIsDisplayed().assertIsEnabled()
                         instrumentation.sendStatus(0, Bundle().apply {
                             putString(Instrumentation.REPORT_KEY_STREAMRESULT, "\nRecovery unlocked $run\n")
                         })
