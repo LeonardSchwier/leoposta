@@ -12,7 +12,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import javax.net.ssl.SSLContext
 import okhttp3.OkHttpClient
 
-internal class DeviceDav(private val compose: ComposeTestRule, prefix: String, listener: okhttp3.EventListener? = null) {
+internal class DeviceDav(
+    private val compose: ComposeTestRule, prefix: String, listener: okhttp3.EventListener? = null,
+    interceptor: okhttp3.Interceptor? = null
+) {
     val device = DeviceCredential(compose)
     private val args = InstrumentationRegistry.getArguments()
     val run = requireNotNull(args.getString(prefix + "Run")).also { require(it.matches(Regex("[a-f0-9]{16}"))) }
@@ -25,6 +28,7 @@ internal class DeviceDav(private val compose: ComposeTestRule, prefix: String, l
     val client = DavClient {
         OkHttpClient.Builder().sslSocketFactory(tls.socketFactory, trust).apply {
             if (listener != null) eventListener(listener)
+            if (interceptor != null) addInterceptor(interceptor)
         }
     }
 
@@ -44,7 +48,10 @@ internal class DeviceDav(private val compose: ComposeTestRule, prefix: String, l
         }
     }
 
-    fun launch(account: Account, login: DavLogin, kind: DavKind, imap: Boolean = false, checkApp: (MainActivity) -> Unit) {
+    fun launch(
+        account: Account, login: DavLogin, kind: DavKind, imap: Boolean = false,
+        expected: DavLogin = login, checkApp: (MainActivity) -> Unit
+    ) {
         device.checkEmulator()
         check(Vault.accounts(context).isEmpty())
         val previous = SSLContext.getDefault()
@@ -58,7 +65,7 @@ internal class DeviceDav(private val compose: ComposeTestRule, prefix: String, l
             val activity = monitor.lastActivity as MainActivity
             install(activity)
             checkApp(activity)
-            check(Vault.accounts(context) == listOf(account) && Dav.load(context, account, kind) == login)
+            check(Vault.accounts(context) == listOf(account) && Dav.load(context, account, kind) == expected)
         } finally {
             if (imap) SSLContext.setDefault(previous)
             try {

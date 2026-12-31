@@ -87,6 +87,10 @@ export function integrationCases(output) {
     throw Error('Missing Radicale assertions: task details')
   }
   cases.push({ id: 'DavLive.main.taskDetails', status: 'passed' })
+  if (!davLines.has('Calendar homes, task-list creation and independent collection selection passed')) {
+    throw Error('Missing Radicale assertions: collection selection')
+  }
+  cases.push({ id: 'DavLive.main.collections', status: 'passed' })
   if (!davLines.has('Conditional DAV writes stop on HTTP 503 with Retry-After zero')) {
     throw Error('Missing Radicale assertions: no automatic mutation retries')
   }

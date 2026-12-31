@@ -27,11 +27,11 @@ for (const [kind, component] of [['Contact', ''], ['Event', 'VEVENT'], ['Task', 
   const response = await fetch(root + kind + '/', { method, headers, body, redirect: 'error' })
   if (!response.ok) throw Error(kind + ' setup failed ' + response.status)
 }
-const attempts = { PUT: 0, DELETE: 0 }
+const attempts = { PUT: 0, DELETE: 0, MKCALENDAR: 0 }
 const busy = serveHttps(tls, async (request, response) => {
   request.resume()
   await once(request, 'end')
-  if (request.method === 'PUT' || request.method === 'DELETE') {
+  if (request.method === 'PUT' || request.method === 'DELETE' || request.method === 'MKCALENDAR') {
     attempts[request.method]++
     response.writeHead(503, { 'Retry-After': '0' }).end()
     return
@@ -52,6 +52,7 @@ if (status === 0) {
   if (attempts.PUT !== 2 || attempts.DELETE !== 1) {
     throw Error('Unexpected DAV writes after 503: PUT=' + attempts.PUT + ' DELETE=' + attempts.DELETE)
   }
+  if (attempts.MKCALENDAR !== 1) throw Error('Unexpected task-list writes after 503: ' + attempts.MKCALENDAR)
   console.log('Conditional DAV writes stop on HTTP 503 with Retry-After zero')
 }
 process.exitCode = status ?? 1

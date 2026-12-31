@@ -15,6 +15,7 @@ export default defineConfig({
     '**/android-addresses.device.ts',
     '**/android-alerts.device.ts',
     '**/android-contact-fields.device.ts',
+    '**/android-collections.device.ts',
     '**/android-credential.device.ts', '**/android-dav.device.ts',
     '**/android-documents.device.ts',
     '**/android-keyboard.device.ts',

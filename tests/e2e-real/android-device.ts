@@ -35,6 +35,7 @@ type DeviceTest = Forward & {
   | { name: 'RecoveryDeliveryTest', port: 'tcp:19996', certificate: 'recoveryCert', smtp: Forward & { port: 'tcp:19467' } }
   | { name: 'KeyboardMailTest', port: 'tcp:19988', certificate: 'keyCert', smtp: Forward & { port: 'tcp:19468' } }
   | { name: 'InboxRulesTest', port: 'tcp:19987', certificate: 'ruleCert' }
+  | { name: 'DavCollectionsTest', port: 'tcp:19986', certificate: 'collectionCert' }
   | { name: 'CombinedInboxTest', port: 'tcp:19997', certificate: 'inboxCert' }
 )
 

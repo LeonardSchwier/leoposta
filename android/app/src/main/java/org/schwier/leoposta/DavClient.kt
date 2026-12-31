@@ -4,6 +4,33 @@ import androidx.lifecycle.ViewModel
 import okhttp3.OkHttpClient
 
 internal class DavClient(private val http: () -> OkHttpClient.Builder = { OkHttpClient.Builder() }) : ViewModel() {
+    fun choices(login: DavLogin, previous: DavLogin?, kind: DavKind, checkActive: () -> Unit) =
+        DavChoices(login, previous, kind, directory(login, kind, previous != null, checkActive))
+
+    private fun directory(login: DavLogin, kind: DavKind, siblings: Boolean, checkActive: () -> Unit) =
+        Dav.directory(login, kind, siblings, http, checkActive)
+
+    fun createTaskList(login: DavLogin, directory: DavDirectory, home: String, title: String, checkActive: () -> Unit) =
+        Dav.createTaskList(login, directory, home, title, http(), checkActive)
+
+    fun select(
+        context: android.content.Context, account: Account, options: DavChoices, action: DavAction, checkActive: () -> Unit
+    ) = options.select(action, checkActive, {
+        if (options.previous == null) check(account in Vault.accounts(context))
+        Dav.load(context, account, options.kind)
+    }, { creation ->
+        createTaskList(options.login, options.directory, creation.home, creation.name, checkActive)
+    }, { login ->
+        if (action is DavAction.Create) {
+            val result = directory(login, DavKind.Task, false, checkActive)
+            check(result.collections.singleOrNull() == DavCollection(login.url, action.name.trim()))
+        }
+        checkActive()
+        list(login, options.kind)
+    }, { chosen ->
+        Dav.replaceChoice(context, account, options.kind, options.previous, chosen, checkActive)
+    })
+
     fun list(login: DavLogin, kind: DavKind = DavKind.Contact) = Dav.fetch(login, kind, http())
 
     fun save(login: DavLogin, original: DavResource?, fields: Map<String, String>, photo: ContactPhotoEdit) =

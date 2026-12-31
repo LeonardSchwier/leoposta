@@ -11,8 +11,6 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.BufferedSink
-import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
 import java.net.URI
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -62,18 +60,32 @@ internal object Dav {
     }
 
     @Synchronized fun save(c: Context, a: Account, kind: DavKind, login: DavLogin) {
-        endpoint(login.url)
-        require(login.user.isNotBlank() && ':' !in login.user && login.password.isNotEmpty())
-        require(listOf(login.url, login.user, login.password).all { it.length <= 4096 && it.none(Char::isISOControl) })
+        store(c, a, kind, login) {}
+    }
+
+    @Synchronized fun replaceChoice(
+        c: Context, a: Account, kind: DavKind, previous: DavLogin?, login: DavLogin, checkActive: () -> Unit
+    ) {
+        synchronized(Vault) {
+            checkActive()
+            check(load(c, a, kind) == previous)
+            store(c, a, kind, login, checkActive)
+        }
+    }
+
+    private fun store(c: Context, a: Account, kind: DavKind, login: DavLogin, checkActive: () -> Unit) {
+        validate(login)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, requireNotNull(Vault.keyFor(c, a)))
         cipher.updateAAD(scope(a, kind))
         val encrypted = cipher.doFinal(listOf(login.url, login.user, login.password).joinToString("\n").toByteArray())
         val f = file(c, a, kind)
+        checkActive()
         val output = f.startWrite()
         try {
             output.write(cipher.iv)
             output.write(encrypted)
+            checkActive()
             f.finishWrite(output)
         } catch (e: Exception) {
             f.failWrite(output)
@@ -116,8 +128,9 @@ internal object Dav {
         return etag
     }
 
-    private fun Request.singleWrite(): Request {
-        if (method != "PUT" && method != "DELETE") return this
+    internal fun Request.singleWrite(): Request {
+        if (method != "PUT" && method != "DELETE" && method != "MKCALENDAR") return this
+        if (body?.isOneShot() == true) return this
         val source = body
         val once = object : RequestBody() {
             override fun isOneShot() = true
@@ -138,6 +151,11 @@ internal object Dav {
         try {
             return client.newCall(request.build().singleWrite()).execute().use { response ->
                 if (response.code == 412) throw DavConflict()
+                if (response.code == 403 && response.request.method == "PROPFIND") throw DavListingDenied()
+                if (response.request.method == "MKCALENDAR") {
+                    check(response.code == 201)
+                    return@use ""
+                }
                 if (response.request.method !in setOf("REPORT", "PROPFIND")) {
                     check(response.code in listOf(200, 201, 204))
                     return@use ""
@@ -152,14 +170,37 @@ internal object Dav {
         }
     }
 
-    fun discover(login: DavLogin, kind: DavKind): List<DavCollection> {
+    private fun validate(login: DavLogin) {
+        endpoint(login.url)
         require(login.user.isNotBlank() && ':' !in login.user && login.password.isNotEmpty())
         require(listOf(login.url, login.user, login.password).all { it.length <= 4096 && it.none(Char::isISOControl) })
-        return DavDiscovery.find(login.url, kind) { url, depth, body ->
+    }
+
+    fun discover(login: DavLogin, kind: DavKind): List<DavCollection> =
+        directory(login, kind, false).collections
+
+    @JvmOverloads fun directory(
+        login: DavLogin, kind: DavKind, siblings: Boolean,
+        http: () -> OkHttpClient.Builder = { OkHttpClient.Builder() }, checkActive: () -> Unit = {}
+    ): DavDirectory {
+        validate(login)
+        return DavDiscovery.directory(login.url, kind, siblings) { url, depth, body ->
             val request = Request.Builder().url(url).header("Depth", depth.toString())
                 .method("PROPFIND", body.toRequestBody("application/xml; charset=utf-8".toMediaType()))
-            execute(login, request)
+            checkActive()
+            execute(login, request, http())
         }
+    }
+
+    @JvmOverloads fun createTaskList(
+        login: DavLogin, directory: DavDirectory, home: String, title: String,
+        http: OkHttpClient.Builder = OkHttpClient.Builder(), checkActive: () -> Unit = {}
+    ): DavLogin {
+        validate(login)
+        val request = taskListRequest(login, directory, home, title, java.util.UUID.randomUUID())
+        checkActive()
+        execute(login, request.newBuilder(), http)
+        return login.copy(url = request.url.toString())
     }
 
     @JvmOverloads fun fetch(
@@ -177,7 +218,7 @@ internal object Dav {
         }
         val request = Request.Builder().url(endpoint(login.url)).header("Depth", "1")
             .method("REPORT", report.toRequestBody("application/xml; charset=utf-8".toMediaType()))
-        return resources(execute(login, request, http), kind)
+        return resources(execute(login, request, http), kind, DavDiscovery.forCollection(login).url)
     }
 
     @JvmOverloads fun put(
@@ -263,64 +304,25 @@ internal object Dav {
                 doc.field("DTSTART").replace("-", "").replace(" ", "T"))
         }
 
-    internal fun resources(xml: String, kind: DavKind): List<DavResource> {
-        require(xml.length <= LIMIT && !xml.contains("<!DOCTYPE", ignoreCase = true))
-        val parser = XmlPullParserFactory.newInstance().apply { isNamespaceAware = true }.newPullParser()
-        require(!parser.getFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL))
-        parser.setInput(xml.reader())
+    private fun resources(xml: String, kind: DavKind, collection: String? = null): List<DavResource> {
         val namespace = if (kind == DavKind.Contact) CARD else CAL
         val tag = if (kind == DavKind.Contact) "address-data" else "calendar-data"
-        val result = mutableListOf<DavResource>()
-        var data: String? = null
-        var href = ""
-        var etag = ""
-        var currentTag = ""
-        var currentData: String? = null
-        var success = false
-        var tokens = 0
-        while (parser.nextToken() != XmlPullParser.END_DOCUMENT) {
-            require(++tokens <= 100000 && parser.depth <= 24 && parser.eventType != XmlPullParser.DOCDECL)
-            val dav = parser.namespace == "DAV:"
-            if (parser.eventType == XmlPullParser.START_TAG) {
-                when {
-                    parser.depth == 1 -> require(parser.name == "multistatus" && dav)
-                    parser.depth == 2 -> {
-                        require(dav && parser.name == "response")
-                        href = ""
-                        data = null
-                        etag = ""
-                    }
-                    parser.depth == 3 && dav && parser.name == "href" -> {
-                        require(href.isEmpty())
-                        href = parser.nextText()
-                    }
-                    parser.depth == 3 && dav && parser.name == "propstat" -> {
-                        currentTag = ""
-                        currentData = null
-                        success = false
-                    }
-                    parser.depth == 4 && dav && parser.name == "status" ->
-                        success = parser.nextText().split(' ').getOrNull(1) == "200"
-                    parser.depth == 5 && dav && parser.name == "getetag" -> currentTag = parser.nextText()
-                    parser.depth == 5 && parser.namespace == namespace && parser.name == tag ->
-                        currentData = parser.nextText()
-                }
-            } else if (parser.eventType == XmlPullParser.END_TAG && dav) {
-                if (parser.depth == 3 && parser.name == "propstat" && success) {
-                    if (currentTag.isNotEmpty()) etag = currentTag
-                    if (currentData != null) data = currentData
-                }
-                if (parser.depth == 2 && parser.name == "response") {
-                    data?.let {
-                        require(result.size < 5000)
-                        result.add(DavResource(href, etag, DavDocument(it, kind)))
-                    }
-                }
-            }
+        val seen = mutableSetOf<HttpUrl>()
+        return DavDiscovery.report(xml).mapNotNull { response ->
+            val properties = response.successfulProperties()
+            val documents = properties.filter { it.matches(namespace, tag) }
+            if (collection == null && documents.isEmpty()) return@mapNotNull null
+            val data = requireNotNull(documents.singleOrNull())
+            require(data.children.isEmpty() && data.text.isNotBlank())
+            val href = response.one("DAV:", "href")?.also { require(it.children.isEmpty()) }?.value().orEmpty()
+            if (collection != null) require(seen.add(child(collection, href)))
+            val tags = properties.filter { it.matches("DAV:", "getetag") }
+            require(tags.size <= 1 && tags.all { it.children.isEmpty() })
+            DavResource(href, tags.singleOrNull()?.value().orEmpty(), DavDocument(data.text.toString(), kind))
         }
-        return result
     }
 }
 
 internal class DavConflict : Exception()
+internal class DavListingDenied : IllegalStateException()
 internal class DavResource(val href: String, val etag: String, val document: DavDocument)

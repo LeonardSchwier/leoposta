@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import java.time.LocalDate
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
@@ -43,21 +45,23 @@ internal fun DavScreen(account: Account, close: () -> Unit, proposedContact: Dav
         return
     }
     val tasks = viewModel<TaskWriteSession>()
-    fun leave() { if (!tasks.writing) close() }
+    val switches = viewModel<DavSelectionSession>()
+    fun canLeave() = !tasks.writing && !switches.busy
+    fun leave() { if (canLeave()) close() }
     BackHandler { leave() }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
         Row {
-            TextButton(onClick = ::leave, enabled = !tasks.writing) { Text("Zurück") }
+            TextButton(onClick = ::leave, enabled = canLeave()) { Text("Zurück") }
             DavKind.entries.forEach { option ->
-                TextButton(onClick = { if (!tasks.writing) kind = option },
-                    enabled = option != kind && !tasks.writing) { Text(option.label) }
+                TextButton(onClick = { if (canLeave()) kind = option },
+                    enabled = option != kind && canLeave()) { Text(option.label) }
             }
         }
         if (kind == DavKind.Event) {
-            TextButton(onClick = { feeds = true }) { Text("Kalenderabonnements") }
+            TextButton(enabled = canLeave(), onClick = { if (canLeave()) feeds = true }) { Text("Kalenderabonnements") }
         }
         key(account, kind) {
-            CollectionView(account, kind, suggested, { suggested = null }, ::leave, related, compose, tasks)
+            CollectionView(account, kind, suggested, { suggested = null }, ::leave, related, compose, tasks, switches)
         }
     }
 }
@@ -65,7 +69,8 @@ internal fun DavScreen(account: Account, close: () -> Unit, proposedContact: Dav
 @Composable
 private fun CollectionView(
     account: Account, kind: DavKind, suggested: DavAddress?, consume: () -> Unit, close: () -> Unit,
-    related: ((ContactMailHit) -> Boolean)?, compose: (String) -> Unit, tasks: TaskWriteSession
+    related: ((ContactMailHit) -> Boolean)?, compose: (String) -> Unit,
+    tasks: TaskWriteSession, switches: DavSelectionSession
 ) {
     val files = viewModel<DavFileSession>()
     val edits = viewModel<ContactEditSession>()
@@ -78,8 +83,9 @@ private fun CollectionView(
     var url by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var discovering by remember { mutableStateOf(false) }
-    var collections by remember { mutableStateOf(emptyList<DavCollection>()) }
+    val listState = rememberLazyListState()
+    var discovering by remember { mutableStateOf<DavLogin?>(null) }
+    var choices by remember { mutableStateOf<DavChoices?>(null) }
     var confirming by remember { mutableStateOf<DavLogin?>(null) }
     var query by remember { mutableStateOf("") }
     var rows by remember { mutableStateOf(emptyList<DavResource>()) }
@@ -123,19 +129,11 @@ private fun CollectionView(
     }
 
     val pending by rememberUpdatedState(suggested)
-    suspend fun refresh(login: DavLogin) {
-        val loaded = withContext(Dispatchers.IO) {
-            val entries = book.list(login, kind)
-            if (kind == DavKind.Task) {
-                val list = TaskSteps(entries)
-                list.ordered() to list
-            } else entries to null
-        }
-        rows = loaded.first
-        loaded.second?.let {
-            steps = it
-            listedReview = tasks.pending(account, login)
-        }
+    fun display(loaded: DavSelection) {
+        val login = loaded.login
+        rows = loaded.rows
+        steps = loaded.steps ?: TaskSteps(emptyList())
+        listedReview = if (kind == DavKind.Task) tasks.pending(account, login) else null
         refreshRequired = false
         feedback = if (rows.size == 1) "1 Eintrag" else "${rows.size} Einträge"
         val person = pending
@@ -144,6 +142,10 @@ private fun CollectionView(
             if (hasContactAddress(rows, person.email)) duplicate = person
             else createContact(person)
         }
+    }
+
+    suspend fun refresh(login: DavLogin) {
+        display(withContext(Dispatchers.IO) { DavSelection(login, kind, book.list(login, kind)) })
     }
 
     fun propose(login: DavLogin) {
@@ -157,6 +159,7 @@ private fun CollectionView(
 
     LaunchedEffect(Unit) {
         runTask {
+            snapshotFlow { switches.busy }.first { !it }
             val login = withContext(Dispatchers.IO) { Dav.load(context, account, kind) }
             saved = login
             if (login != null) refresh(login)
@@ -323,24 +326,90 @@ private fun CollectionView(
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Abbrechen") } })
     }
 
-    if (discovering) {
+    val source = discovering
+    if (source != null) {
         AlertDialog(
-            onDismissRequest = { discovering = false },
+            onDismissRequest = { discovering = null },
             title = { Text("Sammlungen suchen?") },
-            text = { Text("Zum Abrufen der Liste werden die DAV-Zugangsdaten an diesen Server gesendet. Gespeichert wird erst beim Verbinden.\n$url") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Die DAV-Zugangsdaten werden an diesen Server gesendet. Die Auswahl wird erst nach Bestätigung und erfolgreichem Abruf gespeichert.")
+                    Text(source.url)
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    discovering = false
-                    val login = DavLogin(url, user, password)
-                    collections = emptyList()
+                    val grant = files.access ?: return@TextButton
+                    if (discovering !== source || busy || switches.busy || tasks.writing) return@TextButton
+                    discovering = null
+                    val previous = saved
+                    val status = feedback
                     runTask {
-                        collections = withContext(Dispatchers.IO) { Dav.discover(login, kind) }
-                        feedback = if (collections.isEmpty()) "Keine passende Sammlung gefunden." else "Sammlung auswählen"
+                        val result = withContext(Dispatchers.IO) {
+                            val job = currentCoroutineContext().job
+                            grant.checkActive()
+                            check(Dav.load(context, account, kind) == previous)
+                            if (previous == null) check(account in Vault.accounts(context))
+                            book.choices(source, previous, kind) {
+                                job.ensureActive()
+                                grant.checkActive()
+                            }
+                        }
+                        grant.checkActive()
+                        if (saved == previous) {
+                            choices = result
+                            feedback = status
+                        }
                     }
                 }) { Text("Suchen") }
             },
-            dismissButton = { TextButton(onClick = { discovering = false }) { Text("Abbrechen") } }
+            dismissButton = { TextButton(onClick = { discovering = null }) { Text("Abbrechen") } }
         )
+    }
+
+    val options = choices
+    if (options != null) {
+        DavCollectionDialog(account, options, switches, busy, { if (!busy) choices = null }) { action ->
+            val grant = files.access ?: return@DavCollectionDialog
+            if (choices !== options || saved != options.previous || busy || switches.busy || tasks.writing)
+                return@DavCollectionDialog
+            runTask {
+                try {
+                    val loaded = switches.submit(account, options.login, action) {
+                        withContext(Dispatchers.IO) {
+                            val job = currentCoroutineContext().job
+                            book.select(context, account, options, action) {
+                                job.ensureActive()
+                                grant.checkActive()
+                            }
+                        }
+                    } ?: return@runTask
+                    grant.checkActive()
+                    saved = loaded.login
+                    url = ""
+                    user = ""
+                    password = ""
+                    query = ""
+                    duplicate = null
+                    duplicates = false
+                    participants = false
+                    contactMail = null
+                    closeTaskEditor()
+                    date = LocalDate.now()
+                    display(loaded)
+                    listState.scrollToItem(0)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    feedback = if (action is DavAction.Create)
+                        "Erstellung nicht bestätigt. Bitte vor einem neuen Versuch die Sammlungen erneut suchen und auf dem Server prüfen."
+                    else "Sammlung konnte nicht geöffnet werden. Die bisherige Auswahl bleibt erhalten."
+                    listState.scrollToItem(0)
+                } finally {
+                    choices = null
+                }
+            }
+        }
     }
 
     val proposed = confirming
@@ -355,7 +424,7 @@ private fun CollectionView(
                     confirming = null
                     runTask {
                         withContext(Dispatchers.IO) { Dav.save(context, account, kind, proposed) }
-                        collections = emptyList()
+                        choices = null
                         saved = proposed
                         rows = emptyList()
                         password = ""
@@ -370,42 +439,43 @@ private fun CollectionView(
     }
 
     val whenKey = if (kind == DavKind.Task) "DUE" else "DTSTART"
-    val filtered by produceState<List<Pair<DavResource, DavDay?>>>(emptyList(), query, rows, date, view) {
-        value = emptyList()
-        value = withContext(Dispatchers.Default) {
-            val start = when (view) {
-                "Jahr" -> date.withDayOfYear(1)
-                "Monat" -> date.withDayOfMonth(1)
-                "Woche" -> date.minusDays(date.dayOfWeek.value - 1L)
-                else -> date
+    val filtered by key(active) {
+        produceState<List<Pair<DavResource, DavDay?>>>(emptyList(), query, rows, date, view) {
+            value = emptyList()
+            value = withContext(Dispatchers.Default) {
+                val start = when (view) {
+                    "Jahr" -> date.withDayOfYear(1)
+                    "Monat" -> date.withDayOfMonth(1)
+                    "Woche" -> date.minusDays(date.dayOfWeek.value - 1L)
+                    else -> date
+                }
+                val until = when (view) {
+                    "Jahr" -> start.plusYears(1)
+                    "Monat" -> start.plusMonths(1)
+                    "Woche" -> start.plusWeeks(1)
+                    else -> start.plusDays(1)
+                }
+                val matching = rows.asSequence().flatMap { row ->
+                    if (view == "Alle") sequenceOf(row to null)
+                    else row.document.days(start, until).asSequence().map { row to it }
+                }.filter { (row, day) ->
+                    val doc = day?.document ?: row.document
+                    if (kind == DavKind.Contact) doc.matchesContact(query)
+                    else kind.fields.keys.any { key -> doc.values(key).any { it.contains(query, true) } }
+                }.take(10000)
+                if (kind == DavKind.Task && view == "Alle") matching.toList()
+                else matching.sortedBy { (row, day) ->
+                    day?.date?.toString().orEmpty() + (day?.document ?: row.document)
+                        .field(if (kind == DavKind.Contact) "FN" else whenKey).lowercase()
+                }.toList()
             }
-            val until = when (view) {
-                "Jahr" -> start.plusYears(1)
-                "Monat" -> start.plusMonths(1)
-                "Woche" -> start.plusWeeks(1)
-                else -> start.plusDays(1)
-            }
-            val matching = rows.asSequence().flatMap { row ->
-                if (view == "Alle") sequenceOf(row to null)
-                else row.document.days(start, until).asSequence().map { row to it }
-            }.filter { (row, day) ->
-                val doc = day?.document ?: row.document
-                if (kind == DavKind.Contact) doc.matchesContact(query)
-                else kind.fields.keys.any { key -> doc.values(key).any { it.contains(query, true) } }
-            }.take(10000)
-            if (kind == DavKind.Task && view == "Alle") matching.toList()
-            else matching.sortedBy { (row, day) ->
-                day?.date?.toString().orEmpty() + (day?.document ?: row.document)
-                    .field(if (kind == DavKind.Contact) "FN" else whenKey).lowercase()
-            }.toList()
         }
     }
     val showSetup = active == null && !busy
     val showActions = active != null || feedback.isNotEmpty()
-    val choices = collections
     val showRows = rows.isNotEmpty()
     val results = filtered
-    LazyColumn(Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize().imePadding(), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Text(kind.label, style = MaterialTheme.typography.titleLarge)
             Text(account.email)
@@ -424,11 +494,11 @@ private fun CollectionView(
         if (showSetup) {
             item {
                 Text("DAV-Server per HTTPS eingeben und Sammlungen suchen oder direkt eine Sammlung verbinden.")
-                OutlinedTextField(url, { url = it; collections = emptyList(); feedback = "" }, Modifier.fillMaxWidth(), singleLine = true,
+                OutlinedTextField(url, { url = it; choices = null; feedback = "" }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("Server- oder Sammlungs-URL") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                OutlinedTextField(user, { user = it; collections = emptyList(); feedback = "" }, Modifier.fillMaxWidth(), singleLine = true,
+                OutlinedTextField(user, { user = it; choices = null; feedback = "" }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("DAV-Benutzername") })
-                OutlinedTextField(password, { password = it; collections = emptyList(); feedback = "" }, Modifier.fillMaxWidth(), singleLine = true,
+                OutlinedTextField(password, { password = it; choices = null; feedback = "" }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("DAV-Passwort") }, visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                 val ready = user.isNotBlank() && password.isNotEmpty() && url.isNotBlank()
@@ -445,16 +515,9 @@ private fun CollectionView(
                     }
                     return true
                 }
-                Button(onClick = { if (valid()) discovering = true }, enabled = ready) { Text("Sammlungen suchen") }
+                Button(onClick = { if (valid()) discovering = DavLogin(url, user, password) },
+                    enabled = ready && files.access != null) { Text("Sammlungen suchen") }
                 TextButton(onClick = { if (valid()) propose(DavLogin(url, user, password)) }, enabled = ready) { Text("Direkt verbinden") }
-            }
-            items(choices) { collection ->
-                OutlinedButton(onClick = {
-                    url = collection.url
-                    collections = emptyList()
-                    feedback = ""
-                    propose(DavLogin(collection.url, user, password))
-                }) { Text(collection.title + "\n" + collection.url) }
             }
         }
         if (showActions) {
@@ -477,6 +540,8 @@ private fun CollectionView(
                     }
                     Button(onClick = { runTask { refresh(login) } }, enabled = !busy) { Text("Abrufen") }
                     if (kind != DavKind.Task) DavFileButton(account, kind, login, files, canWrite)
+                    OutlinedButton(enabled = !busy && !tasks.writing && !switches.busy && files.access != null,
+                        onClick = { if (!busy && saved == login) discovering = login }) { Text("Sammlung wechseln") }
                 }
                 TextButton(enabled = !busy, onClick = {
                     runTask {

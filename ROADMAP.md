@@ -457,6 +457,10 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     folder and message search, selection, the reader and delivery. A shared
     fixture checks the bindings in Linux and Android. The single-pane
     phone layout has no column dividers.
+  - [DAV selection](docs/design/android-dav-collections.md) stores one default
+    per account for contacts, events and tasks. A new task list uses its own
+    VTODO collection. Linux and Android share the expected destinations.
+    Multiple calendars in one view and Android system sync remain open.
   - [Inbox rules](docs/design/android-inbox-rules.md) combine literal
     header comparisons and apply one action at refresh. Linux and Android
     share mail fixtures for move, star and keyword actions, a disabled

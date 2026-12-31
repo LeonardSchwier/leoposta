@@ -23,9 +23,18 @@ Keep Linux Svelte and the Node API stable. Introduce a Rust workspace with typed
 
 The [collection contract](../contracts/dav-collections.json) supplies identical server responses and expected selections to the Linux and Android test suites. Update the cases before changing how either client interprets a collection. Exercise writes on isolated Radicale separately. A remote edit between reading and deleting must leave the newer object intact.
 
+The [selection examples](../contracts/dav-selection.json) name the original
+and replacement collections and the expected provider state. In both
+interfaces, switch the address book and calendar, reopen them, then save a
+contact and an event. Exercise two existing task lists and one newly created
+list. Check every destination independently. On Android, a cancelled
+selection or failed read keeps the previous default. See the [Android
+collection design](android-dav-collections.md).
+
 | Capability | Observable result | Scope |
 | --- | --- | --- |
 | Direct DAV access | The user can select an address book, event calendar or task list on the configured server. | Both clients. Android currently stores one selection per kind and account. |
+| Create a task list | The server stores its name as display text at a fresh URL. The event calendar stays unchanged. | Both clients. Android requires an advertised calendar home. |
 | Android system sync | Other Android apps can edit synchronized records through the OS contacts and calendar providers. | Separate Android feature, pending. Requires explicit consent, account isolation, conflict handling and tests for account removal and revocation. |
 
 ## Required journeys

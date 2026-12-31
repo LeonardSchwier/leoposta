@@ -8,6 +8,34 @@ const make = (...statuses) => ({
   ] }] }], errors: []
 })
 
+test('a default and a new task list each require a Linux and Android provider check plus the unlocked activity', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const defaults = 'android-collections.device.ts#Android switches the default address book and event calendar and writes to the selected collections only'
+  const tasks = 'android-collections.device.ts#Android switches task lists and creates a named VTODO collection without changing the event calendar'
+  const books = 'dav-collections.spec.ts#reopened preferences route new contacts and events to the selected address book and calendar on Radicale'
+  const lists = 'dav-collections.spec.ts#switching VTODO lists and creating a named list writes each task to its own folder and preserves the event calendar'
+  for (const [id, linux, android, androidDevice] of [
+    ['contacts.address-books', 'contacts.spec.ts#discovers address books, lists cards, creates / edits / deletes a contact on the server', 'DavLive.main.Contact', defaults],
+    ['contacts.default-book', books, 'org.schwier.leoposta.DavSelectionTest.onlyASuccessfulReadOfTheChosenCollectionReplacesTheDefault', defaults],
+    ['calendar.multiple', books, 'org.schwier.leoposta.DavDiscoveryTest.directLookupStopsAtTheSavedCollectionAndSwitchingFindsItsSiblings', defaults],
+    ['calendar.default-calendar', books, 'org.schwier.leoposta.DavSelectionTest.aChangedLoginDuringTheReadOrBeforeCreationCannotBeReplaced', defaults],
+    ['tasks.multiple-lists', lists, 'DavLive.main.collections', tasks],
+    ['tasks.create-list', lists, 'org.schwier.leoposta.TaskListRequestTest.listNameIsDisplayTextOnOneNewVtodoFolder', tasks]
+  ]) {
+    const row = features.find(f => f.id === id)
+    assert.equal(row.linux, linux, id)
+    assert.equal(row.android, android, id)
+    assert.equal(row.androidDevice, androidDevice, id)
+    if (id === 'tasks.create-list') assert.deepEqual(row.additionalDeviceTests,
+      ['android-collections.device.ts#Android locks after the first list is created and never replays the creation on unlock'])
+    assert.ok(row.partial && !('equivalent' in row), id)
+  }
+  for (const file of ['dav-collections.spec.ts', 'android-collections.device.ts']) {
+    assert.ok(readFileSync('tests/e2e-real/' + file, 'utf8').includes('docs/contracts/dav-selection.json'))
+  }
+})
+
 test('inbox rules require shared header inputs, server state and the unlocked Android editor', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
@@ -270,6 +298,12 @@ test('catalogue selects actual Linux fixtures and JVM classes, scoped host runs 
     if (!android) continue
     if (android === 'Delivery.main') {
       assert.match(readFileSync('android/integration/Delivery.java', 'utf8'), /static void main/)
+    } else if (android === 'DavLive.main.collections') {
+      const fixture = readFileSync('android/integration/davLive.java', 'utf8')
+      assert.match(fixture, /private static void collections\(Dav dav\)/)
+      assert.match(fixture.split('public static void main(')[1], /collections\(dav\);/)
+      assert.ok(fixture.includes('Calendar homes, task-list creation and independent collection selection passed'))
+      assert.match(readFileSync('android/integration/dav.mjs', 'utf8'), /attempts\.MKCALENDAR !== 1/)
     } else if (android === 'DavLive.main.taskDetails') {
       const fixture = readFileSync('android/integration/davLive.java', 'utf8')
       assert.match(fixture, /private static void taskDetails\(Dav dav, DavLogin login\)/)
@@ -324,6 +358,7 @@ test('real provider assertions include negative TLS validation and per-type DAV 
       ...['Contact', 'Event'].map(kind => kind + ' live file import, re-export and duplicate prevention passed'),
       'Contact photo, multiple values, birthday and conflict checks passed',
       'Weekly task advancement, step reopening, reminder and stale write checks passed',
+      'Calendar homes, task-list creation and independent collection selection passed',
       'Conditional DAV writes stop on HTTP 503 with Retry-After zero'
     ].join('\n')
   }
@@ -331,7 +366,9 @@ test('real provider assertions include negative TLS validation and per-type DAV 
     assert.throws(() => integrationCases({ ...output, [layout]: lines.slice(0, -1).join('\n') }))
   }
   const cases = integrationCases(output)
-  assert.equal(cases.length, 8)
+  assert.equal(cases.length, 9)
+  assert.ok(cases.some(row => row.id === 'DavLive.main.collections' && row.status === 'passed'))
+  assert.throws(() => integrationCases({ ...output, dav: output.dav.replace('Calendar homes', 'Partial calendar homes') }), /Missing Radicale assertions/)
   assert.ok(cases.some(row => row.id === 'DavLive.main.taskDetails' && row.status === 'passed'))
   assert.throws(() => integrationCases({ ...output, dav: output.dav.replace('Weekly task', 'Partial weekly task') }), /Missing Radicale assertions/)
   assert.ok(cases.some(row => row.id === 'DavLive.main.contactFields' && row.status === 'passed'))

@@ -160,10 +160,47 @@ class DavLive {
         System.out.println("Weekly task advancement, step reopening, reminder and stale write checks passed");
     }
 
+    private static void collections(Dav dav) {
+        String base = "https://localhost:19894/fixture/";
+        DavKind kind = DavKind.Task;
+        DavLogin login = new DavLogin(base + "Task/", "fixture", "pass");
+        var directory = dav.directory(login, kind, true);
+        if (!directory.getHomes().equals(java.util.List.of(base)) ||
+                directory.getCalendars().size() != 2 || directory.getCollections().size() != 1)
+            throw new AssertionError("Wrong task directory");
+        String title = "Reisen & Bücher <2027>";
+        DavLogin next = dav.createTaskList(login, directory, base, title);
+        if (!next.getUrl().startsWith(base) || !next.getUrl().endsWith("/"))
+            throw new AssertionError("Wrong list location");
+        String segment = next.getUrl().substring(base.length(), next.getUrl().length() - 1);
+        if (java.util.UUID.fromString(segment).version() != 4) throw new AssertionError("Unexpected list identifier");
+        var fresh = dav.directory(login, kind, true).getCollections();
+        if (fresh.size() != 2 || fresh.stream().noneMatch(row ->
+                row.getUrl().equals(next.getUrl()) && row.getTitle().equals(title)))
+            throw new AssertionError("New list missing");
+        var events = dav.directory(new DavLogin(base + "Event/", "fixture", "pass"), DavKind.Event, true);
+        if (events.getCollections().size() != 1 ||
+                !events.getCollections().get(0).getUrl().equals(base + "Event/"))
+            throw new AssertionError("Task list offered for events");
+        if (!dav.fetch(next, kind).isEmpty()) throw new AssertionError("Task list was not new");
+        dav.put(next, kind, null, Map.of("SUMMARY", "Check timetable"));
+        var only = dav.fetch(next, kind);
+        if (only.size() != 1 || !only.get(0).getDocument().field("SUMMARY").equals("Check timetable") ||
+                !dav.fetch(login, kind).isEmpty()) throw new AssertionError("Task stored in wrong list");
+        System.out.println("Calendar homes, task-list creation and independent collection selection passed");
+    }
+
     private static void noReplay(Dav dav, int port) {
         DavKind kind = DavKind.Contact;
         DavLogin login = new DavLogin("https://localhost:" + port + "/files/", "fixture", "pass");
         String text = "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:one\r\nFN:Test\r\nEND:VCARD\r\n";
+        var directory = new DavDirectory(java.util.List.of(), java.util.List.of(login.getUrl()), java.util.List.of());
+        try {
+            dav.createTaskList(login, directory, login.getUrl(), "Example");
+            throw new AssertionError("Expected failed task-list creation");
+        } catch (Exception expected) {
+            if (!(expected instanceof IllegalStateException)) throw new AssertionError(expected);
+        }
         var remote = new DavFileRemote(login, kind);
         var batch = DavFileCodec.INSTANCE.parse(kind, text.getBytes(StandardCharsets.UTF_8));
         if (!remote.submit(remote.preview(batch)).getUncertain()) throw new AssertionError("Expected failed import");
@@ -305,5 +342,6 @@ class DavLive {
             if (kind == DavKind.Task) taskDetails(dav, login);
             else exchangeFiles(dav, login, kind);
         }
+        collections(dav);
     }
 }

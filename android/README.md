@@ -87,6 +87,18 @@ Leoposta reads and writes the selected remote collections directly. Confirm the 
 
 Direct setup shows the full collection address with its final slash before connecting. For an older saved address that lacks the slash, choose **Sammlungsadresse prüfen** and check the proposed destination before confirming. Canceling leaves the saved address unchanged.
 
+Choose **Sammlung wechseln** to see other collections advertised by the
+server. Check both the name and the full address. **Übernehmen** makes the
+selected collection the default for this account on this device after it
+opens successfully. Each account can use one address book, one event
+calendar and one task list at a time. Switching leaves the remote data intact.
+
+Under **Aufgaben**, choose **Neue Aufgabenliste** when the server offers a
+calendar home. Check the home and name before choosing **Anlegen**. A new
+list needs explicit VTODO support. If the result is uncertain, search again
+and check which lists exist on the server before creating another one.
+See the [selection and creation rules](../docs/design/android-dav-collections.md).
+
 ### Tasks in the connected CalDAV list
 
 Open **Kalender & Kontakte** and select **Aufgaben**. Task completion can
@@ -98,8 +110,8 @@ to the checkbox changes completion when editing notes.
 
 The [task editor](../docs/design/android-task-details.md) saves one supported
 display reminder relative to the due time. Leave the minutes blank to remove
-it. Android due-time notifications, creating remote lists and offline task
-edits remain open. Weekly tasks created with one date use the same start and
+it. Android due-time notifications and offline task edits remain open.
+Weekly tasks created with one date use the same start and
 due date as the Linux editor. Strict providers can refuse this convention.
 
 ### Contact fields and photos
