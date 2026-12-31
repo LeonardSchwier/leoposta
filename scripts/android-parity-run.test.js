@@ -461,6 +461,11 @@ test('catalogue selects actual Linux fixtures and JVM classes, scoped host runs 
     if (!android) continue
     if (android === 'Delivery.main') {
       assert.match(readFileSync('android/integration/Delivery.java', 'utf8'), /static void main/)
+    } else if (android === 'DavLive.main.mailCalendar') {
+      const fixture = readFileSync('android/integration/davLive.java', 'utf8')
+      assert.ok(fixture.includes('private static void mailCalendar(Dav dav, DavLogin login)'))
+      assert.ok(fixture.split('public static void main(')[1].includes('mailCalendar(dav, login);'))
+      assert.ok(fixture.includes('Mail calendar personal copy, conditional update, removal and independent edit passed'))
     } else if (android === 'DavLive.main.offline') {
       const fixture = readFileSync('android/integration/davLive.java', 'utf8')
       assert.match(fixture, /private static void offline\(Dav dav, String\[\] values\)/)
@@ -513,6 +518,7 @@ test('real provider assertions include negative TLS validation and per-type DAV 
     'PASS: IMAP rejected the untrusted test certificate',
     'PASS: SMTP rejected the untrusted test certificate',
     'PASS: SMTP refusal, lost acknowledgement and missing Sent folder',
+    'PASS: lock during IMAP filing keeps one reply without starting APPEND',
     'PASS: attachment limits, eight files totaling 1 MiB and Unicode body',
     'PASS: valid reply threading and no duplicate deliveries',
     'PASS: offline copy uses delivery dates in three zones and keeps the source unread',
@@ -528,6 +534,7 @@ test('real provider assertions include negative TLS validation and per-type DAV 
       'Contact photo, multiple values, birthday and conflict checks passed',
       'Weekly task advancement, step reopening, reminder and stale write checks passed',
       'Calendar homes, task-list creation and independent collection selection passed',
+      'Mail calendar personal copy, conditional update, removal and independent edit passed',
       'Offline contact receipt, concurrent calendar edit and conditional task update passed',
       'Conditional DAV writes stop on HTTP 503 with Retry-After zero'
     ].join('\n')
@@ -538,7 +545,9 @@ test('real provider assertions include negative TLS validation and per-type DAV 
     assert.throws(() => integrationCases({ ...output, [layout]: incomplete.join('\n') }), /Missing Delivery assertions/)
   }
   const cases = integrationCases(output)
-  assert.equal(cases.length, 10)
+  assert.equal(cases.length, 11)
+  assert.ok(cases.some(row => row.id === 'DavLive.main.mailCalendar' && row.status === 'passed'))
+  assert.throws(() => integrationCases({ ...output, dav: output.dav.replace('Mail calendar personal', 'Partial calendar personal') }), /Missing Radicale assertions/)
   assert.ok(cases.some(row => row.id === 'DavLive.main.offline' && row.status === 'passed'))
   assert.throws(() => integrationCases({ ...output, dav: output.dav.replace('Offline contact', 'Partial contact') }), /Missing Radicale assertions/)
   assert.ok(cases.some(row => row.id === 'DavLive.main.collections' && row.status === 'passed'))
