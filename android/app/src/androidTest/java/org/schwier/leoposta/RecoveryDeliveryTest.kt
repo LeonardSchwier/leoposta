@@ -138,6 +138,8 @@ class RecoveryDeliveryTest {
 
     private fun checkBlocked(run: String) {
         compose.onNodeWithText("Senden").assertIsNotEnabled()
+        compose.pressMailKey(android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.META_CTRL_ON)
+        compose.onNodeWithText("Senden").assertIsNotEnabled()
         compose.onNodeWithText("Versandstatus unklar. Prüfe „Gesendet“ und den Empfänger, bevor du erneut sendest.")
             .performScrollTo().assertIsDisplayed()
         for (value in listOf("dropped-once-$run@example.test", "Unconfirmed $run", "Single delivery $run")) {

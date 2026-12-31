@@ -65,10 +65,14 @@ internal class FlagState {
         return before - edits.size
     }
 
-    fun project(folder: String, rows: List<Letter>): List<Letter> = rows.map { row ->
+    fun searchResults(folder: String, rows: List<Letter>) = overlay(folder, rows, includeAcknowledged = false)
+
+    fun project(folder: String, rows: List<Letter>) = overlay(folder, rows, includeAcknowledged = true)
+
+    private fun overlay(folder: String, rows: List<Letter>, includeAcknowledged: Boolean): List<Letter> = rows.map { row ->
         fun value(seen: Boolean): Boolean? {
             val key = Key(folder, row.uid, seen)
-            return (edits[key] ?: cached[key])?.enabled
+            return (edits[key] ?: if (includeAcknowledged) cached[key] else null)?.enabled
         }
         val read = value(true) ?: row.read
         val starred = value(false) ?: row.starred
@@ -213,6 +217,10 @@ internal class OfflineFlags(private val context: Context) {
         val state = read(a)
         state.add(folder, listOf(uid), InboxChange.Read, acknowledged = !cached)
         write(a, state)
+    }
+
+    fun searchResults(a: Account, folder: String, rows: List<Letter>) = synchronized(lock(a)) {
+        read(a).searchResults(folder, rows)
     }
 
     fun sync(a: Account, folder: String, rows: Snapshot<List<Letter>>): Snapshot<List<Letter>> = synchronized(lock(a)) {

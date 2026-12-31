@@ -450,6 +450,10 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     [private IMAP IDLE alerts for the selected folder](docs/design/android-alerts.md),
     [contact photos, birthdays and individually editable addresses and numbers](docs/design/android-contact-fields.md)
     and [adding correspondents, finding their mail and selecting VCF and ICS files](docs/design/android-address-book.md).
+  - [Physical keyboard commands](docs/design/android-keyboard.md) connect
+    folder and message search, selection, the reader and delivery. A shared
+    fixture checks the bindings in Linux and Android. The single-pane
+    phone layout has no column dividers.
     The [catalogue comparison](docs/design/android-parity-continuity.md)
     checks for lost test references and requires tests on both platforms for
     new capability IDs. Cross-account filing and undo are still open.

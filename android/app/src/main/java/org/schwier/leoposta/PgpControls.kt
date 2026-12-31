@@ -91,7 +91,7 @@ private fun KeyControls(account: Account) {
 
 @Composable
 private fun PassphraseField(password: String, edit: (String) -> Unit) {
-    OutlinedTextField(password, edit, Modifier.fillMaxWidth(), singleLine = true,
+    OutlinedTextField(password, edit, Modifier.fillMaxWidth().mailSecretField(), singleLine = true,
         label = { Text("Schlüsselpassphrase") }, visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
             keyboardType = androidx.compose.ui.text.input.KeyboardType.Password))

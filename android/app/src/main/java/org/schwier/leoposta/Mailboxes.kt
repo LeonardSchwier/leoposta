@@ -74,11 +74,12 @@ object Mailboxes {
             }
         }
 
-    fun find(a: Account, folder: String, query: String): List<Letter> =
-        Mail.opened(a, folder, Folder.READ_ONLY) { box ->
-            require(query.length in 1..256 && query.none(Char::isISOControl))
-            val search = OrTerm(arrayOf(SubjectTerm(query), FromStringTerm(query),
-                RecipientStringTerm(Message.RecipientType.TO, query), BodyTerm(query)))
-            Mail.summaries(box, box.search(search).takeLast(500).toTypedArray())
-        }
+    @JvmOverloads fun find(
+        a: Account, folder: String, query: String, checkActive: () -> Unit = {}
+    ): List<Letter> {
+        require(query.length in 1..256 && query.none(Char::isISOControl))
+        val search = OrTerm(arrayOf(SubjectTerm(query), FromStringTerm(query),
+            RecipientStringTerm(Message.RecipientType.TO, query), BodyTerm(query)))
+        return searchFolder(a, folder, search, checkActive)
+    }
 }

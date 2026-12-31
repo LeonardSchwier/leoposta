@@ -7,6 +7,20 @@ class OfflineFlagsTest {
     private val id = Mail.identity(7, 42)
     private val row = Letter(id, "a", "sample", 1, false, false)
 
+    @Test fun searchingFreshResultsNeverDiscardsOrReplaysQueuedFlags() {
+        val state = FlagState()
+        val stale = Mail.identity(6, 42)
+        state.add("INBOX", listOf(id), InboxChange.Read, acknowledged = true)
+        state.add("INBOX", listOf(stale, id), InboxChange.Star)
+        state.add("Archive", listOf(id), InboxChange.Read)
+        val pending = state.pending
+        val applied = state.applied
+        assertEquals(row.copy(starred = true), state.searchResults("INBOX", listOf(row)).single())
+        assertEquals(row.copy(read = true, starred = true), state.project("INBOX", listOf(row)).single())
+        assertEquals(pending, state.pending)
+        assertEquals(applied, state.applied)
+    }
+
     @Test fun coalescePerFolderAndFlagOnly() {
         val state = FlagState()
         state.add("INBOX", listOf(id), InboxChange.Read)

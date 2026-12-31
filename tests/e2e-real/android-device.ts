@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test'
+import { relaySearch } from '../../android/integration/refuse-search.mjs'
 import { execFile } from 'node:child_process'
 import { X509Certificate } from 'node:crypto'
 import { once } from 'node:events'
@@ -31,6 +32,7 @@ type DeviceTest = Forward & {
   | { name: 'CredentialLaunchTest', port: 'tcp:19994', certificate: 'unlockCert' }
   | { name: 'DavFileTest', port: 'tcp:19995', certificate: 'davCert' }
   | { name: 'RecoveryDeliveryTest', port: 'tcp:19996', certificate: 'recoveryCert', smtp: Forward & { port: 'tcp:19467' } }
+  | { name: 'KeyboardMailTest', port: 'tcp:19988', certificate: 'keyCert', smtp: Forward & { port: 'tcp:19468' } }
   | { name: 'CombinedInboxTest', port: 'tcp:19997', certificate: 'inboxCert' }
 )
 
@@ -133,7 +135,7 @@ export async function runDevice(test: DeviceTest) {
       '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem')])
     const cert = await readFile(join(dir, 'cert.pem'))
     const key = await readFile(join(dir, 'key.pem'))
-    const endpoints = test.name === 'RecoveryDeliveryTest' ? [test, test.smtp]
+    const endpoints = 'smtp' in test ? [test, test.smtp]
       : test.name === 'AddressBookTest' ? [test, test.dav] : [test]
     for (const { provider, port } of endpoints) {
       const server = createServer({ cert, key, minVersion: 'TLSv1.2' }, client => {
@@ -141,7 +143,10 @@ export async function runDevice(test: DeviceTest) {
         test.observe?.watch(client, local)
         client.on('close', () => local.destroy()).on('error', () => local.destroy())
         local.on('error', () => client.destroy())
-        client.pipe(local).pipe(client)
+        if (test.name === 'KeyboardMailTest' && test.args.includes('browse') && port === test.port) {
+          local.pipe(client)
+          relaySearch(client, local, 'reject-keyboard-search')
+        } else client.pipe(local).pipe(client)
       })
       server.on('connection', socket => {
         sockets.add(socket)

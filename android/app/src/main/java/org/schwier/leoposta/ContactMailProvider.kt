@@ -1,11 +1,7 @@
 package org.schwier.leoposta
 
-import com.sun.mail.iap.Response
 import com.sun.mail.imap.IMAPFolder
 import com.sun.mail.imap.IMAPMessage
-import com.sun.mail.imap.IMAPStore
-import com.sun.mail.imap.protocol.IMAPResponse
-import com.sun.mail.imap.protocol.MessageSet
 import javax.mail.FetchProfile
 import javax.mail.Folder
 import javax.mail.Message
@@ -37,35 +33,6 @@ internal fun consumeContactBatch(messages: List<IMAPMessage>, consume: (List<Mes
     }
 }
 
-private class ContactSearchFolder(source: IMAPFolder) :
-    IMAPFolder(source.fullName, source.separator, source.store as IMAPStore, null) {
-    @Volatile private var renumbered = false
-
-    override fun handleResponse(response: Response) {
-        if (response is IMAPResponse && (response.keyEquals("EXPUNGE") || response.keyEquals("VANISHED"))) {
-            renumbered = true
-        }
-        super.handleResponse(response)
-    }
-
-    fun requireStable() = check(!renumbered)
-
-    fun findRange(query: SearchTerm, first: Int, last: Int): List<IMAPMessage> {
-        require(first > 0 && last >= first && last - first < 500)
-        val result = mutableListOf<IMAPMessage>()
-        doCommand { protocol ->
-            requireStable()
-            val matches = protocol.search(arrayOf(MessageSet(first, last)), query)
-            requireStable()
-            check(matches.size <= last - first + 1 && matches.all { it in first..last })
-            check(matches.toSet().size == matches.size)
-            result.addAll(getMessagesBySeqNumbers(matches))
-            null
-        }
-        return result
-    }
-}
-
 internal fun <T> scanContactRanges(
     count: Int,
     active: () -> Unit,
@@ -88,7 +55,7 @@ internal fun <T> scanContactRanges(
     }
 }
 
-private fun ContactSearchFolder.findContactMail(
+private fun ServerSearchFolder.findContactMail(
     query: SearchTerm,
     addresses: Set<String>,
     active: () -> Unit,
@@ -127,7 +94,7 @@ internal fun contactMail(a: Account, addresses: List<String>, active: () -> Unit
             selectContactFolder(box.fullName, box.name, box.attributes.toList(), box.type and Folder.HOLDS_MESSAGES != 0)
         }
         collectContactMail(folders, active) { folder, accept ->
-            val box = ContactSearchFolder(store.getFolder(folder.name) as IMAPFolder)
+            val box = ServerSearchFolder(store.getFolder(folder.name) as IMAPFolder)
             box.findContactMail(query, wanted, active, accept)
         }
     }

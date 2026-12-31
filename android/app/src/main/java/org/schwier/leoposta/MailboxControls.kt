@@ -46,8 +46,7 @@ internal fun FolderEditor(s: UiSession, folder: String? = null) {
 }
 
 @Composable
-internal fun ReaderTools(s: UiSession, letter: Letter) {
-    var confirm by remember(letter.uid) { mutableStateOf(false) }
+internal fun ReaderTools(s: UiSession, letter: Letter, confirm: Boolean, confirmDelete: (Boolean) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         IconButton({ s.changeRead(letter) }, enabled = !s.busy) {
@@ -56,7 +55,7 @@ internal fun ReaderTools(s: UiSession, letter: Letter) {
         IconButton({ s.fileSelected("Archive") }, enabled = !s.busy) {
             Icon(Icons.Default.Archive, "Archivieren")
         }
-        IconButton({ confirm = true }, enabled = !s.busy) { Icon(Icons.Default.Delete, "Löschen") }
+        IconButton({ confirmDelete(true) }, enabled = !s.busy) { Icon(Icons.Default.Delete, "Löschen") }
         IconButton({ s.headers(letter) }, enabled = !s.busy) { Icon(Icons.Default.Info, "Kopfzeilen anzeigen") }
         Box {
             IconButton({ menu = true }, enabled = !s.busy) { Icon(Icons.Default.Forum, "Unterhaltung") }
@@ -71,11 +70,11 @@ internal fun ReaderTools(s: UiSession, letter: Letter) {
         }
     }
     if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false },
+        onDismissRequest = { confirmDelete(false) },
         title = { Text("Nachricht löschen?") },
         text = { Text("Im Papierkorb wird die Nachricht endgültig gelöscht. Sonst wird sie dorthin verschoben.") },
-        confirmButton = { TextButton({ confirm = false; s.fileSelected("Trash") }) { Text("Löschen") } },
-        dismissButton = { TextButton({ confirm = false }) { Text("Abbrechen") } })
+        confirmButton = { TextButton({ confirmDelete(false); s.fileSelected("Trash") }) { Text("Löschen") } },
+        dismissButton = { TextButton({ confirmDelete(false) }) { Text("Abbrechen") } })
     s.headerText?.let { text ->
         AlertDialog(onDismissRequest = { s.headerText = null }, title = { Text("Kopfzeilen") },
             text = { SelectionContainer { Text(text, Modifier.verticalScroll(rememberScrollState())) } },
