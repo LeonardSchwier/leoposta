@@ -293,8 +293,16 @@ export function toggleSelection(id: string) {
     return { ...s, selectedMessageId, selectedIds, selectionAnchorId: selectedMessageId }
   })
 }
-export function setMessages(messages: MailMessage[], source = 'unknown') {
-  store.update(s => ({ ...s, messages: uniqueById(messages, 'message', source) }))
+export function setMessages(messages: MailMessage[], source = 'unknown', { trimSelection = false, showMissing = false } = {}) {
+  const rows = uniqueById(messages, 'message', source)
+  store.update(s => {
+    if (!trimSelection) return { ...s, messages: rows }
+    const ids = new Set(rows.map(m => m.id))
+    const selectedIds = s.selectedIds.filter(id => ids.has(id))
+    const selectedMessageId = s.selectedMessageId && (showMissing || ids.has(s.selectedMessageId)) ? s.selectedMessageId : null
+    const selectionAnchorId = s.selectionAnchorId && ids.has(s.selectionAnchorId) ? s.selectionAnchorId : selectedIds.at(-1) ?? null
+    return { ...s, messages: rows, selectedIds, selectedMessageId, selectionAnchorId }
+  })
 }
 export function addMessage(message: MailMessage) {
   store.update(s => ({ ...s, messages: [message, ...s.messages] }))

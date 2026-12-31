@@ -112,6 +112,18 @@ describe('paging', () => {
     const shown = [m(10), m(9), m(8), m(7), m(6), m(5)]
     expect(keepOlderPages(shown, [m(11), m(10), m(8)], 10).map((x) => x.id)).toEqual(['11', '10', '8', '7', '6', '5'])
   })
+  it('discards older pages when keeping them would exceed the refreshed total', () => {
+    const shown = [m(4), m(3), m(2), m(1)]
+    expect(keepOlderPages(shown, [m(5), m(4)], 4)).toEqual([m(5), m(4)])
+    expect(keepOlderPages(shown, [m(1), m(2)], 3, true)).toEqual([m(1), m(2)])
+  })
+  it('does not fill an incomplete live page with a removed message when a new one took its place', () => {
+    const shown = [m(5), m(4), m(3), m(2)]
+    expect(keepOlderPages(shown, [m(6), m(5)], 5, false, 5)).toEqual([m(6), m(5)])
+    expect(keepOlderPages(shown, [m(6), m(5)], 8, false, 8)).toEqual([m(6), m(5)])
+    expect(keepOlderPages(shown, [m(6), m(5)], 6, false, 5)).toEqual([m(6), ...shown])
+    expect(keepOlderPages(shown, [m(9), m(8)], 8, false, 5)).toEqual([m(9), m(8)])
+  })
   it('retains the newer pages when refreshing an ascending list', () => {
     expect(keepOlderPages([m(1), m(2), m(3), m(4)], [m(2), m(3)], 3, true)).toEqual([m(2), m(3), m(4)])
   })

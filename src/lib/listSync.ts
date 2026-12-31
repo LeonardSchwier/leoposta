@@ -77,7 +77,7 @@ export function mergeRefreshed<M extends ListMessage>(previous: readonly M[], fr
   })
 }
 
-interface Paged { id: string, offlinePageDate?: string }
+interface Paged { id: string, offlinePageDate?: string, outside?: boolean }
 
 function comparePageKeys(a: Paged, b: Paged) {
   if (a.offlinePageDate !== undefined && b.offlinePageDate !== undefined && a.offlinePageDate !== b.offlinePageDate) {
@@ -97,10 +97,18 @@ export function appendNextPage<M extends Paged & { outside?: boolean }>(list: re
   return appendPage(list.filter((m) => !(m.outside && coming.has(m.id))), settled)
 }
 
-export function keepOlderPages<M extends Paged>(previous: readonly M[], refreshed: readonly M[], total: number, ascending = false): M[] {
+export function keepOlderPages<M extends Paged>(
+  previous: readonly M[], refreshed: readonly M[], total: number, ascending = false, previousTotal?: number
+): M[] {
   if (refreshed.length === 0 || refreshed.length >= total) return [...refreshed]
+  if (!ascending && previousTotal !== undefined && !refreshed[0].offlinePageDate) {
+    const newest = previous.reduce((high, m) => m.outside ? high : Math.max(high, Number(m.id)), 0)
+    const arrivals = refreshed.filter(m => Number(m.id) > newest).length
+    if (arrivals === refreshed.length || arrivals !== total - previousTotal) return [...refreshed]
+  }
   const after = (a: M, b: M) => ascending ? comparePageKeys(a, b) > 0 : comparePageKeys(a, b) < 0
   const boundary = refreshed.reduce((last, row) => after(row, last) ? row : last)
   const have = new Set(refreshed.map((m) => m.id))
-  return [...refreshed, ...previous.filter((m) => !have.has(m.id) && after(m, boundary))]
+  const older = previous.filter((m) => !have.has(m.id) && after(m, boundary))
+  return refreshed.length + older.length <= total ? [...refreshed, ...older] : [...refreshed]
 }

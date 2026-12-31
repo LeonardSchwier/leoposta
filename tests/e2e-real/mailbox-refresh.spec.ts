@@ -143,3 +143,37 @@ test('a contact message keeps its loaded body when its own folder page arrives',
   await expect(reader).toContainText('Keep this body')
   expect((await mailbox.messages('Archive'))[0].flags).toContain('\\Seen')
 })
+
+test('returning to Inbox shows a pending star even before its request reaches IMAP', async ({ mailbox, app }) => {
+  await mailbox.seed('INBOX', [{ subject: 'Pending inbox star' }])
+  await mailbox.seed('Archive', [{ subject: 'Other folder' }])
+  await app.reload()
+  const path = '**/api/message/*/flags'
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await app.route(path, async route => {
+    await pending
+    await route.continue()
+  }, { times: 1 })
+  const star = row(app, 'Pending inbox star').locator('.star-btn')
+  const held = app.waitForRequest(path)
+  try {
+    await star.click()
+    await held
+    await expect(star).toHaveAttribute('aria-pressed', 'true')
+    await openMailbox(app, 'Archive')
+    await expect(row(app, 'Other folder').locator('.star-btn')).toHaveAttribute('aria-pressed', 'false')
+    await openMailbox(app, 'Inbox')
+    await expect(star).toHaveAttribute('aria-pressed', 'true')
+    expect((await mailbox.messages('INBOX'))[0].flags).not.toContain('\\Flagged')
+  } finally { release() }
+  await settled(app)
+  await expect(star).toHaveAttribute('aria-pressed', 'true')
+  const inbox = await mailbox.messages('INBOX')
+  const archive = await mailbox.messages('Archive')
+  expect(inbox).toHaveLength(1)
+  expect(archive).toHaveLength(1)
+  expect(inbox[0].flags).toContain('\\Flagged')
+  expect(inbox[0].flags).not.toContain('\\Seen')
+  expect(archive[0].flags).not.toContain('\\Flagged')
+})

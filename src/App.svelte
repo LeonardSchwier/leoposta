@@ -51,7 +51,7 @@
   import { loadMessageBody, keepLoadedBodies } from './lib/openMessage'
   import { ApiError, MailAPI, NewMailAPI } from './api'
   import MovePicker from './components/MovePicker.svelte'
-  import { runMessageAction, isBusy, QUEUED_NOTE, hasFlag, takeFlag, type MessageAction, type UndoMove } from './lib/messageActions'
+  import { runMessageAction, applyPendingActions, isBusy, QUEUED_NOTE, hasFlag, takeFlag, type MessageAction, type UndoMove } from './lib/messageActions'
   import { batchNote, undoNote } from './lib/undo'
   import { encodeBase64, type OutboundAttachment } from './lib/attachments'
   import { flushQueue, releaseHeldMessages, queueCount, QUEUE_CHANGED } from './lib/offlineQueue'
@@ -309,8 +309,7 @@
     if (getState().unified) {
       setError(null)
       loadMessages('INBOX', { background: true })
-    } else if (offlineServing) {
-      offlineServing = false
+    } else if (waitingForLiveMail) {
       setError(null)
       loadMessages(getState().activeFolder)
     }
@@ -325,7 +324,7 @@
     if (!use || folders.some((f) => f.id === active)) return
     const real = specialFolderPath(folders, use, active)
     if (real === active) return
-    setActiveFolder(real)
+    startFolder(real)
     loadMessages(real)
   }
 
@@ -351,11 +350,12 @@
     }
   }
 
-  let offlineServing = $state(false)
+  let waitingForLiveMail = false
 
   const listLoads = createListLoads(setIsLoading)
 
   let ascending = $state(false)
+  let displayedOrder = false
 
   function toggleDateOrder() {
     ascending = !ascending
@@ -370,6 +370,23 @@
   const PAGE = 50
   let listTotal = $state(0)
   let loadingMore = $state(false)
+
+  function clearListStatus() {
+    listTotal = 0
+    offlineNote = null
+    displayedOrder = ascending
+  }
+
+  function startFolder(folder: string) {
+    clearListStatus()
+    setActiveFolder(folder)
+  }
+
+  function showListSource(offline: boolean) {
+    if (waitingForLiveMail && !offline) MailAPI.offlineSync().catch(() => {})
+    waitingForLiveMail = offline
+    offlineNote = offline ? 'Offline — showing the copy on this computer' : null
+  }
 
   let actionEpoch = 0
 
@@ -443,6 +460,32 @@
     else if (selectionChanged && selected) focusAccountOf(selected)
   }
 
+  function loadedCount() {
+    return getState().messages.filter(m => !m.outside).length
+  }
+
+  async function reloadRange(folder: string, current: () => boolean, wanted: number) {
+    const batch = 200
+    const order = ascending
+    const data = await MailAPI.messages(folder, Math.min(batch, wanted), 0, order)
+    if (!current() || !data.messages || wanted <= PAGE) return data
+    const rows = [...data.messages]
+    const seen = new Set(rows.map(m => m.id))
+    const total = data.total ?? rows.length
+    const limit = Math.min(total, wanted)
+    while (rows.length < limit) {
+      const next = await MailAPI.messages(folder, Math.min(batch, limit - rows.length), rows.length, order)
+      if (!current()) return data
+      const page = next.messages
+      if (page) for (const row of page) seen.add(row.id)
+      if (!!next.offline !== !!data.offline || next.total !== total || !page?.length || seen.size !== rows.length + page.length) {
+        throw new Error('The folder changed while it was loading. Refresh to try again.')
+      }
+      rows.push(...page)
+    }
+    return { ...data, messages: rows }
+  }
+
   async function loadMessages(folder: string, { background = false } = {}) {
     if (getState().unified) return loadAllInboxes(background ? 'refresh' : 'first')
     if (mailUnavailable(mailAccount())) return
@@ -452,32 +495,36 @@
       if (listScope() === scope && getState().activeFolder === folder) void loadMessages(folder, { background: true })
     })) return
     const load = listLoads.begin({ foreground: !background })
-    const current = load.current
     const epoch = actionEpoch
+    const current = () => load.current() && listScope() === scope && getState().activeFolder === folder
+      && (!background || epoch === actionEpoch)
     try {
-      const data = await MailAPI.messages(folder, PAGE, 0, ascending)
-      if (!current() || getState().activeFolder !== folder) return
-      if (background && epoch !== actionEpoch) return
+      const recheck = background && ascending && displayedOrder && !waitingForLiveMail
+      const data = recheck
+        ? await reloadRange(folder, current, Math.max(PAGE, Math.ceil(loadedCount() / PAGE) * PAGE))
+        : await MailAPI.messages(folder, PAGE, 0, ascending)
+      if (!current()) return
       if (data.messages) {
         if ((data.ruleActions ?? 0) > 0) loadFolders()
         const total = typeof data.total === 'number' ? data.total : data.messages.length
         const prev = getState().messages
-        const rows = background ? mergeRefreshed(prev, keepOlderPages(prev, data.messages, total, ascending)) : keepLoadedBodies(prev, data.messages)
-        setMessages(rows.sort(byDate), background ? 'list refresh' : 'list load')
+        const offline = data.offline === true
+        const refresh = background && listTotal > 0 && displayedOrder === ascending && offline === waitingForLiveMail
+        const page = refresh && !recheck ? keepOlderPages(prev, data.messages, total, ascending, listTotal) : data.messages
+        const visible = applyPendingActions(page)
+        const rows = refresh ? mergeRefreshed(prev, visible) : keepLoadedBodies(prev, visible)
+        setMessages(rows.sort(byDate), refresh ? 'list refresh' : 'list load', {
+          trimSelection: true, showMissing: refresh && !offline && page.length >= total
+        })
         listTotal = total
-        const open = getState().selectedMessageId
-        if (!background && open && !getState().messages.some((m) => m.id === open)) selectMessage(null)
+        displayedOrder = ascending
+        showListSource(offline)
+        setError(null)
       }
-      if (offlineServing && data.offline !== true) MailAPI.offlineSync().catch(() => {})
-      offlineServing = data.offline === true
-      offlineNote = data.offline === true ? 'Offline — showing the copy on this computer' : null
-      setError(null)
     } catch (e) {
       if (!current()) return
-      listTotal = 0
+      ascending = displayedOrder
       setError(e instanceof Error ? e.message : String(e))
-      offlineServing = false
-      offlineNote = null
     } finally {
       load.finish()
     }
@@ -485,21 +532,39 @@
 
   async function loadMore() {
     if (getState().unified) return loadMoreInboxes()
-    if (loadingMore || searchQuery) return
+    if (loadingMore || searchQuery || displayedOrder !== ascending) return
     const folder = getState().activeFolder
+    const scope = listScope()
     const load = listLoads.begin({ paging: true })
-    const current = load.current
+    const current = () => load.current() && listScope() === scope && getState().activeFolder === folder && !searchQuery
     loadingMore = true
     const epoch = actionEpoch
     let stale = false
     try {
-      const data = await MailAPI.messages(folder, PAGE, getState().messages.filter((m) => !m.outside).length, ascending)
+      const offset = loadedCount()
+      const data = await MailAPI.messages(folder, PAGE, offset, ascending)
       if (!current() || !data.messages) return
       stale = epoch !== actionEpoch
       if (stale) return
-      setMessages(appendNextPage(getState().messages, data.messages, { has: isBusy }).sort(byDate), 'next page')
-      listTotal = data.messages.length === 0 ? getState().messages.length
-        : typeof data.total === 'number' ? data.total : listTotal
+      const changed = typeof data.total === 'number' && data.total !== listTotal
+      if (changed || (data.offline === true) !== waitingForLiveMail) {
+        const fresh = await reloadRange(folder, () => current() && epoch === actionEpoch, offset + PAGE)
+        if (!current() || !fresh.messages) return
+        stale = epoch !== actionEpoch
+        if (stale) return
+        if ((fresh.ruleActions ?? 0) > 0) loadFolders()
+        const previous = getState().messages
+        const rows = mergeRefreshed(previous, applyPendingActions(fresh.messages))
+        setMessages(rows.sort(byDate), 'changed folder during paging', { trimSelection: true })
+        listTotal = fresh.total ?? rows.length
+        showListSource(fresh.offline === true)
+      } else {
+        const previous = getState().messages
+        const busy = new Set(previous.filter(m => isBusy(m.id)).map(m => m.id))
+        setMessages(appendNextPage(previous, applyPendingActions(data.messages), busy).sort(byDate), 'next page')
+        if (data.messages.length === 0) listTotal = loadedCount()
+      }
+      setError(null)
     } catch (e) {
       if (current()) setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -533,11 +598,16 @@
       if (!current() || searchQuery !== query) return
       if (data.messages) {
         setMessages(keepLoadedBodies(getState().messages, data.messages), 'search')
+        listTotal = 0
+        displayedOrder = ascending
+        showListSource(data.offline === true)
         if (getState().selectedMessageId && !data.messages.some((m) => m.id === getState().selectedMessageId)) selectMessage(null)
       }
       setError(null)
     } catch (e) {
-      if (current()) setError(e instanceof Error ? e.message : String(e))
+      if (!current() || searchQuery !== query) return
+      ascending = displayedOrder
+      setError(e instanceof Error ? e.message : String(e))
     } finally {
       load.finish()
     }
@@ -629,6 +699,8 @@
     if (view === 'all') {
       activeView = ''
       setAppMode('mail')
+      waitingForLiveMail = false
+      clearListStatus()
       showAllInboxes()
       loadMessages('INBOX')
       return
@@ -647,7 +719,7 @@
       'archive': specialFolderPath(folders, '\\Archive', 'Archive')
     }
     const imapFolder = mapping[view] || folder
-    setActiveFolder(imapFolder)
+    startFolder(imapFolder)
     loadMessages(imapFolder)
   }
 
@@ -657,7 +729,7 @@
     searchQuery = ''
     activeView = ''
     setAppMode('mail')
-    setActiveFolder(folder)
+    startFolder(folder)
     const account = getState().activeAccountId
     await loadMessages(folder)
     if (getState().activeFolder !== folder || getState().activeAccountId !== account) return
@@ -719,6 +791,7 @@
 
   function dropMoved(id: string, options?: { selectNext?: boolean }) {
     actionEpoch++
+    if (getState().messages.some(m => m.id === id && !m.outside)) listTotal = Math.max(0, listTotal - 1)
     deleteMessages([id], options)
   }
 
@@ -899,8 +972,9 @@
   }
   function selectedIdsForAction(): string[] {
     const s = getState()
-    if (s.selectedIds.length > 0) return s.selectedIds
-    return s.selectedMessageId ? [s.selectedMessageId] : []
+    const ids = s.selectedIds.length > 0 ? s.selectedIds : s.selectedMessageId ? [s.selectedMessageId] : []
+    const visible = new Set(s.messages.map(m => m.id))
+    return ids.filter(id => visible.has(id))
   }
   function actOnAllSelected(action: MessageAction) {
     actMany(selectedIdsForAction(), action)
@@ -1094,7 +1168,10 @@
     }
     if (moveUndo && toastAction?.run === moveUndo.run) dismissToast()
     searchDebounce.cancel()
+    waitingForLiveMail = false
+    clearListStatus()
     if (current == null) {
+      listLoads.begin().finish()
       setFolders([])
       setMessages([])
       selectMessage(null)
@@ -1105,9 +1182,6 @@
     setActiveFolder('INBOX')
     if (activeMailLocked()) {
       listLoads.begin().finish()
-      listTotal = 0
-      offlineServing = false
-      offlineNote = null
       setFolders([])
       setMessages([])
       selectMessage(null)

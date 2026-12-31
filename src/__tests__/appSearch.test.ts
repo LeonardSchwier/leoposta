@@ -52,17 +52,37 @@ describe('reloads and clearing while searching', () => {
     expect(getState().messages.map((m) => m.id)).toEqual(['2'])
   })
 
-  it('coming back online while the copy is shown searches again', async () => {
+  it.each([true, false])('coming back online while the copy is shown searches again (first page offline %s)', async (offline) => {
     backend = fakeBackend()
     backend.lists.found = [mail('2')]
-    backend.answer = (c) => c.path === '/search' ? { messages: backend.lists.found, total: 1 }
-      : c.path === '/messages' ? { messages: backend.lists.INBOX, total: 3, offline: true } : undefined
+    let disconnected = true
+    backend.answer = (c) => c.path === '/search' ? { messages: backend.lists.found, total: 1, offline: disconnected }
+      : c.path === '/messages' ? { messages: backend.lists.INBOX, total: 3, offline } : undefined
     app = await startApp()
     await search('two')
     const before = lists()
+    const note = 'Offline — showing the copy on this computer'
+    expect(app.target.textContent).toContain(note)
+    disconnected = false
     window.dispatchEvent(new Event('online'))
     await app.until(() => expect(searches()).toHaveLength(2))
+    await app.settle()
     expect(lists()).toBe(before)
+    expect(app.target.textContent).not.toContain(note)
+    expect(backend.calls.filter(c => c.path === '/offline/sync')).toHaveLength(1)
+  })
+
+  it('does not request a further page using the number of search matches if clearing the search fails', async () => {
+    await start()
+    await search('two')
+    backend.answer = c => {
+      if (c.path === '/messages') throw new Error('List unavailable')
+    }
+    box().value = ''
+    box().dispatchEvent(new Event('input', { bubbles: true }))
+    await app.until(() => expect(app.all('.error-text')[0]?.textContent).toContain('List unavailable'))
+    expect(app.row('2')).toBeTruthy()
+    expect(app.all('.load-more')).toHaveLength(0)
   })
 
   it('clearing with an old result open closes it instead of saying it left the folder', async () => {
