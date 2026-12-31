@@ -48,3 +48,12 @@ draft fields. Require the button to be displayed and enabled before
 announcing the unlocked state to the host. Keep both the separate
 explicit click and the server-side check for premature delivery in
 `android-recovery.device.ts`.
+
+Verify that the accessible Send action starts a new submission in
+`RecoveryDeliveryTest.kt`. Use the live activity's `UiSession` and
+the real Compose button. On the UI thread, require a ready editor
+with no submission in progress and no undo delay. Invoke its click
+action and require the transition to sending in the same UI turn.
+Only then emit the host checkpoint. Keep the existing check for early
+SMTP commands and both mailbox comparisons. Run the separate resend
+journey in `android-recovery.device.ts` against both folder layouts.

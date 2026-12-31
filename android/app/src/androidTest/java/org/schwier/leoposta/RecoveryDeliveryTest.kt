@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Process
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import javax.net.ssl.SSLContext
 import org.junit.Assume.assumeTrue
@@ -96,10 +98,17 @@ class RecoveryDeliveryTest {
                         requireEmptyOutbox(context, account)
                         val send = compose.onNodeWithText("Senden")
                         send.assertIsDisplayed().assertIsEnabled()
-                        instrumentation.sendStatus(0, Bundle().apply {
-                            putString(Instrumentation.REPORT_KEY_STREAMRESULT, "\nRecovery unlocked $run\n")
-                        })
-                        send.performClick()
+                        send.performSemanticsAction(SemanticsActions.OnClick) { click ->
+                            val current = ViewModelProvider(monitor.lastActivity as MainActivity)[UiSession::class.java]
+                            check(current.account == account && current.page == Page.Write)
+                            check(!current.sending && !current.busy && !current.uncertain && !current.restoring)
+                            check(!current.delaySend)
+                            check(click())
+                            check(current.sending)
+                            instrumentation.sendStatus(0, Bundle().apply {
+                                putString(Instrumentation.REPORT_KEY_STREAMRESULT, "\nRecovery unlocked $run\n")
+                            })
+                        }
                         awaitText("Nachricht gesendet")
                         compose.onNodeWithText("Schreiben").assertIsDisplayed()
                     } else if (!submit) {
