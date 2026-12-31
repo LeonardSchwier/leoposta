@@ -51,6 +51,7 @@ class CopiesDeviceTest {
             when (phase) {
                 "windows" -> windows(JSONArray(Base64.getUrlDecoder().decode(contract).decodeToString()))
                 "reading" -> reading()
+                "flags" -> flags()
                 "controls" -> controls(activity)
                 else -> error("Unknown mail copy test")
             }
@@ -119,14 +120,16 @@ class CopiesDeviceTest {
         return index
     }
 
-    private fun disconnect() {
-        dav.marker("Disconnect copies IMAP")
+    private fun disconnect() = connection("Disconnect copies IMAP", false)
+
+    private fun connection(marker: String, connected: Boolean) {
+        dav.marker(marker)
         compose.waitUntil(60_000) {
             try {
                 java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", account.imapPort), 1000) }
-                false
+                connected
             } catch (_: java.net.ConnectException) {
-                true
+                !connected
             }
         }
     }
@@ -176,6 +179,49 @@ class CopiesDeviceTest {
         ready(Page.Reader)
         dav.shown(hasText("Stored text for Archived today", substring = true))
         check(OfflineFlags(dav.context).status(account, archive).isNotEmpty())
+    }
+
+    private fun flags() {
+        start(false)
+        val index = finish(1)
+        val original = checkNotNull(store.list("INBOX")).single()
+        check(!original.read && !original.starred)
+        disconnect()
+        leave()
+        inList(hasText("Posteingang") and hasClickAction()).performClick()
+        ready(Page.Inbox)
+        dav.shown(hasText("Offline · gespeicherte Ansicht"))
+        dav.click("Offline status")
+        ready(Page.Reader)
+        dav.shown(hasText("Status saved for the next disconnection", substring = true))
+        dav.shown(hasContentDescription("Markieren") and isEnabled()).performClick()
+        ready(Page.Reader)
+        dav.shown(hasContentDescription("Markierung entfernen"))
+        val queue = OfflineFlags(dav.context)
+        check(queue.status(account, "INBOX").isNotEmpty())
+        dav.shown(hasContentDescription("Zurück") and hasClickAction()).performClick()
+        ready(Page.Inbox)
+        fun checkFlags() {
+            val row = compose.runOnIdle { session.letters.single() }
+            check(row.uid == original.uid && row.read && row.starred)
+        }
+        checkFlags()
+        connection("Reconnect copies IMAP", true)
+        fun refresh() {
+            dav.shown(hasContentDescription("Aktualisieren") and isEnabled()).performClick()
+            ready(Page.Inbox)
+            checkFlags()
+            check(queue.status(account, "INBOX").isEmpty())
+        }
+        repeat(2) {
+            refresh()
+            check(compose.runOnIdle { !session.feedback.contains("Offline") })
+        }
+        connection("Disconnect copies again", false)
+        refresh()
+        dav.shown(hasText("Offline · gespeicherte Ansicht"))
+        check(store.index()?.generation == index.generation)
+        check(store.list("INBOX")?.single() == original)
     }
 
     private fun reading() {

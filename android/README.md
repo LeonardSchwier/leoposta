@@ -122,6 +122,12 @@ automatic cache for that account. **Kopie entfernen** removes the local
 mail copy. The mail on the server, drafts and pending read or star changes
 remain. The automatic cache can fill again when you use the mailbox online.
 
+After reconnecting, refresh the folder to send pending read and star
+changes. The offline list remembers up to 10,000 confirmed read or star
+values per account separately from downloaded mail. Older values can
+fall back to the downloaded state. Replace the copy to refresh which
+messages are available, including after a server rebuild or deletion.
+
 ### An offline address book, event calendar or task list
 
 Choose **Offline-Kopie** on the connected collection. Confirm **Kopie
@@ -424,7 +430,10 @@ use the [same delivery windows](../docs/contracts/mail-copy.json) as
 Linux. They replace and shrink a copy, disconnect the emulator from IMAP,
 check an unavailable body and an attachment, interrupt a transfer,
 require another unlock and confirm local removal. The host checks that
-Dovecot kept the original messages and flags.
+Dovecot kept the original messages and flags. A separate journey opens
+and stars a saved message offline. It verifies the original flags before
+reconnection, both changes on IMAP after refresh and both values in the
+app after another disconnection.
 
 The [contact editor test](../tests/e2e-real/android-contact-fields.device.ts)
 edits an existing v4 photo contact, removes one address and the photo, then

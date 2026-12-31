@@ -41,6 +41,23 @@ class MailCopyStoreTest {
         target.replace(expected, next, 1700000000000L) { sink -> next.folders.map { write(sink, it) } }
     }
 
+    @Test fun aListingKeepsItsOwnGenerationAcrossAnInterruptedAndCompletedReplacement() {
+        val a = store()
+        val old = create(a)
+        val listing = requireNotNull(a.listing("INBOX"))
+        assertEquals(old.generation, listing.generation)
+        assertEquals(listOf(id, older), listing.letters.map { it.uid })
+        assertTrue(a.listing("Other")!!.letters.isEmpty())
+        assertThrows(IOException::class.java) {
+            runBlocking { a.replace(old.generation, scope, 1) { throw IOException() } }
+        }
+        assertEquals(old.generation, store().listing("INBOX")!!.generation)
+        val recent = create(a, old.generation)
+        assertNotEquals(listing.generation, recent.generation)
+        assertEquals(recent.generation, store().listing("INBOX")!!.generation)
+        assertEquals(old.generation, listing.generation)
+    }
+
     @Test fun replacementSurvivesReopeningAndRetiresOnlyThePreviousGeneration() {
         val first = create(store())
         val again = store()

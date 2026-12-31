@@ -18,6 +18,8 @@ internal class BodyUnavailable : Exception()
 
 internal class MailCopyReview(val index: MailCopyIndex?, val cleaned: Boolean, val waiting: Deferred<Unit>?)
 
+internal class MailCopyListing(val generation: String, val letters: List<Letter>)
+
 internal class MailCopyStore(
     root: File,
     account: Account,
@@ -60,9 +62,24 @@ internal class MailCopyStore(
         }
     }
 
-    fun list(folder: String): List<Letter>? = read { key, index ->
-        val entry = index.folders.singleOrNull { it.name == folder } ?: return@read emptyList()
-        rows(records.Generation(key, index.generation), entry).map { it.letter }
+    fun listing(folder: String): MailCopyListing? = read { key, index ->
+        val entry = index.folders.singleOrNull { it.name == folder }
+        val letters = if (entry == null) emptyList() else
+            rows(records.Generation(key, index.generation), entry).map { it.letter }
+        MailCopyListing(index.generation, letters)
+    }
+
+    fun list(folder: String): List<Letter>? = listing(folder)?.letters
+
+    fun flagGeneration(): String? {
+        if (Files.notExists(records.current.toPath(), NOFOLLOW_LINKS)) return null
+        return try {
+            index()?.generation
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun message(folder: String, uid: Long): ByteArray? = read { key, index ->

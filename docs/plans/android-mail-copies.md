@@ -69,3 +69,15 @@ Record the failing check and then the successful check for each part.
     in `src/__tests__/appOpenUnread.test.ts`. Preserve the other confirmed
     flags when rolling back in `src/lib/messageActions.ts`. Rebuild both
     clients and compare against live IMAP again.
+
+13. Reproduce the stale flags after an acknowledged edit and another
+    list fetch in `OfflineFlagsTest.kt`. Carry the generation with
+    rows from `MailCopyStore.kt` through `Offline.kt`. In
+    `OfflineFlags.kt`, remember changes relative to the matching
+    snapshot. Reopen the encrypted records in `OfflineTest.kt` after
+    switching between two equally sized sets of changes.
+14. In `CopiesDeviceTest.kt`, open and star a local message with
+    IMAP disconnected. Check the original bytes and flags from a
+    separate client before reconnecting. Refresh twice and disconnect
+    again. Compare the saved state in the app with the final IMAP
+    message. Require this fourth journey in the parity catalog.

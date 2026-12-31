@@ -99,6 +99,18 @@ class OfflineTest {
             cache.message(fixture, "Archive", uid) { raw }
             assertThrows(BodyUnavailable::class.java) { saved("Archive", uid) }
             val flags = OfflineFlags(context)
+            val savedList = checkNotNull(cache.copies(fixture).listing("INBOX"))
+            val snapshot = Snapshot(savedList.letters, true, savedList.generation)
+            val original = savedList.letters.first()
+            fun observe(row: Letter) {
+                val live = Snapshot(listOf(row), false, savedList.generation)
+                repeat(2) {
+                    assertEquals(row, OfflineFlags(context).sync(fixture, "INBOX", live).value.single())
+                }
+                assertEquals(row, OfflineFlags(context).sync(fixture, "INBOX", snapshot).value.first())
+            }
+            observe(original.copy(read = true))
+            observe(original.copy(starred = true))
             flags.opened(fixture, "INBOX", uid, true)
             assertTrue(cache.copies(fixture).remove(index.generation))
             assertTrue(flags.status(fixture, "INBOX").isNotEmpty())

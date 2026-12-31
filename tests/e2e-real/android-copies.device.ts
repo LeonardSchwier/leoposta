@@ -6,7 +6,7 @@ import { IMAP_PORT, Mailbox, mbox } from './fixtures'
 import { appendRaw, rawMessage } from './helpers-reading'
 import { copyWindows, seedCopyMail, sourceCopyMail } from './helpers-mail-copy'
 
-async function exercise(phase: 'windows' | 'controls' | 'reading') {
+async function exercise(phase: 'windows' | 'controls' | 'reading' | 'flags') {
   requireDeviceStack()
   const pin = process.env.LEOPOSTA_TEST_PIN ?? ''
   if (!/^[0-9]{6}$/.test(pin)) throw Error('Set the six-digit disposable emulator PIN')
@@ -17,7 +17,9 @@ async function exercise(phase: 'windows' | 'controls' | 'reading') {
     await seedCopyMail(mailbox)
   } else {
     await mailbox.createFolder('Archive')
-    if (phase === 'controls') {
+    if (phase === 'flags') {
+      await mailbox.seed('INBOX', [{ subject: 'Offline status', text: 'Status saved for the next disconnection' }])
+    } else if (phase === 'controls') {
       await mailbox.seed('INBOX', Array.from({ length: 32 }, (_, i) => ({
         subject: 'Past mail ' + (i + 1), text: 'Stored ' + (i + 1), date: new Date('2020-04-04T12:00:00Z')
       })))
@@ -36,12 +38,18 @@ async function exercise(phase: 'windows' | 'controls' | 'reading') {
     })
   }
   const before = await snapshot()
-  expect(before).toHaveLength(phase === 'windows' ? 5 : phase === 'controls' ? 32 : 2)
+  expect(before).toHaveLength(phase === 'windows' ? 5 : phase === 'controls' ? 32 : phase === 'flags' ? 1 : 2)
+  let offline: typeof before | undefined
   expect(before.every(row => row.flags.length === 0)).toBe(true)
   const data = Buffer.from(JSON.stringify(copyWindows)).toString('base64url')
   const output = await runDevice({
     name: 'CopiesDeviceTest', port: 'tcp:19981', provider: IMAP_PORT, certificate: 'copiesCert',
     disconnectMailOn: phase === 'controls' ? undefined : 'Disconnect copies IMAP ' + run,
+    reconnect: phase === 'flags' ? {
+      connectOn: 'Reconnect copies IMAP ' + run,
+      disconnectOn: 'Disconnect copies again ' + run,
+      inspect: async () => { offline = await snapshot() }
+    } : undefined,
     args: ['-e', 'copiesRun', run, '-e', 'copiesPin', pin, '-e', 'copiesPhase', phase,
       '-e', 'copiesArchive', archive, '-e', 'copiesWindows', data]
   })
@@ -52,7 +60,12 @@ async function exercise(phase: 'windows' | 'controls' | 'reading') {
   }
   if (phase === 'controls') expect(output).toContain('Interrupted mail copy on lock ' + run)
   expect(output).toContain('Verified mail copy ' + phase + ' ' + run)
-  expect(await snapshot()).toEqual(before)
+  if (phase === 'flags') {
+    expect(offline).toEqual(before)
+    expect(await snapshot()).toEqual(before.map(row => ({ ...row, flags: ['\\Flagged', '\\Seen'] })))
+  } else {
+    expect(await snapshot()).toEqual(before)
+  }
 }
 
 test('Android replaces three offline mail windows, excludes Archive and reads the saved folder after IMAP disconnects', async () => {
@@ -65,4 +78,8 @@ test('Android pauses and cancels an offline download, locks, resumes a new one a
 
 test('Android keeps the saved MIME message, headers and attachment after failure and never marks a missing body read', async () => {
   await exercise('reading')
+})
+
+test('Android reads and stars saved mail offline, syncs both flags over IMAP and keeps them after a second disconnect', async () => {
+  await exercise('flags')
 })

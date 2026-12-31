@@ -20,7 +20,8 @@ test('offline mail windows, omitted bodies and transfer controls require Linux a
   const device = [
     'android-copies.device.ts#Android replaces three offline mail windows, excludes Archive and reads the saved folder after IMAP disconnects',
     'android-copies.device.ts#Android pauses and cancels an offline download, locks, resumes a new one and reviews a damaged copy',
-    'android-copies.device.ts#Android keeps the saved MIME message, headers and attachment after failure and never marks a missing body read'
+    'android-copies.device.ts#Android keeps the saved MIME message, headers and attachment after failure and never marks a missing body read',
+    'android-copies.device.ts#Android reads and stars saved mail offline, syncs both flags over IMAP and keeps them after a second disconnect'
   ]
   for (const [id, source, proof, journey] of [
     ['folders', 2, 'StoreTest.replacementSurvivesReopeningAndRetiresOnlyThePreviousGeneration', 0],
@@ -45,7 +46,7 @@ test('offline mail windows, omitted bodies and transfer controls require Linux a
   for (const id of ['bodies', 'headers', 'attachments', 'flags']) {
     const row = features.find(f => f.id === 'offline.' + id)
     assert.ok(row.androidDevice.startsWith('android-local.device.ts#'), id)
-    assert.deepEqual(row.additionalDeviceTests, [device[2]], id)
+    assert.deepEqual(row.additionalDeviceTests, id === 'flags' ? [device[2], device[3]] : [device[2]], id)
   }
   for (const file of ['tests/e2e-real/offline-scope.spec.ts', 'tests/e2e-real/android-copies.device.ts']) {
     const source = readFileSync(file, 'utf8')

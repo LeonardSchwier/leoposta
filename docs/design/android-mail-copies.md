@@ -92,3 +92,27 @@ stays unread without a needless write. Apply a queued read choice only in
 the original view. Scope pending actions by mailbox and folder, using
 account-qualified row IDs for the combined inbox. Leaving and returning
 to a folder invalidates the old reader response.
+
+## Reading and starring saved mail
+
+The downloaded message list is a snapshot. While online, read the
+server flags for the exact folder and packed UIDVALIDITY plus UID.
+Keep pending user choices ahead of these observations. Once a choice
+is confirmed, the current server flag can still differ from the
+snapshot. Keep that difference with the encrypted flags so that
+another outage shows the last observed state.
+
+Read the generation and downloaded rows together. An acknowledgement
+belongs to that generation alone. On a replacement or removal, ignore
+previous acknowledgements and retain the separate pending changes.
+Old four-field records can still supply acknowledgements for the
+automatic cache. Discard a delayed observation if the active generation
+has changed. A partial fetch leaves other folders and unobserved UIDs
+alone. A new UIDVALIDITY retires changes for incompatible identities
+when the new validity is known. The original downloaded content may
+still be visible until the user replaces or removes the copy.
+
+Retain at most 10,000 individual confirmed flag values per account,
+with a separate limit for pending edits. An older evicted observation
+falls back to the original snapshot when offline. This data does not
+rewrite MIME content or turn a missing body into a read message.

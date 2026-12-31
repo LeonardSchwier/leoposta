@@ -29,7 +29,10 @@ type DeviceTest = Forward & {
   | { name: 'AddressBookTest', port: 'tcp:19991', certificate: 'addressCert', dav: Forward & { port: 'tcp:19992' } }
   | { name: 'NativeDocumentsTest', port: 'tcp:19993', certificate: 'documentCert' }
   | { name: 'AlertLaunchTest', port: 'tcp:19998', certificate: 'alertCert' }
-  | { name: 'CopiesDeviceTest', disconnectMailOn?: string, port: 'tcp:19981', certificate: 'copiesCert' }
+  | {
+    name: 'CopiesDeviceTest', disconnectMailOn?: string, port: 'tcp:19981', certificate: 'copiesCert',
+    reconnect?: { connectOn: string, disconnectOn: string, inspect: () => Promise<void> }
+  }
   | { name: 'ContactFieldsTest', port: 'tcp:19999', certificate: 'contactCert' }
   | { name: 'TaskDetailsDeviceTest' | 'TaskLockTest', port: 'tcp:19989', certificate: 'taskCert' }
   | { name: 'CredentialLaunchTest', port: 'tcp:19994', certificate: 'unlockCert' }
@@ -129,22 +132,43 @@ export async function cleanupRecovery(run: string) {
 
 export async function runDevice(test: DeviceTest) {
   const stop = 'disconnectMailOn' in test ? test.disconnectMailOn : undefined
-  let interrupted: Promise<boolean> | undefined
+  const cycle = test.name === 'CopiesDeviceTest' ? test.reconnect : undefined
+  const signals = stop ? [stop, ...(cycle ? [cycle.connectOn, cycle.disconnectOn] : [])] : []
+  const operations: Promise<boolean>[] = []
+  let endpoint = ''
   let tail = ''
   const adb = await connectEmulator(!stop ? test.observe : {
     watch: (app, server) => test.observe?.watch(app, server),
     output: (chunk) => {
       test.observe?.output(chunk)
-      if (interrupted) return
+      const marker = signals[operations.length]
+      if (!marker) return
       tail += chunk.toString('utf8')
-      if (tail.includes(stop)) interrupted = disconnectMail()
-      tail = tail.slice(-stop.length)
+      if (tail.includes(marker)) {
+        const previous = operations.at(-1) ?? Promise.resolve(true)
+        const change = operations.length === 1 ? connectMail : disconnectMail
+        operations.push(previous.then(ok => ok ? change() : false))
+        tail = ''
+      } else {
+        tail = tail.slice(-marker.length)
+      }
     },
   })
   const dir = await mkdtemp(join(tmpdir(), 'leoposta-device-'))
   const sockets = new Set<Socket>()
   const servers: Server[] = []
   const mapped = new Set<string>()
+  async function connectMail() {
+    if (!cycle || !endpoint || mapped.has(test.port)) return false
+    try {
+      await cycle.inspect()
+      await adb('reverse', '--no-rebind', test.port, endpoint)
+      mapped.add(test.port)
+      return true
+    } catch {
+      return false
+    }
+  }
   async function disconnectMail() {
     if (!('disconnectMailOn' in test) || !mapped.has(test.port)) return false
     try {
@@ -185,20 +209,21 @@ export async function runDevice(test: DeviceTest) {
       if (!address || typeof address === 'string') throw new Error('Missing TLS endpoint')
       await adb('reverse', '--no-rebind', port, 'tcp:' + address.port)
       mapped.add(port)
+      if (port === test.port) endpoint = 'tcp:' + address.port
     }
     const output = await adb('shell', 'am', 'instrument', '-w', '-e', 'class',
       'org.schwier.leoposta.' + test.name, ...test.args, '-e', test.certificate,
       new X509Certificate(cert).raw.toString('base64url'),
       'org.schwier.leoposta.test/androidx.test.runner.AndroidJUnitRunner')
-    if (stop) expect(await interrupted).toBe(true)
     if (test.name === 'DavFileTest') expect(output).toMatch(/^OK \(2 tests\)/m)
     else expect(output).toMatch(/^OK \(1 test\)/m)
+    expect(await Promise.all(operations)).toEqual(signals.map(() => true))
     return output
   } finally {
     for (const socket of sockets) socket.destroy()
     for (const server of servers) if (server.listening) server.close()
     try {
-      await interrupted
+      await Promise.all(operations)
       const results = await Promise.allSettled([...mapped].map(port => adb('reverse', '--remove', port)))
       for (const result of results) if (result.status === 'rejected') throw result.reason
     } finally {
