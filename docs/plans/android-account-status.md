@@ -95,3 +95,11 @@ baseline before changes. Every step has its own check. Repeat the full
     screen again. In `Screens.kt`, pass the existing account screen action
     through to the mailbox list. Preserve the setup path in
     `CombinedInboxTest.kt` and cover both with the device runner.
+
+15. In `StatusDeviceTest.kt`, after checking both connection states, verify
+    that removing a contact copy with pending changes fails. Recheck
+    the encrypted files and saved revisions. Discard each synthetic
+    change using `OfflineDavBook.discard`, save the resulting revision
+    and remove it only once there are no outstanding changes. Keep the
+    final screen, outbox and remote mailbox assertions. Run
+    `android-status.device.ts` with both mailbox separators.

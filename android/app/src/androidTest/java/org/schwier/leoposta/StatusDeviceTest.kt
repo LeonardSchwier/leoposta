@@ -106,7 +106,14 @@ class StatusDeviceTest {
         dav.click("Erneut prüfen")
         verifyStatus("erreichbar")
         unchanged()
-        store.remove(copy)
+        assertThrows(IllegalStateException::class.java) { store.remove(copy) }
+        unchanged()
+        val book = OfflineDavBook(login.url, kind)
+        val cleared = copy.changes.fold(copy) { current, edit -> book.discard(current, edit.path) }
+        assertTrue(cleared.changes.isEmpty())
+        store.save(copy, cleared)
+        store.remove(cleared)
+        assertFalse(OfflineDavStore.exists(dav.context, account, kind))
         copies.remove(index.generation)
     }
 
