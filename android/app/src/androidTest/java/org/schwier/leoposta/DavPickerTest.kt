@@ -78,7 +78,12 @@ class DavPickerTest {
 
     private fun verifyAddress(account: Account, login: DavLogin, existing: Boolean) {
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            lateinit var files: DavFileSession
             scenario.onActivity { activity ->
+                files = androidx.lifecycle.ViewModelProvider(activity)[DavFileSession::class.java]
+                check(files.access == null)
+                files.unlocked()
+                check(files.access != null)
                 activity.setContent {
                     MaterialTheme { DavScreen(account, {}) { error("Unexpected recipient") } }
                 }
@@ -110,6 +115,12 @@ class DavPickerTest {
                 }
                 compose.onNodeWithText("Neu").assertIsEnabled()
                 compose.onNodeWithText("Sammlungsadresse prüfen").assertDoesNotExist()
+                compose.runOnIdle { files.lock() }
+                compose.onNodeWithText("Neu").assertIsNotEnabled()
+                compose.onNodeWithText("Aus E-Mails hinzufügen").assertIsNotEnabled()
+                compose.onNodeWithText("VCF-Datei").assertIsNotEnabled()
+                compose.onNodeWithText("Abrufen").assertIsEnabled()
+                check(files.access == null)
             }
         }
     }

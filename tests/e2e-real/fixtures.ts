@@ -110,7 +110,7 @@ export class Mailbox {
     })
   }
 
-  async waitFor<T>(folder: string, pred: (msgs: Awaited<ReturnType<Mailbox['messages']>>) => T, timeout = 15_000): Promise<T> {
+  async waitFor<T>(folder: string, pred: (msgs: Awaited<ReturnType<Mailbox['messages']>>) => T, timeout = 15_000): Promise<NonNullable<T>> {
     let found: T | undefined
     let last: unknown
     let have: string[] = []
@@ -124,7 +124,8 @@ export class Mailbox {
     } catch {
       throw new Error(`waitFor(${folder}) timed out; last error: ${last ?? 'none'}; have: ${JSON.stringify(have)}`)
     }
-    return found as T
+    if (found == null) throw new Error('Mailbox polling finished without a match')
+    return found
   }
 }
 

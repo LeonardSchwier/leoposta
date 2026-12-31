@@ -91,6 +91,7 @@ class AgendaDeviceTest {
         compose.onNodeWithText("Later day", substring = true).assertDoesNotExist()
         dav.click("Woche")
         dav.shown(hasContentDescription(data.getString("weekStart") + " · 0 Termine"))
+        compose.onNodeWithContentDescription("2027-02-11 · 2 Termine").performScrollTo().assertIsDisplayed()
         dav.shown(hasContentDescription("2027-02-11 · 23:00–24:00 · Briefing"))
         compose.onNode(hasContentDescription("2027-02-12 · 00:00", substring = true) and
             hasContentDescription("Briefing", substring = true)).assertDoesNotExist()

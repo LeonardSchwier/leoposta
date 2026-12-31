@@ -1,12 +1,12 @@
 import { test, expect } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { parseCard } from '../../server/lib/vcf.js'
-import { requireDeviceStack, runDevice } from './android-device'
+import { deviceTimeout, requireDeviceStack, runDevice } from './android-device'
 import { Dav } from './dav'
 import { DAV_PORT, IMAP_PORT, Mailbox, mbox } from './fixtures'
 
 test('Android saves sender and Cc, declines a duplicate and opens only the selected contact mail in Archive', async () => {
-  test.setTimeout(20 * 60_000)
+  test.setTimeout(deviceTimeout(20 * 60_000))
   requireDeviceStack()
   const pin = process.env.LEOPOSTA_TEST_PIN ?? ''
   if (!/^[0-9]{6}$/.test(pin)) throw new Error('Set the six-digit disposable emulator PIN')

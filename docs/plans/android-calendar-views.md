@@ -35,6 +35,9 @@ Use [the calendar design](../design/android-calendar-views.md). Begin on a clean
   The previous list disappears while the projection runs in the
   background. Scroll to each requested date and keep the count,
   event overlap, CalDAV, move and resize checks.
+  After inspecting the start of the week, scroll the horizontal
+  header to Thursday and verify its two appointments. Then scroll
+  vertically to the late timed event and check its midnight boundary.
 
 - In the lock journey check the folder page title and the active
   account row after system authentication. The heading and the row

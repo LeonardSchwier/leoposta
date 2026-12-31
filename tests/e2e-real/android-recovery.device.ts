@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { simpleParser } from 'mailparser'
 import { IMAP_PORT, Mailbox, SMTP_PORT, smtpLog } from './fixtures'
 import { addrs } from './helpers-sending'
-import { cleanupRecovery, requireDeviceStack, runDevice, stopTestApp } from './android-device'
+import { cleanupRecovery, deviceTimeout, requireDeviceStack, runDevice, stopTestApp } from './android-device'
 
 function fixtures(run: string) {
   const box = (prefix: string) => new Mailbox(prefix + '-' + run + '@example.test')
@@ -70,7 +70,7 @@ const test = base.extend<{ recoveryRun: string }>({
 })
 
 test('Android delivers To, Cc and Bcc once and keeps a lost SMTP confirmation blocked after restart', async ({ recoveryRun: run }) => {
-  test.setTimeout(1_680_000)
+  test.setTimeout(deviceTimeout(1_680_000))
   const pin = process.env.LEOPOSTA_TEST_PIN ?? ''
   const data = fixtures(run)
   const launch = async (phase: 'submit' | 'resume') => {

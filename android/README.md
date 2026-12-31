@@ -455,6 +455,14 @@ After a new PIN confirmation the second process must show the blocked draft.
 The test chooses **Als gesendet abschließen** and checks that every recipient
 still has exactly one message and that no second submission occurred.
 
+For local software emulation without KVM, export
+`LEOPOSTA_SOFTWARE_EMULATOR=1` before starting the device tests.
+This [test profile](../docs/design/android-device-timing.md) gives
+Espresso more time to detect idle UI state and doubles the host
+deadlines for ADB and Playwright. It keeps all assertions and runs
+each case once. CI always uses the default profile and rejects this
+setting. The Android app's timeouts are independent of this option.
+
 The standalone device checks also run under Playwright. The runner requires
 individual successful AndroidJUnitRunner results for the cases in
 [`deviceStorageTests`](../scripts/android-parity-local.js). Add a case there

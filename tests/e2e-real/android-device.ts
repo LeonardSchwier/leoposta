@@ -10,7 +10,10 @@ import { join } from 'node:path'
 import { createServer, type Server } from 'node:tls'
 import { promisify } from 'node:util'
 import { deviceStorageTests, verifyStorageResults } from '../../scripts/android-parity-local.js'
+import { androidTiming } from '../../scripts/android-parity-timing.js'
 
+const timing = androidTiming(process.env)
+export const deviceTimeout = timing.timeout
 const execute = promisify(execFile)
 
 interface Forward {
@@ -67,7 +70,8 @@ async function connectEmulator(observe?: DeviceTest['observe']) {
       const timeout = !args.includes('instrument') ? 30_000
         : args.includes('cleanup') ? 120_000
         : args.includes('recoveryPhase') ? 600_000 : 1_080_000
-      const task = execute('adb', ['-s', serial, ...args], { timeout })
+      if (args.includes('instrument')) args.splice(args.length - 1, 0, ...timing.args)
+      const task = execute('adb', ['-s', serial, ...args], { timeout: deviceTimeout(timeout) })
       if (observe && args.includes('instrument')) task.child.stdout?.on('data', observe.output)
       return (await task).stdout.trim()
     } catch (error) {
