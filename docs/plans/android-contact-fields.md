@@ -55,3 +55,18 @@ return focus before checking the locked result. Keep the PIN, cancellation,
 selected name, empty export and remote content checks in
 `$D/NativeDocumentsTest.kt`. Repeat both the VCF and ICS journeys and the
 photo selection on that emulator.
+
+21. Start the photo selection on a fresh API 29 profile whose system
+picker shows Recent. Verify that a file in Downloads can be selected
+even when the recent files provider omits images. Resolve the system
+labels on the test device. Check the drawer list and the active toolbar
+separately. Select only the exact fixture in the expected window.
+
+22. Reproduce the stalled VCF export and check the system provider and
+window manager logs. In `$D/SystemDocuments.kt`, let the picker finish
+before looking for the credential window. In `$D/DeviceCredential.kt`,
+consume the focused display report completely and require the expected
+system credential component twice before entering the fixture PIN.
+Fail on an unresponsive system dialog. Exercise cancellation, fresh
+authentication, import and export under both mailbox layouts and keep
+all server and file content assertions.
