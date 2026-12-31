@@ -48,6 +48,7 @@ The Gradle build compiles both Rust targets. The wrapper verifies its Gradle dis
 - Android 10 or later, ARM64 or x86-64. Configure a system screen lock before launch. Android 10 uses the system PIN, pattern or password screen. Later versions offer device credentials or biometrics. After leaving the app, unlock again on return. Canceling keeps the mailbox locked until you retry. FLAG_SECURE limits screenshots and recent-app previews.
 - Use the full address as login. Enter settings manually or explicitly look up the domain in the Thunderbird provider database. Review the hosts before signing in. IMAP and SMTP each support implicit TLS or mandatory STARTTLS. OAuth and separate SMTP passwords are pending.
 - In an individual folder, search the server, change sort direction, select multiple rows, swipe, archive, undo supported moves, flag, mark unread and manage folders. Moving requires IMAP MOVE. Reversible moves also require UIDPLUS.
+- In a [long folder](../docs/design/android-folder-order.md), **Älteste zuerst** starts at its first IMAP message. **Neueste zuerst** returns to the latest arrivals. The first page covers up to 100 messages. Load more to extend that range by 100. The list sorts the loaded headers by their Date field, so backdated mail can change position as you load more. A manual offline copy uses the same controls within its saved range. Server search sorts only the returned matches.
 - With at least two accounts, open **Konten und Ordner** and **Alle Posteingänge**. Each row shows the account address and colour. Tap the star on one row or long press and select across accounts to change read status or stars. The result separates confirmed changes, queued changes and failures. Reopen or refresh the list for new mail. A restored draft takes precedence over opening a message.
 - The reader presents a restricted HTML subset without a WebView or remote images. It supports conversation lookup, explicit local image and PDF previews, and a destination prompt for links. Raw messages are limited to 2 MiB. Use **Offline lesen** to select a time window and folders for a manual download. Offline read and star changes are queued for synchronization. Snooze deadlines are local to the scheduling device and may be delayed by Android.
 - Compose with aliases, catch-all domains, CardDAV suggestions, To, Cc, Bcc, reply all, forwarding, signatures, formatted paste, optional Markdown formatting and up to eight attachments totalling 1 MiB. Each account has one encrypted local draft. The default undo window is 30 seconds. Android may defer scheduled delivery. Check Sent manually after an uncertain submission. A provider might also file its own Sent copy.
@@ -461,6 +462,15 @@ individual successful AndroidJUnitRunner results for the cases in
 when introducing a new standalone instrumentation class. The same
 [MIME message](app/src/androidTest/assets/offline-mail.eml) exercises the
 Linux offline reader, the Android MIME parser and the Android cache.
+
+The [folder order checks](../tests/e2e-real/android-order.device.ts)
+use the same [125-message inbox](../docs/contracts/mailbox-order.json)
+as the [Linux reader](../tests/e2e-real/reading.spec.ts). Both walk
+the displayed rows in both directions and compare the server flags.
+For the offline test, the runner disconnects IMAP during paging,
+marks one message and delivers another before restoring the connection.
+The launcher reloads the inbox during a second outage. The provider
+check requires exactly the expected new UID and the one changed star.
 
 The [offline mail journeys](../tests/e2e-real/android-copies.device.ts)
 use the [same delivery windows](../docs/contracts/mail-copy.json) as

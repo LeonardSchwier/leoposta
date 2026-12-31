@@ -297,6 +297,7 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
                 busy = false
                 moving = false
                 feedback = when (e) {
+                    is FolderPageUnavailable -> "Diese Seite ist offline nicht vollständig verfügbar. Bitte Verbindung herstellen."
                     is BodyUnavailable -> "Nachricht nicht offline verfügbar. Bitte Verbindung herstellen."
                     is MailCopyDamage -> "Offline-Kopie nicht lesbar. Unter „Offline lesen“ prüfen."
                     else -> failure
@@ -324,7 +325,8 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         if (sending) return
         undoToken = null
         headerText = null
-        limit = inboxLimit.coerceIn(100, 5000)
+        order = FolderOrder(limit = inboxLimit.coerceIn(100, 5000))
+        hasMore = false
         serverQuery = ""
         navigate(if (next == null) Page.Setup else Page.Inbox)
         generation++
@@ -349,8 +351,10 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
     }
 
     var headerText by mutableStateOf<String?>(null)
-    var oldest by mutableStateOf(false)
-    var limit by mutableIntStateOf(100)
+    private var order by mutableStateOf(FolderOrder())
+    val oldest get() = order.oldest
+    var hasMore by mutableStateOf(false)
+        private set
     var serverQuery by mutableStateOf("")
 
     fun editFolder(source: String?, name: String?) {
@@ -362,7 +366,12 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
                 else -> Mailboxes.rename(a, source, name)
             }
         }, "Ordner konnte nicht geändert werden. Systemordner sind geschützt. Nur leere Ordner lassen sich löschen.") {
-            if (source == folder) { folder = it; letters = emptyList() }
+            if (source == folder) {
+                folder = it
+                order = FolderOrder()
+                hasMore = false
+                letters = emptyList()
+            }
             showFolders()
         }
     }
@@ -423,6 +432,7 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
             flags.searchResults(a, source, found)
         }, search = true) {
             letters = it
+            hasMore = false
             serverQuery = term
             query = ""
             feedback = "Serverergebnisse für „$term“ · bis zu 500 Nachrichten"
@@ -436,27 +446,40 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         if (page == Page.Inbox && !busy && !restoring && preview.take(generation, folder)) refresh()
     }
 
-    private fun refresh(wanted: InboxOpen?) {
+    fun toggleOrder() {
+        if (busy || restoring || sending || moving || page != Page.Inbox) return
+        val next = order.switched()
+        if (serverQuery.isNotEmpty()) order = next else refresh(null, next)
+    }
+
+    fun loadMore() {
+        if (!hasMore || busy || restoring || sending || moving || page != Page.Inbox || serverQuery.isNotEmpty()) return
+        refresh(null, order.more())
+    }
+
+    private fun refresh(wanted: InboxOpen?, requested: FolderOrder = order) {
         val a = account ?: return
         if (busy) return
         preview.clear()
         val source = folder
-        val size = limit
+        fun readWindow() = offline.headers(a, source, requested.requestSize, requested.oldest)
         var ruleFailure = false
         var pending = ""
         runMail({
-            val rows = offline.list(a, source, size)
+            val rows = readWindow()
             val filtered = if (source != "INBOX" || rows.cached) rows else try {
-                if (MailRules.process(getApplication(), a, rows.value)) offline.list(a, source, size) else rows
+                if (MailRules.process(getApplication(), a, rows.value.latest())) readWindow() else rows
             } catch (_: Exception) {
                 ruleFailure = true
                 rows
             }
-            flags.sync(a, source, filtered).also { pending = flags.status(a, source) }
+            flags.sync(a, source, filtered.forFlags(requested)).also { pending = flags.status(a, source) }
         }) {
             if (ruleFailure) feedback = "Filter konnten nicht vollständig angewendet werden."
             serverQuery = ""
-            letters = it.value
+            order = requested
+            hasMore = requested.hasMore(it.value)
+            letters = requested.rows(it.value)
             if (wanted != null && page == Page.Inbox && a == account && folder == source) {
                 val row = wanted.resolve(account, source, letters)
                 if (row != null) open(row) else feedback = "Nachricht nicht mehr im Posteingang"
@@ -471,7 +494,8 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         navigate(Page.Inbox)
         folder = name
         serverQuery = ""
-        limit = 100
+        order = FolderOrder()
+        hasMore = false
         query = ""
         letters = emptyList()
         refresh()
@@ -481,6 +505,7 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         val choices = folders
         navigate(Page.Inbox)
         preview.set(generation, folder)
+        hasMore = false
         letters = emptyList()
         selected = null
         parsed = null
@@ -506,7 +531,8 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
             folder = source
             query = ""
             serverQuery = ""
-            limit = 100
+            order = FolderOrder()
+            hasMore = false
             letters = listOf(letter)
             preview.set(generation, source)
         }
@@ -939,7 +965,7 @@ internal fun Mailbox(
         return
     }
     var confirm by remember { mutableStateOf(false) }
-    val listState = key(s.folder, s.query) { rememberLazyListState() }
+    val listState = key(a, s.folder, s.query, s.serverQuery, s.oldest) { rememberLazyListState() }
     val letter = s.selected
     val frame = remember(s.letters, s.query, s.serverQuery, s.oldest) {
         MailFrame(s.letters, s.query, s.serverQuery, s.oldest)
@@ -1028,7 +1054,8 @@ internal fun Mailbox(
                     when (s.page) {
                         Page.Inbox -> {
                             Action(if (s.oldest) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                                if (s.oldest) "Neueste zuerst" else "Älteste zuerst") { s.oldest = !s.oldest }
+                                if (s.oldest) "Neueste zuerst" else "Älteste zuerst",
+                                !s.busy && !s.restoring && !s.sending && !s.moving) { s.toggleOrder() }
                             Action(Icons.Default.Refresh, "Aktualisieren", !s.busy) { s.refresh() }
                         }
                         Page.Reader -> if (letter != null) {

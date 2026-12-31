@@ -147,6 +147,50 @@ public class Delivery {
             new java.io.ByteArrayInputStream(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
+    static void mailboxOrder() throws Exception {
+        var owner = account();
+        var mail = Mail.INSTANCE;
+        int count = 125;
+        var messages = new javax.mail.Message[count];
+        var session = javax.mail.Session.getInstance(new java.util.Properties());
+        for (int i = 0; i < count; i++) {
+            var message = new javax.mail.internet.MimeMessage(session);
+            message.setFrom("sender@example.test");
+            message.setRecipients(javax.mail.Message.RecipientType.TO, owner.getEmail());
+            message.setSubject("Folder date " + (i + 1));
+            message.setSentDate(java.util.Date.from(java.time.Instant.parse("2025-01-01T00:00:00Z").plusSeconds(i * 86400L)));
+            message.setText("Test message");
+            message.setFlag(i % 2 == 0 ? javax.mail.Flags.Flag.FLAGGED : javax.mail.Flags.Flag.SEEN, true);
+            message.saveChanges();
+            messages[i] = message;
+        }
+        try (var store = mail.connect(owner, false)) {
+            store.getFolder("INBOX").appendMessages(messages);
+        }
+        var original = mail.list(owner, "INBOX", count);
+        if (original.size() != count || original.stream().map(Letter::getUid).distinct().count() != count) {
+            throw new AssertionError("Missing or repeated source message");
+        }
+        for (boolean oldest : List.of(false, true)) {
+            for (int limit : List.of(100, 200)) {
+                var page = mail.list(owner, "INBOX", limit, oldest);
+                var ordered = KeyboardListKt.orderedMail(page, "", oldest);
+                if (ordered.size() != Math.min(limit, count)) throw new AssertionError("Wrong page size");
+                for (int i = 0; i < ordered.size(); i++) {
+                    var item = ordered.get(i);
+                    int n = oldest ? i + 1 : count - i;
+                    if (!item.getSubject().equals("Folder date " + n)) {
+                        throw new AssertionError("Expected folder date " + n + ", got " + item.getSubject());
+                    }
+                    if (!original.get(count - n).equals(item) || item.getRead() != (n % 2 == 0) ||
+                        item.getStarred() != (n % 2 == 1)) throw new AssertionError("Mailbox order changed a message");
+                }
+            }
+        }
+        if (!original.equals(mail.list(owner, "INBOX", count))) throw new AssertionError("Mailbox data changed");
+        System.out.println("PASS: mailbox order starts at either end without changing identities or flags");
+    }
+
     static void contactSearch() throws Exception {
         var a = account();
         var boxes = Mailboxes.INSTANCE;
@@ -390,6 +434,7 @@ public class Delivery {
         lockWhileFiling();
         deliveryOutcomes();
         copySelection();
+        mailboxOrder();
         contactSearch();
     }
 }

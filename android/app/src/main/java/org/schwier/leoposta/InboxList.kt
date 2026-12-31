@@ -246,8 +246,10 @@ internal fun InboxList(s: UiSession, results: List<Letter>, listState: LazyListS
                 })
             HorizontalDivider(Modifier.padding(start = 72.dp))
         }
-        if (s.serverQuery.isEmpty() && s.letters.size >= s.limit) item {
-            TextButton({ s.limit += 100; s.refresh() }, enabled = available) { Text("Ältere Nachrichten laden") }
+        if (s.serverQuery.isEmpty() && s.hasMore) item {
+            TextButton({ s.loadMore() }, enabled = available) {
+                Text(if (s.oldest) "Neuere Nachrichten laden" else "Ältere Nachrichten laden")
+            }
         }
     }
 }

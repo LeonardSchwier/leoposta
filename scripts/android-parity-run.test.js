@@ -18,6 +18,28 @@ test('TLS requires the real Linux account journey, the native identity settings 
   assert.ok(row.partial && !('equivalent' in row))
 })
 
+test('both inbox directions and lazy paging use the same long folder on Linux and Android', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const example = JSON.parse(readFileSync('docs/contracts/mailbox-order.json'))
+  assert.ok(example.count > example.pageStep)
+  assert.equal(example.oldest, 1)
+  assert.equal(example.newest, example.count)
+  for (const id of ['list.virtualization', 'list.date-order']) {
+    const row = features.find(f => f.id === id)
+    assert.equal(row.linux, 'reading.spec.ts#both date orders page through all 125 messages in a virtual list without changing IMAP UIDs or flags', id)
+    assert.equal(row.android, 'org.schwier.leoposta.FolderOrderTest.liveAndManuallySavedHeadersHaveIdenticalPagesWithTheLookaheadRemoved', id)
+    assert.equal(row.androidDevice, 'android-order.device.ts#Android switches a 125-message inbox between newest and oldest first and pages both ways without changing flags', id)
+    if (id === 'list.date-order') assert.deepEqual(row.additionalDeviceTests, [
+      'android-order.device.ts#Android keeps the newest 100 messages after offline paging fails and shows the refreshed star in both folder orders'
+    ])
+    assert.ok(row.partial && !('equivalent' in row), id)
+  }
+  for (const file of ['tests/e2e-real/reading.spec.ts', 'tests/e2e-real/android-order.device.ts']) {
+    assert.match(readFileSync(file, 'utf8'), /docs\/contracts\/mailbox-order\.json/)
+  }
+})
+
 test('signature results require explicit coverage of the message author and visible limitations', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
@@ -598,6 +620,7 @@ test('real provider assertions include negative TLS validation and per-type DAV 
     'PASS: attachment limits, eight files totaling 1 MiB and Unicode body',
     'PASS: valid reply threading and no duplicate deliveries',
     'PASS: offline copy uses delivery dates in three zones and keeps the source unread',
+    'PASS: mailbox order starts at either end without changing identities or flags',
     'PASS: exact contact mail across folders, private sent copy and unread state',
     'PASS: IMAP search refusal reported for the affected folder only',
     'PASS: folder search matches To and reports rejection without local fallback'
@@ -617,6 +640,8 @@ test('real provider assertions include negative TLS validation and per-type DAV 
   }
   for (const layout of ['slash', 'dot']) {
     assert.throws(() => integrationCases({ ...output, [layout]: lines.slice(0, -1).join('\n') }))
+    const missingOrder = lines.filter(line => line !== 'PASS: mailbox order starts at either end without changing identities or flags')
+    assert.throws(() => integrationCases({ ...output, [layout]: missingOrder.join('\n') }), /Missing Delivery assertions/)
     const incomplete = lines.filter(line => !line.startsWith('PASS: offline copy uses delivery dates'))
     assert.throws(() => integrationCases({ ...output, [layout]: incomplete.join('\n') }), /Missing Delivery assertions/)
   }

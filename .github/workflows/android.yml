@@ -95,6 +95,7 @@ jobs:
           echo 'Added message participants to CardDAV, declined a duplicate and opened a matching message in its original IMAP folder.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Opened and created VCF and ICS files in DocumentsUI, confirmed the device credential and verified changes made during export.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Native contact and event file imports, live exports and duplicate handling checked against Radicale with isolated Android documents.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked both folder orders, all 125 message identities, interrupted paging and the offline inbox after a new delivery and a star change.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Checked manual mail windows, pause, relocking, missing content and local removal with source messages intact.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Verified SMTP delivery, Bcc privacy and one delivery across restart after a lost acknowledgement.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Checked keyboard selection, folder search, command shortcuts, text entry, message delivery and threaded replies.' >> "$GITHUB_STEP_SUMMARY"

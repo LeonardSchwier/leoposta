@@ -16,6 +16,7 @@ export default defineConfig({
     '**/android-agenda.device.ts',
     '**/android-alerts.device.ts',
     '**/android-contact-fields.device.ts',
+    '**/android-order.device.ts',
     '**/android-copies.device.ts',
     '**/android-collections.device.ts',
     '**/android-credential.device.ts', '**/android-dav.device.ts',

@@ -112,11 +112,18 @@ object Mail {
             }
         }
 
-    @JvmOverloads fun list(a: Account, folder: String, limit: Int = 100): List<Letter> = opened(a, folder, Folder.READ_ONLY) { box ->
-        val count = box.messageCount
-        if (count == 0) return@opened emptyList()
-        summaries(box, box.getMessages(maxOf(1, count - limit + 1), count))
-    }
+    @JvmOverloads fun list(a: Account, folder: String, limit: Int = 100, oldest: Boolean = false): List<Letter> =
+        headers(a, folder, limit, oldest).page(limit, oldest)
+
+    internal fun headers(a: Account, folder: String, limit: Int, oldest: Boolean): FolderHeaders =
+        opened(a, folder, Folder.READ_ONLY) { box ->
+            val count = box.messageCount
+            val window = FolderHeaders.read(count, limit, oldest) { range ->
+                summaries(box, box.getMessages(range.first, range.last))
+            }
+            if (box.messageCount != count) throw javax.mail.MessageRemovedException()
+            window
+        }
 
     internal fun ruleBatch(box: IMAPFolder, messages: Array<Message>): List<RuleMail> {
         if (messages.isEmpty()) return emptyList()

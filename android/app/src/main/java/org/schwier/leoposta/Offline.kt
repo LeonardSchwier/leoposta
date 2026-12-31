@@ -51,24 +51,15 @@ class Offline(private val context: Context) {
             List(names.length()) { i -> names.getString(i) }
         }, managed = { folders()?.let { Snapshot(it, true) } })
 
-    fun list(a: Account, folder: String, limit: Int = 100, durable: Boolean = false) = load(a, "list", folder, 0,
-        { Mail.list(a, folder, limit) }, { entries ->
-            val rows = JSONArray()
-            for (e in entries) rows.put(JSONArray().put(e.uid.toString()).put(e.from)
-                .put(e.subject).put(e.date).put(e.read).put(e.starred).put(e.replyTo)
-                .put(e.to).put(e.cc).put(e.messageId).put(e.references))
-            rows.toString()
-        }, {
-            val rows = JSONArray(it)
-            List(rows.length()) { i ->
-                val row = rows.getJSONArray(i)
-                Letter(row.getString(0).toLong(), row.getString(1), row.getString(2),
-                    row.getLong(3), row.getBoolean(4), row.getBoolean(5), row.getString(6),
-                    row.optString(7), row.optString(8), row.optString(9), row.optString(10))
-            }
-        }, durable, { previous, current -> refreshSnapshot(previous, current, limit) }, {
-            listing(folder)?.let { Snapshot(it.letters.take(limit), true, it.generation) }
-        })
+    internal fun headers(a: Account, folder: String, limit: Int, oldest: Boolean, durable: Boolean = false) =
+        load(a, "list", folder, 0, { Mail.headers(a, folder, limit, oldest) },
+            FolderHeaders::encode, FolderHeaders::decode, durable,
+            { previous, current, pinned -> current.merged(previous, pinned) }, {
+                listing(folder)?.let { Snapshot(FolderHeaders.complete(it.letters), true, it.generation) }
+            })
+
+    fun list(a: Account, folder: String, limit: Int = 100, durable: Boolean = false) =
+        headers(a, folder, limit, false, durable).page(limit, false)
 
     fun read(a: Account, folder: String, uid: Long,
              fetch: () -> String = { Mail.read(a, folder, uid) }) =
@@ -95,7 +86,7 @@ class Offline(private val context: Context) {
 
     private fun <T> load(a: Account, kind: String, folder: String, uid: Long,
                          fetch: () -> T, encode: (T) -> String, decode: (String) -> T, durable: Boolean = false,
-                         merge: ((T, T) -> T)? = null, managed: MailCopyStore.() -> Snapshot<T>?): Snapshot<T> {
+                         merge: ((T, T, Boolean) -> T)? = null, managed: MailCopyStore.() -> Snapshot<T>?): Snapshot<T> {
         val store = copies(a)
         val scope = JSONArray().put(kind).put(a.email).put(a.imap).put(a.imapPort)
             .put(folder).put(uid.toString()).toString().toByteArray()
@@ -127,7 +118,18 @@ class Offline(private val context: Context) {
         try {
             store.legacy(key) {
                 val pinned = storedValue(mirror.baseFile)
-                val snapshot = if (pinned && !durable && merge != null) merge(cached(mirror), value) else value
+                val snapshot = when {
+                    durable || merge == null -> value
+                    pinned -> merge(cached(mirror), value, true)
+                    storedValue(file.baseFile) -> try {
+                        merge(cached(file), value, false)
+                    } catch (cancelled: java.util.concurrent.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        value
+                    }
+                    else -> value
+                }
                 cipher.init(Cipher.ENCRYPT_MODE, key)
                 cipher.updateAAD(digest)
                 val payload = cipher.doFinal(encode(snapshot).toByteArray())
@@ -147,7 +149,7 @@ class Offline(private val context: Context) {
                 }
             }
         } catch (e: Exception) {
-            if (durable) throw e
+            if (durable || e is java.util.concurrent.CancellationException) throw e
         }
         return Snapshot(value, false, generation)
     }

@@ -31,6 +31,10 @@ type DeviceTest = Forward & {
     dav: Forward & { port: 'tcp:19979' }, smtp: Forward & { port: 'tcp:19466' },
     disconnectMailOn: string, reconnect: { connectOn: string, inspect: () => Promise<void> }
   }
+  | {
+    name: 'FolderOrderDeviceTest', port: 'tcp:19977', certificate: 'orderCert', disconnectMailOn?: string,
+    reconnect?: { connectOn: string, disconnectOn: string, inspect: () => Promise<void> }
+  }
   | { name: 'SignerDeviceTest', port: 'tcp:19978', certificate: 'signersCert' }
   | { name: 'AddressBookTest', port: 'tcp:19991', certificate: 'addressCert', dav: Forward & { port: 'tcp:19992' } }
   | { name: 'NativeDocumentsTest', port: 'tcp:19993', certificate: 'documentCert' }
@@ -142,7 +146,7 @@ export async function runDevice(test: DeviceTest) {
   const signals = stop ? [stop] : []
   if (cycle) {
     signals.push(cycle.connectOn)
-    if (test.name === 'CopiesDeviceTest' && test.reconnect) signals.push(test.reconnect.disconnectOn)
+    if ((test.name === 'CopiesDeviceTest' || test.name === 'FolderOrderDeviceTest') && test.reconnect) signals.push(test.reconnect.disconnectOn)
   }
   const routes = test.name === 'StatusDeviceTest' ? [test.port, test.smtp.port, test.dav.port] : [test.port]
   const operations: Promise<boolean>[] = []

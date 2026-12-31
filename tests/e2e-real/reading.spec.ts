@@ -1,6 +1,7 @@
 import { test, expect, mbox, type Mailbox } from './fixtures'
 import { appendRaw, openMessage, rawMessage, row } from './helpers-reading'
 import { settled } from './settled'
+import order from '../../docs/contracts/mailbox-order.json' with { type: 'json' }
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -461,4 +462,56 @@ test('inbox date order starts newest first and pages from the oldest end on dema
   await expect(app.locator('.message-row .message-subject').last()).toHaveText('Dated letter 51')
   await sort.click()
   await expect(first).toHaveText('Dated letter 51')
+})
+
+test('both date orders page through all 125 messages in a virtual list without changing IMAP UIDs or flags', async ({ mailbox, app }) => {
+  const subjects = Array.from({ length: order.count }, (_, i) => order.subject + (i + 1))
+  await mailbox.seed('INBOX', subjects.map((subject, i) => ({
+    subject, text: subject, date: new Date(Date.parse(order.firstDay + 'T00:00:00Z') + i * DAY),
+    flags: i % 2 ? ['\\Seen'] : ['\\Flagged']
+  })))
+  const snapshot = async () => (await mailbox.messages('INBOX')).map(({ uid, subject, flags }) => ({ uid, subject, flags: flags.sort() }))
+  const before = await snapshot()
+  expect(before.map(m => m.subject)).toEqual(subjects)
+  await app.reload()
+  const list = app.getByRole('listbox', { name: 'Messages' })
+  const rows = list.locator('.message-row .message-subject')
+  const more = app.getByRole('button', { name: 'Load more' })
+  const sort = app.getByRole('button', { name: 'Sort by date' })
+  for (const start of [order.newest, order.oldest]) {
+    const expected = start === order.newest ? [...subjects].reverse() : subjects
+    await expect(rows.first()).toHaveText(order.subject + start)
+    const height = await list.locator('.message-row').first().evaluate(el => el.getBoundingClientRect().height)
+    expect(height).toBeGreaterThan(0)
+    for (const count of [50, 100, order.count]) {
+      await list.evaluate(el => el.scrollTo(0, el.scrollHeight))
+      await expect(rows.last()).toHaveText(expected[count - 1])
+      if (count < order.count) {
+        await more.click()
+        await settled(app)
+      }
+    }
+    await expect(more).toHaveCount(0)
+    const visible = await list.evaluate((el, h) => Math.ceil(el.clientHeight / h), height)
+    expect(visible).toBeGreaterThan(0)
+    const seen: string[] = []
+    for (let offset = 0; offset < order.count; offset += visible) {
+      await list.evaluate((el, top) => el.scrollTo(0, top), offset * height)
+      const window = expected.slice(offset, offset + visible)
+      await expect.poll(async () => {
+        const rendered = (await rows.allTextContents()).map(text => text.trim())
+        const start = rendered.indexOf(window[0])
+        return start < 0 ? [] : rendered.slice(start, start + window.length)
+      }).toEqual(window)
+      const rendered = (await rows.allTextContents()).map(text => text.trim())
+      expect(rendered.length).toBeLessThanOrEqual(visible + 10)
+      const from = expected.indexOf(rendered[0])
+      expect(from).toBeGreaterThanOrEqual(0)
+      expect(rendered).toEqual(expected.slice(from, from + rendered.length))
+      seen.push(...rendered.slice(offset - from, offset - from + visible))
+    }
+    expect(seen).toEqual(expected)
+    if (start === order.newest) await sort.click()
+  }
+  expect(await snapshot()).toEqual(before)
 })

@@ -149,7 +149,7 @@ private fun Commands(s: UiSession, a: Account, change: (MailDialog?) -> Unit) {
                 MailAction.Write -> { close(); s.write(null) }
                 MailAction.Refresh -> { close(); s.navigate(Page.Inbox); s.refresh() }
                 MailAction.Folders -> { close(); s.showFolders() }
-                MailAction.Sort -> { close(); s.oldest = !s.oldest }
+                MailAction.Sort -> { close(); s.navigate(Page.Inbox); s.toggleOrder() }
             }
         }
     }
