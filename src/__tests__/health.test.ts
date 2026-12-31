@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import contract from '../../docs/contracts/account-status.json'
 import { healthIssues } from '../lib/health'
 import type { OfflineAccount } from '../lib/offlineStatus'
 
@@ -11,6 +12,15 @@ const offline = (over: Partial<OfflineAccount> = {}): OfflineAccount => ({
 const found = (...args: Parameters<typeof healthIssues>) => healthIssues(...args).map((i) => `${i.id}:${i.actions.map((a) => a.id).join(',')}`)
 
 describe('healthIssues', () => {
+  it.each(contract.checks)('reports only the shared $unavailable issue and its retry', ({ unavailable, linuxIssue, canRetry }) => {
+    const status = offline()
+    if (unavailable === 'dav') status.dav.state = 'error'
+    const check = unavailable === 'dav' ? { ok: true } : { ok: false, field: unavailable, error: 'connect ECONNREFUSED' }
+    const issues = healthIssues(false, status, check)
+    expect(issues.map(issue => issue.id)).toEqual([linuxIssue])
+    expect(issues[0].actions.some(action => action.id === (unavailable === 'dav' ? 'sync' : 'check'))).toBe(canRetry)
+  })
+
   it('finds nothing on a working account', () => {
     expect(found(false, offline(), { ok: true })).toEqual([])
     expect(found(false, undefined, undefined)).toEqual([])

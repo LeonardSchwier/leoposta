@@ -23,6 +23,51 @@ class DeliveryTransferTest {
         requireEmptyOutbox(context, account)
     }
 
+    @Test fun accountCheckKeepsJobsDormantAndDoesNotResolveUncertainDeliveries() {
+        val c = InstrumentationRegistry.getInstrumentation().targetContext
+        val owner = Account("scheduled@example.test", "fixture", "localhost", "localhost", 1, 1)
+        val other = owner.copy(email = "unrelated@example.test")
+        val draft = Draft("dest@example.test", "private subject", "local draft", null, null,
+            listOf(Upload("private file", byteArrayOf(0, 7))), false)
+        val jobs = c.getSystemService(android.app.job.JobScheduler::class.java)
+        val prefs = c.getSharedPreferences("scheduled", 0)
+        check(Vault.accounts(c).isEmpty())
+        try {
+            Vault.replace(c, listOf(owner, other))
+            val token = Outbox.queue(c, owner, draft, System.currentTimeMillis() + 86400000L)
+            val job = jobs.allPendingJobs.single { it.extras.getString("token") == token }
+            check(job.service == android.content.ComponentName(c, DeliveryJob::class.java))
+            fun report(account: Account = owner) = Outbox.status(c, account) {}
+            assertTrue(report().contains("geplant 1"))
+            assertTrue(report(other).contains("keine Einträge"))
+            jobs.cancel(job.id)
+            assertTrue(report().contains("ohne Auftrag 1"))
+            assertNull(jobs.getPendingJob(job.id))
+            val slot = DraftStore(c, "scheduled-$token")
+            slot.beginSend(owner, draft)
+            val before = slot.file(owner).readFully()
+            assertTrue(report().contains("unbestätigt 1"))
+            check(prefs.edit().putLong(token, -1).commit())
+            val result = report()
+            assertTrue(result.contains("Gesendet-Kopie fehlt 1"))
+            assertFalse(result.contains("private") || result.contains("dest"))
+            val base = slot.file(owner).baseFile
+            val backup = base.resolveSibling(base.name + ".bak")
+            check(!backup.exists() && base.renameTo(backup))
+            assertTrue(report().contains("nicht lesbar 1"))
+            assertFalse(base.exists())
+            assertArrayEquals(before, backup.readBytes())
+            assertTrue(checkNotNull(slot.read(owner)).uncertain)
+            assertFalse(backup.exists())
+            assertArrayEquals(before, base.readBytes())
+            assertNull(jobs.getPendingJob(job.id))
+            assertEquals(-1L, prefs.getLong(token, 0))
+        } finally {
+            Outbox.remove(c, owner)
+            Vault.replace(c, emptyList())
+        }
+    }
+
     @Test fun persistedJobCanBeWithdrawnWithoutDelivery() {
         val c = InstrumentationRegistry.getInstrumentation().targetContext
         val a = Account("queued@example.test", "fixture", "imap.example.test", "smtp.example.test")

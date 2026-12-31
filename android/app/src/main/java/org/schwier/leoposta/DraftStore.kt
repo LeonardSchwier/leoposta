@@ -35,12 +35,17 @@ internal class DraftStore(private val context: Context, private val slot: String
         }
     }
 
-    private fun row(a: Account): JSONArray? {
+    private fun row(a: Account, statusOnly: Boolean = false): JSONArray? {
         val target = file(a)
-        if (!target.baseFile.exists()) return null
+        if (!storedValue(target.baseFile, statusOnly)) return null
         val bytes = target.readFully()
         val decrypt = cipher(a, bytes.copyOfRange(0, 12))
         return JSONArray(decrypt.doFinal(bytes, 12, bytes.size - 12).decodeToString())
+    }
+
+    fun deliveryUncertain(a: Account): Boolean? = synchronized(lock) {
+        require(slot.startsWith("scheduled-"))
+        row(a, statusOnly = true)?.getBoolean(5)
     }
 
     fun read(a: Account): Draft? = synchronized(lock) {
@@ -72,7 +77,7 @@ internal class DraftStore(private val context: Context, private val slot: String
 
     fun senders(a: Account): Senders = synchronized(lock) {
         val target = file(a, "senders")
-        if (!target.baseFile.exists()) return@synchronized Senders(a.email)
+        if (!storedValue(target.baseFile)) return@synchronized Senders(a.email)
         val bytes = target.readFully()
         val data = cipher(a, bytes.copyOfRange(0, 12), "senders").doFinal(bytes, 12, bytes.size - 12)
         val fields = JSONArray(data.decodeToString())
@@ -86,7 +91,7 @@ internal class DraftStore(private val context: Context, private val slot: String
 
     private fun text(a: Account, kind: String): String? {
         val target = file(a, kind)
-        if (!target.baseFile.exists()) return null
+        if (!storedValue(target.baseFile)) return null
         val bytes = target.readFully()
         return cipher(a, bytes.copyOfRange(0, 12), kind)
             .doFinal(bytes, 12, bytes.size - 12).decodeToString()
@@ -98,7 +103,7 @@ internal class DraftStore(private val context: Context, private val slot: String
             val bytes = try {
                 target.openRead().use { PgpText.bounded(it, InviteHistory.MAX_BYTES + 28) }
             } catch (e: java.io.FileNotFoundException) {
-                if (target.baseFile.exists() || java.io.File(target.baseFile.path + ".bak").exists()) throw e
+                if (storedValue(target.baseFile)) throw e
                 return@synchronized null
             }
             require(bytes.size > 28)
@@ -121,7 +126,7 @@ internal class DraftStore(private val context: Context, private val slot: String
         if (value == null) {
             val target = file(a, COLOR)
             target.delete()
-            check(!target.baseFile.exists())
+            check(!storedValue(target.baseFile))
         } else {
             persist(a, COLOR, value.id.toByteArray())
         }
@@ -184,7 +189,7 @@ internal class DraftStore(private val context: Context, private val slot: String
     fun delete(a: Account) = synchronized(lock) {
         val target = file(a)
         target.delete()
-        check(!target.baseFile.exists())
+        check(!storedValue(target.baseFile))
     }
 
     private companion object {

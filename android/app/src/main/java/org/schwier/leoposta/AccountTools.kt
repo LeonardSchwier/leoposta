@@ -22,8 +22,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.*
 import java.io.ByteArrayOutputStream
-import javax.mail.AuthenticationFailedException
-import javax.mail.Session
 
 internal class AccountFiles(application: Application) : AndroidViewModel(application) {
     var open: (() -> Unit)? = null
@@ -103,51 +101,15 @@ fun AccountPickers(unlocked: Boolean) {
     }
 }
 
-private fun health(context: Context, a: Account): List<String> {
-    fun test(label: String, action: () -> Unit): String {
-        return try {
-            action()
-            "$label: erreichbar"
-        } catch (_: AuthenticationFailedException) {
-            "$label: Anmeldung fehlgeschlagen. Zugangsdaten prüfen."
-        } catch (_: Exception) {
-            "$label: Verbindung oder Abruf fehlgeschlagen. Netzwerk und Server prüfen."
-        }
-    }
-    return buildList {
-        add(test("Posteingang") { Mail.opened(a, "INBOX", javax.mail.Folder.READ_ONLY) { it.messageCount } })
-        add(test("Versand (Anmeldung)") {
-            Session.getInstance(Mail.settings(a.outgoingProtocol)).getTransport(a.outgoingProtocol).use {
-                it.connect(a.smtp, a.smtpPort, a.email, a.password)
-            }
-        })
-        for (kind in DavKind.entries) {
-            val login = try {
-                Dav.load(context, a, kind)
-            } catch (_: Exception) {
-                add("${kind.label}: Einstellungen nicht lesbar.")
-                continue
-            }
-            if (login == null) add("${kind.label}: nicht eingerichtet")
-            else add(test(kind.label) { Dav.fetch(login, kind) })
-        }
-        if (Vault.monitoring(context)) {
-            add(when {
-                !context.allowedMail() -> "Benachrichtigungen: Berechtigung fehlt."
-                MonitorPlan.paused(context, a) -> "Überwachung: Anmeldung fehlgeschlagen."
-                else -> "Überwachung aktiviert"
-            })
-        }
-    }
-}
-
 @Composable
 internal fun AccountTools(accounts: List<Account>, save: (AccountAddition) -> Unit, close: () -> Unit) {
     val files = viewModel<AccountFiles>()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current.applicationContext
-    var checking by remember { mutableStateOf<Account?>(null) }
-    var results by remember { mutableStateOf<Map<Account, List<String>>>(emptyMap()) }
+    val client = viewModel<DavClient>()
+    val grant = viewModel<DavFileSession>().access
+    var checking by remember(accounts, grant) { mutableStateOf<Account?>(null) }
+    var results by remember(accounts, grant) { mutableStateOf<Map<Account, List<String>>>(emptyMap()) }
     var chosen by remember { mutableStateOf<AccountAddition?>(null) }
     var colors by remember(accounts) { mutableStateOf<AccountColors?>(null) }
     var savingColor by remember { mutableStateOf(false) }
@@ -200,7 +162,7 @@ internal fun AccountTools(accounts: List<Account>, save: (AccountAddition) -> Un
         }
         HorizontalDivider()
         Text("Kontozustand", style = MaterialTheme.typography.titleLarge)
-        Text("Prüft die Anmeldung für Empfang und Versand sowie den Abruf eingerichteter DAV-Dienste. Es wird keine Nachricht versendet.")
+        Text("Prüft Anmeldungen, DAV-Dienste und den Stand der lokalen Kopien. Die Prüfung sendet keine E-Mail und überträgt keine Änderungen.")
         for ((position, account) in accounts.withIndex()) {
             Text(account.email, style = MaterialTheme.typography.titleMedium)
             if (palette == null) {
@@ -229,16 +191,33 @@ internal fun AccountTools(accounts: List<Account>, save: (AccountAddition) -> Un
             if (checking == account) LinearProgressIndicator(Modifier.fillMaxWidth())
             for (line in results[account].orEmpty()) Text(line)
             TextButton({
-                checking = account
-                scope.launch {
-                    try {
-                        val report = withContext(Dispatchers.IO) { health(context, account) }
-                        results = results + (account to report)
-                    } finally {
-                        checking = null
+                if (grant != null && checking == null) {
+                    checking = account
+                    results = results - account
+                    scope.launch {
+                        try {
+                            val report = withContext(Dispatchers.IO) {
+                                val job = currentCoroutineContext()
+                                accountStatus(context, account, client) {
+                                    job.ensureActive()
+                                    grant.checkActive()
+                                }
+                            }
+                            grant.checkActive()
+                            results = results + (account to report)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            grant.checkActive()
+                            results = results + (account to listOf("Konto nicht verfügbar. Einstellungen erneut öffnen."))
+                        } finally {
+                            checking = null
+                        }
                     }
                 }
-            }, enabled = !busy) { Text("Verbindung prüfen") }
+            }, enabled = !busy && grant != null) {
+                Text(if (account in results) "Erneut prüfen" else "Verbindung prüfen")
+            }
         }
     }
     val entry = chosen

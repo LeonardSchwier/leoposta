@@ -93,8 +93,7 @@ internal class OfflineDavStore(
         }
 
         fun exists(context: Context, account: Account, kind: DavKind) = synchronized(Dav) {
-            val base = file(context, account, kind)
-            base.exists() || File(base.path + ".bak").exists()
+            storedValue(file(context, account, kind))
         }
 
         fun clear(context: Context, account: Account, kind: DavKind) = synchronized(Dav) {
@@ -146,6 +145,14 @@ internal class OfflineDavStore(
             throw OfflineDavDamage(input)
         } finally {
             payload.fill(0)
+        }
+    }
+
+    fun status() = synchronized(Dav) {
+        synchronized(Vault) {
+            checkActive()
+            check(Dav.statusLogin(context, account, kind) == login)
+            if (storedValue(data.baseFile, statusOnly = true)) guarded(::read) else null
         }
     }
 

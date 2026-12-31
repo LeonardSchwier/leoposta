@@ -24,6 +24,7 @@ export default defineConfig({
     '**/android-keyboard.device.ts',
     '**/android-offline.device.ts',
     '**/android-rules.device.ts',
+    '**/android-status.device.ts',
     '**/android-tasks.device.ts',
     '**/android-inboxes.device.ts', '**/android-local.device.ts', '**/android-recovery.device.ts'
   ],

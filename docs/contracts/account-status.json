@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "checks": [
+    {
+      "unavailable": "imap",
+      "linuxIssue": "imap",
+      "androidLabel": "Posteingang",
+      "canRetry": true
+    },
+    {
+      "unavailable": "smtp",
+      "linuxIssue": "smtp",
+      "androidLabel": "Versand (Anmeldung)",
+      "canRetry": true
+    },
+    {
+      "unavailable": "dav",
+      "linuxIssue": "dav",
+      "androidLabel": "Kontakte",
+      "canRetry": true
+    }
+  ],
+  "mail": {
+    "listed": 2,
+    "available": 1,
+    "readChanges": 1,
+    "starChanges": 1
+  },
+  "addressBook": {
+    "edits": 1,
+    "uncertain": 1,
+    "conflicts": 1
+  },
+  "afterCheck": {
+    "unread": 2,
+    "delivered": 0,
+    "davWrites": 0
+  }
+}

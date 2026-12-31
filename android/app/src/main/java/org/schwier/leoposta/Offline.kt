@@ -118,7 +118,7 @@ class Offline(private val context: Context) {
             if (!canReadMailCopy(e)) throw e
             store.managed()?.let { return it }
             val saved = try {
-                store.legacy(key) { cached(if (mirror.baseFile.exists()) mirror else file) } ?: throw e
+                store.legacy(key) { cached(if (storedValue(mirror.baseFile)) mirror else file) } ?: throw e
             } catch (_: Exception) {
                 throw e
             }
@@ -126,7 +126,7 @@ class Offline(private val context: Context) {
         }
         try {
             store.legacy(key) {
-                val pinned = mirror.baseFile.exists()
+                val pinned = storedValue(mirror.baseFile)
                 val snapshot = if (pinned && !durable && merge != null) merge(cached(mirror), value) else value
                 cipher.init(Cipher.ENCRYPT_MODE, key)
                 cipher.updateAAD(digest)

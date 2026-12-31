@@ -8,6 +8,44 @@ const make = (...statuses) => ({
   ] }] }], errors: []
 })
 
+test('account checks include service failures, queued changes and a read-only device retry', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const example = JSON.parse(readFileSync('docs/contracts/account-status.json'))
+  assert.deepEqual(example.checks.map(check => check.unavailable), ['imap', 'smtp', 'dav'])
+  assert.deepEqual(example.afterCheck, { unread: 2, delivered: 0, davWrites: 0 })
+  const device = 'android-status.device.ts#Android checks disconnected IMAP, SMTP and contacts, then reconnects without sending or replaying local edits'
+  const mail = 'account-health.spec.ts#Account Health reports stopped mail copying and Sync Now repairs it'
+  const smtp = 'account-health.spec.ts#Account Health names a broken outgoing server, opens the account settings, and reports it fixed'
+  const dav = 'account-health.spec.ts#Account Health keeps a DAV failure visible until recovery without changing contacts, reading mail or sending'
+  const queued = 'account-health.spec.ts#Account Health shows changes the server refused and dismisses them'
+  for (const [id, test, proof] of [
+    ['app.health-mail', mail, 'independentIncomingOutgoingAndDavChecksRecoverWithoutSending'],
+    ['app.health-send', smtp, 'anSmtpGreetingWithoutAuthenticationDoesNotConfirmLogin'],
+    ['app.health-copy', mail, 'partialSavedMailAndQueuedFlagsStaySeparateFromTheLiveConnection'],
+    ['app.health-dav', dav, 'independentIncomingOutgoingAndDavChecksRecoverWithoutSending'],
+    ['app.health-pending', queued, 'unconfirmedDavWritesAndConflictsAreDistinctFromPendingEdits'],
+    ['app.retry', dav, 'independentIncomingOutgoingAndDavChecksRecoverWithoutSending'],
+    ['offline.waiting', queued, 'partialSavedMailAndQueuedFlagsStaySeparateFromTheLiveConnection'],
+    ['offline.failed', queued, 'unconfirmedDavWritesAndConflictsAreDistinctFromPendingEdits']
+  ]) {
+    const row = features.find(f => f.id === id)
+    assert.equal(row.linux, test, id)
+    assert.equal(row.android, 'org.schwier.leoposta.AccountStatusTest.' + proof, id)
+    assert.equal(row.androidDevice, device, id)
+    assert.ok(row.partial && !('equivalent' in row), id)
+  }
+  for (const [id, proof] of [
+    ['account.add-manually', 'ManualAccountTest.distinctLoginPreservesPasswordAndRequiresTlsOnBothTransports'],
+    ['send.schedule', 'DeliveryStateTest.neverSendEarlyOrWhenAcknowledgementIsMissing'],
+    ['notify.arrival', 'MonitorPlanTest.earlierUnreadSurvivesReadTailAndUidGaps']
+  ]) {
+    const row = features.find(f => f.id === id)
+    assert.ok(row.linux && row.androidDevice, id)
+    assert.equal(row.android, 'org.schwier.leoposta.' + proof, id)
+  }
+})
+
 test('offline mail windows, omitted bodies and transfer controls require Linux and Android results', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))

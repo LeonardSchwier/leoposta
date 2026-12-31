@@ -29,6 +29,7 @@ test('standalone device checks require real completions, including offline MIME 
     'ContactImagesTest.malformedOversizedAndPartialPicturesAreRejected',
     'OfflineTest.managedSelectionKeepsMailAndAttachmentsButRetiresTheOldCache',
     'OfflineTest.offlineMimeSurvivesReopeningWithinTheCurrentMailbox',
+    'DeliveryTransferTest.accountCheckKeepsJobsDormantAndDoesNotResolveUncertainDeliveries',
     'DeliveryTransferTest.delayedDuplicateFailsTheRecoveryProofEvenWhenTheComposeDraftIsGone']
   for (const id of required) assert.ok(deviceStorageTests.includes(id), id)
   const complete = report(deviceStorageTests)

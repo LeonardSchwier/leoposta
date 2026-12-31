@@ -103,6 +103,11 @@ internal object Dav {
         }
     }
 
+    @Synchronized internal fun statusLogin(c: Context, a: Account, kind: DavKind): DavLogin? = synchronized(Vault) {
+        Vault.checkStatus(c, a)
+        if (storedValue(file(c, a, kind).baseFile, statusOnly = true)) checkNotNull(load(c, a, kind)) else null
+    }
+
     @Synchronized fun load(c: Context, a: Account, kind: DavKind): DavLogin? {
         val bytes = try {
             file(c, a, kind).openRead().use {
@@ -161,6 +166,9 @@ internal object Dav {
         try {
             return client.newCall(request.build().singleWrite()).execute().use { response ->
                 if (response.code == 412) throw DavConflict()
+                if (response.request.method == "REPORT" && response.code in setOf(401, 403)) {
+                    throw DavAccessDenied(response.code == 401)
+                }
                 if (response.code == 403 && response.request.method == "PROPFIND") throw DavListingDenied()
                 if (response.request.method == "MKCALENDAR") {
                     check(response.code == 201)

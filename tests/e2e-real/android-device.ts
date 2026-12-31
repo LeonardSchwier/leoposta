@@ -26,6 +26,11 @@ type DeviceTest = Forward & {
   }
 } & (
   | { name: 'InviteDeviceTest', disconnectMailOn?: string, port: 'tcp:19983', certificate: 'inviteCert', dav: Forward & { port: 'tcp:19982' }, smtp: Forward & { port: 'tcp:19469' } }
+  | {
+    name: 'StatusDeviceTest', port: 'tcp:19980', certificate: 'statusCert',
+    dav: Forward & { port: 'tcp:19979' }, smtp: Forward & { port: 'tcp:19466' },
+    disconnectMailOn: string, reconnect: { connectOn: string, inspect: () => Promise<void> }
+  }
   | { name: 'AddressBookTest', port: 'tcp:19991', certificate: 'addressCert', dav: Forward & { port: 'tcp:19992' } }
   | { name: 'NativeDocumentsTest', port: 'tcp:19993', certificate: 'documentCert' }
   | { name: 'AlertLaunchTest', port: 'tcp:19998', certificate: 'alertCert' }
@@ -132,10 +137,15 @@ export async function cleanupRecovery(run: string) {
 
 export async function runDevice(test: DeviceTest) {
   const stop = 'disconnectMailOn' in test ? test.disconnectMailOn : undefined
-  const cycle = test.name === 'CopiesDeviceTest' ? test.reconnect : undefined
-  const signals = stop ? [stop, ...(cycle ? [cycle.connectOn, cycle.disconnectOn] : [])] : []
+  const cycle = 'reconnect' in test ? test.reconnect : undefined
+  const signals = stop ? [stop] : []
+  if (cycle) {
+    signals.push(cycle.connectOn)
+    if (test.name === 'CopiesDeviceTest' && test.reconnect) signals.push(test.reconnect.disconnectOn)
+  }
+  const routes = test.name === 'StatusDeviceTest' ? [test.port, test.smtp.port, test.dav.port] : [test.port]
   const operations: Promise<boolean>[] = []
-  let endpoint = ''
+  const destinations = new Map<string, string>()
   let tail = ''
   const adb = await connectEmulator(!stop ? test.observe : {
     watch: (app, server) => test.observe?.watch(app, server),
@@ -159,21 +169,28 @@ export async function runDevice(test: DeviceTest) {
   const servers: Server[] = []
   const mapped = new Set<string>()
   async function connectMail() {
-    if (!cycle || !endpoint || mapped.has(test.port)) return false
+    if (!cycle || routes.some(port => mapped.has(port) || !destinations.has(port))) return false
     try {
       await cycle.inspect()
-      await adb('reverse', '--no-rebind', test.port, endpoint)
-      mapped.add(test.port)
+      for (const port of routes) {
+        const endpoint = destinations.get(port)
+        if (!endpoint) return false
+        await adb('reverse', '--no-rebind', port, endpoint)
+        mapped.add(port)
+      }
       return true
     } catch {
       return false
     }
   }
   async function disconnectMail() {
-    if (!('disconnectMailOn' in test) || !mapped.has(test.port)) return false
+    if (!('disconnectMailOn' in test) || !routes.every(port => mapped.has(port))) return false
     try {
-      await adb('reverse', '--remove', test.port)
-      return mapped.delete(test.port)
+      for (const port of routes) {
+        await adb('reverse', '--remove', port)
+        if (!mapped.delete(port)) return false
+      }
+      return true
     } catch {
       return false
     }
@@ -190,7 +207,9 @@ export async function runDevice(test: DeviceTest) {
     for (const { provider, port } of endpoints) {
       const server = createServer({ cert, key, minVersion: 'TLSv1.2' }, client => {
         const local = connect(provider, '127.0.0.1')
-        if (test.name !== 'InviteDeviceTest' || port === test.dav.port) test.observe?.watch(client, local)
+        if ((test.name !== 'InviteDeviceTest' && test.name !== 'StatusDeviceTest') || port === test.dav.port) {
+          test.observe?.watch(client, local)
+        }
         client.on('close', () => local.destroy()).on('error', () => local.destroy())
         local.on('error', () => client.destroy())
         if (test.name === 'KeyboardMailTest' && test.args.includes('browse') && port === test.port) {
@@ -209,7 +228,7 @@ export async function runDevice(test: DeviceTest) {
       if (!address || typeof address === 'string') throw new Error('Missing TLS endpoint')
       await adb('reverse', '--no-rebind', port, 'tcp:' + address.port)
       mapped.add(port)
-      if (port === test.port) endpoint = 'tcp:' + address.port
+      destinations.set(port, 'tcp:' + address.port)
     }
     const output = await adb('shell', 'am', 'instrument', '-w', '-e', 'class',
       'org.schwier.leoposta.' + test.name, ...test.args, '-e', test.certificate,

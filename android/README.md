@@ -311,6 +311,22 @@ choosing **Ausgangspunkt neu setzen**. Resetting skips everything currently
 in the inbox. See the [design](../docs/design/android-inbox-rules.md)
 and [device test](../tests/e2e-real/android-rules.device.ts).
 
+## Checking an account
+
+Open **Konten und Ordner** and **Kontostatus**. Choose **Verbindung prüfen**
+for one account. The check opens the Inbox read-only, checks the SMTP
+login and reads configured address books, calendars and task lists.
+**Erneut prüfen** repeats the checks. No email is submitted and no queued
+changes are sent. Leaving the screen clears the results.
+
+The same screen lists saved message bodies, pending read and star changes,
+unconfirmed operations and local DAV conflicts. Review those separately
+under **Offline lesen**, **Geplanter Versand** or the collection's
+**Offline-Kopie**. If the check reports **STARTTLS fehlt**, verify the
+server address, port and TLS mode with your provider. Encryption remains
+required. See the [shared cases](../docs/contracts/account-status.json)
+and [device check](../tests/e2e-real/android-status.device.ts).
+
 ## Account colours and combined inboxes
 
 Open **Konto hinzufügen**, then **Import, Export & Kontostatus** to choose a
