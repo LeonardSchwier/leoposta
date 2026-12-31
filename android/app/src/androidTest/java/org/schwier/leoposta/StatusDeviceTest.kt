@@ -3,9 +3,6 @@ package org.schwier.leoposta
 import androidx.compose.ui.test.*
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
-import java.net.ConnectException
-import java.net.InetSocketAddress
-import java.net.Socket
 import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
@@ -145,18 +142,6 @@ class StatusDeviceTest {
         dav.shown(hasText("Erneut prüfen") and hasClickAction() and isEnabled())
     }
 
-    private fun network(marker: String, connected: Boolean) {
-        dav.marker(marker)
-        val ports = listOf(account.imapPort, account.smtpPort, 19979)
-        compose.waitUntil(60_000) {
-            ports.all { port ->
-                try {
-                    Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 1000) }
-                    connected
-                } catch (_: ConnectException) {
-                    !connected
-                }
-            }
-        }
-    }
+    private fun network(marker: String, connected: Boolean) =
+        dav.transition(marker, connected, account.imapPort, account.smtpPort, 19979)
 }

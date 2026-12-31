@@ -54,20 +54,25 @@ async function exercise(cache: boolean) {
     reconnect: cache ? {
       connectOn: 'Reconnect order IMAP ' + run,
       disconnectOn: 'Disconnect order again ' + run,
-      inspect: async () => {
+      inspect: async signal => {
         expect(await snapshot()).toEqual(before)
+        signal.throwIfAborted()
         await mailbox.with(async client => {
+          signal.throwIfAborted()
           const lock = await client.getMailboxLock(mbox('INBOX'))
           try {
             if (!client.mailbox || String(client.mailbox.uidValidity) !== before.validity) throw Error('Inbox changed')
+            signal.throwIfAborted()
             await client.messageFlagsAdd([target.uid], ['\\Flagged'], { uid: true })
           } finally {
             lock.release()
           }
         })
+        signal.throwIfAborted()
         await mailbox.seed('INBOX', [{
           subject: delivery, text: delivery, date: new Date(Date.parse(order.firstDay + 'T00:00:00Z') + order.count * 86_400_000)
         }])
+        signal.throwIfAborted()
         expect(await snapshot()).toEqual(expected)
       }
     } : undefined,

@@ -40,9 +40,11 @@ test('Android checks disconnected IMAP, SMTP and contacts, then reconnects witho
   const observe = observeDav()
   const sent = () => smtpLog().filter(row => row.from === account.email).length
   expect(sent()).toBe(0)
-  async function inspect() {
+  async function inspect(signal?: AbortSignal) {
     expect(await snapshot()).toEqual(original)
+    signal?.throwIfAborted()
     expect(await dav.list(book)).toEqual(cards)
+    signal?.throwIfAborted()
     expect(sent()).toBe(afterCheck.delivered)
     expect(afterCheck.davWrites).toBe(0)
     observe.verify()

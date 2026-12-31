@@ -133,17 +133,8 @@ class FolderOrderDeviceTest {
         return first + shown.size
     }
 
-    private fun connection(dav: DeviceDav, signal: String, connected: Boolean) {
-        dav.marker(signal)
-        compose.waitUntil(60_000) {
-            try {
-                java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", account.imapPort), 1000) }
-                connected
-            } catch (_: java.net.ConnectException) {
-                !connected
-            }
-        }
-    }
+    private fun connection(dav: DeviceDav, signal: String, connected: Boolean) =
+        dav.transition(signal, connected, account.imapPort)
 
     private fun cachedOrder(dav: DeviceDav, step: Int, oldest: String, newest: String, arriving: String) {
         val descending = subjects.reversed().take(step)

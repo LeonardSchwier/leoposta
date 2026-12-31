@@ -48,7 +48,11 @@ async function exercise(phase: 'windows' | 'controls' | 'reading' | 'flags') {
     reconnect: phase === 'flags' ? {
       connectOn: 'Reconnect copies IMAP ' + run,
       disconnectOn: 'Disconnect copies again ' + run,
-      inspect: async () => { offline = await snapshot() }
+      inspect: async signal => {
+        const observed = await snapshot()
+        signal.throwIfAborted()
+        offline = observed
+      }
     } : undefined,
     args: ['-e', 'copiesRun', run, '-e', 'copiesPin', pin, '-e', 'copiesPhase', phase,
       '-e', 'copiesArchive', archive, '-e', 'copiesWindows', data]

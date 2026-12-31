@@ -4,13 +4,15 @@ import { execFile } from 'node:child_process'
 import { X509Certificate } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { connect, type Socket } from 'node:net'
+import { createServer as createControlServer } from 'node:https'
+import { connect, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createServer, type Server } from 'node:tls'
+import { createServer } from 'node:tls'
 import { promisify } from 'node:util'
 import { deviceStorageTests, verifyStorageResults } from '../../scripts/android-parity-local.js'
 import { androidTiming } from '../../scripts/android-parity-timing.js'
+import { changePorts, deviceTransitions } from '../../scripts/android-parity-transition.js'
 
 const timing = androidTiming(process.env)
 export const deviceTimeout = timing.timeout
@@ -32,11 +34,11 @@ type DeviceTest = Forward & {
   | {
     name: 'StatusDeviceTest', port: 'tcp:19980', certificate: 'statusCert',
     dav: Forward & { port: 'tcp:19979' }, smtp: Forward & { port: 'tcp:19466' },
-    disconnectMailOn: string, reconnect: { connectOn: string, inspect: () => Promise<void> }
+    disconnectMailOn: string, reconnect: { connectOn: string, inspect: (signal: AbortSignal) => Promise<void> }
   }
   | {
     name: 'FolderOrderDeviceTest', port: 'tcp:19977', certificate: 'orderCert', disconnectMailOn?: string,
-    reconnect?: { connectOn: string, disconnectOn: string, inspect: () => Promise<void> }
+    reconnect?: { connectOn: string, disconnectOn: string, inspect: (signal: AbortSignal) => Promise<void> }
   }
   | { name: 'SignerDeviceTest', port: 'tcp:19978', certificate: 'signersCert' }
   | { name: 'AddressBookTest', port: 'tcp:19991', certificate: 'addressCert', dav: Forward & { port: 'tcp:19992' } }
@@ -44,7 +46,7 @@ type DeviceTest = Forward & {
   | { name: 'AlertLaunchTest', port: 'tcp:19998', certificate: 'alertCert' }
   | {
     name: 'CopiesDeviceTest', disconnectMailOn?: string, port: 'tcp:19981', certificate: 'copiesCert',
-    reconnect?: { connectOn: string, disconnectOn: string, inspect: () => Promise<void> }
+    reconnect?: { connectOn: string, disconnectOn: string, inspect: (signal: AbortSignal) => Promise<void> }
   }
   | { name: 'ContactFieldsTest', port: 'tcp:19999', certificate: 'contactCert' }
   | { name: 'TaskDetailsDeviceTest' | 'TaskLockTest', port: 'tcp:19989', certificate: 'taskCert' }
@@ -153,56 +155,47 @@ export async function runDevice(test: DeviceTest) {
     if ((test.name === 'CopiesDeviceTest' || test.name === 'FolderOrderDeviceTest') && test.reconnect) signals.push(test.reconnect.disconnectOn)
   }
   const routes = test.name === 'StatusDeviceTest' ? [test.port, test.smtp.port, test.dav.port] : [test.port]
-  const operations: Promise<boolean>[] = []
+  const cancel = new AbortController()
+  const transitions = deviceTransitions(signals, disconnectMail, connectMail)
   const destinations = new Map<string, string>()
-  let tail = ''
-  const adb = await connectEmulator(!stop ? test.observe : {
-    watch: (app, server) => test.observe?.watch(app, server),
-    output: (chunk) => {
-      test.observe?.output(chunk)
-      const marker = signals[operations.length]
-      if (!marker) return
-      tail += chunk.toString('utf8')
-      if (tail.includes(marker)) {
-        const previous = operations.at(-1) ?? Promise.resolve(true)
-        const change = operations.length === 1 ? connectMail : disconnectMail
-        operations.push(previous.then(ok => ok ? change() : false))
-        tail = ''
-      } else {
-        tail = tail.slice(-marker.length)
-      }
-    },
-  })
+  const adb = await connectEmulator(test.observe)
   const dir = await mkdtemp(join(tmpdir(), 'leoposta-device-'))
   const sockets = new Set<Socket>()
   const servers: Server[] = []
   const mapped = new Set<string>()
+  async function forward(server: Server, port: string) {
+    server.on('connection', socket => {
+      sockets.add(socket)
+      socket.on('close', () => sockets.delete(socket))
+    })
+    servers.push(server)
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Missing TLS endpoint')
+    const endpoint = 'tcp:' + address.port
+    await adb('reverse', '--no-rebind', port, endpoint)
+    mapped.add(port)
+    destinations.set(port, endpoint)
+  }
+  function changeSignal() {
+    return AbortSignal.any([cancel.signal, AbortSignal.timeout(60_000)])
+  }
   async function connectMail() {
     if (!cycle || routes.some(port => mapped.has(port) || !destinations.has(port))) return false
-    try {
-      await cycle.inspect()
-      for (const port of routes) {
-        const endpoint = destinations.get(port)
-        if (!endpoint) return false
-        await adb('reverse', '--no-rebind', port, endpoint)
-        mapped.add(port)
-      }
-      return true
-    } catch {
-      return false
-    }
+    return changePorts(changeSignal(), routes, async (port: string) => {
+      const endpoint = destinations.get(port)
+      if (!endpoint) throw Error('Missing relay destination')
+      await adb('reverse', '--no-rebind', port, endpoint)
+      mapped.add(port)
+    }, cycle.inspect)
   }
   async function disconnectMail() {
     if (!('disconnectMailOn' in test) || !routes.every(port => mapped.has(port))) return false
-    try {
-      for (const port of routes) {
-        await adb('reverse', '--remove', port)
-        if (!mapped.delete(port)) return false
-      }
-      return true
-    } catch {
-      return false
-    }
+    return changePorts(changeSignal(), routes, async (port: string) => {
+      await adb('reverse', '--remove', port)
+      if (!mapped.delete(port)) throw Error('Relay was already disconnected')
+    })
   }
   try {
     await execute('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
@@ -226,18 +219,21 @@ export async function runDevice(test: DeviceTest) {
           relaySearch(client, local, 'reject-keyboard-search')
         } else client.pipe(local).pipe(client)
       })
-      server.on('connection', socket => {
-        sockets.add(socket)
-        socket.on('close', () => sockets.delete(socket))
+      await forward(server, port)
+    }
+    if (signals.length) {
+      const control = createControlServer({ cert, key, minVersion: 'TLSv1.2' }, (request, response) => {
+        const step = request.method === 'POST' && request.url === '/' ? request.headers['x-leoposta-step'] : undefined
+        response.once('close', () => {
+          if (!response.writableFinished) cancel.abort()
+        })
+        void transitions.change(step).then(ok => {
+          if (response.destroyed) return
+          response.writeHead(ok ? 204 : 409, { Connection: 'close' })
+          response.end()
+        })
       })
-      servers.push(server)
-      server.listen(0, '127.0.0.1')
-      await once(server, 'listening')
-      const address = server.address()
-      if (!address || typeof address === 'string') throw new Error('Missing TLS endpoint')
-      await adb('reverse', '--no-rebind', port, 'tcp:' + address.port)
-      mapped.add(port)
-      destinations.set(port, 'tcp:' + address.port)
+      await forward(control, 'tcp:19976')
     }
     const output = await adb('shell', 'am', 'instrument', '-w', '-e', 'class',
       'org.schwier.leoposta.' + test.name, ...test.args, '-e', test.certificate,
@@ -245,13 +241,15 @@ export async function runDevice(test: DeviceTest) {
       'org.schwier.leoposta.test/androidx.test.runner.AndroidJUnitRunner')
     if (test.name === 'DavFileTest') expect(output).toMatch(/^OK \(2 tests\)/m)
     else expect(output).toMatch(/^OK \(1 test\)/m)
-    expect(await Promise.all(operations)).toEqual(signals.map(() => true))
+    expect(await transitions.finish()).toBe(true)
+    for (const signal of signals) expect(output).toContain(signal)
     return output
   } finally {
+    cancel.abort()
     for (const socket of sockets) socket.destroy()
     for (const server of servers) if (server.listening) server.close()
     try {
-      await Promise.all(operations)
+      await transitions.finish()
       const results = await Promise.allSettled([...mapped].map(port => adb('reverse', '--remove', port)))
       for (const result of results) if (result.status === 'rejected') throw result.reason
     } finally {

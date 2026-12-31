@@ -103,15 +103,7 @@ class InviteDeviceTest {
         dav.marker("Three distinct replies and personal copy checked")
         dav.click("Zusagen")
         dav.shown(hasText("In Kalender eintragen") and isToggleable()).assertIsOn()
-        dav.marker("Disconnect invitation IMAP")
-        compose.waitUntil(60_000) {
-            try {
-                java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", account.imapPort), 1000) }
-                false
-            } catch (_: java.net.ConnectException) {
-                true
-            }
-        }
+        dav.transition("Disconnect invitation IMAP", false, account.imapPort)
         dav.click("Antwort senden")
         dav.shown(hasText("Original nicht bestätigt. Bitte Mail online neu öffnen."))
         dav.shown(hasText("Zum Kalender hinzufügen")).assertIsNotEnabled()

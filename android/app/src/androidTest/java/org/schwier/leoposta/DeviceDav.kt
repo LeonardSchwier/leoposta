@@ -4,13 +4,23 @@ import android.app.Instrumentation
 import android.app.UiAutomation
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import java.net.ConnectException
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.Socket
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
+import okhttp3.Dns
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 internal class DeviceDav(
     private val compose: ComposeTestRule, prefix: String, listener: okhttp3.EventListener? = null,
@@ -101,6 +111,48 @@ internal class DeviceDav(
     fun unlockFolders(account: Account) {
         device.confirmPin(ui, pin, "Konten & Ordner")
         shown(hasText(account.email) and hasClickAction() and hasContentDescription("Aktiv"))
+    }
+
+    private val controls by lazy {
+        OkHttpClient.Builder().sslSocketFactory(tls.socketFactory, trust)
+            .proxy(Proxy.NO_PROXY)
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> {
+                    require(hostname == "localhost")
+                    return listOf(InetAddress.getByName("127.0.0.1"))
+                }
+            })
+            .retryOnConnectionFailure(false)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .callTimeout(60, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
+
+    fun transition(value: String, connected: Boolean, vararg ports: Int) {
+        require(ports.isNotEmpty())
+        val deadline = SystemClock.elapsedRealtime() + 60_000
+        marker(value)
+        val request = Request.Builder().url("https://localhost:19976/")
+            .header("X-Leoposta-Step", "$value $run")
+            .post(ByteArray(0).toRequestBody()).build()
+        controls.newCall(request).execute().use { check(it.code == 204) }
+        val remaining = deadline - SystemClock.elapsedRealtime()
+        check(remaining > 0)
+        compose.waitUntil(remaining) {
+            ports.all { port ->
+                val budget = deadline - SystemClock.elapsedRealtime()
+                check(budget > 0)
+                try {
+                    Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), minOf(budget, 1000L).toInt()) }
+                    connected
+                } catch (_: ConnectException) {
+                    !connected
+                }
+            }
+        }
+        check(SystemClock.elapsedRealtime() <= deadline)
     }
 
     fun marker(value: String) {

@@ -122,17 +122,8 @@ class CopiesDeviceTest {
 
     private fun disconnect() = connection("Disconnect copies IMAP", false)
 
-    private fun connection(marker: String, connected: Boolean) {
-        dav.marker(marker)
-        compose.waitUntil(60_000) {
-            try {
-                java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", account.imapPort), 1000) }
-                connected
-            } catch (_: java.net.ConnectException) {
-                !connected
-            }
-        }
-    }
+    private fun connection(marker: String, connected: Boolean) =
+        dav.transition(marker, connected, account.imapPort)
 
     private fun leave() {
         dav.click("Zurück")
