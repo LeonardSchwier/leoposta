@@ -114,8 +114,11 @@ class InviteDeviceTest {
         }
         dav.click("Antwort senden")
         dav.shown(hasText("Original nicht bestätigt. Bitte Mail online neu öffnen."))
-        compose.onNodeWithText("Zusagen").assertIsNotEnabled()
-        compose.onNodeWithText("Zum Kalender hinzufügen").assertIsNotEnabled()
+        dav.shown(hasText("Zum Kalender hinzufügen")).assertIsNotEnabled()
+        dav.shown(hasText("Entfernen prüfen")).assertIsNotEnabled()
+        for (label in listOf("Zusagen", "Vielleicht", "Absagen")) {
+            dav.shown(hasText(label)).assertIsNotEnabled()
+        }
         check(dav.client.list(login, DavKind.Event).isEmpty())
         back()
         open("Meeting request")

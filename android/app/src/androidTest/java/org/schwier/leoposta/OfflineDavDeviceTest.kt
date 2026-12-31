@@ -114,7 +114,6 @@ class OfflineDavDeviceTest {
     }
 
     private fun open(kind: DavKind) {
-        dav.shown(hasContentDescription("Konten und Ordner")).performClick()
         dav.click("Kalender & Kontakte")
         if (kind != DavKind.Contact) dav.click(kind.label)
         dav.click("Offline-Kopie")
@@ -138,7 +137,7 @@ class OfflineDavDeviceTest {
         assertThrows(CancellationException::class.java) { original.checkActive() }
         if (kind == DavKind.Task) dav.marker("Offline task locked")
         dav.context.startActivity(Intent(dav.context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        dav.device.confirmPin(dav.ui, dav.pin, account.email)
+        dav.unlockFolders(account)
         check(compose.runOnUiThread { files.access != null && files.access !== original })
         open(kind)
     }
@@ -159,6 +158,7 @@ class OfflineDavDeviceTest {
         val file = OfflineDavStore.file(dav.context, account, kind)
         dav.launch(account, login, kind, expected = expected) { activity ->
             try {
+                dav.foldersFromInbox()
                 open(kind)
                 dav.shown(hasText(login.url))
                 dav.click("Kopie anlegen")
@@ -279,6 +279,7 @@ class OfflineDavDeviceTest {
         val file = OfflineDavStore.file(dav.context, account, kind)
         dav.launch(account, login, kind) { activity ->
             try {
+                dav.foldersFromInbox()
                 open(kind)
                 dav.click("Kopie anlegen")
                 dav.click("Herunterladen")
@@ -348,6 +349,7 @@ class OfflineDavDeviceTest {
                 val store = OfflineDavStore(dav.context, account, DavKind.Task, tasks, grant::checkActive)
                 val original = dav.client.offline(tasks, book, store, null, grant::checkActive).refresh(null)
                 check(original.resources.size == 1)
+                dav.foldersFromInbox()
                 open(DavKind.Contact)
                 dav.click("Kopie anlegen")
                 dav.click("Herunterladen")

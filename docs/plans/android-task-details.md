@@ -40,3 +40,7 @@ Use the [task details design](../design/android-task-details.md), [Linux task be
 22. In `TaskWritesTest.kt` interrupt the sequence after the parent commits. Prevent accidental navigation while a write is active. Remember a check request in the activity for just that account and list after cancellation, uncertain delivery or partial failure. Require a fresh listing and explicit confirmation before more writes. Keep only the list binding and progress state across a lock.
 23. In `TaskDetailsDeviceTest.kt` check a notes-only edit on an imported task whose status and completion metadata disagree, a refusal during child reopening, and the notice across views. Locate dialog confirmation by its dialog ancestor. Check all remaining properties on Radicale from the host.
 24. Exercise the real stop and reauthentication in `TaskLockTest.kt`. Use a test-only OkHttp event listener after a successful parent DELETE on the live CalDAV server. Hold that callback, check navigation is disabled and background the activity. Wait for onStop and loss of the current DAV grant. Release the callback and unlock again. Check the original step and ETag, a single DELETE and the review prompt on the correct list. Make this a separate required device journey for task steps.
+
+While the Compose test waits for a network checkpoint, advance the UI
+through `waitUntil`. Block only the network worker on the fixture's
+release signal. Keep the existing deadlines and the request counts.

@@ -22,3 +22,9 @@ a Message-ID. Read the source in both folders. Compare the original bytes
 in the real journey and test the opaque source digest in
 `server/lib/messageView.test.js`. Distinct messages must keep separate
 reply histories even when their calendar fields are the same.
+
+13. After losing IMAP in the answer journey, wait for the calendar
+control to return while the saved reply and calendar settings reload.
+Verify that adding, removing and all three answers are disabled.
+Reopen the original offline and confirm that it has no live actions.
+Check all three replies and the empty calendar on the server.

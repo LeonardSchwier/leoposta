@@ -2,7 +2,7 @@ import { test as base, expect } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { simpleParser } from 'mailparser'
-import { cleanupInvite, requireDeviceStack, runDevice, stopTestApp } from './android-device'
+import { cleanupInvite, deviceTimeout, requireDeviceStack, runDevice, stopTestApp } from './android-device'
 import { observeDav } from './android-dav-observer'
 import { DAV_PORT, IMAP_PORT, SMTP_PORT, Mailbox, smtpLog } from './fixtures'
 import { appendRaw, rawMessage } from './helpers-reading'
@@ -164,7 +164,7 @@ test('Android excludes Junk and failed senders, revokes a preview on lock and co
 })
 
 test('Android keeps a reply blocked across a process restart after a missing SMTP acknowledgement', async ({ uncertain }) => {
-  test.setTimeout(2_400_000)
+  test.setTimeout(deviceTimeout(2_400_000))
   const { launch, invitation, account, replies, observe } = uncertain
   await appendRaw(account, 'INBOX', [invitation('Uncertain reply')])
   const first = await launch('submit')

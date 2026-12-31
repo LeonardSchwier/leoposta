@@ -464,6 +464,14 @@ Message-ID. Editing the message or changing the sender creates a new ID.
 An SMTP server can deliver both copies even when their identifiers match.
 Check the recipient and Sent folders before deciding to send again.
 
+For local software emulation without KVM, export
+`LEOPOSTA_SOFTWARE_EMULATOR=1` before starting the device tests.
+This [test profile](../docs/design/android-device-timing.md) gives
+Espresso more time to detect idle UI state and doubles the host
+deadlines for ADB and Playwright. It keeps all assertions and runs
+each case once. CI always uses the default profile and rejects this
+setting. The Android app's timeouts are independent of this option.
+
 The standalone device checks also run under Playwright. The runner requires
 individual successful AndroidJUnitRunner results for the cases in
 [`deviceStorageTests`](../scripts/android-parity-local.js). Add a case there

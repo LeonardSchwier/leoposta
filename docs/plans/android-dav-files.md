@@ -35,6 +35,15 @@ Follow the [file contract](../design/android-dav-files.md) and [Android plan](an
 
 11. The device test stopped in `ScreensJourneyTest.kt` on the first `performScrollTo()` call after switching to a standard dispatcher. Reproduce the missing scroll in `DavFileTest.kt` with one bounded semantics action and verify the resulting scroll offset after idle. In `ComposeRules.kt`, run tasks due now on the UI thread during idle checks. Preserve Compose's frame clock, the test timeout and all existing scroll assertions. Run the focused regression, the original setup test and the complete device suite.
 
+12. Reproduce the disabled VCF control in the standalone address check.
+    In `DavPickerTest.kt` give the test activity the same DAV access
+    state as the file picker scenario before opening `DavScreen`.
+    With the original address, writes must remain unavailable even
+    with access. After confirming the corrected address, verify the
+    enabled controls and revoke access. Verify they are disabled
+    again while read-only refresh is still available. Keep the
+    separate system PIN, storage picker and real provider journeys.
+
 ## Review and release checks
 
 Update `docs/android-parity.json` with the exact executed cases. Wire the device check into `.github/workflows/android.yml` and document local execution in `android/README.md`. Bump the development version in `android/app/build.gradle.kts`. Retain the full parity block. Verify the unsigned APK, run the matched parity command and all repository gates on a clean revision, then obtain independent review. Keep the Android roadmap entry open.

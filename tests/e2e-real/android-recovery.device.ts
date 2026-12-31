@@ -4,7 +4,7 @@ import resend from '../../docs/contracts/manual-resend.json' with { type: 'json'
 import { simpleParser } from 'mailparser'
 import { IMAP_PORT, Mailbox, SMTP_PORT, smtpLog } from './fixtures'
 import { addrs } from './helpers-sending'
-import { cleanupRecovery, requireDeviceStack, runDevice, stopTestApp } from './android-device'
+import { cleanupRecovery, deviceTimeout, requireDeviceStack, runDevice, stopTestApp } from './android-device'
 
 function fixtures(run: string) {
   const box = (prefix: string) => new Mailbox(prefix + '-' + run + '@example.test')
@@ -127,7 +127,7 @@ async function launch(run: string, pin: string, phase: 'submit' | 'resume' | 're
 
 
 test('Android delivers To, Cc and Bcc once and keeps a lost SMTP confirmation blocked after restart', async ({ recoveryRun: run }) => {
-  test.setTimeout(1_680_000)
+  test.setTimeout(deviceTimeout(1_680_000))
   const pin = process.env.LEOPOSTA_TEST_PIN ?? ''
   const data = fixtures(run)
   const first = await launch(run, pin, 'submit')
@@ -139,7 +139,7 @@ test('Android delivers To, Cc and Bcc once and keeps a lost SMTP confirmation bl
 })
 
 test('Android unlocks an unconfirmed draft after restart and resends only on a separate Send with the same Message-ID', async ({ recoveryRun: run }) => {
-  test.setTimeout(1_680_000)
+  test.setTimeout(deviceTimeout(1_680_000))
   const pin = process.env.LEOPOSTA_TEST_PIN ?? ''
   const data = fixtures(run)
   const first = await launch(run, pin, 'submit')

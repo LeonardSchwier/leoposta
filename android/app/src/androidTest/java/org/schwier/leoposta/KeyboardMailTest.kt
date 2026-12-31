@@ -16,8 +16,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLContext
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import androidx.compose.ui.semantics.SemanticsProperties
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -164,7 +162,7 @@ class KeyboardMailTest {
                     }
                 })
             }
-            check(arrived.await(120, TimeUnit.SECONDS))
+            compose.waitUntil(120_000) { arrived.count == 0L }
             check(failed.get() == refused)
             val next = compose.runOnIdle {
                 check(session.busy)
@@ -176,16 +174,16 @@ class KeyboardMailTest {
                     Mailboxes.find(a, folder, query, checkActive)
                 })
             }
-            check(active.await(120, TimeUnit.SECONDS))
+            compose.waitUntil(120_000) { active.count == 0L }
             deliver.countDown()
-            runBlocking { withTimeout(120_000) { previous.join() } }
+            compose.waitUntil(120_000) { previous.isCompleted }
             check(previous.isCancelled)
             check(compose.runOnIdle {
                 session.busy && session.feedback.isEmpty() && session.letters === original &&
                     session.query == "Thread" && session.serverQuery.isEmpty()
             })
             finish.countDown()
-            runBlocking { withTimeout(120_000) { next.join() } }
+            compose.waitUntil(120_000) { next.isCompleted }
             ready(Page.Inbox)
             check(compose.runOnIdle {
                 session.serverQuery == "Thread" && session.query.isEmpty() &&
@@ -198,6 +196,14 @@ class KeyboardMailTest {
             deliver.countDown()
             finish.countDown()
         }
+    }
+
+    private fun shortcutHelp() {
+        val inList = hasAnyAncestor(hasScrollToIndexAction())
+        shown(hasText("Tastenkürzel") and hasAnyAncestor(isDialog()) and !inList)
+        shown(hasText("Ctrl+K") and inList)
+        shown(hasText("Tastenkürzel") and inList)
+        shown(hasText("? / Ctrl+?") and inList)
     }
 
     private fun browse() {
@@ -235,16 +241,15 @@ class KeyboardMailTest {
         key(KEYCODE_ESCAPE)
         compose.onNodeWithText("Einstellungen").assertDoesNotExist()
         key(KEYCODE_SLASH, META_SHIFT_ON)
-        shown(hasText("Tastenkürzel"))
-        shown(hasText("Ctrl+K"))
+        shortcutHelp()
         key(KEYCODE_A)
         key(KEYCODE_ESCAPE)
         compose.onNodeWithText("Tastenkürzel").assertDoesNotExist()
         key(KEYCODE_K, META_CTRL_ON)
         shown(palette and isFocused()).performTextReplacement("Tastenkürzel")
-        shown(hasText("Tastenkürzel") and hasClickAction())
+        shown(hasText("Tastenkürzel") and hasClickAction() and isSelected())
         key(KEYCODE_ENTER)
-        shown(hasText("Ctrl+K"))
+        shortcutHelp()
         key(KEYCODE_ESCAPE)
         compose.onNodeWithText("Tastenkürzel").assertDoesNotExist()
         key(KEYCODE_SLASH)
