@@ -9,7 +9,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext su
 keytool -importcert -noprompt -file "$tmp/cert.pem" -keystore "$tmp/trust" -storepass fixture
 libs=${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1
 cp=android/app/build/tmp/kotlin-classes/release
-for dep in com.sun.mail/android-mail/1.6.7 com.sun.mail/android-activation/1.6.7 org.jsoup/jsoup/1.21.2 org.jetbrains.kotlin/kotlin-stdlib/2.1.21; do
+for dep in com.sun.mail/android-mail/1.6.7 com.sun.mail/android-activation/1.6.7 org.jsoup/jsoup/1.21.2 com.squareup.okhttp3/okhttp/4.12.0 com.squareup.okio/okio-jvm/3.6.0 org.jetbrains.kotlin/kotlin-stdlib/2.1.21; do
     jars=("$libs/$dep"/*/*.jar)
     cp="$cp:${jars[0]}"
 done

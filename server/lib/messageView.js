@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { parseFromAddr, messageDate } from './address.js'
 import { processPgp } from './pgp.js'
 import { coveredPart, findPayload, readPayload } from './protectedMail.js'
@@ -74,6 +75,7 @@ export async function messageView({ head, source, flags, acct, folder, uid }) {
       if (pgpPayload?.signed) attachments = outsideAttachments(attachments, parsed.attachments, covered.attachments || [])
       const calendarPart = findCalendarPart(covered)
       if (calendarPart) invitation = readInvitation(calendarPart, [acct.email])
+      if (invitation && !messageId?.trim()) invitation.sourceDigest = createHash('sha256').update(source).digest('hex')
     } catch {
       pgpPayload = null
       invitation = null

@@ -25,6 +25,7 @@ type DeviceTest = Forward & {
     watch: (app: Socket, server: Socket) => void
   }
 } & (
+  | { name: 'InviteDeviceTest', disconnectMailOn?: string, port: 'tcp:19983', certificate: 'inviteCert', dav: Forward & { port: 'tcp:19982' }, smtp: Forward & { port: 'tcp:19469' } }
   | { name: 'AddressBookTest', port: 'tcp:19991', certificate: 'addressCert', dav: Forward & { port: 'tcp:19992' } }
   | { name: 'NativeDocumentsTest', port: 'tcp:19993', certificate: 'documentCert' }
   | { name: 'AlertLaunchTest', port: 'tcp:19998', certificate: 'alertCert' }
@@ -36,6 +37,7 @@ type DeviceTest = Forward & {
   | { name: 'RecoveryDeliveryTest', port: 'tcp:19996', certificate: 'recoveryCert', smtp: Forward & { port: 'tcp:19467' } }
   | { name: 'KeyboardMailTest', port: 'tcp:19988', certificate: 'keyCert', smtp: Forward & { port: 'tcp:19468' } }
   | { name: 'InboxRulesTest', port: 'tcp:19987', certificate: 'ruleCert' }
+  | { name: 'AgendaDeviceTest', port: 'tcp:19984', certificate: 'agendaCert' }
   | { name: 'OfflineDavDeviceTest', port: 'tcp:19985', certificate: 'offlineCert' }
   | { name: 'DavCollectionsTest', port: 'tcp:19986', certificate: 'collectionCert' }
   | { name: 'CombinedInboxTest', port: 'tcp:19997', certificate: 'inboxCert' }
@@ -106,6 +108,15 @@ export async function stopTestApp() {
   await adb('shell', 'am', 'force-stop', 'org.schwier.leoposta')
 }
 
+export async function cleanupInvite(run: string) {
+  expect(run).toMatch(/^[a-f0-9]{16}$/)
+  const adb = await connectEmulator()
+  const output = await adb('shell', 'am', 'instrument', '-w', '-e', 'class',
+    'org.schwier.leoposta.InviteDeviceTest', '-e', 'inviteRun', run, '-e', 'invitePhase', 'cleanup',
+    'org.schwier.leoposta.test/androidx.test.runner.AndroidJUnitRunner')
+  expect(output).toMatch(/^OK \(1 test\)/m)
+}
+
 export async function cleanupRecovery(run: string) {
   expect(run).toMatch(/^[a-f0-9]{16}$/)
   const adb = await connectEmulator()
@@ -155,7 +166,7 @@ export async function runDevice(test: DeviceTest) {
     for (const { provider, port } of endpoints) {
       const server = createServer({ cert, key, minVersion: 'TLSv1.2' }, client => {
         const local = connect(provider, '127.0.0.1')
-        test.observe?.watch(client, local)
+        if (test.name !== 'InviteDeviceTest' || port === test.dav.port) test.observe?.watch(client, local)
         client.on('close', () => local.destroy()).on('error', () => local.destroy())
         local.on('error', () => client.destroy())
         if (test.name === 'KeyboardMailTest' && test.args.includes('browse') && port === test.port) {

@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "sent": "2027-01-02T09:00:00Z",
+  "organizer": "host@example.test",
+  "guest": "guest@example.test",
+  "invite": {
+    "uid": "meeting-0915@example.test",
+    "stamp": "20270102T090000Z",
+    "sequence": 2,
+    "summary": "Weekly planning",
+    "location": "Room 4",
+    "start": "20270210T090000Z",
+    "end": "20270210T103000Z",
+    "join": "https://meet.jit.si/WeeklyPlanning",
+    "answers": [
+      "ACCEPTED",
+      "TENTATIVE",
+      "DECLINED"
+    ]
+  },
+  "examples": [
+    {
+      "key": "de",
+      "id": "<planning-de@example.test>",
+      "subject": "AW: Planung",
+      "text": "Los geht es am 12.01.2027 um 14 Uhr.",
+      "expected": [
+        {
+          "title": "Planung",
+          "start": "20270112T140000",
+          "end": "20270112T150000",
+          "uid": "mail-8e215a597f563222183fb64306c44bba@leoposta.invalid"
+        }
+      ]
+    },
+    {
+      "key": "en",
+      "id": "<planning-en@example.test>",
+      "subject": "Planning call",
+      "text": "Let's meet on January 14, 2027 at 3:30 pm UTC.",
+      "expected": [
+        {
+          "title": "Planning call",
+          "start": "20270114T153000Z",
+          "end": "20270114T163000Z",
+          "uid": "mail-dda2b59b08859a1c55ed8a37f1d36c22@leoposta.invalid"
+        }
+      ]
+    },
+    {
+      "key": "booking",
+      "id": "<table-1@example.test>",
+      "subject": "Reservation",
+      "text": "Your table is booked.",
+      "html": "<html><body><p>Your table is booked.</p><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"FoodEstablishmentReservation\",\"reservationFor\":{\"@type\":\"FoodEstablishment\",\"name\":\"Oak Room\",\"address\":\"Example Street 4\"},\"startTime\":\"2027-03-05T19:00:00+01:00\",\"endTime\":\"2027-03-05T20:30:00+01:00\",\"reservationStatus\":\"https://schema.org/ReservationConfirmed\"}</script></body></html>",
+      "expected": [
+        {
+          "title": "Table at Oak Room",
+          "start": "20270305T180000Z",
+          "end": "20270305T193000Z",
+          "uid": "mail-a72410596e3ce5229fd68c92354777e4@leoposta.invalid"
+        }
+      ]
+    },
+    {
+      "key": "date-only",
+      "id": "<invoice@example.test>",
+      "subject": "Invoice",
+      "text": "Due date 2027-02-01.",
+      "expected": []
+    },
+    {
+      "key": "ambiguous",
+      "id": "<ambiguous@example.test>",
+      "subject": "Date",
+      "text": "02/03/2027 18:00",
+      "expected": []
+    },
+    {
+      "key": "old-reply",
+      "id": "<quote@example.test>",
+      "subject": "Re: Question",
+      "text": "> 12.01.2027 um 14 Uhr",
+      "expected": []
+    },
+    {
+      "key": "bulk",
+      "id": "<bulk@example.test>",
+      "subject": "News",
+      "text": "January 12, 2027 at 3 pm",
+      "bulk": true,
+      "expected": []
+    }
+  ]
+}

@@ -54,6 +54,87 @@ test('offline mail windows, omitted bodies and transfer controls require Linux a
   assert.ok(readFileSync('tests/e2e-real/helpers-mail-copy.ts', 'utf8').includes('docs/contracts/mail-copy.json'))
 })
 
+test('mail calendar actions require shared examples, Linux journeys, Android device checks and conditional provider writes', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const linux = [
+    'mail-calendar.spec.ts#calendar.invitation-add and calendar.join-invitation with calendar.invitation-accept, calendar.invitation-maybe, calendar.invitation-decline and calendar.invitation-reply',
+    'mail-calendar.spec.ts#calendar.date-de, calendar.date-en and calendar.booking-markup require calendar.confirm-add and preserve the shared identity',
+    'mail-calendar.spec.ts#calendar.exclude-junk and calendar.exclude-auth-fail suppress the same structured booking',
+    'mail-calendar.spec.ts#calendar.join-event exposes the shared invitation destination in the calendar editor'
+  ]
+  const device = [
+    'android-invite.device.ts#Android accepts, changes to maybe and declines a meeting with three exact replies and confirmed calendar removal and blocks another reply when IMAP is down',
+    'android-invite.device.ts#Android adds a German date, an English date and a structured booking only after confirmation',
+    'android-invite.device.ts#Android excludes Junk and failed senders, revokes a preview on lock and confirms meeting links in mail and calendar',
+    'android-invite.device.ts#Android keeps a reply blocked across a process restart after a missing SMTP acknowledgement'
+  ]
+  const offline = features.find(f => f.id === 'offline.live-rsvp')
+  assert.equal(offline.linux, 'offline-invitation.spec.ts#a live invitation loses its actions when IMAP stops and its copy cannot send a reply or change the reachable calendar')
+  assert.equal(offline.android, 'org.schwier.leoposta.InviteConfirmTest.losingTheOriginalAtConfirmationStopsMailAndCalendarBeforeEitherIsSubmitted')
+  assert.equal(offline.androidDevice, device[0])
+  assert.ok(offline.partial && !('equivalent' in offline))
+  for (const [name, desktop, phone, android, extra] of [
+    ['invitation-accept', 0, 0, 'InviteCalendarTest.anInvitationBecomesAPersonalCopyNotAServerSideSchedulingRequest', []],
+    ['invitation-maybe', 0, 0, 'InviteDeliveryTest.uncertainReplySurvivesReopeningAndOnlyAnExplicitReviewCanClearIt', [3]],
+    ['invitation-decline', 0, 0, 'InviteCalendarTest.onlyAHigherRevisionMayReplaceTheExactUntouchedCopyAndRemovalRequiresApproval', []],
+    ['invitation-reply', 0, 0, 'InviteDeliveryTest.outboundContainsOneAddressOneCalendarAndNoCopiedMessageParts', [3]],
+    ['invitation-add', 0, 2, 'DavLive.main.mailCalendar', [0]],
+    ['booking-markup', 1, 1, 'MailAppointmentsTest.sharedExamples', []],
+    ['date-de', 1, 1, 'MailAppointmentsTest.datesAndRanges', []],
+    ['date-en', 1, 1, 'MailAppointmentsTest.defaultsAndInvalidZones', []],
+    ['confirm-add', 1, 1, 'InviteCalendarTest.bookingIsCreateOnlyAndNoAddressOrMailBodyGoesIntoTheCalendar', [2]],
+    ['exclude-junk', 2, 2, 'InvitationTest.noJunkTrashDraftsOrNegativeAuthenticationCanOfferActions', []],
+    ['exclude-auth-fail', 2, 2, 'InvitationTest.noJunkTrashDraftsOrNegativeAuthenticationCanOfferActions', []],
+    ['join-event', 3, 2, 'InviteCalendarTest.anInvitationBecomesAPersonalCopyNotAServerSideSchedulingRequest', []],
+    ['join-invitation', 0, 0, 'InvitationTest.anInlineAndAttachedInvitationIdentifyTheExactOrganizerAndAttendee', []]
+  ]) {
+    const row = features.find(f => f.id === 'calendar.' + name)
+    assert.equal(row.linux, linux[desktop], name)
+    assert.equal(row.androidDevice, device[phone], name)
+    assert.equal(row.android, android.startsWith('DavLive.') ? android : 'org.schwier.leoposta.' + android, name)
+    assert.deepEqual(row.additionalDeviceTests ?? [], extra.map(i => device[i]), name)
+    assert.ok(row.partial && !('equivalent' in row), name)
+  }
+  for (const file of ['tests/e2e-real/mail-calendar.spec.ts', 'tests/e2e-real/android-invite.device.ts',
+    'server/lib/mailCalendarContract.test.js', 'android/app/src/test/java/org/schwier/leoposta/InvitationTest.kt']) {
+    assert.ok(readFileSync(file, 'utf8').includes('docs/contracts/mail-calendar.json'), file)
+  }
+})
+
+test('five calendar views require the shared server journey, device interactions and a separate lock and conflict case', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const provider = 'calendar-views.spec.ts#Month, week, day, agenda and year show the shared calendar and an empty hour creates an event before moving and resizing another on Radicale'
+  const device = 'android-agenda.device.ts#Android browses the five calendar views and creates, moves and resizes timed events through CalDAV'
+  const conflict = 'android-agenda.device.ts#Android discards calendar previews on lock and protects a concurrent server edit'
+  const original = 'calendar.spec.ts#discovers calendars; create, edit and delete a timed event on the server'
+  for (const [mode, host] of [
+    ['month', 'AgendaDatesTest.contractStartsOnMondayAndEndsAfterTheAdvertisedWindow'],
+    ['week', 'AgendaProjectionTest.halfOpenGroupsReuseLanesAndClipOvernightSegments'],
+    ['day', 'DavLive.main.Event'],
+    ['agenda', 'AgendaDatesTest.contractStartsOnMondayAndEndsAfterTheAdvertisedWindow'],
+    ['year', 'AgendaDatesTest.yearAndNavigationRespectLeapDaysAndRollover'],
+    ['hourly-grid', 'AgendaProjectionTest.sharedDaysHaveExclusiveEndsAndMeetingsGetParallelLanes'],
+    ['create-at-hour', 'AgendaShiftTest.oneHourCreationAndRolloverUseTheSameWireValues'],
+    ['drag', 'AgendaShiftTest.sharedMoveAndResizeWriteOnlyDatesAndPreserveUnknownProperties'],
+    ['resize', 'AgendaShiftTest.quarterHourSnappingRejectsInvalidScaleAndArithmeticOverflow'],
+    ['multi-day', 'AgendaProjectionTest.sharedDaysHaveExclusiveEndsAndMeetingsGetParallelLanes']
+  ]) {
+    const id = 'calendar.' + mode
+    const row = features.find(f => f.id === id)
+    assert.equal(row.linux, mode === 'day' ? original : provider, id)
+    assert.equal(row.android, mode === 'day' ? host : 'org.schwier.leoposta.' + host, id)
+    assert.equal(row.androidDevice, device, id)
+    assert.ok(row.partial && !('equivalent' in row), id)
+    if (['drag', 'resize'].includes(mode)) assert.deepEqual(row.additionalDeviceTests, [conflict], id)
+  }
+  for (const file of ['tests/e2e-real/calendar-views.spec.ts', 'tests/e2e-real/android-agenda.device.ts',
+    'src/__tests__/calendarViewsContract.test.ts', 'android/app/src/test/java/org/schwier/leoposta/AgendaDatesTest.kt']) {
+    assert.ok(readFileSync(file, 'utf8').includes('docs/contracts/calendar-views.json'), file)
+  }
+})
+
 test('offline DAV needs matching Linux fixtures, Android provider results and the locked device cases', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))

@@ -458,11 +458,27 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     manual downloads, delivery windows, folder choices, pause, cancellation
     and local removal. Android checks at most 5,000 positions per selected
     folder. Automatic refresh and a full offline text index remain open.
+  - [Calendar views](docs/design/android-calendar-views.md) add month, week,
+    day, 30-day agenda and year for one online calendar. Select an empty
+    hour to create an event. Preview and confirm moves or duration changes
+    for individual timed events. Linux and Android share dates and expected
+    provider times. Complex recurrences and multi-calendar overlays remain open.
+    Linux also checks the event revision before changing or deleting a
+    series. An offline edit checks the exact queued version so an older
+    window cannot replace a newer draft. Extra dates trigger a warning
+    before a whole series can be deleted.
   - [Encrypted offline DAV copies](docs/design/android-offline-dav.md) allow
     reading, search and edits to titles, names or notes of existing contacts,
     events and tasks. A transfer uses conditional writes and explicit review
     when confirmation is missing. Scheduled replay, offline creation, deletion
     and moves remain open on Android.
+  - [Invitations and appointments in mail](docs/design/android-mail-calendar.md)
+    support individual requests, changes of answer, explicit calendar actions
+    and a review after uncertain delivery. The reader also suggests selected
+    dates and bookings and asks before opening a meeting link. Both clients
+    check the source message online before acting on a calendar invitation.
+    Recurring scheduling, delegated identities and general time zone
+    definitions remain open on Android.
   - [Physical keyboard commands](docs/design/android-keyboard.md) connect
     folder and message search, selection, the reader and delivery. A shared
     fixture checks the bindings in Linux and Android. The single-pane

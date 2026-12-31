@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { shiftedTimes, snapMinutes, dayDiff } from '../lib/dragEvent'
 import { localToIcsUtc } from '../lib/calendarView'
-import { dragRefusal, patchEventICS } from '../lib/icsPatch'
+import { addOverride, dragRefusal, patchEventICS, removeOccurrence } from '../lib/icsPatch'
 
 const ev = { start: '20260310T090000', end: '20260310T100000' }
 
@@ -39,5 +39,37 @@ describe('dragging an event', () => {
   it('does nothing without a change', () => {
     expect(shiftedTimes(ev, { days: 0, minutes: 0, mode: 'move' })).toBeNull()
     expect(dayDiff('2026-03-28', '2026-03-30')).toBe(2)
+  })
+})
+
+describe('series that cannot safely be changed one date at a time', () => {
+  const resource = (...props: string[]) => [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:x', 'DTSTART;TZID=Europe/Berlin:20270210T090000',
+    'DTEND;TZID=Europe/Berlin:20270210T093000', 'SUMMARY:Hours', ...props, 'END:VEVENT', 'END:VCALENDAR',
+  ].join('\r\n')
+
+  it.each([
+    ['RDATE;TZID=Europe/Berlin:20270210T170000'],
+    ['RDATE;VALUE=PERIOD:20270210T170000Z/PT1H'],
+    ['EXDATE;TZID=Europe/Berlin:20270212T090000'],
+    ['RRULE:FREQ=DAILY;COUNT=3', 'RDATE;TZID=Europe/Berlin:20270210T170000'],
+    ['END:VEVENT', 'BEGIN:VEVENT', 'UID:x', 'RECURRENCE-ID:20270210T160000Z', 'DTSTART:20270210T170000Z'],
+  ])('refuses dragging and occurrence patches for %s', (...props) => {
+    const source = resource(...props)
+    expect(dragRefusal(source)).toBeTruthy()
+    expect(addOverride(source, 'x', '20270210T160000Z')).toBeNull()
+    expect(removeOccurrence(source, 'x', '20270210T160000Z')).toBeNull()
+    expect(patchEventICS(source, 'x', {
+      summary: 'Unsafe', location: '', description: '', allDay: false,
+      occurrenceStart: '20270210T160000Z', start: '20270210T170000Z', end: '20270210T173000Z',
+    })).toBeNull()
+  })
+
+  it('keeps ordinary weekly exceptions editable even when a time zone contains extra dates', () => {
+    const source = resource('RRULE:FREQ=WEEKLY;COUNT=3', 'EXDATE;TZID=Europe/Berlin:20270224T090000')
+      .replace('BEGIN:VEVENT', 'BEGIN:VTIMEZONE\r\nBEGIN:STANDARD\r\nRDATE:20271031T030000\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT')
+    expect(dragRefusal(source)).toBeNull()
+    expect(addOverride(source, 'x', '20270217T080000Z')).toContain('RECURRENCE-ID;TZID=Europe/Berlin:20270217T090000')
+    expect(removeOccurrence(source, 'x', '20270217T080000Z')).toContain('EXDATE;TZID=Europe/Berlin:20270217T090000')
   })
 })

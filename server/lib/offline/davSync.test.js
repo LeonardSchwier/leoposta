@@ -32,14 +32,14 @@ function server(state) {
       if (!coll) throw Object.assign(new Error('not found'), { davStatus: 404 })
       if (state.failIn === urlPath) throw Object.assign(new Error('server error'), { davStatus: 500 })
       if (method === 'PROPFIND') {
-        return { body: ms([resp(urlPath, '<d:resourcetype><d:collection/></d:resourcetype>'), ...Object.entries(coll.objects).map(([name, o]) => resp(`${urlPath}${name}`, `<d:getetag>"${o.etag}"</d:getetag><d:resourcetype/>`))]) }
+        return { body: ms([resp(urlPath, '<d:resourcetype><d:collection/></d:resourcetype>'), ...Object.entries(coll.objects).map(([name, o]) => resp(`${urlPath}${name}`, `<d:getetag>${o.listTag ?? '"' + o.etag + '"'}</d:getetag><d:resourcetype/>`))]) }
       }
       const wanted = [...body.matchAll(/<d:href>([^<]+)<\/d:href>/g)].map((m) => m[1])
       calls.push(['multiget', wanted])
       const tag = kind === 'calendar' ? 'c:calendar-data' : 'card:address-data'
       return { body: ms(wanted.map((h) => {
         const o = coll.objects[h.slice(urlPath.length)]
-        return resp(h, `<d:getetag>"${o.etag}"</d:getetag><${tag}>${o.data}</${tag}>`)
+        return resp(h, `<d:getetag>${o.reportTag ?? '"' + o.etag + '"'}</d:getetag><${tag}>${o.data}</${tag}>`)
       })) }
     },
   }
@@ -172,4 +172,36 @@ test('a calendar-only home copies tasks even when address book discovery fails',
   } finally {
     store.close()
   }
+})
+
+test('calendar sync binds the multiget revision to the content and refetches an unverified legacy row', async () => {
+  const store = openStore(tmp())
+  const work = '/dav/cal/work/'
+  const w = world()
+  store.upsertObjects('calendar', work, [{ href: work + 'a.ics', etag: 'e1', data: ics('a', 'Legacy'), uid: 'a', verified: false }])
+  w.calendar[work].objects['a.ics'].reportTag = '"newer"'
+  w.calendar[work].objects['b.ics'].reportTag = 'W/"e2"'
+  await syncDav({ acct, store, dav: server(w) })
+  const [fresh, weak] = store.davObjects('calendar', work)
+  assert.match(fresh.data, /Planning/)
+  assert.deepEqual([fresh.etag, fresh.verified], ['newer', 1])
+  assert.equal(weak.verified, 0)
+  assert.match(weak.data, /Review/)
+  store.close()
+})
+
+test('a calendar listing with a newly weak validator forces a fresh report despite identical token text', async () => {
+  const store = openStore(tmp())
+  const work = '/dav/cal/work/'
+  const w = world()
+  await syncDav({ acct, store, dav: server(w) })
+  const a = w.calendar[work].objects['a.ics']
+  a.listTag = 'W/"e1"'
+  a.reportTag = 'W/"e1"'
+  a.data = ics('a', 'Refetched')
+  await syncDav({ acct, store, dav: server(w) })
+  const [fresh] = store.davObjects('calendar', work)
+  assert.match(fresh.data, /Refetched/)
+  assert.equal(fresh.verified, 0)
+  store.close()
 })

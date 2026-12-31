@@ -147,6 +147,42 @@ because its contents cannot be checked.
 Leoposta. Background updates, offline creation, deletion and moves and
 Android system-wide synchronization remain open.
 
+### Calendar views
+
+Connect a CalDAV event calendar and choose **Kalenderansicht**. Use **Zu Datum**
+to enter a date such as `2027-02-10`. **Heute** returns to the current date.
+The month and year show counts. Select a date to inspect its events. **Agenda**
+shows the next 30 days including the selected date and omits empty dates.
+Day and week use the device time zone. Swipe across the week to see the
+remaining days. Open a day heading for its full list, including any events
+that could not fit side by side. **Zur Kalenderliste** returns to search and
+collection controls. Use **Alle** there to inspect items beyond the limits
+of the calendar preview.
+
+Select an empty hour for a new one-hour entry. Long press a timed event to
+move it in 15-minute increments. On taller blocks, use the lower edge to
+adjust the end. Tapping the event also exposes 15-minute adjustments. Review
+the proposed times and choose **Zeit übernehmen** to write them. Cancelling
+or leaving the app discards an unconfirmed proposal. After a conflict choose
+**Neu abrufen**. If the result is uncertain, check the latest server version
+before confirming **Ergebnis geprüft**.
+
+The [calendar views](../docs/design/android-calendar-views.md) use the
+selected online calendar. Quick changes are limited to supported individual
+events with an explicit end and an unambiguous time. Use the details for
+other actions. **Serie bearbeiten** and **Serie löschen** apply to every
+occurrence, including additional dates. A single-date action appears only
+when that date can be addressed independently. Unsupported series and time
+zones can leave gaps. Multiple calendars in one view and offline time edits
+remain open.
+
+When using another client on the same calendar, refresh before editing an
+older copy. On Linux, a stale date, gesture or deletion is rejected if the
+server version has changed. Changes queued from two offline windows also
+check which draft each window was showing. Open the latest version and
+reapply the change if it is still needed. A series with additional dates
+can span several days, including across daylight saving changes.
+
 ### Tasks in the connected CalDAV list
 
 Open **Kalender & Kontakte** and select **Aufgaben**. Task completion can
@@ -211,6 +247,42 @@ restart may discard the pending choice.
 
 Export reads the full collection from the server and checks the listing against the records and their versions. It requires a reachable server, strong ETags and complete responses within the size limit. Choose a trusted destination. The exported file is unencrypted. If a provider fails after creating the destination, an empty or incomplete file may remain.
 
+### Incoming invitations and appointments
+
+Open a downloaded message in the reader with a live mailbox connection. A
+supported invitation shows the organizer, title, time and location. **Zusagen**,
+**Vielleicht** and **Absagen** open a preview. Check the actual **Antwort an**
+address and your own account. The reply goes to one organizer after you
+choose **Antwort senden**. A matching From address alone cannot establish
+who wrote the message.
+
+At confirmation the app verifies the original mailbox, message identity
+and flags with IMAP. If the check fails, reopen the message when online.
+The cached body remains readable. Replies and calendar actions require
+the live original even if SMTP and CalDAV still work.
+
+A reply and a calendar change are separate operations. In the preview you
+can choose to keep a personal copy in the selected calendar. Removing one
+requires an extra choice. The personal copy includes a recognized meeting
+link, but leaves out the original alarms, attendee list and scheduling
+fields. A meeting opens only after you confirm the HTTPS destination.
+Use **Zum Kalender hinzufügen** to save an event independently of a reply.
+If the calendar change fails after sending, retry the calendar part alone.
+
+A lost SMTP acknowledgement blocks further replies for the same meeting,
+including after restart. Check the original invitation version, contact the
+organizer if necessary and choose the matching outcome. Marking delivery as
+confirmed never sends a message. The app keeps up to 512 encrypted receipt
+records per account, including all unresolved replies. Removing the account
+also removes this history. A confirmed delivery may still lack its Sent copy.
+
+Supported German and English dates with a time and some inline booking
+formats can show a **Terminvorschlag** when an online calendar is configured.
+Check the time and calendar before saving. Older offline mail, junk folders,
+ambiguous invitations, recognized authentication failures and unsupported
+series are excluded. See the [examples](../docs/contracts/mail-calendar.json)
+and [scope of the implementation](../docs/design/android-mail-calendar.md).
+
 ## Inbox rules
 
 Choose **Konten und Ordner** and **Filterregeln**. Add up to twenty
@@ -251,7 +323,7 @@ file mail. Cross-account filing and undo remain open.
 
 ## Release status
 
-See [the parity catalogue](../docs/android-parity.json) and [design](../docs/design/android.md). The branch workflow compares desktop tests with Android host and selected device results from the same commit. A feature can name a host test in `android`, a device journey in `androidDevice`, or both. Each named test is required. Full device parity remains open. Offline changes beyond flag updates, provider discovery beyond the database, invitation handling, key workflows, search and device coverage remain incomplete.
+See [the parity catalogue](../docs/android-parity.json) and [design](../docs/design/android.md). The branch workflow compares desktop tests with Android host and selected device results from the same commit. A feature can name a host test in `android`, a device journey in `androidDevice`, or both. Each named test is required. Full device parity remains open. Offline creation and moves, provider discovery beyond the database, invitation handling, key workflows, search and device coverage remain incomplete.
 
 Android loads the Rust notification decision through JNI. For the Linux desktop bundle install the Rust target with `rustup target add wasm32-unknown-unknown`. The bundle script compiles the same code to WebAssembly when available. Run `bash scripts/test-notification-core.sh` to check the packaged implementation against the standalone JavaScript fallback.
 
@@ -293,6 +365,14 @@ Android Keystore, opens the native mailbox, composes a message, disables the sen
 taps Send. An independent host process checks the SMTP envelope and reads both the recipient
 Inbox and the sender's Sent folder over IMAP. Both copies must carry the same Message-ID,
 addresses, subject and body. Full device parity and GrapheneOS release validation remain open.
+
+The [mail and calendar journeys](../tests/e2e-real/android-invite.device.ts)
+use a disposable IMAP and SMTP pair and an event calendar behind three local
+TLS endpoints. They compare received messages, Sent copies, conditional
+calendar writes and the stored events. The lost acknowledgement check stops
+the test process, opens a newer version and then returns to the original
+invitation for review. The transport runner separately withdraws permission
+during IMAP filing and checks that no APPEND follows.
 
 ## Device lock and launcher
 

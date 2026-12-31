@@ -12,6 +12,7 @@ import type { RefreshMode } from '../refresh'
 import type { OutboundAttachment } from '../lib/attachments'
 
 export interface MailMessage {
+  offline?: boolean
   outside?: boolean
   id: string
   threadId?: string

@@ -508,7 +508,7 @@ router.delete('/folder', async (req, res) => {
   }
 })
 
-export async function attachmentSource(req) {
+export async function attachmentSource(req, { requireLive = false } = {}) {
   const uid = parseUid(req.params.id)
   const folder = req.query.folder === undefined ? 'INBOX' : req.query.folder
   if (uid === null || typeof folder !== 'string' || !folder) {
@@ -530,12 +530,13 @@ export async function attachmentSource(req) {
     })
   } catch (err) {
     if (!isUnreachable(err)) throw err
+    if (requireLive) return { status: 503, code: 'invitation_offline', error: 'Reconnect to the mail server and reopen this invitation to respond.' }
     const source = await offline.withCopy(acct, (store) => copySource(store, folder, uid)).catch(() => null)
     if (!source) throw err
-    fetched = { source }
+    fetched = { source, offline: true }
   }
   if (fetched.error) return fetched
-  return { acct, source: fetched.source, parsed: await parseMessageSource(fetched.source) }
+  return { acct, offline: fetched.offline === true, source: fetched.source, parsed: await parseMessageSource(fetched.source) }
 }
 
 export async function findAttachment(parsed, attachmentId, acct, source) {

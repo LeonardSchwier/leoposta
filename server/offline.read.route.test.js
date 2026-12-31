@@ -185,3 +185,41 @@ test('a connection that drops while the pool holds it is answered from the copy,
   assert.equal(list.body.offline, true)
   assert.equal((await get('/api/folders')).status, 200)
 })
+
+test('a copied calendar part remains readable when IMAP is down but cannot authorize any invitation action', async () => {
+  const organizer = 'planning@example.test'
+  const calendar = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Example//Review//EN', 'METHOD:REQUEST',
+    'BEGIN:VEVENT', 'UID:copied-event', 'DTSTAMP:20261010T070000Z', 'DTSTART:20271012T090000Z',
+    'DTEND:20271012T093000Z', 'SUMMARY:Remote review', 'ORGANIZER:mailto:' + organizer,
+    'ATTENDEE;RSVP=TRUE;PARTSTAT=NEEDS-ACTION:mailto:' + EMAIL, 'END:VEVENT', 'END:VCALENDAR',
+  ].join('\r\n')
+  const mail = Buffer.from([
+    'From: ' + organizer, 'To: ' + EMAIL, 'Subject: Remote review', 'MIME-Version: 1.0', 'Content-Type: multipart/alternative; boundary="review"', '',
+    '--review', 'Content-Type: text/plain; charset=utf-8', '', 'Visible agenda', '--review',
+    'Content-Type: text/calendar; charset=utf-8; method=REQUEST', '', calendar, '--review--', '',
+  ].join('\r\n'))
+  const store = openStore(path.join(DATA_DIR, 'offline', 'acct-test'))
+  store.setFolder('INBOX', { uidvalidity: 1, uidnext: 25, delimiter: '/' })
+  const { entry } = listEntry({ uid: 24, flags: new Set(), internalDate: new Date('2026-03-01T10:00:00Z'), envelope: { subject: 'Remote review', from: [{ address: organizer }], to: [{ address: EMAIL }] } }, 'INBOX')
+  store.putMessages('INBOX', [{ uid: 24, flags: [], date: '2026-03-01T10:00:00Z', subject: 'Remote review', from: organizer, to: EMAIL, entry }])
+  store.saveBody('INBOX', 24, mail, 'Visible agenda', 'Visible agenda')
+  store.close()
+  down()
+  const pathOf = '/api/message/24'
+  const shown = await get(pathOf + '?folder=INBOX')
+  assert.equal(shown.body.offline, true)
+  assert.equal(shown.body.invitation.uid, 'copied-event')
+  for (const action of ['reply', 'add', 'remove']) {
+    const response = await fetch(base + pathOf + '/invitation/' + action + '?folder=INBOX&calendar=/work/&confirm=1', {
+      method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ partstat: 'ACCEPTED' }),
+    })
+    assert.equal(response.status, 503)
+    assert.equal((await response.json()).code, 'invitation_offline')
+  }
+  const state = await get(pathOf + '/invitation?folder=INBOX')
+  assert.equal(state.status, 200)
+  assert.equal(state.body.offline, true)
+  assert.equal(state.body.invitation.summary, 'Remote review')
+  assert.equal((await get(pathOf + '/headers?folder=INBOX')).status, 200)
+})

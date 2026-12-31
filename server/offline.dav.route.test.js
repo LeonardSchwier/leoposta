@@ -1,9 +1,12 @@
+import { createHash } from 'node:crypto'
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+
+const digest = (data) => data === undefined ? undefined : createHash('sha256').update(data).digest('hex')
 
 const TOKEN = 'offdav-token-0123456789abcdef'
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leoposta-offdav-'))
@@ -27,7 +30,7 @@ const VCF = 'BEGIN:VCARD\r\nVERSION:3.0\r\nUID:p\r\nFN:Max Beispiel\r\nEMAIL:max
 function seed() {
   const store = openStore(path.join(DATA_DIR, 'offline', 'acct-test'))
   store.setCollections('calendar', [{ href: '/dav/cal/work/', name: 'Work' }])
-  store.upsertObjects('calendar', '/dav/cal/work/', [{ href: '/dav/cal/work/a.ics', etag: 'e1', uid: 'a', data: ICS }])
+  store.upsertObjects('calendar', '/dav/cal/work/', [{ verified: true, href: '/dav/cal/work/a.ics', etag: 'e1', uid: 'a', data: ICS }])
   store.setCollections('card', [{ href: '/dav/card/main/', name: 'Contacts' }])
   store.upsertObjects('card', '/dav/card/main/', [{ href: '/dav/card/main/p.vcf', etag: 'v1', uid: 'p', data: VCF }])
   store.close()
@@ -103,12 +106,14 @@ test('offline, a new or changed event is stored in the copy and queued; a delete
   const ev = await get(`/api/calendar/events?calendar=${encodeURIComponent('/dav/cal/work/')}&start=2024-03-01&end=2024-03-31`)
   assert.deepEqual(ev.body.events.map((e) => e.summary).sort(), ['Created offline', 'Planning'])
 
-  const edited = await send('PUT', '/api/calendar/event', { calendar: '/dav/cal/work/', href: '/dav/cal/work/a.ics', ics: ICS.replace('Planning', 'Planning moved') })
+  const edited = await send('PUT', '/api/calendar/event', { calendar: '/dav/cal/work/', href: '/dav/cal/work/a.ics', etag: 'e1', ics: ICS.replace('Planning', 'Planning moved') })
   assert.equal((await edited.json()).queued, true)
   const ops = peek((s) => s.pending().filter((o) => o.kind === 'dav-put').map((o) => [o.payload.href, o.payload.etag]))
   assert.deepEqual(ops, [['/dav/cal/work/new-1.ics', ''], ['/dav/cal/work/a.ics', 'e1']])
 
-  const del = await send('DELETE', `/api/calendar/event?calendar=${encodeURIComponent('/dav/cal/work/')}&uid=a&href=${encodeURIComponent('/dav/cal/work/a.ics')}`)
+  const stale = await send('DELETE', `/api/calendar/event?calendar=${encodeURIComponent('/dav/cal/work/')}&uid=a&etag=e1&href=${encodeURIComponent('/dav/cal/work/a.ics')}`)
+  assert.equal(stale.status, 409)
+  const del = await send('DELETE', `/api/calendar/event?calendar=${encodeURIComponent('/dav/cal/work/')}&uid=a&etag=e1&href=${encodeURIComponent('/dav/cal/work/a.ics')}`, { draftRevision: digest(ICS.replace('Planning', 'Planning moved')) })
   assert.equal((await del.json()).queued, true)
   assert.deepEqual((await get(`/api/calendar/events?calendar=${encodeURIComponent('/dav/cal/work/')}&start=2024-03-01&end=2024-03-31`)).body.events.map((e) => e.summary), ['Created offline'])
 })
@@ -137,7 +142,7 @@ test('offline, create never replaces an event that is in the copy or already que
   const calendar = '/dav/cal/work/'
   const ics = NEW_ICS.replace('UID:new-1', 'UID:mail-9')
   const create = (uid, data) => send('PUT', '/api/calendar/event', { calendar, ics: data, uid, create: true })
-  peek((s) => s.upsertObjects('calendar', calendar, [{ href: '/dav/cal/work/kept.ics', etag: 'k1', uid: 'kept', data: ICS.replace('UID:a', 'UID:kept') }]))
+  peek((s) => s.upsertObjects('calendar', calendar, [{ verified: true, href: '/dav/cal/work/kept.ics', etag: 'k1', uid: 'kept', data: ICS.replace('UID:a', 'UID:kept') }]))
   const before = peek((s) => s.pending().length)
   const stored = await create('kept', ICS.replace('UID:a', 'UID:kept'))
   assert.equal(stored.status, 409)
@@ -154,7 +159,7 @@ test('offline, an event added and deleted again can be added again', async () =>
   const href = '/dav/cal/work/mail-10.ics'
   const create = () => send('PUT', '/api/calendar/event', { calendar, ics: NEW_ICS.replace('UID:new-1', 'UID:mail-10'), uid: 'mail-10', create: true })
   assert.equal((await create()).status, 200)
-  const del = await send('DELETE', `/api/calendar/event?calendar=${encodeURIComponent(calendar)}&uid=mail-10&href=${encodeURIComponent(href)}`)
+  const del = await send('DELETE', `/api/calendar/event?calendar=${encodeURIComponent(calendar)}&uid=mail-10&href=${encodeURIComponent(href)}`, { draftRevision: digest(NEW_ICS.replace('UID:new-1', 'UID:mail-10')) })
   assert.equal((await del.json()).queued, true)
   assert.equal((await create()).status, 200)
 })
@@ -172,10 +177,10 @@ test('the delete of a move waits for the create in the target, also when it arri
   const href = `${other}mail-12.ics`
   peek((s) => {
     s.setCollections('calendar', [{ href: work, name: 'Work' }, { href: other, name: 'Other' }])
-    s.upsertObjects('calendar', other, [{ href, etag: 'o1', uid: 'mail-12', data: NEW_ICS.replace('UID:new-1', 'UID:mail-12') }])
+    s.upsertObjects('calendar', other, [{ verified: true, href, etag: 'o1', uid: 'mail-12', data: NEW_ICS.replace('UID:new-1', 'UID:mail-12') }])
   })
   await send('PUT', '/api/calendar/event', { calendar: work, ics: NEW_ICS.replace('UID:new-1', 'UID:mail-12'), uid: 'mail-12', from: href })
-  const remove = () => send('DELETE', `/api/calendar/event?calendar=${encodeURIComponent(other)}&uid=mail-12&href=${encodeURIComponent(href)}&moved=1`)
+  const remove = () => send('DELETE', `/api/calendar/event?calendar=${encodeURIComponent(other)}&uid=mail-12&href=${encodeURIComponent(href)}&etag=o1&moved=1`)
   const methods = []
   const dav = http.createServer((req, res) => { methods.push(req.method); res.statusCode = 204; res.end() })
   await new Promise((r) => dav.listen(0, '127.0.0.1', r))
@@ -203,7 +208,7 @@ test('a move that succeeds with the server reachable deletes the source although
   const third = '/dav/cal/third/'
   const href = `${other}mail-13.ics`
   const ics = NEW_ICS.replace('UID:new-1', 'UID:mail-13')
-  peek((s) => s.upsertObjects('calendar', other, [{ href, etag: 'o1', uid: 'mail-13', data: ics }]))
+  peek((s) => s.upsertObjects('calendar', other, [{ verified: true, href, etag: 'o1', uid: 'mail-13', data: ics }]))
   await send('PUT', '/api/calendar/event', { calendar: work, ics, uid: 'mail-13', from: href })
   peek((s) => s.failOp(s.pending().find((o) => o.payload.from === href).id, 'refused'))
   const methods = []
@@ -213,7 +218,7 @@ test('a move that succeeds with the server reachable deletes the source although
   state.accounts[0].davUrl = `http://127.0.0.1:${dav.address().port}/dav/`
   try {
     assert.equal((await send('PUT', '/api/calendar/event', { calendar: third, ics, uid: 'mail-13', from: href })).status, 200)
-    const removed = await send('DELETE', `/api/calendar/event?calendar=${encodeURIComponent(other)}&uid=mail-13&href=${encodeURIComponent(href)}&moved=1`)
+    const removed = await send('DELETE', `/api/calendar/event?calendar=${encodeURIComponent(other)}&uid=mail-13&href=${encodeURIComponent(href)}&etag=o1&moved=1`)
     assert.deepEqual([removed.status, await removed.json()], [200, { success: true }])
     assert.deepEqual(methods.map((m) => m[0]), ['PUT', 'DELETE'])
     assert.equal(peek((s) => s.pending().filter((o) => o.payload.href === href).length), 0)
@@ -221,4 +226,87 @@ test('a move that succeeds with the server reachable deletes the source although
     state.accounts[0].davUrl = down
     await new Promise((r) => dav.close(r))
   }
+})
+
+test('calendar removal with a stale local validator or an unverified legacy copy leaves the event and outbox intact', async () => {
+  const calendar = '/dav/cal/work/'
+  const href = calendar + 'legacy.ics'
+  peek((s) => s.upsertObjects('calendar', calendar, [{ href, uid: 'legacy', etag: 'old', data: ICS.replace('UID:a', 'UID:legacy'), verified: false }]))
+  const before = peek((s) => s.pending())
+  for (const tag of ['old', '']) {
+    const result = await send('DELETE', '/api/calendar/event?calendar=' + encodeURIComponent(calendar) + '&uid=legacy&href=' + encodeURIComponent(href) + '&etag=' + tag)
+    assert.equal(result.status, 409)
+    assert.match((await result.json()).error, /verified/)
+  }
+  assert.equal(peek((s) => s.davObjects('calendar', calendar).find((o) => o.href === href).etag), 'old')
+  assert.deepEqual(peek((s) => s.pending()), before)
+})
+
+test('offline event updates require the displayed revision after a sync and allow local drafts', async () => {
+  const calendar = '/dav/cal/work/'
+  const href = calendar + 'latest.ics'
+  const ics = ICS.replace('UID:a', 'UID:latest')
+  peek((s) => s.upsertObjects('calendar', calendar, [{ href, uid: 'latest', etag: 'r2', data: ics, verified: true }]))
+  const before = peek((s) => s.pending())
+  for (const etag of ['r1', '', undefined]) {
+    const response = await send('PUT', '/api/calendar/event', { calendar, href, ics: ics.replace('Planning', 'Stale'), etag })
+    assert.equal(response.status, 409)
+  }
+  assert.deepEqual(peek((s) => s.pending()), before)
+  const data = NEW_ICS.replace('UID:new-1', 'UID:draft')
+  assert.equal((await send('PUT', '/api/calendar/event', { calendar, uid: 'draft', ics: data, create: true })).status, 200)
+  const draft = calendar + 'draft.ics'
+  for (const draftRevision of [undefined, data + 'stale']) {
+    const rejected = await send('PUT', '/api/calendar/event', { calendar, href: draft, uid: 'draft', draftRevision: digest(draftRevision), ics: data, etag: '' })
+    assert.equal(rejected.status, 409)
+  }
+  const edit = await send('PUT', '/api/calendar/event', { calendar, href: draft, uid: 'draft', draftRevision: digest(data), ics: data.replace('Created offline', 'Updated locally'), etag: '' })
+  assert.equal((await edit.json()).queued, true)
+  assert.equal(peek((s) => s.pending().find((o) => o.payload.href === draft).payload.create), true)
+})
+
+test('two offline clients must show the exact pending revision before editing or deleting the same resource', async () => {
+  const calendar = '/dav/cal/work/'
+  const href = calendar + 'series.ics'
+  const original = ICS.replace('UID:a', 'UID:series')
+  const latest = original.replace('SUMMARY:', 'RRULE:FREQ=DAILY;COUNT=4\r\nEXDATE:20240306T100000Z\r\nSUMMARY:')
+  peek((s) => s.upsertObjects('calendar', calendar, [{ href, verified: true, uid: 'series', etag: 'r1', data: original }]))
+  const save = (original, ics) => send('PUT', '/api/calendar/event', { calendar, href, uid: 'series', etag: 'r1', ics, draftRevision: digest(original) })
+  const remove = (original) => send('DELETE', '/api/calendar/event?calendar=' + encodeURIComponent(calendar) + '&uid=series&href=' + encodeURIComponent(href) + '&etag=r1', { draftRevision: digest(original) })
+  assert.equal((await save(undefined, latest)).status, 200)
+  const before = peek((s) => s.pending())
+  for (const obsolete of [original, undefined]) {
+    assert.equal((await save(obsolete, original)).status, 409)
+    assert.equal((await remove(obsolete)).status, 409)
+    assert.deepEqual(peek((s) => s.pending()), before)
+  }
+  const fresh = latest.replace('Planning', 'Revised')
+  assert.equal((await save(latest, fresh)).status, 200)
+  assert.equal((await remove(latest)).status, 409)
+  assert.equal((await remove(fresh)).status, 200)
+})
+
+test('a calendar attachment over half the JSON limit is still editable once, without resending the displayed contents', async () => {
+  const calendar = '/dav/cal/work/'
+  const uid = 'with-attachment'
+  const href = calendar + uid + '.ics'
+  const attachment = 'A'.repeat(600 * 1024)
+  const data = NEW_ICS.replace('UID:new-1', 'UID:' + uid).replace('END:VEVENT', 'ATTACH;VALUE=BINARY;ENCODING=BASE64:' + attachment + '\r\nEND:VEVENT')
+  const payload = { calendar, uid, ics: data, create: true }
+  assert.equal((await send('PUT', '/api/calendar/event', payload)).status, 200)
+  const query = '/api/calendar/events?calendar=' + encodeURIComponent(calendar) + '&start=2024-03-01&end=2024-03-31'
+  const displayed = async () => (await get(query)).body.events.find((e) => e.href === href)
+  const local = await displayed()
+  assert.equal(local.ics, data)
+  assert.match(local.draftRevision, /^[a-f0-9]{64}$/)
+  const updated = data.replace('Created offline', 'Updated locally')
+  const request = { calendar, href, uid, etag: '', draftRevision: local.draftRevision, ics: updated }
+  assert.ok(Buffer.byteLength(JSON.stringify(request)) < 650 * 1024)
+  assert.equal((await send('PUT', '/api/calendar/event', request)).status, 200)
+  const latest = await displayed()
+  assert.equal(latest.ics, updated)
+  assert.notEqual(latest.draftRevision, local.draftRevision)
+  assert.equal((await send('PUT', '/api/calendar/event', request)).status, 409)
+  assert.equal((await send('PUT', '/api/calendar/event', { ...request, ics: updated + attachment })).status, 413)
+  assert.equal((await displayed()).ics, updated)
 })

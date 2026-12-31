@@ -273,10 +273,13 @@ internal object Dav {
         execute(login, request.put(data))
     }
 
-    fun modifyInstance(login: DavLogin, row: DavResource, original: java.time.LocalDate,
-                       changes: Map<String, String>?) {
+    @JvmOverloads fun modifyInstance(
+        login: DavLogin, row: DavResource, original: java.time.LocalDate, changes: Map<String, String>?,
+        http: OkHttpClient.Builder = OkHttpClient.Builder()
+    ) {
+        require(row.document.kind == DavKind.Event)
         val body = row.document.changeOccurrence(original, changes)
-        replace(login, row, body, "text/calendar")
+        upload(login, DavKind.Event, row, body, http)
     }
 
     fun merge(login: DavLogin, target: DavResource, source: DavResource) =

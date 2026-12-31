@@ -229,6 +229,7 @@ class MainActivity : ComponentActivity() {
                         MailRules.remove(applicationContext, a)
                         DraftStore(applicationContext).delete(a)
                         DraftStore(applicationContext).deleteSignature(a)
+                        DraftStore(applicationContext).deleteReplies(a)
                         DraftStore(applicationContext).setColor(a, null)
                         DraftStore(applicationContext, "senders").delete(a)
                         Snooze.remove(applicationContext, a)

@@ -92,6 +92,25 @@ internal class DraftStore(private val context: Context, private val slot: String
             .doFinal(bytes, 12, bytes.size - 12).decodeToString()
     }
 
+    fun replies(a: Account) = InviteHistory({
+        synchronized(lock) {
+            val target = file(a, REPLIES)
+            val bytes = try {
+                target.openRead().use { PgpText.bounded(it, InviteHistory.MAX_BYTES + 28) }
+            } catch (e: java.io.FileNotFoundException) {
+                if (target.baseFile.exists() || java.io.File(target.baseFile.path + ".bak").exists()) throw e
+                return@synchronized null
+            }
+            require(bytes.size > 28)
+            cipher(a, bytes.copyOfRange(0, 12), REPLIES)
+                .doFinal(bytes, 12, bytes.size - 12).decodeToString(throwOnInvalidSequence = true)
+        }
+    }, { value ->
+        synchronized(lock) { persist(a, REPLIES, value.toByteArray()) }
+    })
+
+    fun deleteReplies(a: Account) = DraftStore(context, REPLIES).delete(a)
+
     fun signature(a: Account): String = synchronized(lock) { text(a, "signature").orEmpty() }
 
     fun color(a: Account): AccountColor? = synchronized(lock) {
@@ -169,6 +188,7 @@ internal class DraftStore(private val context: Context, private val slot: String
     }
 
     private companion object {
+        const val REPLIES = "invitation-replies"
         const val COLOR = "account-color"
         val lock = Any()
     }

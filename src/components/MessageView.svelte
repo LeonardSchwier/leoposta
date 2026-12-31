@@ -596,7 +596,7 @@
         {#key `${$store.activeAccountId}/${msg.folder}/${msg.id}/${$preferences.conversationView}`}
         <Conversation id={msg.id} folder={msg.folder || $store.activeFolder} enabled={$preferences.conversationView && !onEditDraft} onSaved={announce}>
         {#if msg.invitation && !msg.loadError && (!msg.pgp?.encrypted || msg.pgp.decrypted)}
-          {#key `${msg.folder}/${msg.id}`}<InvitationCard messageId={msg.id} folder={msg.folder} invitation={msg.invitation} sender={msg.fromAddress || ''} />{/key}
+          {#key `${msg.folder}/${msg.id}`}<InvitationCard messageId={msg.id} originalId={msg.messageId} folder={msg.folder} invitation={msg.invitation} sender={msg.fromAddress || ''} />{/key}
         {/if}
         {#if found.length && !msg.loadError}
           {#key `${msg.folder}/${msg.id}`}<FoundEvents events={found} account={ownerOf(msg.id)} />{/key}

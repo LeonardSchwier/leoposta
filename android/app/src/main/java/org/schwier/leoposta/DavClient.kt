@@ -40,6 +40,23 @@ internal class DavClient(private val http: () -> OkHttpClient.Builder = { OkHttp
     fun saveEntry(login: DavLogin, kind: DavKind, original: DavResource?, fields: Map<String, String>) =
         Dav.put(login, kind, original, fields, http = http())
 
+    fun event(
+        login: DavLogin, previous: DavResource?, original: java.time.LocalDate?, fields: Map<String, String>?,
+        checkActive: () -> Unit
+    ) {
+        require(previous == null || previous.document.kind == DavKind.Event)
+        checkActive()
+        val client = http().addNetworkInterceptor { chain ->
+            checkActive()
+            chain.proceed(chain.request())
+        }
+        when {
+            original != null -> Dav.modifyInstance(login, requireNotNull(previous), original, fields, client)
+            fields == null -> Dav.delete(login, requireNotNull(previous), client)
+            else -> Dav.put(login, DavKind.Event, previous, fields, http = client)
+        }
+    }
+
     fun delete(login: DavLogin, row: DavResource) = Dav.delete(login, row, http())
 
     fun task(login: DavLogin, list: TaskSteps, original: DavResource?, fields: Map<String, String>?,
@@ -65,6 +82,8 @@ internal class DavClient(private val http: () -> OkHttpClient.Builder = { OkHttp
             expected = after
         })
     }
+
+    fun invitations(login: DavLogin) = InviteCalendar.open(login, http)
 
     fun files(login: DavLogin, kind: DavKind) = DavFileRemote(login, kind) { request ->
         Dav.execute(login, request.newBuilder(), http())

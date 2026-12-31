@@ -8,7 +8,7 @@
   import SubscribedEvent from './SubscribedEvent.svelte'
   import { pickCollection } from '../lib/invitation'
   import { eventToICS } from '../lib/vcf'
-  import { patchEventICS, masterStartInfo, masterStartLocalDate, weeklyStartMismatch, reminderOf, setReminder, type Reminder, hasOverride, dragRefusal, addOverride, removeOccurrence, addAttendees, parseAttendee } from '../lib/icsPatch'
+  import { patchEventICS, needsSeriesReview, masterStartInfo, masterStartLocalDate, weeklyStartMismatch, reminderOf, setReminder, type Reminder, hasOverride, dragRefusal, addOverride, removeOccurrence, addAttendees, parseAttendee } from '../lib/icsPatch'
   import { splitRecipients } from '../lib/recipients'
   import { focusOnMount } from './attach'
   import { askNotificationPermission } from '../lib/newMailNotify'
@@ -38,7 +38,7 @@
     uid: string; summary: string; start: string; end?: string; allDay?: boolean
     location?: string; meeting?: Meeting; description?: string; attendees?: string[]
     calendar: string; href?: string; recurring?: boolean; rrule?: string; recurrenceId?: string
-    ics?: string; etag?: string; readOnly?: boolean
+    ics?: string; etag?: string; draftRevision?: string; readOnly?: boolean
   }
   let calendars = $state<Cal[]>([])
   let configured = $state(true)
@@ -110,6 +110,11 @@
 
   let showEditor = $state(false)
   let editing = $state<Ev | null>(null)
+  function needsReview(ev: Ev) {
+    return (ev.recurring && !ev.rrule) || !!(ev.ics && needsSeriesReview(ev.ics, ev.uid))
+  }
+  const protectedSeries = $derived(editing && needsReview(editing))
+
   let fSummary = $state('')
   let fStart = $state('')
   let fTime = $state('')
@@ -449,6 +454,7 @@
   }
 
   async function saveEvent() {
+    if (protectedSeries) return
     if (busy) return
     const targetUri = oneOfSeries && editing ? editing.calendar : fTargetCal || firstSel?.uri || calendars[0]?.uri
     if (!targetUri) { showToast('No calendar to save to'); return }
@@ -499,9 +505,9 @@
       const moved = !!orig && orig.calendar !== targetUri
       const moveSource = moved && orig?.href ? { calendar: orig.calendar, etag: orig.etag } : undefined
       const saved = await CalendarAPI.saveEvent(targetUri, ics, uid, orig && !moved ? orig.href : undefined,
-        oneOfSeries ? orig?.etag : undefined, moved ? orig?.href : undefined, moveSource)
+        moved ? undefined : orig?.etag, moved ? orig?.href : undefined, moveSource, orig?.draftRevision)
       if (moved && orig && !(saved?.queued && saved.sourceQueued)) {
-        await CalendarAPI.deleteEvent(orig.calendar, orig.uid, orig.href, true)
+        await CalendarAPI.deleteEvent(orig.calendar, orig.uid, orig.href, true, orig.etag, orig.draftRevision)
       }
       if (orig) retire(orig)
       tickCalendar(targetUri)
@@ -522,13 +528,13 @@
     if (editing !== ev && !events.includes(ev)) return
     const without = one && ev.ics && ev.recurrenceId ? removeOccurrence(ev.ics, ev.uid, ev.recurrenceId) : null
     if (one && !without) { showToast('This date cannot be deleted on its own', 5000); return }
-    if (!confirm(one ? 'Delete only this date?' : ev.recurring ? 'Delete this event and all its repetitions?' : 'Delete this event?')) return
+    if (!confirm(one ? 'Delete only this date?' : (ev.recurring || needsReview(ev)) ? 'Delete this event and all its repetitions?' : 'Delete this event?')) return
     const own = showEditor && editing === ev ? session : null
     try {
       busy = true
       if (own !== null) saving = true
       changing = ev
-      const removed = without ? await CalendarAPI.saveEvent(ev.calendar, without, ev.uid, ev.href, ev.etag) : await CalendarAPI.deleteEvent(ev.calendar, ev.uid, ev.href)
+      const removed = without ? await CalendarAPI.saveEvent(ev.calendar, without, ev.uid, ev.href, ev.etag, undefined, undefined, ev.draftRevision) : await CalendarAPI.deleteEvent(ev.calendar, ev.uid, ev.href, false, ev.etag, ev.draftRevision)
       retire(ev)
       selectedKey = null
       if (own === session) dismiss()
@@ -557,7 +563,7 @@
     try {
       busy = true
       changing = ev
-      const saved = await CalendarAPI.saveEvent(ev.calendar, patched, ev.uid, ev.href, ev.etag)
+      const saved = await CalendarAPI.saveEvent(ev.calendar, patched, ev.uid, ev.href, ev.etag, undefined, undefined, ev.draftRevision)
       retire(ev)
       remindersChanged.update((n) => n + 1)
       await loadEvents()
@@ -622,10 +628,23 @@
     input.value = ''
   }
 
-  function openFromView(ev: Ev) {
-    if (!events.includes(ev)) return
-    selectedKey = evKey(ev)
-    if (!showEditor) openEdit(ev)
+  async function openFromView(ev: Ev) {
+    if (showEditor || !events.includes(ev)) return
+    const key = evKey(ev)
+    selectedKey = key
+    if (!ev.draftRevision || ev.etag) {
+      openEdit(ev)
+      return
+    }
+    const before = session
+    const pending = loadEvents()
+    const request = loadSeq
+    await pending
+    if (session !== before || request !== loadSeq || selectedKey !== key || showEditor || viewing || busy) return
+    const current = events.find(item => item.calendar === ev.calendar && item.uid === ev.uid &&
+      (item.recurrenceId || item.start) === (ev.recurrenceId || ev.start))
+    if (current) openEdit(current)
+    else showToast('This appointment changed or is unavailable. Refresh the calendar and open it again.', 5000)
   }
 
   function showDay(date: Date) {
@@ -658,7 +677,10 @@
     saveEvent()
   }
 
-  onMount(() => { reload() })
+  onMount(() => {
+    reload()
+    return () => { loadSeq++ }
+  })
 </script>
 
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape' && cellDrag) { cellDrag = null; cellDragged = true } if (e.key === 'Escape' && showEditor && !e.defaultPrevented) { e.preventDefault(); closeEditor() } }} />
@@ -858,6 +880,15 @@
     <div class="modal-back lp-backdrop" role="presentation" onmousedown={(e) => { pressedBackdrop = e.target === e.currentTarget }} onclick={(e) => { if (pressedBackdrop && e.target === e.currentTarget) closeEditor() }}>
       <div class="modal lp-dialog" role="dialog" aria-modal="true" aria-label={editing ? 'Edit event' : 'New event'} tabindex="-1" onkeydown={onEditorKey} bind:this={panel}>
         <h4>{editing ? 'Edit event' : 'New event'}</h4>
+        {#if editing && protectedSeries}
+          <p class="cal-target">{editing.summary || '(untitled)'} · {fStart} {fAllDay ? '' : fTime}</p>
+          <p>This series has extra dates or exceptions. To change it, use a calendar that supports these dates.</p>
+          <div class="actions">
+            <button class="danger" disabled={busy} onclick={() => { if (editing) deleteEvent(editing) }}>Delete all dates</button>
+            <span class="spacer"></span>
+            <button class="ghost" disabled={saving} onclick={closeEditor}>Cancel</button>
+          </div>
+        {:else}
         {#if onlyThis}<p class="cal-target">This date of a repeating event was changed on its own: your edits apply to this date only.</p>
         {:else if editing?.recurring}
           <fieldset class="scope">
@@ -970,6 +1001,7 @@
           <button class="ghost" disabled={saving} onclick={closeEditor}>Cancel</button>
           <button class="primary" onclick={saveEvent} disabled={busy}>{editing ? 'Save changes' : 'Create'}</button>
         </div>
+        {/if}
       </div>
     </div>
   {/if}
