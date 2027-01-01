@@ -27,6 +27,14 @@ describe('formatListDate', () => {
     expect(formatListDate(at(2025, 12, 24).toISOString(), now, 'en-US')).toBe('Dec 24, 2025')
   })
 
+  it('keeps relative labels across New Year and includes the year for older mail', () => {
+    const newYear = at(2027, 1, 1, 0, 5)
+    const label = (date: Date) => formatListDate(date.toISOString(), newYear, 'en-US')
+    expect(label(at(2026, 12, 31, 23, 55))).toBe('Yesterday')
+    expect(label(at(2026, 12, 29))).toBe('Tue')
+    expect(label(at(2026, 11, 22))).toBe('Nov 22, 2026')
+  })
+
   it('shows a time for a date later today (sender clock ahead) instead of a weekday', () => {
     expect(formatListDate(at(2026, 11, 14, 9, 30).toISOString(), now, 'en-US')).toMatch(/09:30\s?AM/)
   })

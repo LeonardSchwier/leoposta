@@ -76,20 +76,31 @@ test.describe('message list rows', () => {
   })
 
   test('dates: today shows a time, yesterday says Yesterday, older shows the date', async ({ mailbox, app }) => {
-    const now = new Date()
+    const now = new Date(2027, 1, 1, 12)
+    await app.clock.setFixedTime(now)
     const todayEarly = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 5)
     const yesterdayLate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 55)
-    const old = new Date(now.getTime() - 40 * DAY)
-    await mailbox.seed('INBOX', [
+    const previousYear = new Date(now.getTime() - 40 * DAY)
+    const examples = [
       { subject: 'Dated today', text: 't', date: todayEarly },
       { subject: 'Dated yesterday', text: 'y', date: yesterdayLate },
-      { subject: 'Dated old', text: 'o', date: old }
-    ])
+      { subject: 'Dated same year', text: 's', date: new Date(2027, 0, 15, 12) },
+      { subject: 'Dated old', text: 'o', date: previousYear }
+    ]
+    await mailbox.seed('INBOX', examples)
+    const before = await mailbox.messages('INBOX')
+    expect(before.map(m => m.subject)).toEqual(examples.map(m => m.subject))
+    for (const [i, message] of before.entries()) {
+      expect(message.flags).not.toContain('\\Seen')
+      const header = message.source?.match(/^Date: (.+)$/mi)?.[1]
+      expect(Date.parse(header ?? '')).toBe(examples[i].date.getTime())
+    }
     await app.reload()
     await expect(row(app, 'Dated today').locator('.message-date')).toHaveText(/\d{1,2}:\d{2}/)
     await expect(row(app, 'Dated yesterday').locator('.message-date')).toHaveText('Yesterday')
-    const oldText = old.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-    await expect(row(app, 'Dated old').locator('.message-date')).toHaveText(oldText)
+    await expect(row(app, 'Dated same year').locator('.message-date')).toHaveText('Jan 15')
+    await expect(row(app, 'Dated old').locator('.message-date')).toHaveText('Dec 23, 2026')
+    expect(await mailbox.messages('INBOX')).toEqual(before)
   })
 
   test('a date in another timezone is shown in local time', async ({ mailbox, user, app }) => {
