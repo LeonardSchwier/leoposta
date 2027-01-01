@@ -404,6 +404,7 @@ test('legacy calendar copies keep the original data and pending operation but ca
   store.close()
   const legacy = new DatabaseSync(path.join(dir, 'store.sqlite'))
   if (legacy.prepare('PRAGMA table_info(dav_objects)').all().some((c) => c.name === 'verified')) legacy.exec('ALTER TABLE dav_objects DROP COLUMN verified')
+  if (legacy.prepare('PRAGMA table_info(dav_objects)').all().some((c) => c.name === 'published_draft')) legacy.exec('ALTER TABLE dav_objects DROP COLUMN published_draft')
   legacy.prepare('INSERT INTO dav_objects VALUES (?, ?, ?, ?, ?, ?)').run('calendar', '/cal/', '/cal/a.ics', 'old', 'a', 'Saved locally')
   legacy.close()
   const reopened = openStore(dir)
@@ -411,6 +412,7 @@ test('legacy calendar copies keep the original data and pending operation but ca
     assert.deepEqual(reopened.pending().map((op) => op.payload), [payload])
     const [copy] = reopened.davObjects('calendar', '/cal/')
     assert.deepEqual([copy.data, copy.etag, copy.verified], ['Saved locally', 'old', 0])
+    assert.equal(reopened.publishedCalendar('/cal/', '/cal/a.ics'), undefined)
   } finally {
     reopened.close()
     fs.rmSync(dir, { recursive: true, force: true })

@@ -65,6 +65,20 @@ function eventMatches(data, uid) {
   })
 }
 
+// A local create can finish after the editor opens. Only its own confirmed bytes
+// may acquire the provider's ETag. Ordinary downloaded copies have no such proof.
+export function publishedCalendarDraft(store, { calendar, href, uid, seen, draftRevision }) {
+  if (seen !== '' || typeof href !== 'string' || !href.startsWith('/') || typeof uid !== 'string' || !uid ||
+      typeof draftRevision !== 'string' || draftRevision.length !== 64 || !known(store, 'calendar', calendar)) return null
+  const row = store.publishedCalendar(calendar, href)
+  if (!row || row.uid !== uid || !validCalendarRevision(row.etag) ||
+      calendarDraftRevision(row.data) !== draftRevision || !eventMatches(row.data, uid)) return null
+  const unresolved = (op) => op.payload.type === 'calendar' &&
+    (sameHref(op.payload.href, href) || (op.payload.from && sameHref(op.payload.from, href)))
+  if (store.pending().some(unresolved) || store.failedOps().some(unresolved)) return null
+  return row.etag
+}
+
 function queueCalendarMove(store, { kind, collection, uid, href, data, create, from, moveSource, draftRevision }) {
   const source = moveSource?.calendar
   if (kind !== 'calendar' || href || create || typeof from !== 'string' || !from.startsWith('/') ||

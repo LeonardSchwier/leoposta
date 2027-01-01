@@ -723,6 +723,67 @@ function sourceCopy(dir) {
   return s
 }
 
+test('a submitted local creation proves only its own unchanged calendar, UID and draft after restart', async (t) => {
+  const dir = tmp()
+  let s = sourceCopy(dir)
+  t.after(() => { s.close(); fs.rmSync(dir, { recursive: true, force: true }) })
+  const { publishedCalendarDraft } = await import('./davQueue.js')
+  const move = moveRequest()
+  const draft = { calendar: COL, href: TARGET, uid: move.uid, seen: '', draftRevision: digest(move.data) }
+  assert.equal(queueSave(s, move).queued, true)
+  const d = origin()
+  assert.deepEqual(await flush(s, d), { done: 2, failed: 0 })
+  s.close()
+  s = openStore(dir)
+  const check = (changed = {}) => publishedCalendarDraft(s, { ...draft, ...changed })
+  assert.equal(check(), d.files.get(TARGET).etag)
+  for (const changed of [
+    { calendar: OTHER }, { uid: 'other' }, { href: SOURCE }, { href: TARGET + '/extra' },
+    { seen: undefined }, { seen: '*' }, { seen: 'other' }, { draftRevision: undefined },
+    { draftRevision: digest(move.data + 'changed') }, { draftRevision: [] }
+  ]) assert.equal(check(changed), null)
+  const id = s.enqueue({ kind: 'dav-delete', folder: COL, uid: 0, payload: { type: 'calendar', href: TARGET } })
+  assert.equal(check(), null)
+  s.failOp(id, 'Unable to confirm removal')
+  assert.equal(check(), null)
+  s.dismissFailed()
+  assert.equal(check(), d.files.get(TARGET).etag)
+  const row = s.davObjects('calendar', COL)[0]
+  s.upsertObjects('calendar', COL, [{ ...row, verified: true, etag: 'replacement' }])
+  assert.equal(check(), null)
+})
+
+test('ordinary remote copies, weak responses and subsequent writes cannot authorize an old draft', async (t) => {
+  const { publishedCalendarDraft } = await import('./davQueue.js')
+  for (const kind of ['ordinary', 'unverified', 'weak', 'missing', 'next', 'replacement']) {
+    const dir = tmp()
+    const s = sourceCopy(dir)
+    t.after(() => { s.close(); fs.rmSync(dir, { recursive: true, force: true }) })
+    const move = moveRequest()
+    const draft = { calendar: COL, href: TARGET, uid: move.uid, seen: '', draftRevision: digest(move.data) }
+    if (kind === 'ordinary' || kind === 'unverified') {
+      s.upsertObjects('calendar', COL, [{ href: TARGET, verified: kind === 'ordinary', etag: 'online', data: move.data, uid: move.uid }])
+    } else {
+      const d = origin()
+      const request = d.request
+      d.request = async (...args) => {
+        const response = await request(...args)
+        if (args[0] === 'PUT' && kind === 'weak') response.headers.etag = 'W/"weak"'
+        if (args[0] === 'PUT' && kind === 'missing') delete response.headers.etag
+        return response
+      }
+      assert.equal(queueSave(s, move).queued, true)
+      await flush(s, d)
+      if (kind === 'next' || kind === 'replacement') {
+        const update = { kind: 'calendar', collection: COL, href: TARGET, uid: move.uid, data: move.data, seen: d.files.get(TARGET).etag }
+        assert.equal(queueSave(s, update).queued, true)
+        if (kind === 'replacement') assert.deepEqual(await flush(s, d), { done: 1, failed: 0 })
+      }
+    }
+    assert.equal(publishedCalendarDraft(s, draft), null, kind)
+  }
+})
+
 test('two opted-in moves each commit a complete pair and restart leaves exactly one final event', async (t) => {
   const dir = tmp()
   let s = sourceCopy(dir)

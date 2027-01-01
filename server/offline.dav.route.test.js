@@ -310,3 +310,40 @@ test('a calendar attachment over half the JSON limit is still editable once, wit
   assert.equal((await send('PUT', '/api/calendar/event', { ...request, ics: updated + attachment })).status, 413)
   assert.equal((await displayed()).ics, updated)
 })
+
+test('removing a published draft requires an explicit empty version and one matching conditional read', async () => {
+  const calendar = '/dav/cal/work/'
+  const uid = 'delivered'
+  const href = calendar + uid + '.ics'
+  const data = NEW_ICS.replace('UID:new-1', 'UID:' + uid)
+  const draftRevision = digest(data)
+  peek(s => s.upsertObjects('calendar', calendar, [{ href, uid, data, etag: 'r1', verified: true, publishedDraft: true }]))
+  const query = '/api/calendar/event?' + new URLSearchParams({ calendar, href, uid })
+  const before = peek(s => s.pending())
+  const requests = []
+  const dav = http.createServer((req, res) => {
+    requests.push([req.method, req.url, req.headers['if-match']])
+    res.writeHead(200, { ETag: '"r1"', 'Content-Type': 'text/calendar' })
+    res.end(data)
+  })
+  await new Promise(resolve => dav.listen(0, '127.0.0.1', resolve))
+  const down = state.accounts[0].davUrl
+  state.accounts[0].davUrl = `http://127.0.0.1:${dav.address().port}/dav/`
+  try {
+    assert.equal((await send('DELETE', query, { draftRevision })).status, 409)
+    assert.equal((await send('DELETE', query + '&etag=', { draftRevision: digest('old') })).status, 409)
+    assert.deepEqual(requests, [])
+    assert.deepEqual(peek(s => s.pending()), before)
+    const result = await send('DELETE', query + '&etag=', { draftRevision })
+    assert.deepEqual(await result.json(), { success: true, queued: true })
+    assert.deepEqual(requests, [['GET', href, '"r1"']])
+    const after = peek(s => s.pending())
+    assert.equal(after.length, before.length + 1)
+    assert.equal(after.at(-1).kind, 'dav-delete')
+    assert.equal(after.at(-1).payload.etag, 'r1')
+    assert.equal(after.at(-1).payload.verified, true)
+  } finally {
+    state.accounts[0].davUrl = down
+    await new Promise(resolve => dav.close(resolve))
+  }
+})

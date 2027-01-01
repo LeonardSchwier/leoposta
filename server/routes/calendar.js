@@ -12,6 +12,7 @@ import { importBody } from '../lib/importBody.js'
 import { missingEntries, refuseExport } from '../lib/davExport.js'
 import { listCalendars } from '../lib/davCollections.js'
 import { davFromCopy } from '../lib/offline/davFallback.js'
+import { completeCalendarDraft } from '../lib/offline/davDelivery.js'
 import { copyCalendars, copyEvents, eventOverlay } from '../lib/offline/read.js'
 import { queueSave, queueRemove, blocksMove, hasCalendarDraft, calendarUpdate, retryCalendarMove, CHANGED, UNVERIFIED } from '../lib/offline/davQueue.js'
 import { supersedeMoves } from '../lib/offline/davOps.js'
@@ -127,11 +128,20 @@ router.get('/calendar/events', async (req, res) => {
 })
 
 function cacheAfterQueue(acct, write) {
-  return (store, href) => {
-    const result = write(store, href)
+  return (store, ...args) => {
+    const result = write(store, ...args)
     if (result?.queued) invalidateAccountDavCache(acct.id)
     return result
   }
+}
+
+function finishDelivered(req, acct, source, save) {
+  const identity = { ...source, draftRevision: req.body?.draftRevision }
+  return completeCalendarDraft(identity, {
+    withCopy: fn => offline.withCopy(acct, fn),
+    active: () => davAccount(req) === acct && !isDavLocked(acct),
+    read: (href, condition) => davRequest('GET', href, null, null, acct, undefined, condition)
+  }, save)
 }
 
 router.put('/calendar/event', async (req, res) => {
@@ -149,9 +159,22 @@ router.put('/calendar/event', async (req, res) => {
     const from = typeof req.body.from === 'string' && req.body.from.startsWith('/') ? req.body.from : ''
     const seen = req.body.etag
     if (href && !create && !validCalendarRevision(seen) && (seen || typeof req.body.draftRevision !== 'string')) return res.status(409).json({ error: UNVERIFIED })
-    req.offlineQueue = cacheAfterQueue(acct, (store, target = href) => queueSave(store, { kind: 'calendar', collection: calendar, uid, href: target, data: create ? withEscapedUids(ics) : withStoredUids(ics, copyData(store, from || target)), create, seen, draftRevision: req.body.draftRevision, from: href ? '' : from, moveSource }))
+    req.offlineQueue = cacheAfterQueue(acct, (store, target = href, delivered) => queueSave(store, {
+      kind: 'calendar', collection: calendar, uid, href: target, create,
+      data: create ? withEscapedUids(ics) : withStoredUids(ics, copyData(store, from || target)),
+      seen: delivered && href ? delivered : seen, draftRevision: req.body.draftRevision, from: href ? '' : from,
+      moveSource: delivered && !href ? { ...moveSource, etag: delivered } : moveSource
+    }))
     if (!create && (href || from)) {
       let queued = await offline.withCopy(acct, (store) => calendarUpdate(store, href, req.offlineQueue, from, moveSource, req.body))
+      if (!queued && req.body.draftRevision && parsed.every(event => event.uid === uid)) {
+        const rename = href && !from && moveSource === undefined && seen === ''
+        const relocate = !href && from && seen === undefined && moveSource?.etag === ''
+        if (rename || relocate) {
+          const source = rename ? { calendar, href, uid, seen } : { calendar: moveSource.calendar, href: from, uid, seen: '' }
+          queued = await finishDelivered(req, acct, source, (store, etag) => req.offlineQueue(store, href, etag))
+        }
+      }
       if (!queued && href && !seen && typeof req.body.draftRevision === 'string') {
         queued = await offline.withCopy(acct, req.offlineQueue)
       }
@@ -197,8 +220,14 @@ router.delete('/calendar/event', async (req, res) => {
     const seen = req.query.etag ?? ''
     if (seen !== '' && !validCalendarRevision(seen)) return res.status(409).json({ error: UNVERIFIED })
     const moved = req.query.moved === '1'
-    req.offlineQueue = cacheAfterQueue(acct, (store) => queueRemove(store, { kind: 'calendar', collection: calendar, uid, href, moved, seen, draftRevision: req.body?.draftRevision }))
-    const queued = typeof href === 'string' && await offline.withCopy(acct, (store) => ((!seen || hasCalendarDraft(store, href) || blocksMove(store, href, moved)) ? req.offlineQueue(store) : null))
+    req.offlineQueue = cacheAfterQueue(acct, (store, delivered = seen) => queueRemove(store, {
+      kind: 'calendar', collection: calendar, uid, href, moved, seen: delivered, draftRevision: req.body?.draftRevision
+    }))
+    let queued = typeof href === 'string' && await offline.withCopy(acct, (store) =>
+      (!seen || hasCalendarDraft(store, href) || blocksMove(store, href, moved)) ? req.offlineQueue(store) : null)
+    if (!moved && req.query.etag === '' && uid && queued?.conflict === UNVERIFIED && req.body?.draftRevision) {
+      queued = await finishDelivered(req, acct, { calendar, href, uid, seen }, req.offlineQueue) ?? queued
+    }
     if (queued) return queued.conflict ? res.status(409).json({ error: queued.conflict }) : res.json(queued)
     if (!seen) return res.status(409).json({ error: UNVERIFIED })
     const basePath = (await resolveDavBase(acct, 'calendar')).basePath

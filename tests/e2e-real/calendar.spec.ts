@@ -13,6 +13,14 @@ async function openCalendar(app: Page) {
   await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
   await expect(app.locator('.calendar')).toBeVisible()
 }
+async function saveUpdatedEvent(app: Page) {
+  const write = app.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/calendar/event')
+  await app.getByRole('button', { name: 'Save changes' }).click()
+  expect((await write).ok()).toBe(true)
+  await expect(app.getByRole('dialog', { name: 'Edit event' })).toHaveCount(0)
+  await expect(app.getByTestId('toast')).toContainText('Event updated')
+}
+
 const cell = (app: Page, d: Date) => app.locator(`.cell[data-date="${iso(d)}"]`)
 
 test.describe('calendar', () => {
@@ -292,8 +300,7 @@ test.describe('calendar', () => {
     await app.getByLabel('Ends').selectOption('until')
     const untilDay = new Date(y, m + 1, mon.getDate())
     await app.getByLabel('Repeat until').fill(iso(untilDay))
-    await app.getByRole('button', { name: 'Save changes' }).click()
-    await expect(app.getByTestId('toast')).toContainText('Event updated')
+    await saveUpdatedEvent(app)
     ;({ body, vevent } = await veventOf())
     const untilUtc = new Date(Date.UTC(untilDay.getFullYear(), untilDay.getMonth(), untilDay.getDate(), 23, 59, 59) - berlinOffsetMin(untilDay) * 60_000)
     expect(vevent).toContain(`RRULE:FREQ=MONTHLY;UNTIL=${untilUtc.toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`)
@@ -314,8 +321,7 @@ test.describe('calendar', () => {
     await expect(app.getByLabel('Repeat until')).toHaveValue(iso(untilDay))
     await app.getByLabel('Repeat', { exact: true }).selectOption('NONE')
     await expect(app.getByLabel('Ends')).toHaveCount(0)
-    await app.getByRole('button', { name: 'Save changes' }).click()
-    await expect(app.getByTestId('toast')).toContainText('Event updated')
+    await saveUpdatedEvent(app)
     ;({ vevent } = await veventOf())
     expect(vevent).not.toContain('RRULE')
     expect(vevent).toContain(`DTSTART;TZID=Europe/Berlin:${ymd(mon)}T090000`)
@@ -358,8 +364,7 @@ test.describe('calendar', () => {
     await expect(app.getByLabel('Repeat', { exact: true })).toHaveValue('CUSTOM')
     await expect(app.getByTestId('custom-repeat')).toContainText('FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1')
     await app.getByLabel('Title').fill('First Monday lunch')
-    await app.getByRole('button', { name: 'Save changes' }).click()
-    await expect(app.getByTestId('toast')).toContainText('Event updated')
+    await saveUpdatedEvent(app)
     const custom = Object.values(await dav.list(cal)).find((o) => o.includes('custom-1'))!
     expect(custom).toContain('RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1')
     expect(custom).toContain('SUMMARY:First Monday lunch')

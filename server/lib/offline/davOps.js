@@ -173,11 +173,12 @@ async function sendPut({ acct, store, dav, op }, headers) {
   const { type, href, data } = op.payload
   const r = await dav.request('PUT', href, data, KINDS[type].type, acct, undefined, headers)
   let etag = responseTag(type, r)
+  const publishedDraft = type === 'calendar' && !!etag && op.payload.create === true && headers['If-None-Match'] === '*'
   if (!etag && deletesOf(store, href).length) {
     const current = await readServer({ acct, dav }, href)
     if (sameObject(current.data, data)) etag = type === 'calendar' ? current.strong : current.etag
   }
-  store.upsertObjects(type, op.folder, [{ href, etag, verified: type === 'calendar' && !!etag, uid: op.payload.uid, data }])
+  store.upsertObjects(type, op.folder, [{ href, etag, publishedDraft, verified: type === 'calendar' && !!etag, uid: op.payload.uid, data }])
   follow(store, href, etag)
   finish(store, op.id)
   return 'done'

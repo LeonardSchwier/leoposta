@@ -188,6 +188,112 @@ test('reconnecting shows the pending calendar edit and a second move leaves one 
   await expect(event('Planning')).toHaveCount(0)
 })
 
+test('a calendar draft delivered while the editor is open can still move to a second destination', async ({ app, user, request, baseURL }) => {
+  test.setTimeout(150000)
+  const dav = new Dav(user)
+  const home = await dav.mkcalendar('home', 'Home')
+  const work = await dav.mkcalendar('work', 'Work')
+  const team = await dav.mkcalendar('team', 'Team')
+  const day = calendarDate()
+  day.setDate(13)
+  const date = 'DTSTART;VALUE=DATE:' + ymd(day)
+  const uid = 'draft-delivery'
+  await dav.put(home + 'source.ics', ics(uid, [date, 'SUMMARY:Planning']), 'text/calendar')
+  await dav.put(team + 'other.ics', ics('other', [date, 'SUMMARY:Other appointment']), 'text/calendar')
+  const other = await dav.list(team)
+  expect(Object.keys(other)).toEqual([team + 'other.ics'])
+  const status = () => offlineStatus(request, baseURL!, user)
+  const sync = async () => {
+    const response = await request.post(baseURL + '/api/offline/sync', { headers, data: { email: user } })
+    expect(response.ok()).toBe(true)
+  }
+  const drained = () => expect.poll(async () => (await status()).changes, { timeout: 30000 }).toMatchObject({ pending: 0, failed: 0 })
+  await sync()
+  await expect.poll(async () => (await status()).dav, { timeout: 30000 }).toMatchObject({ state: 'idle', events: 2, calendars: 3 })
+  const chip = (title: string) => app.locator('.chip', { hasText: title })
+  const editor = app.getByRole('dialog', { name: 'Edit event' })
+  const target = editor.getByLabel('Target calendar')
+  const title = editor.getByLabel('Title')
+  const save = async () => {
+    const result = app.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/calendar/event')
+    await editor.getByRole('button', { name: 'Save changes' }).click()
+    const response = await result
+    expect(response.ok()).toBe(true)
+    await expect(editor).toHaveCount(0)
+    return response.request().postDataJSON()
+  }
+  let source = ''
+  let revision = ''
+  command('stop-dav')
+  try {
+    await app.reload()
+    await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
+    await chip('Planning').click()
+    await target.selectOption({ label: 'Work' })
+    await title.fill('Work draft')
+    const first = await save()
+    expect(first.calendar).toBe(work)
+    expect(first.from).toBe(home + 'source.ics')
+    expect(Boolean(first.moveSource.etag)).toBe(true)
+    await expect(chip('Work draft')).toBeVisible()
+    await expect.poll(async () => (await status()).changes).toMatchObject({ pending: 2, failed: 0 })
+    const displayed = app.waitForResponse(r => {
+      const url = new URL(r.url())
+      return url.pathname === '/api/calendar/events' && url.searchParams.get('calendar') === work
+    })
+    await chip('Work draft').click()
+    await expect(target).toHaveValue(work)
+    const view = await displayed
+    expect(view.ok()).toBe(true)
+    const draft = (await view.json()).events.find((item: { uid: string }) => item.uid === uid)
+    expect(draft.summary).toBe('Work draft')
+    expect(draft.etag === '').toBe(true)
+    source = draft.href
+    revision = draft.draftRevision
+    expect(source.startsWith(work)).toBe(true)
+    expect(revision === createHash('sha256').update(draft.ics).digest('hex')).toBe(true)
+    await title.fill('Team meeting')
+    await target.selectOption({ label: 'Team' })
+  } finally {
+    command('start-dav')
+  }
+
+  await sync()
+  await drained()
+  expect(await dav.list(home)).toEqual({})
+  const delivered = await dav.list(work)
+  expect(Object.keys(delivered)).toEqual([source])
+  expect(delivered[source]).toContain('UID:' + uid)
+  expect(delivered[source]).toContain('SUMMARY:Work draft')
+  expect(delivered[source]).toContain(date)
+  expect(await dav.list(team)).toEqual(other)
+  await expect(title).toHaveValue('Team meeting')
+  await expect(target).toHaveValue(team)
+  const move = await save()
+  expect(move.calendar).toBe(team)
+  expect(move.from).toBe(source)
+  expect(move.uid).toBe(uid)
+  expect(move.moveSource.calendar).toBe(work)
+  expect(move.moveSource.etag === '').toBe(true)
+  expect(move.draftRevision === revision).toBe(true)
+  expect(move.ics.includes('SUMMARY:Team meeting')).toBe(true)
+  await expect(chip('Team meeting')).toHaveCount(1)
+  await expect(chip('Other appointment')).toBeVisible()
+  await expect(chip('Work draft')).toHaveCount(0)
+  await expect(chip('Planning')).toHaveCount(0)
+  await sync()
+  await drained()
+  expect(await dav.list(home)).toEqual({})
+  expect(await dav.list(work)).toEqual({})
+  const result = await dav.list(team)
+  expect(Object.keys(result)).toHaveLength(2)
+  expect(result[team + 'other.ics']).toBe(other[team + 'other.ics'])
+  const [final] = Object.values(result).filter(body => body.includes('UID:' + uid))
+  expect(final).toContain('SUMMARY:Team meeting')
+  expect(final).toContain(date)
+  expect(final).not.toContain('SUMMARY:Work draft')
+})
+
 for (const [uid, example] of [['meeting', 'a plain UID'], ['room/slot', 'a rejected filename']]) {
   test(`a refused intermediate calendar keeps the original event and the final edit offline with ${example}`, async ({ app, user, request, baseURL }) => {
     test.setTimeout(150000)
@@ -203,8 +309,22 @@ for (const [uid, example] of [['meeting', 'a plain UID'], ['room/slot', 'a rejec
     let disconnected = false
     let refused = 0
     const forwarded: string[] = []
-    const gateway = http.createServer((req, res) => {
-      if (disconnected) { res.destroy(); return }
+    function holdWrite() {
+      let release!: () => void
+      const released = new Promise<void>(resolve => { release = resolve })
+      let attempts = 0
+      return { wait: () => { attempts++; return released }, release, attempts: () => attempts }
+    }
+    const intermediate = holdWrite()
+    const confirmed = holdWrite()
+    let closing = false
+    const gateway = http.createServer(async (req, res) => {
+      if (closing || disconnected) { res.destroy(); return }
+      if (req.method === 'PUT') {
+        if (req.url?.startsWith(work)) await intermediate.wait()
+        if (req.url?.startsWith(team)) await confirmed.wait()
+        if (closing || res.destroyed) return
+      }
       if (req.method === 'PUT' && req.url?.startsWith(work)) {
         refused++
         req.resume()
@@ -223,6 +343,7 @@ for (const [uid, example] of [['meeting', 'a plain UID'], ['room/slot', 'a rejec
         res.writeHead(response.statusCode!, response.headers)
         response.pipe(res)
       })
+      res.once('close', () => upstream.destroy())
       upstream.on('error', () => res.destroy())
       req.pipe(upstream)
     })
@@ -236,6 +357,15 @@ for (const [uid, example] of [['meeting', 'a plain UID'], ['room/slot', 'a rejec
       expect(response.ok()).toBe(true)
       expect((await sync()).ok()).toBe(true)
       await expect.poll(async () => (await status()).dav, { timeout: 30000 }).toMatchObject({ state: 'idle', events: 1, calendars: 3 })
+      const checkBlocked = async (gate: ReturnType<typeof holdWrite>, pending: number, failed: number) => {
+        await expect.poll(async () => (await status()).changes.pending).toBe(pending)
+        expect(forwarded).toEqual([])
+        expect((await sync()).ok()).toBe(true)
+        await expect.poll(gate.attempts, { timeout: 30000 }).toBe(1)
+        expect((await status()).changes).toMatchObject({ pending, failed })
+        expect(forwarded).toEqual([])
+        gate.release()
+      }
       const open = async () => {
         await app.reload()
         await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
@@ -254,8 +384,7 @@ for (const [uid, example] of [['meeting', 'a plain UID'], ['room/slot', 'a rejec
       await expect.poll(async () => (await status()).changes.pending).toBe(2)
       disconnected = false
       await move('Temporary meeting', 'Team', 'Final meeting')
-      await expect.poll(async () => (await status()).changes.pending).toBe(4)
-      expect((await sync()).ok()).toBe(true)
+      await checkBlocked(intermediate, 4, 0)
       await expect.poll(async () => (await status()).changes.pending, { timeout: 30000 }).toBe(0)
       expect(refused).toBe(uid.includes('/') ? 2 : 1)
       expect(forwarded).toEqual([])
@@ -280,9 +409,7 @@ for (const [uid, example] of [['meeting', 'a plain UID'], ['room/slot', 'a rejec
       await app.getByLabel('Title').fill('Confirmed meeting')
       await app.getByRole('button', { name: 'Save changes' }).click()
       await expect(event('Confirmed meeting')).toHaveCount(1)
-      await expect.poll(async () => (await status()).changes.pending).toBe(2)
-      expect(forwarded).toEqual([])
-      expect((await sync()).ok()).toBe(true)
+      await checkBlocked(confirmed, 2, 4)
       await expect.poll(async () => (await status()).changes.pending, { timeout: 30000 }).toBe(0)
       expect(forwarded).toEqual(['PUT', 'DELETE'])
       expect(await dav.list(home)).toEqual({})
@@ -307,8 +434,12 @@ for (const [uid, example] of [['meeting', 'a plain UID'], ['room/slot', 'a rejec
       await expect(event('Temporary meeting')).toHaveCount(0)
       await expect(event('Planning')).toHaveCount(0)
     } finally {
+      closing = true
+      intermediate.release()
+      confirmed.release()
+      const closed = new Promise<void>(resolve => gateway.close(() => resolve()))
       gateway.closeAllConnections()
-      await new Promise<void>(resolve => gateway.close(() => resolve()))
+      await closed
     }
   })
 }
