@@ -33,7 +33,7 @@ class SmimeTest {
             .build(JcaContentSignerBuilder("SHA256withRSA").build(rootKey.private)))
     private val root = certificate(true)
     private val cert = certificate(false)
-    private val trusted = SmimeEngine(setOf(TrustAnchor(root, null)))
+    private val trusted = SmimeEngine { setOf(TrustAnchor(root, null)) }
     private val archive = ByteArrayOutputStream().also { out ->
         KeyStore.getInstance("PKCS12").apply {
             load(null, password)
@@ -41,6 +41,43 @@ class SmimeTest {
             store(out, password)
         }
     }.toByteArray()
+
+    @Test fun onlyCertificateChecksLoadTheTrustStore() {
+        var loads = 0
+        val engine = SmimeEngine {
+            loads++
+            setOf(TrustAnchor(root, null))
+        }
+        assertEquals(0, loads)
+        val draft = Draft(email, "Local draft", "Ordinary message.", null, null, emptyList(), false)
+        assertFalse(engine.protectedBody(draft.body))
+        assertFalse(engine.protectedBody("A note about S/MIME"))
+        assertTrue(engine.protectedBody("-----BEGIN S/MIME signed-data-----"))
+        assertTrue(engine.protectedBody("-----end s/mime-----"))
+        assertEquals(0, loads)
+        assertEquals(cert, engine.recipient(cert.encoded, email))
+        assertEquals(1, loads)
+        assertEquals(cert, engine.recipient(cert.encoded, email))
+        assertEquals(1, loads)
+        assertThrows(IllegalArgumentException::class.java) {
+            engine.recipient(cert.encoded, "other@example.invalid")
+        }
+        assertEquals(1, loads)
+    }
+
+    @Test fun trustStoreFailureRejectsTheCertificateButKeepsPlainTextAvailable() {
+        var attempts = 0
+        val engine = SmimeEngine {
+            attempts++
+            error("Unavailable trust store")
+        }
+        assertFalse(engine.protectedBody("Plain text"))
+        assertEquals(0, attempts)
+        assertThrows(IllegalStateException::class.java) { engine.recipient(cert.encoded, email) }
+        assertEquals(1, attempts)
+        assertTrue(engine.protectedBody("-----BEGIN S/MIME signed-data-----"))
+        assertEquals(1, attempts)
+    }
 
     @Test fun signedAndEncryptedRoundTrip() {
         val id = trusted.identity(archive, password, email)

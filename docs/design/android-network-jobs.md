@@ -12,6 +12,14 @@ Use the real JobScheduler and app identity on a disposable emulator with no user
 
 ## Delivery after the mail services return
 
+The outbox and the editor must be able to identify S/MIME text without
+enumerating the system certificates. The 30-second hold starts with the
+send action. Loading the trust store for an ordinary draft needlessly
+reduces the time available to undo it. Resolve the same system trust
+anchors on the first certificate check, cache the result for that engine
+and keep all existing recipient, usage, issuer and validity checks.
+Failure to load the trust store must still fail certificate validation.
+
 Use the same [message and attachment](../contracts/queued-delivery.json) in the PWA, desktop and Android journeys. The Linux client accepts a message while the browser is offline and drains its outbox on reconnection. Android uses its normal 30-second hold and a persisted job with a network condition. A restored local draft already contains the attachment. Type the message and recipient in the normal Android editor with both test mail endpoints disconnected. Use the actual Send action. Verify a single pending job, the encrypted saved draft and an empty SMTP log before restoring both mail routes. Allow the real job to run without forcing execution. Check the original sender, sole recipient, subject, body, attachment bytes, message identity, Sent flags, single submission and empty outbox.
 
 This checks a disconnection while queuing and a recovery before dispatch. Android still requires review after an uncertain submission. Closing a browser connection and disconnecting a mail server exercise different boundaries. Neither test represents a reboot, a radio-level outage or unrestricted delivery through device sleep. The integration environment uses temporary loopback TLS and disposable accounts. No test trust is added to the application.

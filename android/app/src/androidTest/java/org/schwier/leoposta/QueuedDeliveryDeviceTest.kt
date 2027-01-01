@@ -111,7 +111,7 @@ class QueuedDeliveryDeviceTest {
             val queued = Outbox.list(context, account).single()
             check(queued.token == token && queued.due in clicked + 30_000L..System.currentTimeMillis() + 30_000L)
             check(compose.runOnIdle { session.undoToken == token && session.account == account })
-            compose.onNodeWithText("Zurücknehmen").assertIsDisplayed()
+            compose.onNodeWithText("Zurücknehmen").assertIsDisplayed().assertIsEnabled()
             check(System.currentTimeMillis() < queued.due)
             dav.transition("Reconnect queued mail", true, account.imapPort, account.smtpPort)
             check(System.currentTimeMillis() < queued.due)

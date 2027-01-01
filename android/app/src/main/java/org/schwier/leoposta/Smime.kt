@@ -28,8 +28,12 @@ internal class SmimeIdentity internal constructor(
     internal val chain: List<X509Certificate>, internal val email: String
 )
 
-internal open class SmimeEngine(private val anchors: Set<TrustAnchor>) {
+internal open class SmimeEngine(loadAnchors: () -> Set<TrustAnchor>) {
+    private val anchors by lazy(loadAnchors)
     private val provider by lazy { BouncyCastleProvider() }
+
+    fun protectedBody(body: String) = body.contains("S/MIME", true) &&
+        (body.contains("BEGIN S/MIME", true) || body.contains("END S/MIME", true))
 
     private fun validate(cert: X509Certificate, chain: List<X509Certificate>, email: String, usage: Int) {
         require(validRecipient(email) && cert.basicConstraints < 0)
@@ -142,15 +146,12 @@ internal open class SmimeEngine(private val anchors: Set<TrustAnchor>) {
 
 internal class CheckedText(val text: String, val notice: String)
 
-internal object Smime : SmimeEngine(systemAnchors()) {
+internal object Smime : SmimeEngine(::systemAnchors) {
     private const val SIGNED = "signed-data"
     private const val ENCRYPTED = "authEnveloped-data"
     private const val PREFIX = "-----BEGIN S/MIME "
     private const val END = "-----END S/MIME-----"
     private val ready = linkedMapOf<String, Pair<String, String>>()
-
-    fun protectedBody(body: String) = body.contains("S/MIME", true) &&
-        (body.contains("BEGIN S/MIME", true) || body.contains("END S/MIME", true))
 
     private fun armor(type: String, cms: ByteArray): String {
         require(cms.size in 1..4_194_304)
