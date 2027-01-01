@@ -35,3 +35,44 @@ The Linux DAV fixture must confirm the complete offline data for its scenario be
 The host test for offline MIME previously parsed a simple HTML message. Add a multipart attachment and verify the actual offline cache on the emulator. Store one isolated message, open it from a new cache instance during a simulated network outage, and compare the headers, body and attachment bytes. Confirm separation across folders, mailbox generations and account removal. Keep authentication and TLS failures visible. Check the same outcomes through the Linux message viewer and the downloaded attachment while Dovecot is stopped.
 
 Run the standalone instrumentation classes on the same named emulator before the recovery test. Parse AndroidJUnitRunner's individual start and finish results. Every required method must start and finish once, and the runner must report success for its full count. Reject skips, failures, duplicate results and missing methods. These tests cover local state, queue ownership, drafts, offline data and setup. They complement the live mail and DAV cases. Keep any behaviour outside these assertions explicitly partial in the catalogue.
+
+## Visible actions and disconnected operations
+
+A function can be present without a test pair. For the reader and editor,
+require a visible result on both platforms. Image preview must decode a
+local attachment and close. A cancelled paste must leave the previous text
+intact. Choosing Markdown formatting must change the formatted body.
+For rules, observe the actual entry point and the server outcome in the
+existing rule journeys. Compare light and dark mode in the running UI.
+For a certificate, cover a rejected archive password and a valid import
+for the matching address.
+
+A conversation starts collapsed on Android. A live lookup can fail even
+though the current message is readable. Distinguish replies already in
+memory from a complete search across folders. An unavailable server
+must leave a snooze unconfirmed. Verify the local record as well as the
+message on the server. Keep intentional connection interruptions confined
+to the test stack and an emulator loopback socket. Never read or replace
+the device clipboard outside an isolated test fixture.
+
+Keep differences such as a persistent preference versus an action on one
+message explicit in the catalogue. Continue to require every named
+instrumentation result. A host test for content and a device test for
+its control may belong to the same entry.
+
+## Count feature IDs separately from test failures
+
+The continuity check compares the catalogue from the exact base with the
+working copy. On success, show a table for both revisions in the terminal
+and the Android job summary. Use the same validated inputs as the check.
+Only labels and counts belong in the table. Test names, review references
+and user-provided strings stay out of it.
+
+An ID with no Linux test or no Android test belongs to the missing group.
+Either an Android host test or a device journey supplies the Android
+mapping. Within paired IDs, count partial scenarios first, then outstanding
+equivalence reviews, then entries with neither issue. A feature with two
+missing tests, or with a partial scenario and an outstanding review, counts
+once toward the number of IDs with an open issue. Shared tests may cover
+several different IDs. These are counts of mappings. Execution results,
+release checks and individual diagnostics continue to run independently.

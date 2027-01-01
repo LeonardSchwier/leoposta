@@ -587,6 +587,16 @@ when introducing a new standalone instrumentation class. The same
 [MIME message](app/src/androidTest/assets/offline-mail.eml) exercises the
 Linux offline reader, the Android MIME parser and the Android cache.
 
+The Markdown paste case needs a separate opt-in. Set
+`LEOPOSTA_TEST_CLIPBOARD_AVD` to the exact name of the disposable Android 10
+emulator you selected with `LEOPOSTA_TEST_AVD`. Use a fresh emulator with
+clipboard sharing disabled and no personal data. The test stops if the
+app has saved accounts, the window lacks focus or the clipboard is in use.
+It places a short Markdown sample on the clipboard, cancels insertion,
+then pastes it over a selection and checks the rendered preview. Cleanup
+removes only the entry bearing this run's label. The runner requires the
+complete set of results even when a test lacks permission.
+
 The [folder order checks](../tests/e2e-real/android-order.device.ts)
 use the same [125-message inbox](../docs/contracts/mailbox-order.json)
 as the [Linux reader](../tests/e2e-real/reading.spec.ts). Both walk

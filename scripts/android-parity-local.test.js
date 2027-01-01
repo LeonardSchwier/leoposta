@@ -30,6 +30,12 @@ test('standalone device checks require real completions, including offline MIME 
     'ScreensJourneyTest.waitsForDeferredRowsBelowTheViewport',
     'ScreensJourneyTest.waitsForFolderActionsBeforeCheckingStatus',
     'ScreensJourneyTest.taskValidationTargetsTheActiveEditor',
+    'ScreensJourneyTest.setupTracksSystemLightAndDarkMode',
+    'ScreensJourneyTest.failedSnoozeDoesNotLeaveAWaitingRecord',
+    'VisibleReaderTest.rendersPngAttachmentAndClosesItsPreview',
+    'VisibleReaderTest.switchesToThePlainAlternativeAndBack',
+    'VisibleReaderTest.opensLocalConversationExplicitlyAndClosesIt',
+    'VisibleMarkdownTest.dismissesMarkdownThenReplacesOnlyTheSelectionWithFormattedSource',
     'OfflineTest.managedSelectionKeepsMailAndAttachmentsButRetiresTheOldCache',
     'OfflineTest.offlineMimeSurvivesReopeningWithinTheCurrentMailbox',
     'DeliveryTransferTest.accountCheckKeepsJobsDormantAndDoesNotResolveUncertainDeliveries',
@@ -65,4 +71,16 @@ test('offline messages, drafts, flags, snooze and scheduling have concrete devic
     assert.equal(row.androidDevice, journey, id)
     assert.ok(row.linux && row.partial, id)
   }
+})
+
+test('using the clipboard needs independent permission for the selected disposable emulator', async () => {
+  const { clipboardFixture } = await import('./android-parity-local.js')
+  const name = 'Disposable_29'
+  for (const [avd, approved] of [
+    [undefined, undefined], ['', ''], [name, undefined], [name, ''], [name, 'Personal'],
+    [name, '*'], ['bad name', 'bad name'], [name, name + ' '], [name, name.toLowerCase()]
+  ]) {
+    assert.throws(() => clipboardFixture(avd, approved), /clipboard/i)
+  }
+  assert.deepEqual(clipboardFixture(name, name), ['-e', 'pasteFixture', 'empty-avd'])
 })

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:tls'
 import { promisify } from 'node:util'
-import { deviceStorageTests, verifyStorageResults } from '../../scripts/android-parity-local.js'
+import { clipboardFixture, deviceStorageTests, verifyStorageResults } from '../../scripts/android-parity-local.js'
 import { androidTiming } from '../../scripts/android-parity-timing.js'
 import { changePorts, deviceTransitions } from '../../scripts/android-parity-transition.js'
 
@@ -131,6 +131,7 @@ export async function verifyDeviceStorage() {
   const adb = await connectEmulator()
   const names = new Set(deviceStorageTests.map(id => 'org.schwier.leoposta.' + id.split('.')[0]))
   const output = await adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', [...names].join(','),
+    ...clipboardFixture(process.env.LEOPOSTA_TEST_AVD, process.env.LEOPOSTA_TEST_CLIPBOARD_AVD),
     'org.schwier.leoposta.test/androidx.test.runner.AndroidJUnitRunner')
   return verifyStorageResults(output)
 }

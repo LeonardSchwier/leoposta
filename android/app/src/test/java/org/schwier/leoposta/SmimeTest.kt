@@ -135,6 +135,10 @@ class SmimeTest {
     @Test fun noAutomaticTrustOrAddressSubstitution() {
         assertThrows(Exception::class.java) { trusted.identity(archive, password, "other@example.invalid") }
         assertThrows(Exception::class.java) { trusted.identity(archive, "wrong".toCharArray(), email) }
+        val loaded = trusted.identity(archive, password, email)
+        assertEquals(email, loaded.email)
+        assertEquals(cert, loaded.certificate)
+        assertEquals(listOf(cert, root), loaded.chain)
         assertThrows(Exception::class.java) { trusted.encrypt(byteArrayOf(1), mapOf("other@example.invalid" to cert)) }
         assertThrows(Exception::class.java) { Smime.recipient(cert.encoded, email) }
     }

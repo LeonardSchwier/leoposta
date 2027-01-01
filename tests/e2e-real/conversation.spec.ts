@@ -1,5 +1,59 @@
 import { test, expect } from './fixtures'
-import { openRow } from './helpers-actions'
+import { flagsOf, openPreferences, openRow } from './helpers-actions'
+import { settled } from './settled'
+
+test.describe('conversation preference', () => {
+  test.use({ prefs: {} })
+
+  test('conversation view stays off until enabled in General and remains on after reload', async ({ app, mailbox }) => {
+    const parent = 'Garden plan'
+    const reply = 'Re: Garden plan'
+    const id = '<garden-1@example.test>'
+    await mailbox.seed('INBOX', [
+      { subject: parent, text: 'First proposal', messageId: id, date: new Date(Date.UTC(2026, 0, 1)) },
+      { subject: reply, text: 'Second answer', messageId: '<garden-2@example.test>', inReplyTo: id, references: id, date: new Date(Date.UTC(2026, 0, 2)) }
+    ])
+    const originals = (await mailbox.messages('INBOX')).map(({ uid, source }) => ({ uid, source }))
+    expect(originals).toHaveLength(2)
+    await app.reload()
+    let lookups = 0
+    app.on('request', (request) => {
+      if (/^\/api\/message\/\d+\/thread$/.test(new URL(request.url()).pathname)) lookups++
+    })
+    await openRow(app, reply)
+    const view = app.locator('.message-view')
+    const related = view.getByTestId('conversation-item')
+    await expect(view).toContainText('Second answer')
+    await expect.poll(() => flagsOf(mailbox, 'INBOX', reply)).toContain('\\Seen')
+    await settled(app)
+    await expect(related).toHaveCount(0)
+    expect(lookups).toBe(0)
+    expect(await flagsOf(mailbox, 'INBOX', parent)).not.toContain('\\Seen')
+
+    await openPreferences(app, 'General')
+    const option = app.getByRole('checkbox', { name: 'Conversation view', exact: true })
+    await expect(option).not.toBeChecked()
+    const saved = app.waitForResponse((response) =>
+      response.request().method() === 'PUT' && new URL(response.url()).pathname === '/api/preferences' &&
+      response.request().postDataJSON()?.conversationView === true)
+    await option.check()
+    const result = await saved
+    expect(result.ok()).toBe(true)
+    expect((await result.json()).conversationView).toBe(true)
+    await app.getByRole('button', { name: 'Close preferences' }).click()
+    await expect(related).toHaveCount(1)
+    expect(lookups).toBeGreaterThan(0)
+    await app.reload()
+    await openRow(app, reply)
+    await expect(related).toHaveCount(1)
+    await expect(view).not.toContainText('First proposal')
+    expect(await flagsOf(mailbox, 'INBOX', parent)).not.toContain('\\Seen')
+    await related.getByRole('button', { expanded: false }).click()
+    await expect(related).toContainText('First proposal')
+    await expect.poll(() => flagsOf(mailbox, 'INBOX', parent)).toContain('\\Seen')
+    expect((await mailbox.messages('INBOX')).map(({ uid, source }) => ({ uid, source }))).toEqual(originals)
+  })
+})
 
 test.use({ prefs: { conversationView: true } })
 

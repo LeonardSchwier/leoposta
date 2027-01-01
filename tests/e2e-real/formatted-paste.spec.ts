@@ -65,6 +65,33 @@ test('reply asks before rendering Markdown and keeps the original and the thread
   expect(message.html).toContain('Original question')
 })
 
+test('closing the Markdown prompt preserves the selected text and sends the original text', async ({ app }) => {
+  const to = await newRecipient()
+  const subject = unique('Cancelled paste')
+  const original = 'Before keep after'
+  await openCompose(app)
+  await typeRecipients(app, 'to', to.email)
+  await fillMessage(app, subject, original)
+  const editor = app.locator('#compose-body')
+  for (const close of ['button', 'escape']) {
+    await editor.focus()
+    await editor.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(7, 11))
+    await paste(app, '**discard**')
+    const prompt = app.getByRole('dialog', { name: 'Format pasted Markdown?', exact: true })
+    await expect(prompt).toBeVisible()
+    if (close === 'button') await prompt.getByRole('button', { name: 'Close', exact: true }).click()
+    else await app.keyboard.press('Escape')
+    await expect(prompt).toHaveCount(0)
+    await expect(editor).toHaveValue(original)
+  }
+  await sendAndClose(app)
+  const delivered = await waitParsed(to, 'INBOX')
+  expect(delivered).toHaveLength(1)
+  expect(delivered[0].subject).toBe(subject)
+  expect(delivered[0].text?.replace(/\r?\n$/, '')).toBe(original)
+  expect(delivered[0].html).toBe(false)
+})
+
 test('declining Markdown sends the literal source as plain text', async ({ app }) => {
   const to = await newRecipient()
   await openCompose(app)

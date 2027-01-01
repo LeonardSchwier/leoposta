@@ -1,3 +1,4 @@
+import { waitParsed } from './helpers-sending'
 import { test, expect, mbox, type Mailbox } from './fixtures'
 import { appendRaw, openMessage, rawMessage, row } from './helpers-reading'
 import { expectMessageWindow } from './helpers-folders'
@@ -252,6 +253,46 @@ test.describe('attachments', () => {
     await expect(app.locator('.preview-modal')).toHaveCount(0)
     const [dl2] = await Promise.all([app.waitForEvent('download'), items.nth(1).locator('.att-download').click()])
     expect(dl2.suggestedFilename()).toBe('empty.txt')
+  })
+
+  test('a local PNG opens with its original dimensions and pixels and closes', async ({ mailbox, app }) => {
+    const png = await app.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 32
+      const context = canvas.getContext('2d')!
+      context.fillStyle = '#ff0000'
+      context.fillRect(0, 0, 32, 32)
+      return canvas.toDataURL('image/png').split(',')[1]
+    })
+    const content = Buffer.from(png, 'base64')
+    await mailbox.seed('INBOX', [{
+      subject: 'Local tile', text: 'Local PNG.',
+      attachments: [{ filename: 'tile.png', content, contentType: 'image/png' }]
+    }])
+    await openMessage(app, 'Local tile')
+    await app.getByTitle('Preview tile.png', { exact: true }).click()
+    const preview = app.getByRole('dialog', { name: 'Preview tile.png', exact: true })
+    const image = preview.getByRole('img', { name: 'tile.png', exact: true })
+    await expect(image).toBeVisible()
+    const decoded = await image.evaluate(async (img: HTMLImageElement) => {
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = img.naturalWidth
+      canvas.height = img.naturalHeight
+      const context = canvas.getContext('2d')!
+      context.drawImage(img, 0, 0)
+      return { width: canvas.width, height: canvas.height, rgba: Array.from(context.getImageData(16, 16, 1, 1).data) }
+    })
+    expect(decoded).toEqual({ width: 32, height: 32, rgba: [255, 0, 0, 255] })
+    await preview.getByRole('button', { name: 'Close preview', exact: true }).click()
+    await expect(preview).toHaveCount(0)
+    const messages = await waitParsed(mailbox, 'INBOX')
+    expect(messages).toHaveLength(1)
+    expect(messages[0].attachments).toHaveLength(1)
+    const [attachment] = messages[0].attachments
+    expect(attachment.filename).toBe('tile.png')
+    expect(attachment.contentType).toBe('image/png')
+    expect(attachment.content.equals(content)).toBe(true)
   })
 
   test('a mail with many attachments lists them all', async ({ mailbox, app }) => {

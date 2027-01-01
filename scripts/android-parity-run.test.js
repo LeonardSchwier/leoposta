@@ -439,6 +439,39 @@ test('contact evidence requires the native CardDAV editor, image selection and c
   }
 })
 
+test('reader, editor and connection checks keep their separate UI and provider evidence', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const local = 'android-local.device.ts#Android checks protected drafts, offline mail and persisted delivery jobs on the device'
+  const disconnected = 'offline-read.spec.ts#offline mail stays readable when a live conversation and a snooze cannot reach IMAP'
+  const rules = features.find(f => f.id === 'rules.enabled-first')
+  const cases = [
+    ['reader.image-preview', 'reading.spec.ts#a local PNG opens with its original dimensions and pixels and closes', 'ReaderParityTest.previewsRequireKnownContentAndBoundDimensions'],
+    ['conversation.opt-in', 'conversation.spec.ts#conversation view stays off until enabled in General and remains on after reload', 'ReaderParityTest.threadUsesExactIdsAndKeepsCurrentWhenLimited'],
+    ['compose.render-markdown', 'formatted-paste.spec.ts#reply asks before rendering Markdown and keeps the original and the thread', 'RichTextTest.formattingIsOptInAndOriginalTextRemainsAvailable'],
+    ['compose.cancel-paste', 'formatted-paste.spec.ts#closing the Markdown prompt preserves the selected text and sends the original text'],
+    ['privacy.simplified-view', "privacy-view.spec.ts#simplified view: the mail's colours and hidden text are gone, \"Show Original Formatting\" brings the original for this mail; switched off mail shows as sent"],
+    ['offline.live-conversation', disconnected],
+    ['offline.live-snooze', disconnected],
+    ['app.system-theme', 'native-ui.spec.ts#GNOME skin follows the system dark style']
+  ]
+  for (const [id, linux, method] of cases) {
+    const row = features.find(f => f.id === id)
+    assert.equal(row.linux, linux, id)
+    assert.equal(row.androidDevice, local, id)
+    if (method) assert.equal(row.android, 'org.schwier.leoposta.' + method, id)
+    assert.ok(row.partial, id)
+  }
+  const certificate = features.find(f => f.id === 'smime.import-pkcs12')
+  assert.equal(certificate.linux, features.find(f => f.id === 'smime.trust-chain').linux)
+  assert.equal(certificate.android, 'org.schwier.leoposta.SmimeTest.noAutomaticTrustOrAddressSubstitution')
+  assert.ok(certificate.partial)
+  const settings = features.find(f => f.id === 'app.rules')
+  assert.equal(settings.linux, rules.linux)
+  assert.equal(settings.androidDevice, rules.androidDevice)
+  assert.equal(settings.android, rules.android)
+})
+
 test('chosen-folder notifications require the original, registration and recovery journeys', async () => {
   const { readFileSync } = await import('node:fs')
   const { deviceEvidence } = await import('./android-parity-run.js')

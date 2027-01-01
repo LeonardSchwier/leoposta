@@ -12,6 +12,62 @@ const imap = (cmd: 'stop-imap' | 'start-imap') => execFileSync('bash', ['tests/s
 
 test.use({ allowApiErrors: [/api\/idle/] })
 
+test('offline mail stays readable when a live conversation and a snooze cannot reach IMAP', async ({ app, request, baseURL, user, mailbox }) => {
+  test.setTimeout(120_000)
+  const id = '<root-note@example.test>'
+  const subject = 'Current note'
+  await mailbox.seed('INBOX', [
+    { subject: 'Earlier note', messageId: id, text: 'The first message.', flags: ['\\Seen'] },
+    { subject, messageId: '<current-note@example.test>', references: id, inReplyTo: id, text: 'Read this saved reply.', flags: ['\\Seen'] },
+  ])
+  const before = await mailbox.messages('INBOX')
+  expect(before).toHaveLength(2)
+  const uid = before.find(m => m.subject === subject)!.uid
+  const headers = { ...H, 'x-account': user }
+  const api = baseURL + '/api'
+  const path = api + '/message/' + uid
+  const waiting = async () => {
+    const response = await request.get(api + '/snoozed', { headers })
+    expect(response.status()).toBe(200)
+    expect(await response.json()).toEqual({ snoozed: [] })
+  }
+  await waiting()
+  const sync = await request.post(api + '/offline/sync', { headers, data: { email: user } })
+  expect(sync.ok()).toBe(true)
+  await copied(request, baseURL!, user, 2)
+  try {
+    imap('stop-imap')
+    await app.reload()
+    await expect(app.getByText(NOTE)).toBeVisible()
+    await openRow(app, subject)
+    await expect(app.locator('.message-content')).toContainText('Read this saved reply.')
+    const unavailable = await request.get(path + '/thread?folder=INBOX', { headers })
+    expect(unavailable.status()).toBe(503)
+    expect(await unavailable.json()).toEqual({ error: 'The conversation needs the mail server, which cannot be reached.' })
+    const until = new Date(Date.now() + 3_600_000).toISOString()
+    const refused = await request.post(path + '/snooze', { headers, data: { folder: 'INBOX', until } })
+    expect(refused.status()).toBe(502)
+    expect(await refused.json()).toEqual({ error: 'The mail server cannot be reached.' })
+    await waiting()
+    await expect(app.locator('.message-content')).toContainText('Read this saved reply.')
+  } finally {
+    imap('start-imap')
+  }
+  const thread = await request.get(path + '/thread?folder=INBOX', { headers })
+  expect(thread.status()).toBe(200)
+  const result = await thread.json()
+  expect(result.failed).toEqual([])
+  expect(result.messages).toHaveLength(2)
+  expect(result.messages).toEqual(expect.arrayContaining([
+    expect.objectContaining({ subject, current: true }),
+    expect.objectContaining({ subject: 'Earlier note', current: false }),
+  ]))
+  await waiting()
+  const records = (messages: typeof before) => messages.map(({ uid, subject, source, flags }) =>
+    ({ uid, subject, source, read: flags.includes('\\Seen') }))
+  expect(records(await mailbox.messages('INBOX'))).toEqual(records(before))
+})
+
 test('the shared offline MIME message keeps its raw headers, body and binary attachment when IMAP is down', async ({ app, request, baseURL, user, mailbox }) => {
   test.setTimeout(120_000)
   const raw = readFileSync('android/app/src/androidTest/assets/offline-mail.eml', 'utf8').replace(/\r?\n/g, '\r\n')

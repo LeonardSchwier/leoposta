@@ -26,7 +26,10 @@ jobs:
           (github.event_name == 'push' && github.ref == 'refs/heads/main')
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-        run: node scripts/android-parity-continuity.js "$BASE_SHA"
+        shell: bash
+        run: |
+          set -o pipefail
+          node scripts/android-parity-continuity.js "$BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install desktop test dependencies
         run: |
           npm ci
@@ -86,7 +89,7 @@ jobs:
             "${device[@]}" shell input keyevent KEYCODE_HOME
             trap 'tests/stack/stack.sh down' EXIT
             tests/stack/stack.sh up "$E2E_LAYOUT"
-            npx playwright test -c playwright.android.config.ts
+            LEOPOSTA_TEST_CLIPBOARD_AVD=NativeDelivery npx playwright test -c playwright.android.config.ts
           )
           echo 'Android 10 launcher, relocking, retry, activity recreation, read status and private IMAP IDLE notification verified.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Checked the foreground notification and stop action, blocked notification access and authenticated folder selection, including cancellation and unread status.' >> "$GITHUB_STEP_SUMMARY"
