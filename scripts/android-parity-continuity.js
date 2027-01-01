@@ -7,6 +7,7 @@ import { deviceJourneys } from './android-parity.js'
 const file = 'docs/android-parity.json'
 const platforms = ['linux', 'android', 'androidDevice']
 const named = value => typeof value === 'string' && value.trim().length > 0
+const newReference = (value, previous) => named(value) && value.trim() !== previous?.trim()
 
 function indexFeatures(catalogue, source) {
   if (!Array.isArray(catalogue?.features) || !catalogue.features.length) {
@@ -24,7 +25,7 @@ function indexFeatures(catalogue, source) {
       if (field === 'review' && !(field in feature)) continue
       if (feature[field] !== null && !named(feature[field])) throw new Error(label + ': invalid ' + field)
     }
-    for (const field of ['androidDevice', 'partial', 'equivalent']) {
+    for (const field of ['androidDevice', 'partial', 'equivalent', 'coverageReview']) {
       if (field in feature && !named(feature[field])) throw new Error(label + ': invalid ' + field)
     }
     if (!deviceJourneys(feature)) throw new Error(label + ': invalid device tests')
@@ -49,14 +50,22 @@ export function compareCatalogues(previous, current) {
       if (feature.androidDevice && deviceJourneys(old).length > deviceJourneys(feature).length) {
         errors.push(id + ': lost androidDevice test')
       }
+      const hadPair = old.linux && (old.android || old.androidDevice)
+      if (hadPair && !old.partial && feature.partial && !newReference(feature.coverageReview, old.coverageReview)) {
+        errors.push(id + ': reduced paired coverage needs a new coverageReview reference')
+      }
     } else {
       if (!feature.linux) errors.push(id + ': new feature needs a Linux test')
       if (!feature.android && !feature.androidDevice) errors.push(id + ': new feature needs an Android test')
       if (feature.partial) errors.push(id + ': new feature has partial coverage')
     }
-    if (feature.equivalent && !feature.review &&
-        (feature.equivalent !== old?.equivalent || old.review)) {
-      errors.push(id + ': equivalent needs a review reference')
+    if (feature.equivalent) {
+      const changed = feature.equivalent.trim() !== old?.equivalent?.trim()
+      if (changed && !newReference(feature.review, old?.review)) {
+        errors.push(id + ': equivalent needs a new review reference')
+      } else if (old?.review && !feature.review) {
+        errors.push(id + ': equivalent lost its review reference')
+      }
     }
   }
   return errors
