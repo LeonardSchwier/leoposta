@@ -111,11 +111,12 @@ log "account: $ACCOUNT"
   --screenshot "$OUT/desktop-webkit.png"
 
 if [[ ${#DRAG_SMOKE[@]} -gt 0 ]]; then
+  python3 -I "$ROOT/tests/desktop/test-drag-frame.py"
   command -v xdotool >/dev/null || { echo "xdotool is needed for the drag step (apt/dnf install xdotool)" >&2; exit 2; }
   command -v import >/dev/null || { echo "ImageMagick (import) is needed to measure the drag chip (apt/dnf install imagemagick)" >&2; exit 2; }
   "${DRAG_SMOKE[@]}" "http://127.0.0.1:$PORT/" --token "$TOKEN" \
     --click-text "$SUBJECT" --expect-text "$BODY" --drag-to-folder Archive \
-    --drag-screenshot "$OUT/desktop-webkit-drag.png"
+    --drag-scale 2 --drag-screenshot "$OUT/desktop-webkit-drag.png"
   log "drag onto Archive at GDK_SCALE=2: PASS"
 else
   log "drag step not run: it needs Xvfb (SMOKE_DISPLAY=real uses the session display)"
