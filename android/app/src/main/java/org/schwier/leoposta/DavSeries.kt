@@ -56,10 +56,33 @@ private fun AgendaStamp.instantOn(day: LocalDate = value.toLocalDate()): Instant
     return wall.toInstant(offset)
 }
 
-internal fun DavDocument.requireEventInterval() {
+// An imported series can carry a private VTIMEZONE. Keep its original
+// local interval for metadata edits only. Never assign a guessed offset.
+private fun DavDocument.unchangedCustomInterval(previous: DavDocument): Pair<AgendaStamp, AgendaStamp> {
+    require(previous.hasSeriesDates)
+    for (name in listOf("DTSTART", "DTEND", "RRULE"))
+        require(properties(name).toList() == previous.properties(name).toList())
+    val tzid = Regex("(?i);TZID=([^;:]+)")
+    fun local(name: String): Pair<String, AgendaStamp> {
+        val line = requireNotNull(properties(name).singleOrNull())
+        val parameter = requireNotNull(tzid.findAll(line.substringBefore(':')).singleOrNull())
+        val stamp = AgendaStamp.read(line.removeRange(parameter.range))
+        require(!stamp.allDay && !stamp.utc && stamp.zone == null)
+        return parameter.groupValues[1] to stamp
+    }
+    val (zone, start) = local("DTSTART")
+    val (other, end) = local("DTEND")
+    require(zone == other)
+    return start to end
+}
+
+internal fun DavDocument.requireEventInterval(previous: DavDocument) {
     try {
-        val start = AgendaStamp.read(properties("DTSTART").single())
-        val end = AgendaStamp.read(properties("DTEND").single())
+        val (start, end) = try {
+            AgendaStamp.read(properties("DTSTART").single()) to AgendaStamp.read(properties("DTEND").single())
+        } catch (_: java.time.zone.ZoneRulesException) {
+            unchangedCustomInterval(previous)
+        }
         require(start.allDay == end.allDay)
         if (start.zone == null || end.zone == null) {
             require(!start.utc && !end.utc && end.value > start.value)
@@ -339,13 +362,22 @@ internal class DavSeries(private val doc: DavDocument) {
     private fun replace(part: IntRange, replacement: List<String>) =
         (source.take(part.first) + replacement + source.drop(part.last + 1)).wire()
 
+    private fun clockDates(): List<LocalDate>? {
+        val count = rule["COUNT"]?.toIntOrNull() ?: return null
+        if (count > 400) return null
+        val dates = generated(requireNotNull(first), LocalDate.of(10000, 1, 1))
+        require(dates.size == count)
+        return dates
+    }
+
     fun renderMaster(changes: Map<String, String>): String {
-        require(editable)
-        require(changes["DTSTART"]?.let { it == doc.field("DTSTART") } != false)
-        require(changes["RRULE"]?.let { it == doc.field("RRULE") } != false)
-        val updated = isolated(base).render(changes)
+        require(doc.kind == DavKind.Event && (editable || doc.writable))
+        val master = if (doc.writable) doc else isolated(base)
+        val updated = master.render(changes, ContactPhotoEdit.Keep)
+        if (doc.writable) return doc.reconcileSeriesDates(updated, ::clockDates)
         val lines = unfoldDav(updated)
-        return replace(primary, lines.slice(davRanges(lines, "VEVENT").single()))
+        val combined = replace(primary, lines.slice(davRanges(lines, "VEVENT").single()))
+        return doc.reconcileSeriesDates(combined, ::clockDates)
     }
 
     fun change(original: LocalDate, changes: Map<String, String>?): String {

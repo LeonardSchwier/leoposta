@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "host": "calendar.example.test",
+  "path": "/garden.ics",
+  "url": "webcal://calendar.example.test/garden.ics",
+  "name": "Garden calendar",
+  "renamed": "Planting dates",
+  "uid": "garden-open",
+  "first": "Garden tour",
+  "second": "Garden tour updated",
+  "day": "2027-02-10",
+  "instant": "2027-02-10T11:00:00Z",
+  "maxSubscriptions": 10,
+  "refreshMs": 3600000,
+  "invalid": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n",
+  "empty": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n",
+  "named": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME;LANGUAGE=en:Garden cal\r\n endar\r\nEND:VCALENDAR\r\n",
+  "examples": [
+    {
+      "description": "blank calendar",
+      "text": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n",
+      "valid": true
+    },
+    {
+      "description": "named calendar",
+      "text": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME;LANGUAGE=en:Garden cal\r\n endar\r\nEND:VCALENDAR\r\n",
+      "valid": true
+    },
+    {
+      "description": "missing terminator",
+      "text": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n",
+      "valid": false
+    },
+    {
+      "description": "missing event terminator",
+      "text": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:garden-open\r\nEND:VCALENDAR\r\n",
+      "valid": false
+    },
+    {
+      "description": "an alarm cannot outlive its event",
+      "text": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:garden-open\r\nBEGIN:VALARM\r\nEND:VEVENT\r\nEND:VALARM\r\nEND:VCALENDAR\r\n",
+      "valid": false
+    },
+    {
+      "description": "unexpected extra calendar",
+      "text": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\nBEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n",
+      "valid": false
+    },
+    {
+      "description": "invalid component name",
+      "text": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:BAD TYPE\r\nEND:BAD TYPE\r\nEND:VCALENDAR\r\n",
+      "valid": false
+    },
+    {
+      "description": "event hidden in unrelated component",
+      "text": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:X-ITEM\r\nBEGIN:VEVENT\r\nEND:VEVENT\r\nEND:X-ITEM\r\nEND:VCALENDAR\r\n",
+      "valid": false
+    }
+  ],
+  "httpsUrl": "https://calendar.example.test/garden.ics"
+}

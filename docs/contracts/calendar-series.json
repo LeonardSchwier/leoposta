@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "slug": "schedule",
+  "display": "Schedule",
+  "month": "202702",
+  "master": {
+    "uid": "whole",
+    "title": "Morning circle",
+    "renamed": "Planning circle",
+    "start": "20270205T090000",
+    "end": "20270205T093000",
+    "excluded": "20270206T090000",
+    "rule": "FREQ=DAILY;COUNT=5",
+    "focus": "2027-02-08"
+  },
+  "changed": {
+    "start": "20270205T100000",
+    "end": "20270205T103000",
+    "excluded": "20270206T100000",
+    "recurrenceId": "20270207T100000"
+  },
+  "override": {
+    "title": "Afternoon walk",
+    "recurrenceId": "20270207T090000",
+    "start": "20270207T140000",
+    "end": "20270207T150000"
+  },
+  "simple": {
+    "uid": "simple",
+    "title": "Short call",
+    "start": "20270212T090000",
+    "end": "20270212T093000",
+    "rule": "FREQ=DAILY;COUNT=3",
+    "excluded": "20270213T090000",
+    "nextStart": "20270212T100000",
+    "nextEnd": "20270212T103000",
+    "nextExcluded": "20270213T100000",
+    "focus": "2027-02-12"
+  },
+  "control": {
+    "uid": "control",
+    "title": "Unaffected",
+    "start": "20270219T120000",
+    "end": "20270219T130000"
+  }
+}

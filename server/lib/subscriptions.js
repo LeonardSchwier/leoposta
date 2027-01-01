@@ -51,9 +51,32 @@ function reason(err) {
   return 'The calendar server cannot be reached.'
 }
 
+function checkEnvelope(lines) {
+  const stack = []
+  let started = false
+  const invalid = () => { throw new SubscriptionError('The address does not hold a calendar.') }
+  for (const raw of lines) {
+    const line = raw.replace(/^\uFEFF/, '')
+    if (!line.trim()) continue
+    if (!stack.length) {
+      if (started || !/^BEGIN:VCALENDAR\s*$/i.test(line)) invalid()
+      started = true
+      stack.push('VCALENDAR')
+    } else if (/^BEGIN:/i.test(line)) {
+      const component = line.slice(6).trim().toUpperCase()
+      if (!/^[A-Z0-9-]+$/.test(component) || component === 'VCALENDAR' || stack.length >= 64) invalid()
+      if (component === 'VEVENT' && stack.length !== 1) invalid()
+      stack.push(component)
+    } else if (/^END:/i.test(line)) {
+      if (stack.pop() !== line.slice(4).trim().toUpperCase()) invalid()
+    }
+  }
+  if (!started || stack.length) invalid()
+}
+
 export function checkCalendar(text) {
   const lines = unfoldLines(text)
-  if (!lines.some((line) => /^BEGIN:VCALENDAR\s*$/i.test(line.replace(/^\uFEFF/, '')))) throw new SubscriptionError('The address does not hold a calendar.')
+  checkEnvelope(lines)
   if (blocks(lines, 'VEVENT').length > MAX_EVENTS) throw new SubscriptionError(`The calendar has more than ${MAX_EVENTS} events.`)
   if (parseEvents(text).some((ev) => ev.rrule?.length > MAX_RULE)) throw new SubscriptionError('The calendar has a repeat rule that is too long.')
   return text

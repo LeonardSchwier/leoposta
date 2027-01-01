@@ -2,6 +2,7 @@ import { expect } from '@playwright/test'
 
 export function observeDav() {
   const writes: { method: string, path: string, conditional: boolean, create: boolean }[] = []
+  const revisions = new WeakMap<typeof writes[number], string>()
   let invalid = false
   return {
     output() {},
@@ -64,6 +65,10 @@ export function observeDav() {
             create = /^if-none-match:\s*\*\s*$/i.test(line)
           } else if (/^if-match:/i.test(line)) {
             conditional = /^if-match:\s*"[^"]+"\s*$/i.test(line)
+            if (write) {
+              if (revisions.has(write)) invalid = true
+              revisions.set(write, line.slice(line.indexOf(':') + 1).trim())
+            }
           }
           line = ''
           ignored = false
@@ -80,6 +85,17 @@ export function observeDav() {
         { method: 'PUT', path, conditional: false, create: true },
         { method: 'DELETE', path, conditional: true, create: false }
       ])
+    },
+    series(steps: { method: 'PUT' | 'DELETE', path: string, etag: string }[]) {
+      expect(invalid).toBe(false)
+      expect(writes.length).toBe(steps.length)
+      for (const [index, target] of steps.entries()) {
+        const observed = writes[index]
+        expect(observed.method).toBe(target.method)
+        expect(observed.path === target.path).toBe(true)
+        expect(observed.conditional && !observed.create).toBe(true)
+        expect(revisions.get(observed) === target.etag).toBe(true)
+      }
     },
     sequence(paths: { path: string, create: boolean }[]) {
       expect(invalid).toBe(false)

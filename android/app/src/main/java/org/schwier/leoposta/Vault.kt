@@ -46,11 +46,16 @@ object Vault {
         }
     }
 
-    @Synchronized fun keyFor(c: Context, a: Account): SecretKey? {
+    @Synchronized internal fun accountKeyId(c: Context, a: Account): String? {
         val index = accounts(c).indexOf(a)
         if (index < 0) return null
         val row = JSONArray(file(c).readFully().decodeToString()).getJSONArray(index)
-        return keys().getKey(alias(row.getString(0)), null) as SecretKey
+        return row.getString(0)
+    }
+
+    @Synchronized fun keyFor(c: Context, a: Account): SecretKey? {
+        val id = accountKeyId(c, a) ?: return null
+        return keys().getKey(alias(id), null) as SecretKey
     }
 
     @Synchronized fun replace(c: Context, accounts: List<Account>) {

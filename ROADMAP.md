@@ -488,6 +488,16 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     series. An offline edit checks the exact queued version so an older
     window cannot replace a newer draft. Extra dates trigger a warning
     before a whole series can be deleted.
+  - [Series with exceptions](docs/design/calendar-series.md) keep omitted dates
+    and separately rescheduled appointments when a supported start time changes.
+    Both clients check the resulting calendar and deletion of the whole series.
+    A [delivered offline draft](docs/design/calendar-draft-delivery.md) on Linux
+    can still be edited, moved or deleted from the open editor when the saved
+    draft and current server version match.
+  - [Read-only subscriptions](docs/design/calendar-subscriptions.md) use shared
+    refresh and capacity examples. A truncated calendar cannot replace a good
+    copy. Android saves an encrypted copy per subscription and can rename or
+    remove it locally. System calendar sync is still open.
   - [Encrypted offline DAV copies](docs/design/android-offline-dav.md) allow
     reading, search and edits to titles, names or notes of existing contacts,
     events and tasks. A transfer uses conditional writes and explicit review

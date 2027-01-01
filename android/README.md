@@ -54,7 +54,7 @@ The Gradle build compiles both Rust targets. The wrapper verifies its Gradle dis
 - Compose with aliases, catch-all domains, CardDAV suggestions, To, Cc, Bcc, reply all, forwarding, signatures, formatted paste, optional Markdown formatting and up to eight attachments totalling 1 MiB. Each account has one encrypted local draft. The default undo window is 30 seconds. Android may defer scheduled delivery. Check Sent manually after an uncertain submission. A provider might also file its own Sent copy.
 - Enable monitoring under **Konten und Ordner** and choose folders per account. Allow notifications in Android first. A visible foreground service maintains up to three direct IMAP IDLE connections. A persisted job requests checks every 15 minutes. Android power management, network loss and force-stop can interrupt or delay notifications. Reopen the app to resume continuous monitoring after interruption.
 - Each monitored folder has its own [private notification](../docs/design/android-alerts.md). Tapping **Neue E-Mail** opens the corresponding folder after authentication, leaving the messages unread. The notification hides the account, folder, sender and mail text. An active editor, a restored draft or an outstanding action takes precedence. If Android blocks the mail channel, monitoring stays off.
-- Configure first-match rules, export settings without passwords, and connect to CardDAV and CalDAV with separate credentials. Enter the HTTPS DAV root and choose a discovered collection, or supply its full URL. Discovery stays on the supplied origin. Select one collection per account and kind. Create, edit and delete contacts, tasks and calendar entries. Edit individual dates of supported recurring events, review duplicate contacts and add read-only public calendar subscriptions. Complex recurrence and invitations still need work.
+- Configure first-match rules, export settings without passwords, and connect to CardDAV and CalDAV with separate credentials. Enter the HTTPS DAV root and choose a discovered collection, or supply its full URL. Discovery stays on the supplied origin. Select one collection per account and kind. Create, edit and delete contacts, tasks and calendar entries. Edit individual dates or a whole supported series, review duplicate contacts and subscribe to read-only public calendars. Complex recurrence and invitations still need work.
 - The system lock gates the interface. Background jobs can use per-account Keystore keys after the first system unlock. Text protection is experimental. Inline OpenPGP and S/MIME support one peer and no encrypted attachments. S/MIME supports opaque signed data and authenticated envelopes with RSA and platform trust anchors, without online revocation checks. Only the recipient can decrypt an encrypted S/MIME Sent copy. Do not rely on this build for confidential mail.
 
 ### Background mail jobs
@@ -205,12 +205,39 @@ when that date can be addressed independently. Unsupported series and time
 zones can leave gaps. Multiple calendars in one view and offline time edits
 remain open.
 
+For a supported timed [series with exceptions](../docs/design/calendar-series.md),
+open a date and choose **Serie bearbeiten**. Keep the date, time zone and
+repeat rule. Changing the start from 09:00 to 10:00 also adjusts the dates
+that were left out. A meeting individually moved to 14:00 still starts at
+14:00. Check both times before saving. Changing a time can be unavailable
+for dates with a clock change, additional dates or a fixed end cutoff.
+**Serie löschen** requires confirmation and includes individual exceptions.
+
 When using another client on the same calendar, refresh before editing an
 older copy. On Linux, a stale date, gesture or deletion is rejected if the
 server version has changed. Changes queued from two offline windows also
 check which draft each window was showing. Open the latest version and
 reapply the change if it is still needed. A series with additional dates
 can span several days, including across daylight saving changes.
+
+### Public calendar subscriptions
+
+Under **Kalender** choose **Kalenderabonnements**. Enter an HTTPS or webcal
+address for a public host and an optional name. Check the displayed host
+before connecting. The provider receives your request and can see the full
+address, including any token in it. Treat the address like a password.
+Leoposta uses HTTPS without sending your mail or DAV login. Redirects are
+disabled. A successful first download takes one of ten slots for the
+current account. Leave the name blank to use the published calendar name
+or the host.
+
+Choose **Öffnen** to read the [saved calendar](../docs/design/calendar-subscriptions.md).
+After an hour opening it requests a fresh copy. A warning tells you when
+a refresh failed and you are reading the previous encrypted copy.
+**Umbenennen** changes the local label. **Entfernen** asks before removing
+the subscription and its copy. The provider's calendar remains unchanged.
+The read-only calendar has its own monthly view and stays separate from
+the active CalDAV collection and Android's system calendar.
 
 ### Tasks in the connected CalDAV list
 
@@ -609,6 +636,15 @@ the sender and Cc address, cancels a duplicate, searches mail and selects the
 matching message in Archive. The host checks both cards and every read flag.
 The isolated forwards on the emulator use ports 19991 and 19992 for mail
 and CardDAV together and 19993 for the document cases.
+
+The [series case](../tests/e2e-real/android-series.device.ts) uses port
+19967 and compares two edits and a confirmed deletion against independent
+Radicale reads and the exact validators. The
+[subscription cases](../tests/e2e-real/android-feeds.device.ts) use a
+separate calendar on port 19969 and a temporary HTTPS feed on port 19968.
+They check the provider's requests, the refresh boundary, an incomplete
+download, the ten-slot limit, reopening and removal. The separate calendar
+must stay empty. The certificate and controlled clock are test inputs.
 
 Use `additionalDeviceTests` beside `androidDevice` when two or more independent
 journeys are required for one feature. Each name must be unique within that

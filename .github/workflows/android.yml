@@ -108,6 +108,8 @@ jobs:
           echo 'Checked confirmed replies, restart after missing SMTP confirmation and calendar updates from received mail.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Checked encrypted offline copies, a missing DAV receipt, a calendar conflict and a task edit across lock.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Checked all five calendar views, series warnings, new events, time changes and concurrent server edits.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked recurring events against Radicale, including omitted dates, moved exceptions and cancellation before deleting the entire series.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked read-only subscriptions, a failed download, refresh after an hour, renaming, removal and the ten-calendar limit.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Checked the first matching inbox rule, a disabled refresh, a folder move, flags and no replay against Dovecot.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Checked persisted network jobs for delivery, periodic mail checks and snoozing. Verified delivery after the two test mail services returned during the hold.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Verified individual instrumentation results for offline mail, protected storage, delivery scheduling and setup.' >> "$GITHUB_STEP_SUMMARY"

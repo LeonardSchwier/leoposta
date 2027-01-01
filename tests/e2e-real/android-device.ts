@@ -66,6 +66,8 @@ type DeviceTest = Forward & {
   | { name: 'KeyboardMailTest', port: 'tcp:19988', certificate: 'keyCert', smtp: Forward & { port: 'tcp:19468' } }
   | { name: 'InboxRulesTest', port: 'tcp:19987', certificate: 'ruleCert' }
   | { name: 'AgendaDeviceTest', port: 'tcp:19984', certificate: 'agendaCert' }
+  | { name: 'SeriesDeviceTest', port: 'tcp:19967', certificate: 'seriesCert' }
+  | { name: 'FeedDeviceTest', port: 'tcp:19969', certificate: 'feedCert', feed: Forward & { port: 'tcp:19968' } }
   | { name: 'OfflineDavDeviceTest', port: 'tcp:19985', certificate: 'offlineCert' }
   | { name: 'DavCollectionsTest', port: 'tcp:19986', certificate: 'collectionCert' }
   | { name: 'CombinedInboxTest', port: 'tcp:19997', certificate: 'inboxCert' }
@@ -217,10 +219,13 @@ export async function runDevice(test: DeviceTest) {
     const endpoints: Forward[] = [test]
     if ('smtp' in test) endpoints.push(test.smtp)
     if ('dav' in test) endpoints.push(test.dav)
+    if ('feed' in test) endpoints.push(test.feed)
     for (const { provider, port } of endpoints) {
       const server = createServer({ cert, key, minVersion: 'TLSv1.2' }, client => {
         const local = connect(provider, '127.0.0.1')
-        if ((test.name !== 'InviteDeviceTest' && test.name !== 'StatusDeviceTest') || port === test.dav.port) {
+        const observed = test.name === 'InviteDeviceTest' || test.name === 'StatusDeviceTest'
+          ? port === test.dav.port : test.name !== 'FeedDeviceTest' || port === test.port
+        if (observed) {
           test.observe?.watch(client, local)
         }
         client.on('close', () => local.destroy()).on('error', () => local.destroy())

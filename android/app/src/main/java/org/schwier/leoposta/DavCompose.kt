@@ -2,7 +2,6 @@ package org.schwier.leoposta
 
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,12 +11,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
-import java.time.LocalDate
-import java.time.Instant
-import java.time.ZoneId
 import okhttp3.HttpUrl
 
 @Composable
@@ -47,143 +42,6 @@ internal fun DavJoin(document: DavDocument) {
                 }) { Text("Öffnen") }
             },
             dismissButton = { TextButton(onClick = { selected = null }) { Text("Abbrechen") } })
-    }
-}
-
-@Composable
-internal fun DavFeedView(account: Account, back: () -> Unit) {
-    val context = LocalContext.current.applicationContext
-    val store = remember(account) { DavSubscriptions(context, account) }
-    var feeds by remember { mutableStateOf(emptyList<DavFeed>()) }
-    var events by remember { mutableStateOf(emptyList<DavDocument>()) }
-    var active by remember { mutableStateOf<DavFeed?>(null) }
-    var confirm by remember { mutableStateOf(false) }
-    var remove by remember { mutableStateOf<DavFeed?>(null) }
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var feedback by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(true) }
-    var visible by remember { mutableStateOf(LocalDate.now().withDayOfMonth(1)) }
-    val scope = rememberCoroutineScope()
-    fun run(action: suspend () -> Unit) {
-        busy = true
-        feedback = ""
-        scope.launch {
-            try {
-                action()
-                feeds = withContext(Dispatchers.IO) { store.list() }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                feedback = "Kalender konnte nicht geladen werden. Adresse und Verbindung prüfen."
-            } finally {
-                busy = false
-            }
-        }
-    }
-    suspend fun show(feed: DavFeed) {
-        events = emptyList()
-        active = feed
-        val (items, stale) = withContext(Dispatchers.IO) { store.refresh(feed) }
-        events = items
-        feedback = if (stale) "Abruf fehlgeschlagen · gespeicherte Ansicht" else "${items.size} Einträge"
-    }
-    LaunchedEffect(account) { run { } }
-    fun leave() {
-        if (active == null) back() else {
-            active = null
-            events = emptyList()
-            feedback = ""
-        }
-    }
-    BackHandler { if (!busy) leave() else back() }
-    val selected = active
-    val days by produceState<List<DavDay>>(emptyList(), events, visible) {
-        value = withContext(Dispatchers.Default) {
-            events.asSequence().flatMap { it.days(visible, visible.plusMonths(1)).asSequence() }
-                .take(5000).sortedBy { it.date }.toList()
-        }
-    }
-    LazyColumn(Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            TextButton(onClick = { if (busy) back() else leave() }) { Text("Zurück") }
-            Text(selected?.name ?: "Kalenderabonnements", style = MaterialTheme.typography.titleLarge)
-            Text("Schreibgeschützt · Aktualisierung nach einer Stunde beim Öffnen")
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (feedback.isNotEmpty()) Text(feedback)
-        }
-        if (selected == null) {
-            items(feeds) { entry ->
-                Text(entry.name, style = MaterialTheme.typography.titleMedium)
-                Text(subscriptionUrl(entry.url).host)
-                if (entry.saved >= 0) Text("Stand: " + Instant.ofEpochMilli(entry.saved)
-                    .atZone(ZoneId.systemDefault()).toLocalDateTime().withNano(0))
-                Row {
-                    Button(enabled = !busy, onClick = { run { show(entry) } }) { Text("Öffnen") }
-                    TextButton(enabled = !busy, onClick = { remove = entry }) { Text("Entfernen") }
-                }
-            }
-            item {
-                Text("${feeds.size} von 10 Kalendern")
-                OutlinedTextField(name, { name = it.take(160) }, Modifier.fillMaxWidth(), singleLine = true,
-                    enabled = !busy, label = { Text("Name") })
-                OutlinedTextField(url, { url = it.take(4096) }, Modifier.fillMaxWidth(), singleLine = true,
-                    enabled = !busy, label = { Text("HTTPS- oder webcal-Adresse") },
-                    visualTransformation = PasswordVisualTransformation())
-                Button(enabled = !busy && feeds.size < 10 && name.isNotBlank() && url.isNotBlank(), onClick = {
-                    if (runCatching { subscriptionUrl(url) }.isSuccess && feeds.none { it.url == subscriptionUrl(url).toString() })
-                        confirm = true else feedback = "Öffentliche HTTPS-Adresse ohne Anmeldedaten eingeben. Keine doppelten Abonnements."
-                }) { Text("Abonnieren") }
-            }
-        } else {
-            item {
-                Row {
-                    TextButton(onClick = { visible = visible.minusMonths(1) }) { Text("‹") }
-                    TextButton(onClick = { visible = LocalDate.now().withDayOfMonth(1) }) { Text(visible.toString().take(7)) }
-                    TextButton(onClick = { visible = visible.plusMonths(1) }) { Text("›") }
-                }
-                if (!busy && days.isEmpty()) Text("Keine Termine in diesem Monat")
-            }
-            items(days) { instance ->
-                val event = instance.document
-                Text(instance.date.toString() + " " + event.field("DTSTART").drop(10))
-                Text(event.field("SUMMARY"), style = MaterialTheme.typography.titleMedium)
-                if (event.field("LOCATION").isNotEmpty()) Text(event.field("LOCATION"))
-                if (event.field("DESCRIPTION").isNotEmpty()) Text(event.field("DESCRIPTION"))
-                DavJoin(event)
-                HorizontalDivider()
-            }
-        }
-    }
-    if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false },
-        title = { Text("Kalender abonnieren?") },
-        text = { Text("Die Adresse wird über HTTPS von ${subscriptionUrl(url).host} abgerufen. Der Anbieter erhält Verbindungsdaten. Die Kopie wird verschlüsselt gespeichert.") },
-        confirmButton = {
-            Button(onClick = {
-                confirm = false
-                val label = name.trim()
-                val address = url.trim()
-                run {
-                    feeds = withContext(Dispatchers.IO) {
-                        store.add(label, address)
-                        store.list()
-                    }
-                    url = ""
-                    name = ""
-                    show(feeds.last())
-                }
-            }) { Text("Verbinden") }
-        },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Abbrechen") } })
-    remove?.let { entry ->
-        AlertDialog(onDismissRequest = { remove = null }, title = { Text("Abo und Kopie löschen?") },
-            text = { Text(entry.name) },
-            confirmButton = { Button(onClick = {
-                remove = null
-                run { withContext(Dispatchers.IO) { store.remove(entry) } }
-            }) { Text("Entfernen") } },
-            dismissButton = { TextButton(onClick = { remove = null }) { Text("Abbrechen") } })
     }
 }
 

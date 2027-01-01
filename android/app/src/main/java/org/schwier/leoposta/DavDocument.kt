@@ -26,7 +26,7 @@ private fun normalizeDate(value: String): String {
     return LocalDateTime.parse(text).format(compact) + if (utc) "Z" else ""
 }
 
-private fun unescape(value: String) = value.replace(Regex("""\\([,;\\nN])""")) {
+internal fun unescapeDavText(value: String) = value.replace(Regex("""\\([,;\\nN])""")) {
     if (it.groupValues[1].equals("n", true)) "\n" else it.groupValues[1]
 }
 
@@ -134,14 +134,14 @@ internal class DavDocument(val raw: String, val kind: DavKind) {
         val colon = if (kind == DavKind.Event) line.indexOf(':') else contactSeparator(line)
         val value = if (colon < 0) "" else line.substring(colon + 1)
         if (kind == DavKind.Contact) when (name) {
-            "EMAIL", "TEL" -> return@map unescape(value.drop(uriPrefix(name, value).length))
+            "EMAIL", "TEL" -> return@map unescapeDavText(value.drop(uriPrefix(name, value).length))
             "BDAY" -> return@map birthday(value)?.toString() ?: value
         }
         if (name in dates) runCatching {
             if ('T' in value) LocalDateTime.parse(value.removeSuffix("Z"), compact).format(display) +
                 if (value.endsWith('Z')) "Z" else ""
             else LocalDate.parse(value, DateTimeFormatter.BASIC_ISO_DATE).toString()
-        }.getOrDefault(value) else unescape(value)
+        }.getOrDefault(value) else unescapeDavText(value)
     }.toList()
 
     fun field(name: String) = values(name).firstOrNull().orEmpty()
@@ -189,8 +189,11 @@ internal class DavDocument(val raw: String, val kind: DavKind) {
         }
     }
 
-    fun render(changes: Map<String, String>): String =
-        if (kind == DavKind.Task) renderTask(this, changes).wire else render(changes, ContactPhotoEdit.Keep)
+    fun render(changes: Map<String, String>): String = when {
+        kind == DavKind.Task -> renderTask(this, changes).wire
+        writable && hasSeriesDates -> renderSeries(changes)
+        else -> render(changes, ContactPhotoEdit.Keep)
+    }
 
     internal fun render(changes: Map<String, String>, photo: ContactPhotoEdit): String {
         require(writable)
@@ -272,7 +275,7 @@ internal class DavDocument(val raw: String, val kind: DavKind) {
             require(start.isNotBlank())
             if (finish.isNotBlank()) {
                 require("DURATION" !in indexes)
-                parsed.requireEventInterval()
+                parsed.requireEventInterval(this)
             }
         }
         return content

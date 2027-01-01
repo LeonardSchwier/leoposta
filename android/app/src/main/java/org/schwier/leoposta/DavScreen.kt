@@ -806,6 +806,10 @@ private fun CollectionView(
 @Composable
 private fun DavForm(kind: DavKind, doc: DavDocument?, busy: Boolean, allowSave: Boolean, feedback: String,
                     defaults: Map<String, String>, single: Boolean, close: () -> Unit, save: (Map<String, String>) -> Unit) {
+    val protectedDates = doc?.hasSeriesDates == true
+    val fixedTimes = remember(doc) {
+        if (protectedDates) doc?.canShiftSeriesClock() != true else doc?.writable == false
+    }
     val fields = remember(kind, doc, defaults) { mutableStateMapOf<String, String>().apply {
         if (kind == DavKind.Task) putAll(taskFormValues(doc, defaults))
         else kind.fields.keys.forEach { name ->
@@ -829,6 +833,8 @@ private fun DavForm(kind: DavKind, doc: DavDocument?, busy: Boolean, allowSave: 
                 Text("Datum: JJJJ-MM-TT, optional HH:mm. Z für UTC.")
                 if (doc?.eventSeries == true || kind == DavKind.Task && doc?.property("RRULE")?.isNotEmpty() == true)
                     Text("Änderungen betreffen die ganze Serie.")
+                if (protectedDates) Text(if (fixedTimes) "Bei diesen Ausnahmen bleiben Zeiten und Wiederholung fest."
+                    else "Die Uhrzeiten können geändert werden. Startdatum und Wiederholung bleiben fest.")
                 kind.fields.forEach { (key, label) ->
                     if (key == "RRULE" && single) return@forEach
                     if (key == "STATUS") {
@@ -841,7 +847,7 @@ private fun DavForm(kind: DavKind, doc: DavDocument?, busy: Boolean, allowSave: 
                             }, enabled = !busy)
                             Text("Erledigt")
                         }
-                    } else if (key == "RRULE" && doc?.writable == false) {
+                    } else if (key == "RRULE" && (protectedDates || doc?.writable == false)) {
                         Text("Wiederholung: ${fields[key].orEmpty()}")
                     } else if (key == "RRULE") {
                         DavRepeat(fields[key].orEmpty(), !busy, fields["DTSTART"] ?: fields["DUE"].orEmpty()) {
@@ -851,7 +857,12 @@ private fun DavForm(kind: DavKind, doc: DavDocument?, busy: Boolean, allowSave: 
                         val zone = doc?.property(key)?.substringBefore(':')?.split(';')
                             ?.firstOrNull { it.startsWith("TZID=", true) }?.substringAfter('=')
                         OutlinedTextField(fields[key].orEmpty(), { fields[key] = it }, Modifier.fillMaxWidth(),
-                            label = { Text(if (zone == null) label else "$label ($zone)") }, enabled = !busy && !(doc?.writable == false && key == "DTSTART"), singleLine = key !in listOf("NOTE", "DESCRIPTION"))
+                            label = { Text(if (zone == null) label else "$label ($zone)") },
+                            enabled = !busy && when (key) {
+                                "DTSTART" -> !fixedTimes
+                                "DTEND" -> !fixedTimes && !(protectedDates && doc?.property("DTEND").isNullOrEmpty())
+                                else -> true
+                            }, singleLine = key !in listOf("NOTE", "DESCRIPTION"))
                     }
                 }
                 if (kind == DavKind.Task) TaskReminderField(doc, fields, !busy)
