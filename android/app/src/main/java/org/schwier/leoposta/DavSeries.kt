@@ -56,8 +56,6 @@ private fun AgendaStamp.instantOn(day: LocalDate = value.toLocalDate()): Instant
     return wall.toInstant(offset)
 }
 
-// An imported series can carry a private VTIMEZONE. Keep its original
-// local interval for metadata edits only. Never assign a guessed offset.
 private fun DavDocument.unchangedCustomInterval(previous: DavDocument): Pair<AgendaStamp, AgendaStamp> {
     require(previous.hasSeriesDates)
     for (name in listOf("DTSTART", "DTEND", "RRULE"))

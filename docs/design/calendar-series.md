@@ -34,8 +34,9 @@ or nonexistent local times, mixed time bases, unsupported rule parts,
 additional dates, mismatched identities and inconsistent components.
 Check both endpoints of regular repeats as well as detached instances.
 A long series with a named zone can only move to times that are safe
-across that zone's future transitions. A fixed end cutoff limits edits
-to fields other than the two timestamps and the rule.
+across that zone's future transitions. With a fixed `UNTIL`, moving the
+start later can put the last occurrence past the cutoff. Restrict changes
+in this case to fields other than the two timestamps and the rule.
 Keep values in the form on failure and let the user correct them. Ordinary
 single events, simple rules without exceptions and individual occurrence
 editing retain their own paths. Date moves, changes of time zone, changes

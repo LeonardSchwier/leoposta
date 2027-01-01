@@ -5,8 +5,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeTestRule
 
-// The count is available before the background filter publishes its rows.
-// A scroll range of zero can just mean that there are only header items.
 internal fun ComposeTestRule.davRow(
     matcher: SemanticsMatcher, timeoutMillis: Long = 180_000
 ): SemanticsNodeInteraction {

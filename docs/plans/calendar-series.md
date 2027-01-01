@@ -87,3 +87,11 @@ resources. The existing calendar worktree has a green lint and unit baseline.
    `android/app/src/main/java/org/schwier/leoposta/DavSeries.kt` check that
    both times and the rule are identical before validating the local
    interval without resolving its private zone. Run step 6 again.
+10. Run `python3 node_modules/agentic-pdlc/factory/run_checks.py --checks comments,escape-hatches`
+    with the new files tracked. Keep the guidance about cutoffs, alarms,
+    time zones and escaped identities in [the series design](../design/calendar-series.md).
+    Keep the explanations for `DavRows.kt` in [the list design](../design/dav-list-ready.md)
+    and for `davQueue.js` and `davDelivery.js` in [the delivery design](../design/calendar-draft-delivery.md).
+    In those three files, `DavSeries.kt` and `SeriesClock.kt`, remove the
+    standalone comment lines. Compare each remaining line with the original,
+    rerun the source checks and repeat both clean Android builds.

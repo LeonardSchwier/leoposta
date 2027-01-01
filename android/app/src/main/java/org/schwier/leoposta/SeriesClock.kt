@@ -12,7 +12,6 @@ internal val DavDocument.hasSeriesDates: Boolean
     get() = kind == DavKind.Event && (!writable ||
         listOf("RDATE", "EXDATE", "EXRULE").any { property(it).isNotEmpty() })
 
-// A fixed UNTIL can lose its final occurrence when the clock changes.
 internal fun DavDocument.canShiftSeriesClock(): Boolean {
     if (!hasSeriesDates) return false
     return try {
@@ -50,8 +49,6 @@ private fun length(start: AgendaStamp, end: AgendaStamp?): Duration? {
     return Duration.between(start.value, end.value)
 }
 
-// Operate on VEVENT properties only. A nested alarm may have its own UID
-// and timestamps that are independent of the recurrence identity.
 private class SeriesPart(private val lines: MutableList<String>, range: IntRange) {
     private val fields = mutableMapOf<String, MutableList<Int>>()
 
@@ -127,8 +124,6 @@ private fun AgendaStamp.checkRepeats(origin: LocalDate, days: List<LocalDate>?) 
         return
     }
 
-    // Long or unbounded rule. Reject clocks that can fall into a future
-    // gap or overlap without enumerating the entire calendar.
     fun affected(change: ZoneOffsetTransition): Boolean {
         val first = minOf(change.dateTimeBefore, change.dateTimeAfter)
         val last = maxOf(change.dateTimeBefore, change.dateTimeAfter)
@@ -141,7 +136,6 @@ private fun AgendaStamp.checkRepeats(origin: LocalDate, days: List<LocalDate>?) 
 }
 
 private class SeriesClock(previous: DavDocument, revised: DavDocument, regularDays: () -> List<LocalDate>?) {
-    // Compare the same wire representation as SeriesPart, including TEXT escapes.
     val uid = previous.properties("UID").single().substringAfter(':', "").also { require(it.isNotBlank()) }
     private val from = AgendaStamp.read(previous.properties("DTSTART").single()).checked()
     private val to = AgendaStamp.read(revised.properties("DTSTART").single()).checked()
