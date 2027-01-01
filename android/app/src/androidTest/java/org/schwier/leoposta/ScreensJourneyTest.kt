@@ -1,11 +1,47 @@
 package org.schwier.leoposta
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
 class ScreensJourneyTest {
     @get:Rule val compose = deviceComposeRule()
+
+    @Test fun waitsForDeferredRowsBelowTheViewport() {
+        val ready = mutableStateOf(false)
+        var clicks = 0
+        compose.setContent {
+            LazyColumn(Modifier.height(128.dp)) {
+                item { Button(onClick = { error("Unexpected creation") }) { Text("Neu") } }
+                if (ready.value) {
+                    items(7) { index -> Text("Item $index", Modifier.height(48.dp)) }
+                    item { Button(onClick = { clicks++ }) { Text("Bearbeiten") } }
+                }
+            }
+        }
+        compose.onNodeWithText("Neu").assertIsEnabled()
+        compose.onNodeWithText("Bearbeiten").assertDoesNotExist()
+        val delayed = object : ComposeTestRule by compose {
+            override fun waitUntil(timeoutMillis: Long, condition: () -> Boolean) {
+                compose.waitUntil(timeoutMillis) {
+                    val found = condition()
+                    if (!found && !ready.value) compose.runOnIdle { ready.value = true }
+                    found
+                }
+            }
+        }
+        delayed.davRow(hasText("Bearbeiten") and hasClickAction() and isEnabled()).performClick()
+        compose.runOnIdle { assertEquals(1, clicks) }
+    }
 
     @Test fun launchChecksSetupBeforeSaving() {
         compose.setContent {

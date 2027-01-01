@@ -20,6 +20,7 @@ export const deviceStorageTests = [
   'ScreensJourneyTest.launchChecksSetupBeforeSaving',
   'ScreensJourneyTest.contactCannotChangeRecipientsOfAnExistingDraft',
   'ScreensJourneyTest.composeRemovesAttachmentBeforeDiscard',
+  'ScreensJourneyTest.waitsForDeferredRowsBelowTheViewport',
   'SnoozeStateTest.encryptedStatePreservesSignedPackedIdentitiesAndAccountSeparation',
   'VaultTest.encryptedRoundTripAndRemoval',
   'VaultTest.nativeGenerationChange'

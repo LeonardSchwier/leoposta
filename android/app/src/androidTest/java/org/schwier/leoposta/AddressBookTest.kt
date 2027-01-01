@@ -62,11 +62,8 @@ class AddressBookTest {
             dav.click("Kalender & Kontakte")
             dav.shown(hasText("Neu") and isEnabled())
             val search = hasContentDescription("E-Mails mit Leonie Muster") and hasClickAction()
-            compose.waitUntil(180_000) {
-                compose.onAllNodes(hasText("Suchen") and hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNode(hasScrollToIndexAction()).performScrollToNode(search)
-            dav.shown(search).performClick()
+            compose.davRow(hasText("Suchen") and hasSetTextAction())
+            compose.davRow(search and isEnabled()).performClick()
             dav.shown(hasText("3 Treffer"))
             for (subject in listOf("Add people", "Private copy", archive)) {
                 val match = hasText(subject) and hasClickAction()

@@ -64,8 +64,7 @@ class TaskLockTest {
             dav.foldersFromInbox()
             openTasks(dav, 2)
             val delete = hasContentDescription("Parent löschen") and hasClickAction() and isEnabled()
-            compose.onNode(hasScrollToIndexAction()).performScrollToNode(delete)
-            dav.shown(delete).performClick()
+            compose.davRow(delete).performClick()
             dav.shown(hasText("Aufgabe und 1 Schritt löschen?"))
             try {
                 dav.shown(hasText("Löschen") and hasClickAction() and isEnabled() and hasAnyAncestor(isDialog())).performClick()

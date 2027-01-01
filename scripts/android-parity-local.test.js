@@ -27,6 +27,7 @@ test('standalone device checks require real completions, including offline MIME 
     'AlertStorageTest.alertTicketsAreSingleUseAndRemovedWithTheirFolder',
     'ContactImagesTest.chosenFilesBecomeBoundedJpegsWithWhiteBackground',
     'ContactImagesTest.malformedOversizedAndPartialPicturesAreRejected',
+    'ScreensJourneyTest.waitsForDeferredRowsBelowTheViewport',
     'OfflineTest.managedSelectionKeepsMailAndAttachmentsButRetiresTheOldCache',
     'OfflineTest.offlineMimeSurvivesReopeningWithinTheCurrentMailbox',
     'DeliveryTransferTest.accountCheckKeepsJobsDormantAndDoesNotResolveUncertainDeliveries',

@@ -104,8 +104,7 @@ class DavCollectionsTest {
                     showing(home, "Sammlung konnte nicht geöffnet werden.")
                     check(saved(DavKind.Contact) == home && refused.get() == attempt)
                 }
-                compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Original Person"))
-                dav.shown(hasText("Original Person"))
+                compose.davRow(hasText("Original Person"))
                 compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
                 switch(home, "books", DavKind.Contact)
                 check(saved(DavKind.Event) == personal)

@@ -25,8 +25,7 @@ class TaskDetailsDeviceTest {
 
     private fun action(label: String) {
         val match = hasContentDescription(label) and hasClickAction() and isEnabled()
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(match)
-        dav.shown(match).performClick()
+        compose.davRow(match).performClick()
     }
 
     private fun fill(label: String, value: String) {
@@ -63,8 +62,7 @@ class TaskDetailsDeviceTest {
             waitForList("6 Einträge")
             dav.shown(hasText("Ergebnis prüfen", substring = true))
             val disabled = hasContentDescription("Water plants abhaken") and isNotEnabled()
-            compose.onNode(hasScrollToIndexAction()).performScrollToNode(disabled)
-            dav.shown(disabled)
+            compose.davRow(disabled).assertIsNotEnabled()
             compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
             dav.click("Ergebnis geprüft")
             val refused = task("resting").document

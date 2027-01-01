@@ -120,8 +120,7 @@ class ContactFieldsTest {
     private fun editExisting() {
         waitForBook()
         val edit = hasContentDescription("Erika Muster bearbeiten")
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(edit)
-        shown(edit).performClick()
+        compose.davRow(edit and hasClickAction() and isEnabled(), timeoutMillis = 120_000).performClick()
         shown(hasText("Kontakt bearbeiten"))
     }
 
