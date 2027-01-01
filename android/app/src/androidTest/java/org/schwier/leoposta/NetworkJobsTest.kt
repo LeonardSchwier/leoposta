@@ -65,7 +65,11 @@ class NetworkJobsTest {
 
     @Test fun catchUpKeepsOnePeriodicNetworkJob() {
         check(jobs(MailCatchUp::class.java).isEmpty())
+        check(context.allowedMail())
+        val prefs = context.getSharedPreferences("alerts", 0)
+        val hadSetting = prefs.contains("enabled")
         try {
+            Vault.setMonitoring(context, true)
             MonitorPlan.schedule(context)
             val job = jobs(MailCatchUp::class.java).single()
             verify(job)
@@ -73,9 +77,18 @@ class NetworkJobsTest {
             assertEquals(900_000L, job.intervalMillis)
             MonitorPlan.schedule(context)
             assertEquals(job.id, jobs(MailCatchUp::class.java).single().id)
+            assertTrue(Vault.monitoring(context))
         } finally {
-            MonitorPlan.cancel(context)
+            try {
+                MonitorPlan.cancel(context)
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            } finally {
+                if (hadSetting) Vault.setMonitoring(context, false)
+                else check(prefs.edit().remove("enabled").commit())
+            }
         }
+        assertFalse(Vault.monitoring(context))
+        assertEquals(hadSetting, prefs.contains("enabled"))
         assertTrue(jobs(MailCatchUp::class.java).isEmpty())
     }
 
