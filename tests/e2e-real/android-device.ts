@@ -27,6 +27,7 @@ type DeviceTest = Forward & {
   args: string[]
   observe?: {
     output: (chunk: Buffer) => void
+    accept?: (socket: Socket) => void
     watch: (app: Socket, server: Socket) => void
   }
 } & (
@@ -179,6 +180,7 @@ export async function runDevice(test: DeviceTest) {
   async function forward(server: Server, port: string) {
     server.on('connection', socket => {
       sockets.add(socket)
+      if (test.name === 'AlertLaunchTest' && port === test.port) test.observe?.accept?.(socket)
       socket.on('close', () => sockets.delete(socket))
     })
     servers.push(server)

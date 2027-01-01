@@ -67,6 +67,7 @@ class AlertLaunchTest {
             check(notice.extras.getCharSequence(Notification.EXTRA_TEXT).isNullOrEmpty())
             check(notice.tickerText.isNullOrEmpty())
             check(compose.runOnUiThread { activity.lifecycle.currentState == Lifecycle.State.CREATED })
+            marker(inst, "Private IDLE alert received $run")
             notice.contentIntent.send()
             device.confirmPin(ui, pin, "Arrival $run")
             find(hasText(folder)).assertIsDisplayed()

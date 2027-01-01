@@ -536,6 +536,14 @@ the test app's notifications and restores allowed access in the cleanup step.
 The delivery case selects a second account's Work folder and checks the
 notification action after unlocking. Dovecot must still show all the messages
 unread. A second action exercises credential cancellation and manual retry.
+
+The reconnect case repeats the same journey after closing the active
+connection in the local test proxy. The runner waits for a new connection
+and a fresh IDLE acknowledgement before sending mail. Android must receive
+the private alert while the activity is still in the background. The
+test covers a dropped connection with the monitor running. Battery saving
+and extended sleep on a phone still require separate testing.
+
 Separate local cases check the actual Android notification tags, replacement,
 removal, draft recovery, undo and an inbox operation held in progress.
 

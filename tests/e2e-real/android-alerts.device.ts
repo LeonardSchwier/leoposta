@@ -10,6 +10,14 @@ test('Android keeps monitoring off when the system has blocked notifications', a
 })
 
 test('Android opens the chosen folder of another account from a private IDLE notification without reading the mail', async () => {
+  await chosenFolder(false)
+})
+
+test('Android restores background IMAP IDLE on a new connection before notifying for the chosen folder', async () => {
+  await chosenFolder(true)
+})
+
+async function chosenFolder(reconnect: boolean) {
   requireDeviceStack()
   const pin = process.env.LEOPOSTA_TEST_PIN ?? ''
   if (!/^[0-9]{6}$/.test(pin)) throw new Error('Set the six-digit disposable emulator PIN')
@@ -35,13 +43,14 @@ test('Android opens the chosen folder of another account from a private IDLE not
   const proof = observeIdleDelivery(run, async () => {
     await second.seed('INBOX', [{ subject: outside, text: outside }])
     await second.seed('Work', [{ subject: arrival, text: arrival }])
-  })
+  }, { reconnect })
   const output = await runDevice({
     name: 'AlertLaunchTest', provider: IMAP_PORT, port: 'tcp:19998', certificate: 'alertCert',
     args: ['-e', 'alertRun', run, '-e', 'alertPin', pin, '-e', 'alertFolder', mbox('Work')],
     observe: proof
   })
   await proof.verify()
+  expect(output).toContain('Private IDLE alert received ' + run)
   expect(output).toContain('Alert destination verified ' + run)
   expect(output).toContain('Cancelled alert stayed on first account ' + run)
   expect(output).toContain('Alert monitoring disabled ' + run)
@@ -58,4 +67,4 @@ test('Android opens the chosen folder of another account from a private IDLE not
     expect(message.flags).not.toContain('\\Seen')
     expect(message.flags).not.toContain('\\Flagged')
   }
-})
+}

@@ -20,4 +20,20 @@ On a warm start handle [onNewIntent](https://developer.android.com/reference/and
 
 Use isolated Android 10 device tests against real Dovecot with slash and dot layouts. Choose a non-INBOX folder of a second account, leave the first account visible and turn on monitoring. Deliver to a selected and an unselected folder only after the activity stops and IDLE is acknowledged. Check the original IDLE connection receives EXISTS. Exercise the pending action, require the system PIN, inspect the displayed account and folder and verify that the server messages are still unread. Test replacement, removal, cancellation, disabled notification access and drafts separately. Keep the existing launcher, storage, combined inbox, recovery, delivery and DAV checks.
 
+Run the Work folder journey a second time with a dropped connection.
+Wait for both the stopped activity and the first acknowledged IDLE.
+Close that stream at the local TLS proxy and record the TCP connections
+already accepted. A handshake that finishes late cannot count as a
+reconnection. Wait for IDLE on a newly accepted connection before posting
+the two messages. The Work folder must report two messages in that IDLE.
+Any other acknowledged IDLE still active at delivery makes the result
+ambiguous, even if its TCP connection predates the interruption.
+
+The device reports the private notification after checking its channel,
+title, visibility and background state. The replacement transport must
+survive until this report. A normal DONE and another IDLE on the same
+connection are allowed. A new monitor connection before that report
+invalidates the proof. Then open the alert and check the folder and
+unread flags as in the uninterrupted journey.
+
 The device exercises a controlled emulator. Long power-saving cycles, real devices, other vendor permission settings and the delivery timing of periodic jobs require separate checks.

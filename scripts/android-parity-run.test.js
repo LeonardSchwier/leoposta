@@ -439,6 +439,33 @@ test('contact evidence requires the native CardDAV editor, image selection and c
   }
 })
 
+test('chosen-folder notifications require the original, registration and recovery journeys', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { deviceEvidence } = await import('./android-parity-run.js')
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const row = features.find(f => f.id === 'notify.account-folders')
+  const primary = 'android-alerts.device.ts#Android opens the chosen folder of another account from a private IDLE notification without reading the mail'
+  const local = 'android-local.device.ts#Android checks protected drafts, offline mail and persisted delivery jobs on the device'
+  const recovery = 'android-alerts.device.ts#Android restores background IMAP IDLE on a new connection before notifying for the chosen folder'
+  const sha = 'a'.repeat(40)
+  function report(ids) {
+    return {
+      config: { metadata: { revision: sha } }, errors: [],
+      suites: ids.map(id => {
+        const [file, title] = id.split('#')
+        return { file, specs: [{ title, tests: [{ projectName: 'android-device', expectedStatus: 'passed',
+          results: [{ status: 'passed' }] }] }] }
+      })
+    }
+  }
+  assert.equal(row.androidDevice, primary)
+  assert.ok(row.partial)
+  assert.throws(() => deviceEvidence(report([primary, local]), [row], sha), /mapped androidDevice case did not run/)
+  assert.throws(() => deviceEvidence(report([primary, recovery]), [row], sha), /mapped androidDevice case did not run/)
+  assert.throws(() => deviceEvidence(report([local, recovery]), [row], sha), /mapped androidDevice case did not run/)
+  assert.equal(deviceEvidence(report([primary, local, recovery]), [row], sha).cases.length, 3)
+})
+
 test('notification coverage requires the live permission and private folder journeys', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
