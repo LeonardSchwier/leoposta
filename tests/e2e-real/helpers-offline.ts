@@ -28,3 +28,67 @@ export async function davCopied(request: APIRequestContext, baseURL: string, ema
     return s.dav.state === 'idle' && s.dav.events === want.events && s.dav.contacts === want.contacts
   }, { timeout: 30_000 }).toBe(true)
 }
+
+type CopyBoundary = {
+  request: APIRequestContext
+  base: string
+  email: string
+  messages: number
+  imap: (command: 'stop-imap' | 'start-imap') => void
+}
+
+export async function withPreviousCopy<T>(
+  boundary: CopyBoundary, change: () => Promise<T>, check: () => Promise<void>
+): Promise<T> {
+  const { request, base, email, messages, imap } = boundary
+  const status = () => offlineStatus(request, base, email)
+  const pause = async (paused: boolean) => {
+    const response = await request.post(base + '/api/offline/pause', { headers: H, data: { email, paused } })
+    expect(response.status()).toBe(200)
+    expect(await response.json()).toMatchObject({ paused })
+  }
+  const idle = async () => {
+    let saved = await status()
+    if (saved.state !== 'idle') {
+      await expect.poll(async () => {
+        saved = await status()
+        return saved.state
+      }, { timeout: 30_000 }).toBe('idle')
+    }
+    return saved
+  }
+  const snapshot = {
+    paused: 'user', state: 'idle', done: true, messages, bodies: messages, failed: [],
+    changes: { pending: 0, failed: 0 }
+  }
+  expect(await status()).toMatchObject({ paused: '', changes: { pending: 0, failed: 0 } })
+  let resumed = false
+  try {
+    await pause(true)
+    let saved = await idle()
+    if (!saved.done) {
+      await pause(false)
+      await copied(request, base, email, messages)
+      await pause(true)
+      saved = await idle()
+    }
+    expect(saved).toMatchObject(snapshot)
+    const result = await change()
+    const refresh = await request.post(base + '/api/offline/sync', { headers: H, data: { email } })
+    expect(refresh.status()).toBe(202)
+    expect(await refresh.json()).toMatchObject({ started: true })
+    expect(await idle()).toMatchObject(snapshot)
+    try {
+      imap('stop-imap')
+      await pause(false)
+      expect(await status()).toMatchObject({ paused: '' })
+      resumed = true
+      await check()
+      return result
+    } finally {
+      imap('start-imap')
+    }
+  } finally {
+    if (!resumed) await pause(false)
+  }
+}

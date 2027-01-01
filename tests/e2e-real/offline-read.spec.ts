@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { test, expect, TOKEN } from './fixtures'
 import { moreMenu, openRow } from './helpers-actions'
 import { expectList, specialItem } from './helpers-folders'
-import { copied } from './helpers-offline'
+import { copied, withPreviousCopy } from './helpers-offline'
 
 const H = { 'x-leoposta-token': TOKEN }
 const NOTE = 'Offline — showing the copy on this computer'
@@ -317,28 +317,30 @@ test('paging across a disconnection uses the whole saved range even when both so
   expect(original).toHaveLength(52)
   expect((await request.post(baseURL + '/api/offline/sync', { headers: H, data: { email: user } })).status()).toBe(202)
   await copied(request, baseURL!, user, 52)
-  const removed = original.find(m => m.subject === 'Cached range 1')!
-  await mailbox.with(async c => {
-    const lock = await c.getMailboxLock('INBOX')
-    try { expect(await c.messageDelete(String(removed.uid), { uid: true })).toBe(true) } finally { lock.release() }
-  })
-  await mailbox.seed('INBOX', [{ subject: 'Live arrival', text: 'New', date: new Date(Date.UTC(2025, 6, 1)) }])
-  const latest = await mailbox.messages('INBOX')
-  expect(latest).toHaveLength(52)
-  expect(latest.some(m => m.uid === removed.uid)).toBe(false)
-  expect(latest.at(-1)?.subject).toBe('Live arrival')
-  await app.reload()
   const rows = app.locator('.message-row .message-subject')
   const more = app.getByRole('button', { name: 'Load more' })
   const list = app.getByRole('listbox', { name: 'Messages' })
-  await expect(rows.first()).toHaveText('Live arrival')
-  await expect(app.getByText(NOTE)).toHaveCount(0)
-  await settled(app)
-  imap('stop-imap')
-  try {
+  const latest = await withPreviousCopy({ request, base: baseURL!, email: user, messages: 52, imap }, async () => {
+    const removed = original.find(m => m.subject === 'Cached range 1')!
+    await mailbox.with(async c => {
+      const lock = await c.getMailboxLock('INBOX')
+      try { expect(await c.messageDelete(String(removed.uid), { uid: true })).toBe(true) } finally { lock.release() }
+    })
+    await mailbox.seed('INBOX', [{ subject: 'Live arrival', text: 'New', date: new Date(Date.UTC(2025, 6, 1)) }])
+    const latest = await mailbox.messages('INBOX')
+    expect(latest).toHaveLength(52)
+    expect(latest.some(m => m.uid === removed.uid)).toBe(false)
+    expect(latest.at(-1)?.subject).toBe('Live arrival')
+    await app.reload()
+    await expect(rows.first()).toHaveText('Live arrival')
+    await expect(app.getByText(NOTE)).toHaveCount(0)
+    await settled(app)
+    return latest
+  }, async () => {
     const next = app.waitForResponse(r => r.url().includes('/api/messages?') && r.url().includes('offset=50'))
     await more.click()
-    expect(await (await next).json()).toMatchObject({ offline: true, total: 52 })
+    const page = await (await next).json()
+    expect(page).toMatchObject({ offline: true, total: 52 })
     await expect(app.getByText(NOTE)).toBeVisible()
     await expect(more).toHaveCount(0)
     await settled(app)
@@ -346,11 +348,12 @@ test('paging across a disconnection uses the whole saved range even when both so
     await expect(rows.nth(-3)).toHaveText('Cached range 3')
     await expect(rows.nth(-2)).toHaveText('Cached range 2')
     await expect(rows.last()).toHaveText('Cached range 1')
+    expect(page.messages).toEqual([
+      expect.objectContaining({ subject: 'Cached range 2' }), expect.objectContaining({ subject: 'Cached range 1' })
+    ])
     await list.evaluate(el => el.scrollTo(0, 0))
     await expect(rows.first()).toHaveText('Cached range 52')
     await expect(app.getByText('Live arrival', { exact: true })).toHaveCount(0)
-  } finally {
-    imap('start-imap')
-  }
+  })
   expect(await mailbox.messages('INBOX')).toEqual(latest)
 })

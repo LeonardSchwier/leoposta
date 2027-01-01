@@ -102,7 +102,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'node',
-          include: ['src/**/*.{test,spec}.{ts,js}'],
+          include: ['src/**/*.{test,spec}.{ts,js}', 'tests/e2e-real/**/*.test.ts'],
           exclude: domTests,
           environment: 'node'
         }

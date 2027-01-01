@@ -3,7 +3,7 @@ import { test, expect, smtpLog, TOKEN } from './fixtures'
 import { expectList, specialItem } from './helpers-folders'
 import { Dav } from './dav'
 import contract from '../../docs/contracts/account-status.json' with { type: 'json' }
-import { copied, davCopied, offlineStatus } from './helpers-offline'
+import { copied, davCopied, offlineStatus, withPreviousCopy } from './helpers-offline'
 import { openPreferences } from './helpers-actions'
 
 const H = { 'x-leoposta-token': TOKEN }
@@ -71,21 +71,19 @@ test('Account Health shows changes the server refused and dismisses them', async
   await copied(request, base, user, 2)
   await app.reload()
   await expectList(app, ['Alpha', 'Bravo'])
-  await mailbox.with(async (c) => {
-    const lock = await c.getMailboxLock('INBOX')
-    try { await c.messageDelete({ subject: 'Bravo' }, { uid: false }) } finally { lock.release() }
-  })
-  imap('stop-imap')
-  try {
+  await withPreviousCopy({ request, base, email: user, messages: 2, imap }, async () => {
+    await mailbox.with(async (c) => {
+      const lock = await c.getMailboxLock('INBOX')
+      try { expect(await c.messageDelete({ subject: 'Bravo' }, { uid: false })).toBe(true) } finally { lock.release() }
+    })
+  }, async () => {
     await app.reload()
     await expectList(app, ['Alpha', 'Bravo'])
     await app.locator('.message-row', { hasText: 'Bravo' }).click()
     await expect(app.locator('.message-content')).toContainText('Bravo text')
     await app.keyboard.press('s')
     await expect(app.getByTestId('offline-line')).toHaveText('2 changes wait for the server')
-  } finally {
-    imap('start-imap')
-  }
+  })
   await specialItem(app, 'Sent').click()
   await specialItem(app, 'Inbox').click()
   await expect.poll(async () => (await offlineStatus(request, base, user)).changes, { timeout: 30_000 }).toMatchObject({ failed: 2 })
