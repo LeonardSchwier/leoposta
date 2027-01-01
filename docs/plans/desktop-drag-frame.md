@@ -33,4 +33,8 @@ remain unchanged.
 3. Run the focused tests inside tests/desktop/run-desktop-smoke.sh.
    Check the test suite with python3 -I tests/desktop/test-drag-frame.py.
    Exercise the full bundled stack and repeat with a cold X server.
-   Complete all repository checks on the final revision.
+4. Route a change to the Python measurement test through the desktop
+   smoke in scripts/test-files.sh. In scripts/test-files.test.js check
+   that a single changed test and a group of desktop files each start
+   one run, and that failures reach CI. Exercise the real dispatcher,
+   then complete all repository checks on the final revision.
