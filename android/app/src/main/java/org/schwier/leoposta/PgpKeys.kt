@@ -30,8 +30,9 @@ internal class PgpKeys(private val context: Context) {
         try {
             val reader = PGPainless.readKeyRing()
             val key = if (privateKey) reader.secretKeyRing(bytes) else reader.publicKeyRing(bytes)
-            save(a, requireNotNull(key))
-            return PgpText.fingerprint(key)
+            val fingerprint = PgpText.fingerprint(requireNotNull(key))
+            save(a, key)
+            return fingerprint
         } finally {
             bytes.fill(0)
         }

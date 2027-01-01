@@ -41,6 +41,7 @@ type DeviceTest = Forward & {
     reconnect?: { connectOn: string, disconnectOn: string, inspect: (signal: AbortSignal) => Promise<void> }
   }
   | { name: 'SignerDeviceTest', port: 'tcp:19978', certificate: 'signersCert' }
+  | { name: 'PublicImportDeviceTest', port: 'tcp:19970', certificate: 'publicImportCert' }
   | { name: 'AddressBookTest', port: 'tcp:19991', certificate: 'addressCert', dav: Forward & { port: 'tcp:19992' } }
   | {
     name: 'ContactSuggestionsDeviceTest', port: 'tcp:19975', certificate: 'suggestCert',
@@ -249,7 +250,7 @@ export async function runDevice(test: DeviceTest) {
       'org.schwier.leoposta.' + test.name, ...test.args, '-e', test.certificate,
       new X509Certificate(cert).raw.toString('base64url'),
       'org.schwier.leoposta.test/androidx.test.runner.AndroidJUnitRunner')
-    if (test.name === 'DavFileTest') expect(output).toMatch(/^OK \(2 tests\)/m)
+    if (test.name === 'DavFileTest' || test.name === 'PublicImportDeviceTest') expect(output).toMatch(/^OK \(2 tests\)/m)
     else expect(output).toMatch(/^OK \(1 test\)/m)
     expect(await transitions.finish()).toBe(true)
     for (const signal of signals) expect(output).toContain(signal)

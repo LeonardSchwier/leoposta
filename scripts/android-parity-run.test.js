@@ -40,6 +40,24 @@ test('both inbox directions and lazy paging use the same long folder on Linux an
   }
 })
 
+test('public key import covers failed replacement and distinguishes the Android single-key slot', async () => {
+  const { readFileSync } = await import('node:fs')
+  const contract = JSON.parse(readFileSync('docs/contracts/public-key-import.json'))
+  assert.equal(contract.id, 'pgp.import')
+  assert.deepEqual(contract.afterRejection, {
+    publicKeyCount: 1, fingerprint: 'unchanged', sent: 0, markRead: false
+  })
+  const { features } = JSON.parse(readFileSync('docs/android-parity.json'))
+  const row = features.find(f => f.id === contract.id)
+  assert.equal(row.linux, 'pgp.spec.ts#a rejected public key file leaves the saved fingerprint and unread mail unchanged')
+  assert.equal(row.androidDevice, 'android-public-import.device.ts#Android preserves a public key after a rejected file in storage and the system document picker')
+  assert.equal(row.android, null)
+  assert.match(row.partial, /one public key per account/)
+  for (const file of ['pgp.spec.ts', 'android-public-import.device.ts']) {
+    assert.ok(readFileSync('tests/e2e-real/' + file, 'utf8').includes('docs/contracts/public-key-import.json'))
+  }
+})
+
 test('signature results require explicit coverage of the message author and visible limitations', async () => {
   const { readFileSync } = await import('node:fs')
   const { features } = JSON.parse(readFileSync('docs/android-parity.json'))

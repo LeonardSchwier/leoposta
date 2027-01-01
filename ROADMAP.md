@@ -458,6 +458,11 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     and individual addresses in To, Cc and Bcc. Linux searches all connected
     books and Android reads the active book of the current account. The two
     platforms share examples for preserving previous and fully typed addresses.
+  - [Public OpenPGP key import](docs/design/android-public-key-import.md)
+    preserves the previous key when inspection of a new file fails. Both
+    clients check the stored fingerprint after rejection. Android has one
+    public key per account. Private key selection through the system picker
+    still needs a device test.
   - [Android background jobs](docs/design/android-network-jobs.md) declare
     the network state permission required on modern Android. Test delayed
     delivery, periodic mail checks and snooze registration. A shared

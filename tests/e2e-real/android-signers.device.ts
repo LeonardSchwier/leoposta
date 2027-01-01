@@ -14,17 +14,24 @@ test('Android identifies the OpenPGP signing key separately from From and keeps 
   if (!/^[0-9]{6}$/.test(pin)) throw Error('Set the six-digit disposable emulator PIN')
   const run = randomBytes(8).toString('hex')
   const mailbox = new Mailbox('signers-' + run + '@example.test')
-  const pair = await makeKey({ type: 'rsa', email: contract.signer })
+  const issued = new Date('2024-01-15T12:00:00Z')
+  const written = new Date('2024-01-16T12:00:00Z')
+  const pair = await makeKey({ type: 'rsa', email: contract.signer, date: issued })
   const signingKeys = await openpgp.readPrivateKey({ armoredKey: pair.privateKey })
   const verificationKeys = await openpgp.readKey({ armoredKey: pair.publicKey })
+  expect(verificationKeys.getCreationTime()).toEqual(issued)
   const sources: Buffer[] = []
   for (const [index, author] of contract.authors.entries()) {
     const text = 'Signed text ' + index
     const signed = await openpgp.sign({
-      message: await openpgp.createMessage({ binary: Buffer.from(text) }), signingKeys, format: 'armored'
+      message: await openpgp.createMessage({ binary: Buffer.from(text) }), signingKeys, date: written, format: 'armored'
     })
     const check = await openpgp.verify({ message: await openpgp.readMessage({ armoredMessage: signed }), verificationKeys })
+    expect(check.signatures).toHaveLength(1)
     expect(await check.signatures[0].verified).toBe(true)
+    const signature = await check.signatures[0].signature
+    expect(signature.packets).toHaveLength(1)
+    expect(signature.packets[0].created).toEqual(written)
     const attached = index === 0
     const type = attached ? 'multipart/mixed; boundary="mail-example"' : 'text/plain; charset=UTF-8'
     const body = attached ? [

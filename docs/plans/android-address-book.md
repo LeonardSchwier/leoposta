@@ -29,3 +29,16 @@ Use the [address book design](../design/android-address-book.md). All paths belo
 ## Integration
 
 15. Require the existing contact mail and sender/recipient scenarios, folder-specific server checks and actual Android journeys through `scripts/android-parity-run.test.js` and `docs/android-parity.json`. Keep the old file references intact. Run `node --test scripts/android-parity*.test.js`. Update `android/README.md`, `ROADMAP.md`, `.github/workflows/android.yml` and the unsigned development version in `android/app/build.gradle.kts`. Seek independent review and complete the pre-push checks including real providers, the actual release copy and matching test variant.
+
+16. The contact photo run found Downloads in the AOSP drawer but did not
+    observe it opening after a tap on the text. Reproduce the drawer path
+    even when the picker remembers this folder. In `$D/SystemDocuments.kt`
+    distinguish the list of storage locations from the list of files.
+    Resolve the direct child of the verified locations list containing
+    exactly the enabled Downloads title. Verify its package, window,
+    bounds and parent again before activation. Inspect support for the
+    accessibility click on a disposable Android 10 device and use it
+    when available. Require the drawer to close and verify the toolbar.
+    Preserve the stricter filename, item and directory checks and the
+    response to an unresponsive system process. Run the contact photo,
+    VCF, ICS and public key imports in both layouts.

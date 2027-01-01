@@ -76,19 +76,15 @@ internal class SystemDocuments(private val compose: ComposeTestRule, private val
             ?.takeIf { it.viewIdResourceName == "android:id/title" }
         fun opened(root: AccessibilityNodeInfo) = child(root, "toolbar")?.let(::title)
         ui.waitForIdle(500, 30_000)
-        var alreadyOpen = false
         var drawerVisible = false
         val first = awaitNode { root ->
             val option = destination(root)
             drawerVisible = option != null
-            val folder = opened(root)
-            alreadyOpen = folder != null && !drawerVisible
-            option ?: folder ?: child(root, "toolbar")?.findAccessibilityNodeInfosByText(show)?.singleOrNull {
+            option ?: child(root, "toolbar")?.findAccessibilityNodeInfosByText(show)?.singleOrNull {
                 it.isVisibleToUser && it.isClickable && it.isEnabled && it.windowId == root.windowId &&
                     it.contentDescription?.toString() == show && it.className?.toString() == "android.widget.ImageButton"
             }
         }
-        if (alreadyOpen) return
         if (!drawerVisible) check(first.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         awaitNode(::destination)
         ui.waitForIdle(500, 30_000)
@@ -98,13 +94,22 @@ internal class SystemDocuments(private val compose: ComposeTestRule, private val
         check(root.packageName?.toString() == documents && root.windowId == first.windowId)
         val current = requireNotNull(destination(root))
         check(current == selected && bounds(current) == area && !area.isEmpty)
-        tap(area.exactCenterX(), area.exactCenterY())
-        awaitNode { window -> if (destination(window) != null) null else opened(window) }
+        val list = requireNotNull(child(root, "roots_list"))
+        val row = generateSequence(current) { it.parent }.take(12).first { it.parent == list }
+        check(row.refresh() && row.parent == list && row.isEnabled && row.isVisibleToUser)
+        check(row.packageName?.toString() == documents && row.windowId == root.windowId)
+        val visible = requireNotNull(title(row))
+        check(visible == current && bounds(visible) == area && bounds(row).contains(area))
+        check(row.isClickable && row.actionList.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK))
+        check(activeRoot() == root && row.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        awaitNode { window ->
+            if (window.windowId == root.windowId && destination(window) == null) opened(window) else null
+        }
         ui.waitForIdle(500, 30_000)
     }
 
     fun select(filename: String) {
-        require(filename.matches(Regex("""Leoposta-[a-f0-9]{16}(?:\.png|-in\.(?:vcf|ics))""")))
+        require(filename.matches(Regex("""Leoposta-[a-f0-9]{16}(?:\.png|-in\.(?:vcf|ics)|-public-(?:good|later)\.txt)""")))
         val initialFlags = ui.serviceInfo.flags
         try {
             ui.serviceInfo = ui.serviceInfo.apply {

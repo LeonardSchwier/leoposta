@@ -2,11 +2,11 @@ import crypto from 'node:crypto'
 import * as openpgp from 'openpgp'
 import MailComposer from 'nodemailer/lib/mail-composer/index.js'
 
-export async function makeKey({ type = 'ecc', email = 'me@example.test', passphrase = undefined } = {}) {
+export async function makeKey({ type = 'ecc', email = 'me@example.test', passphrase = undefined, date = new Date() } = {}) {
   const opts = type === 'rsa'
     ? { type: 'rsa', rsaBits: 3072 }
     : { type: 'ecc', curve: 'curve25519Legacy' }
-  const k = await openpgp.generateKey({ ...opts, userIDs: [{ name: 'Test', email }], passphrase, format: 'armored' })
+  const k = await openpgp.generateKey({ ...opts, userIDs: [{ name: 'Test', email }], passphrase, date, format: 'armored' })
   return { privateKey: k.privateKey, publicKey: k.publicKey, passphrase }
 }
 

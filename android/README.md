@@ -366,6 +366,22 @@ choosing **Ausgangspunkt neu setzen**. Resetting skips everything currently
 in the inbox. See the [design](../docs/design/android-inbox-rules.md)
 and [device test](../tests/e2e-real/android-rules.device.ts).
 
+## Importing a public key
+
+In the message editor, use the account address as the sender and enter
+one recipient in **An**. Leave Cc, Bcc and attachments empty. Select
+**OpenPGP · Nachrichtentext** and **Öffentlich**, then choose the file.
+Confirm the system lock again when
+you return. A successful import replaces the public key for this account.
+Check the fingerprint with the recipient through a separate channel.
+If the file cannot be parsed or inspected, the previous key stays in
+place. A device clock that is behind the key creation time can cause
+the import to fail. Check the date and time on the device.
+
+Android stores one public key per account. The Linux client can keep
+several. See the [shared example](../docs/contracts/public-key-import.json)
+and [device test](../tests/e2e-real/android-public-import.device.ts).
+
 ## Checking signed text
 
 In the reader choose **OpenPGP prüfen und öffnen**. The result identifies
@@ -426,11 +442,14 @@ Update the [feature inventory](../docs/features.md) and review the [catalogue](.
 
 The [comparison](../docs/design/android-parity-continuity.md) runs on pull requests, merge groups and pushes to main. It rejects deleted IDs and lost Linux, Android host or device references. An existing reference may point to a renamed test. The normal workflow requires each mapped test to pass on the proposed revision. Reviewers still check the scope of each case and identify missing entries.
 
-To check a local branch against an up-to-date main, run the following from the repository root.
+Use a shared example from `docs/contracts/` where the two clients implement
+the same rule. The Android workflow runs all `server/lib/*Contract.test.js`
+files alongside the catalogue checks. To run these checks and compare
+a local branch with an up-to-date main, use the repository root.
 
 ```sh
 node scripts/android-parity-continuity.js "$(git merge-base HEAD origin/main)"
-node --test scripts/android-parity*.test.js
+node --test scripts/android-idle.test.js scripts/android-parity*.test.js server/lib/*Contract.test.js server/lib/offline/scope.test.js
 ```
 
 ## Local transport integration
