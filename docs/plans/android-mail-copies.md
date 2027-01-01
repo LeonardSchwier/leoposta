@@ -81,3 +81,15 @@ Record the failing check and then the successful check for each part.
     separate client before reconnecting. Refresh twice and disconnect
     again. Compare the saved state in the app with the final IMAP
     message. Require this fourth journey in the parity catalog.
+15. Reproduce the twelve-month mismatch from the last day of December
+    in server/lib/offline/scope.test.js. Derive dates in one test-only
+    fixture in server/fixtures/mailCopy.js, using the existing boundary
+    examples. Check exact totals before and after the date change, plus
+    leap day and shorter target months. In tests/e2e-real/helpers-mail-copy.ts
+    use that same data to append all five messages. In android-copies.device.ts
+    and CopiesDeviceTest.kt check the recorded start time of each copy
+    and its exact expected count on both sides. Retain the five original
+    totals on the seed day and every content and provider assertion.
+    In offline-scope.spec.ts reserve one uninterrupted UTC interval
+    before the browser example begins. Keep the existing action and
+    assertion timeouts. Run the server scope tests and both live layouts.

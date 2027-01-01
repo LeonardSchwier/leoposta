@@ -13,8 +13,9 @@ async function exercise(phase: 'windows' | 'controls' | 'reading' | 'flags') {
   const run = randomBytes(8).toString('hex')
   const mailbox = new Mailbox('copies-' + run + '@example.test')
   const archive = mbox('Archive')
+  let totals: Record<string, number[]> = {}
   if (phase === 'windows') {
-    await seedCopyMail(mailbox)
+    totals = await seedCopyMail(mailbox)
   } else {
     await mailbox.createFolder('Archive')
     if (phase === 'flags') {
@@ -41,7 +42,7 @@ async function exercise(phase: 'windows' | 'controls' | 'reading' | 'flags') {
   expect(before).toHaveLength(phase === 'windows' ? 5 : phase === 'controls' ? 32 : phase === 'flags' ? 1 : 2)
   let offline: typeof before | undefined
   expect(before.every(row => row.flags.length === 0)).toBe(true)
-  const data = Buffer.from(JSON.stringify(copyWindows)).toString('base64url')
+  const data = Buffer.from(JSON.stringify({ windows: copyWindows, totals })).toString('base64url')
   const output = await runDevice({
     name: 'CopiesDeviceTest', port: 'tcp:19981', provider: IMAP_PORT, certificate: 'copiesCert',
     disconnectMailOn: phase === 'controls' ? undefined : 'Disconnect copies IMAP ' + run,
@@ -58,8 +59,10 @@ async function exercise(phase: 'windows' | 'controls' | 'reading' | 'flags') {
       '-e', 'copiesArchive', archive, '-e', 'copiesWindows', data]
   })
   if (phase === 'windows') {
-    for (const [i, group] of copyWindows.entries()) {
-      expect(output).toContain('Verified window ' + i + ' count ' + group.total + ' ' + run)
+    for (const i of copyWindows.keys()) {
+      const days = Object.keys(totals).filter(day => output.includes('Window ' + i + ' day ' + day + ' ' + run))
+      expect(days).toHaveLength(1)
+      expect(output).toContain('Verified window ' + i + ' count ' + totals[days[0]][i] + ' ' + run)
     }
   }
   if (phase === 'controls') expect(output).toContain('Interrupted mail copy on lock ' + run)

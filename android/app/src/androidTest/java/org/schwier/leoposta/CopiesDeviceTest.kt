@@ -5,10 +5,12 @@ import androidx.compose.ui.test.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.Base64
 import java.util.concurrent.CancellationException
 import javax.net.ssl.SSLContext
-import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -49,7 +51,7 @@ class CopiesDeviceTest {
             dav.shown(hasText("3 Monate") and isSelected())
             folder("Posteingang").assertIsOn().assertIsNotEnabled()
             when (phase) {
-                "windows" -> windows(JSONArray(Base64.getUrlDecoder().decode(contract).decodeToString()))
+                "windows" -> windows(JSONObject(Base64.getUrlDecoder().decode(contract).decodeToString()))
                 "reading" -> reading()
                 "flags" -> flags()
                 "controls" -> controls(activity)
@@ -130,14 +132,15 @@ class CopiesDeviceTest {
         ready(Page.Folders)
     }
 
-    private fun windows(contract: JSONArray) {
+    private fun windows(example: JSONObject) {
+        val contract = example.getJSONArray("windows")
+        val totals = example.getJSONObject("totals")
         check(contract.length() == 5)
         var previous: MailCopyIndex? = null
         for (i in 0 until contract.length()) {
             val window = contract.getJSONObject(i)
             val include = window.getBoolean("archive")
             val months = window.getInt("months")
-            val count = window.getInt("total")
             inList(hasText(if (months == 0) "Alle" else "$months Monate") and hasClickAction()).performClick()
             val toggle = folder(archive)
             if ((previous?.scope?.folders?.contains(archive) == true) != include) toggle.performClick()
@@ -147,9 +150,15 @@ class CopiesDeviceTest {
                 dav.click("Abbrechen")
                 check(store.index()?.generation == previous?.generation)
             }
+            val requested = System.currentTimeMillis()
             start(previous != null)
+            dav.shown(hasText("Kopie gespeichert."))
+            val created = checkNotNull(store.index()).created
+            check(created in requested..System.currentTimeMillis())
+            val day = Instant.ofEpochMilli(created).atZone(ZoneOffset.UTC).toLocalDate()
+            val count = totals.getJSONArray(day.toString()).getInt(i)
             val index = finish(count)
-            check(index.generation != previous?.generation && index.months == months)
+            check(index.created == created && index.generation != previous?.generation && index.months == months)
             check(index.scope.folders == if (include) listOf("INBOX", archive) else listOf("INBOX"))
             val expected = listOf("On the quarter boundary", "Before the quarter", "On the year boundary", "Previous winter")
             val inbox = checkNotNull(store.list("INBOX"))
@@ -157,6 +166,7 @@ class CopiesDeviceTest {
             check(inbox.none { it.read })
             val saved = checkNotNull(store.list(archive))
             if (include) check(saved.single().subject == "Archived today") else check(saved.isEmpty())
+            dav.marker("Window $i day $day")
             dav.marker("Verified window $i count $count")
             previous = index
         }

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { normalizeScope, sinceOf, isCopied, DEFAULT_SCOPE } from './scope.js'
+import { copyMail, copyStartDelay } from '../../fixtures/mailCopy.js'
 
 const examples = JSON.parse(readFileSync(new URL('../../../docs/contracts/mail-copy.json', import.meta.url), 'utf8'))
 
@@ -20,6 +21,41 @@ test('the shared offline windows include the boundary day and never exclude Inbo
     const visible = examples.samples.filter(row => isCopied(config, row.folder) && (!start || new Date(row.internal) >= start))
     assert.equal(visible.length, total)
   }
+})
+
+test('one mailbox keeps its delivery dates when the copy crosses midnight UTC', () => {
+  const { samples, totals } = copyMail(examples, new Date('2026-12-31T23:56:45Z'))
+  assert.deepEqual(samples.map(row => row.date.toISOString().slice(0, 10)), [
+    '2026-09-30', '2026-09-29', '2025-12-31', '2025-12-30', '2026-12-31'
+  ])
+  assert.deepEqual(totals, {
+    '2026-12-30': [5, 5, 2, 1, 5],
+    '2026-12-31': [5, 4, 2, 1, 5],
+    '2027-01-01': [5, 3, 1, 0, 5]
+  })
+  for (const [date, counts] of Object.entries(totals)) {
+    const now = new Date(date + 'T00:00:01Z')
+    for (const [i, window] of examples.windows.entries()) {
+      const first = sinceOf(window.months ? window.months + 'm' : 'all', now)
+      const rows = samples.filter(row => window.archive || row.folder === 'INBOX')
+      assert.equal(rows.filter(row => !first || row.date >= first).length, counts[i])
+    }
+  }
+})
+
+test('a later copy still includes a boundary day clamped to February', () => {
+  const may = copyMail(examples, new Date('2024-05-30T23:59:59Z'))
+  assert.deepEqual(may.totals['2024-05-31'], [5, 3, 2, 1, 5])
+  const feb = copyMail(examples, new Date('2024-02-28T23:59:59Z'))
+  assert.deepEqual(feb.totals['2024-02-29'], [5, 4, 1, 0, 5])
+})
+
+test('the browser needs one UTC day for all changes in the delivery-date example', () => {
+  const delay = stamp => copyStartDelay(new Date(stamp), 150_000)
+  assert.equal(delay('2026-12-31T23:57:29.999Z'), 0)
+  assert.equal(delay('2026-12-31T23:57:30.000Z'), 150_000)
+  assert.equal(delay('2026-12-31T23:59:59.999Z'), 1)
+  assert.equal(delay('2027-01-01T00:00:00.000Z'), 0)
 })
 
 test('the default copies everything', () => {

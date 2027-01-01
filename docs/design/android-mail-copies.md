@@ -116,3 +116,15 @@ Retain at most 10,000 individual confirmed flag values per account,
 with a separate limit for pending edits. An older evicted observation
 falls back to the original snapshot when offline. This data does not
 rewrite MIME content or turn a missing body into a read message.
+
+## Copies that span UTC midnight
+
+The shared examples have fixed delivery days once appended. A copy
+uses the UTC date of its own start. These dates can differ even during
+one visit to the settings page. Keep all five messages and all five
+window changes in the real tests. Compare each saved Android index to
+the exact set for its recorded start day. The host can prepare the
+results for the preceding, current and following UTC day without
+changing the device clock or consulting the app's message counts.
+The desktop test uses a single-day setup because its status response
+has no copy start timestamp.

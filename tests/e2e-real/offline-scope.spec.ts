@@ -1,9 +1,21 @@
-import { test, expect, TOKEN, mbox } from './fixtures'
+import { setTimeout as wait } from 'node:timers/promises'
+import { copyStartDelay } from '../../server/fixtures/mailCopy.js'
+import { test as base, expect, TOKEN, mbox } from './fixtures'
 import { copied, offlineStatus } from './helpers-offline'
 import { openPreferences } from './helpers-actions'
 import { copyWindows, seedCopyMail, sourceCopyMail } from './helpers-mail-copy'
 
 const H = { 'x-leoposta-token': TOKEN }
+const copyBudget = 150_000
+const test = base.extend<{ copyDay: Date }>({
+  copyDay: [async ({}, use) => {
+    const remaining = copyStartDelay(new Date(), copyBudget)
+    if (remaining > 0) await wait(remaining)
+    const start = new Date()
+    expect(copyStartDelay(start, copyBudget)).toBe(0)
+    await use(start)
+  }, { timeout: copyBudget + 10_000 }]
+})
 
 test.use({ allowApiErrors: [/api\/idle/] })
 
@@ -51,9 +63,9 @@ test('Preferences > Offline: a time window and a folder choice limit the copy, t
   await expect(app.getByTestId('offline-mail')).toContainText('3 messages in')
 })
 
-test('Offline mail windows use delivery dates through the boundary, retain Inbox and never delete source messages', async ({ app, request, baseURL, user, mailbox }) => {
-  test.setTimeout(150_000)
-  await seedCopyMail(mailbox)
+test('Offline mail windows use delivery dates through the boundary, retain Inbox and never delete source messages', async ({ app, request, baseURL, user, mailbox, copyDay }) => {
+  test.setTimeout(copyBudget)
+  await seedCopyMail(mailbox, copyDay)
   const original = await sourceCopyMail(mailbox)
   expect(original).toHaveLength(5)
   expect(original.every(row => !row.flags.includes('\\Seen'))).toBe(true)
