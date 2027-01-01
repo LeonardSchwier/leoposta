@@ -30,6 +30,7 @@ class AlertPermissionTest {
         val device = DeviceCredential(compose)
         device.checkEmulator()
         val c = inst.targetContext
+        val setting = TestMonitoring(c)
         val alerts = c.getSystemService(NotificationManager::class.java)
         val jobs = c.getSystemService(JobScheduler::class.java)
         fun inactive() = !Vault.monitoring(c) && !c.allowedMail() &&
@@ -107,13 +108,14 @@ class AlertPermissionTest {
                     if (!alerts.areNotificationsEnabled()) notifications(true)
                 } finally {
                     if (Vault.accounts(c) == listOf(account)) {
-                        Vault.setMonitoring(c, false)
-                        MonitorPlan.cancel(c)
-                        inst.runOnMainSync { MailMonitor.stop(c) }
-                        MonitorPlan.remove(c, account)
-                        Offline(c).remove(account)
-                        OfflineFlags(c).remove(account)
-                        Vault.replace(c, emptyList())
+                        setting.restore {
+                            MonitorPlan.cancel(c)
+                            inst.runOnMainSync { MailMonitor.stop(c) }
+                            MonitorPlan.remove(c, account)
+                            Offline(c).remove(account)
+                            OfflineFlags(c).remove(account)
+                            Vault.replace(c, emptyList())
+                        }
                     }
                 }
             }

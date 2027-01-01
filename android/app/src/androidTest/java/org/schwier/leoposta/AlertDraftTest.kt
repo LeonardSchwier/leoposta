@@ -12,6 +12,7 @@ class AlertDraftTest {
     @Test fun restoredAndVisibleEditorsWinOverNotificationTaps() {
         val c = InstrumentationRegistry.getInstrumentation().targetContext
         DeviceCredential(compose).checkEmulator()
+        val setting = TestMonitoring(c)
         val a = Account("one@example.test", "fictional", "localhost", "localhost", 1, 1)
         val b = a.copy(email = "two@example.test")
         val accounts = listOf(a, b)
@@ -63,13 +64,14 @@ class AlertDraftTest {
             compose.waitUntil(90_000) { compose.onNodeWithText(draft.subject).isDisplayed() }
             check(Outbox.list(c, b).isEmpty() && store.read(b)?.body == draft.body)
         } finally {
-            Vault.setMonitoring(c, false)
-            MonitorPlan.cancel(c)
-            for (account in accounts) MonitorPlan.remove(c, account)
-            if (Vault.accounts(c) == accounts) {
-                Outbox.remove(c, b)
-                store.delete(b)
-                Vault.replace(c, emptyList())
+            setting.restore {
+                MonitorPlan.cancel(c)
+                for (account in accounts) MonitorPlan.remove(c, account)
+                if (Vault.accounts(c) == accounts) {
+                    Outbox.remove(c, b)
+                    store.delete(b)
+                    Vault.replace(c, emptyList())
+                }
             }
         }
     }
@@ -77,6 +79,7 @@ class AlertDraftTest {
     @Test fun inboxActionsAndSelectionSurviveAnAlert() {
         val c = InstrumentationRegistry.getInstrumentation().targetContext
         DeviceCredential(compose).checkEmulator()
+        val setting = TestMonitoring(c)
         val a = Account("one@example.test", "fictional", "localhost", "localhost", 1, 1)
         val b = a.copy(email = "two@example.test")
         val accounts = listOf(a, b)
@@ -126,14 +129,15 @@ class AlertDraftTest {
             compose.onNodeWithContentDescription("Auswahl aufheben").assertIsDisplayed().performClick()
             tapAfterSelection(alerts, c, key, session, b)
         } finally {
-            Vault.setMonitoring(c, false)
-            MonitorPlan.cancel(c)
-            for (account in accounts) {
-                MonitorPlan.remove(c, account)
-                Offline(c).remove(account)
-                OfflineFlags(c).remove(account)
+            setting.restore {
+                MonitorPlan.cancel(c)
+                for (account in accounts) {
+                    MonitorPlan.remove(c, account)
+                    Offline(c).remove(account)
+                    OfflineFlags(c).remove(account)
+                }
+                if (Vault.accounts(c) == accounts) Vault.replace(c, emptyList())
             }
-            if (Vault.accounts(c) == accounts) Vault.replace(c, emptyList())
         }
     }
 

@@ -14,6 +14,26 @@ import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 
+internal class TestMonitoring(private val context: android.content.Context) {
+    private val prefs = context.getSharedPreferences("alerts", 0)
+    private val hadSetting = prefs.contains("enabled")
+
+    init {
+        check(!Vault.monitoring(context))
+    }
+
+    fun restore(cleanup: () -> Unit = {}) {
+        try {
+            val edit = prefs.edit()
+            if (hadSetting) edit.putBoolean("enabled", false) else edit.remove("enabled")
+            check(edit.commit())
+            check(!Vault.monitoring(context) && prefs.contains("enabled") == hadSetting)
+        } finally {
+            cleanup()
+        }
+    }
+}
+
 internal class DeviceCredential(private val compose: ComposeTestRule) {
     fun checkEmulator() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

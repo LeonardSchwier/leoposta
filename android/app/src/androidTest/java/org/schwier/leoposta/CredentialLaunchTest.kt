@@ -27,6 +27,7 @@ class CredentialLaunchTest {
         val context = instrumentation.targetContext
         val device = DeviceCredential(compose)
         device.checkEmulator()
+        val setting = TestMonitoring(context)
         check(Vault.accounts(context).isEmpty() && !Vault.monitoring(context)) { "Use a fresh emulator with no accounts" }
         val account = "unlock-$run@example.test"
         val previous = SSLContext.getDefault()
@@ -98,12 +99,13 @@ class CredentialLaunchTest {
             SSLContext.setDefault(previous)
             val saved = Vault.accounts(context).singleOrNull()
             if (saved != null && saved.email == account) {
-                Vault.setMonitoring(context, false)
-                MonitorPlan.cancel(context)
-                instrumentation.runOnMainSync { MailMonitor.stop(context) }
-                context.getSystemService(NotificationManager::class.java).cancel(2)
-                MonitorPlan.remove(context, saved)
-                Vault.replace(context, emptyList())
+                setting.restore {
+                    MonitorPlan.cancel(context)
+                    instrumentation.runOnMainSync { MailMonitor.stop(context) }
+                    context.getSystemService(NotificationManager::class.java).cancel(2)
+                    MonitorPlan.remove(context, saved)
+                    Vault.replace(context, emptyList())
+                }
             }
         }
     }

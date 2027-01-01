@@ -30,6 +30,7 @@ class AlertLaunchTest {
         val device = DeviceCredential(compose)
         device.checkEmulator()
         val context = inst.targetContext
+        val setting = TestMonitoring(context)
         val alerts = context.getSystemService(NotificationManager::class.java)
         check(Vault.accounts(context).isEmpty() && alerts.activeNotifications.none { it.id == 2 })
         val accounts = listOf("first", "second").map {
@@ -134,18 +135,19 @@ class AlertLaunchTest {
                 inst.runOnMainSync { monitor.lastActivity?.finish() }
                 inst.removeMonitor(monitor)
                 if (Vault.accounts(context) == accounts) {
-                    Vault.setMonitoring(context, false)
-                    MonitorPlan.cancel(context)
-                    inst.runOnMainSync { MailMonitor.stop(context) }
-                    for (notice in alerts.activeNotifications.filter { it.id in 1..3 }) {
-                        alerts.cancel(notice.tag, notice.id)
+                    setting.restore {
+                        MonitorPlan.cancel(context)
+                        inst.runOnMainSync { MailMonitor.stop(context) }
+                        for (notice in alerts.activeNotifications.filter { it.id in 1..3 }) {
+                            alerts.cancel(notice.tag, notice.id)
+                        }
+                        for (a in accounts) {
+                            MonitorPlan.remove(context, a)
+                            Offline(context).remove(a)
+                            OfflineFlags(context).remove(a)
+                        }
+                        Vault.replace(context, emptyList())
                     }
-                    for (a in accounts) {
-                        MonitorPlan.remove(context, a)
-                        Offline(context).remove(a)
-                        OfflineFlags(context).remove(a)
-                    }
-                    Vault.replace(context, emptyList())
                 }
                 check(Vault.accounts(context).isEmpty())
             } finally {

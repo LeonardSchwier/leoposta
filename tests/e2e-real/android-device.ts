@@ -129,9 +129,14 @@ export async function verifyDocumentPicker(run: string) {
 
 export async function verifyDeviceStorage() {
   const adb = await connectEmulator()
+  const paste = clipboardFixture(process.env.LEOPOSTA_TEST_AVD, process.env.LEOPOSTA_TEST_CLIPBOARD_AVD)
+  const job = await adb('shell', 'am', 'instrument', '-w', '-e', 'class',
+    'org.schwier.leoposta.NetworkJobsTest#catchUpKeepsOnePeriodicNetworkJob',
+    'org.schwier.leoposta.test/androidx.test.runner.AndroidJUnitRunner')
+  expect(job).toMatch(/^OK \(1 test\)/m)
   const names = new Set(deviceStorageTests.map(id => 'org.schwier.leoposta.' + id.split('.')[0]))
   const output = await adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', [...names].join(','),
-    ...clipboardFixture(process.env.LEOPOSTA_TEST_AVD, process.env.LEOPOSTA_TEST_CLIPBOARD_AVD),
+    ...paste,
     'org.schwier.leoposta.test/androidx.test.runner.AndroidJUnitRunner')
   return verifyStorageResults(output)
 }

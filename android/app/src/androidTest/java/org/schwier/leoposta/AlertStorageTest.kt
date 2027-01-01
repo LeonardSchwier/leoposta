@@ -13,6 +13,7 @@ class AlertStorageTest {
     @Test fun alertTicketsAreSingleUseAndRemovedWithTheirFolder() {
         val c = InstrumentationRegistry.getInstrumentation().targetContext
         DeviceCredential(compose).checkEmulator()
+        val setting = TestMonitoring(c)
         val manager = c.getSystemService(NotificationManager::class.java)
         val a = Account("alert@example.test", "fictional", "imap.example.test", "smtp.example.test")
         val b = a.copy(email = "other@example.test")
@@ -81,10 +82,11 @@ class AlertStorageTest {
             assertTrue(prefs.all.isEmpty())
             awaitTags()
         } finally {
-            Vault.setMonitoring(c, false)
-            MonitorPlan.cancel(c)
-            for (account in accounts) MonitorPlan.remove(c, account)
-            if (Vault.accounts(c) == accounts) Vault.replace(c, emptyList())
+            setting.restore {
+                MonitorPlan.cancel(c)
+                for (account in accounts) MonitorPlan.remove(c, account)
+                if (Vault.accounts(c) == accounts) Vault.replace(c, emptyList())
+            }
         }
     }
 }

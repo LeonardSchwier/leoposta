@@ -68,6 +68,7 @@ class NetworkJobsTest {
         check(context.allowedMail())
         val prefs = context.getSharedPreferences("alerts", 0)
         val hadSetting = prefs.contains("enabled")
+        val setting = TestMonitoring(context)
         try {
             Vault.setMonitoring(context, true)
             MonitorPlan.schedule(context)
@@ -83,8 +84,7 @@ class NetworkJobsTest {
                 MonitorPlan.cancel(context)
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             } finally {
-                if (hadSetting) Vault.setMonitoring(context, false)
-                else check(prefs.edit().remove("enabled").commit())
+                setting.restore()
             }
         }
         assertFalse(Vault.monitoring(context))
