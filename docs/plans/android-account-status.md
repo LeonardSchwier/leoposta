@@ -103,3 +103,15 @@ baseline before changes. Every step has its own check. Repeat the full
     and remove it only once there are no outstanding changes. Keep the
     final screen, outbox and remote mailbox assertions. Run
     `android-status.device.ts` with both mailbox separators.
+
+16. In `StatusDeviceTest.kt`, reproduce an immediate search for the enabled
+    account status link while the folder list is still loading. In
+    `ScreensJourneyTest.kt` exercise an initially disabled status button.
+    Complete the folder request and grant access in separate observations.
+    Require that method in `scripts/android-parity-local.js` and
+    `scripts/android-parity-local.test.js`. For both openings wait on
+    the UI thread for the same account, the Folders page, a settled session
+    and current access. Keep the existing enabled matcher and server
+    comparisons. Run `node --test scripts/android-parity-local.test.js`,
+    the focused device test, and `android-status.device.ts` with both
+    mailbox separators, including a delayed IMAP folder response.

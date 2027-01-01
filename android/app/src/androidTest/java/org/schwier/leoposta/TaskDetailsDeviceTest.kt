@@ -6,6 +6,9 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
+internal fun taskValidationInEditor() =
+    hasText("Aufgabendaten prüfen", substring = true) and hasAnyAncestor(isDialog())
+
 class TaskDetailsDeviceTest {
     @get:Rule val compose = deviceActivityRule()
     private lateinit var dav: DeviceDav
@@ -80,7 +83,8 @@ class TaskDetailsDeviceTest {
             dav.shown(hasText(reminder) and hasText("15") and hasSetTextAction())
             fill(reminder, "-1")
             dav.click("Speichern")
-            dav.shown(hasText("Aufgabendaten prüfen", substring = true))
+            dav.shown(taskValidationInEditor())
+            dav.shown(hasText(reminder) and hasText("-1") and hasSetTextAction() and hasAnyAncestor(isDialog()))
             check(taskReminder(task("plant-care").document) == "15")
             fill(reminder, "30")
             dav.click("Speichern")

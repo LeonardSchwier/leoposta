@@ -19,3 +19,10 @@ Use DTSTART as the series origin, otherwise DUE. For a new repeat, insert a miss
 ## Shared evidence and limits
 
 A common fixture drives the Linux task parser and editor and the Android wire tests. The real server and device journeys must check the actual stored task and direct steps after a save, completion, a change from another client and deletion. Check the original failure by attempting to complete a weekly task with more occurrences on the previous Android code. Check retention of data supplied by another client. Use a disposable task list, local TLS and no personal accounts. Existing selection and discovery stay in place. Offline DAV replay, several simultaneous lists, creation of a remote collection, reminder delivery, edited exceptions and complex recurrence require separate work. The app does not interact with DAVx⁵ storage or Android calendar and contact providers.
+
+## Invalid reminders in the editor
+
+The feedback for an invalid reminder belongs to the active editor. The
+collection can show the same feedback behind it. Tests must verify the
+visible dialog, the unchanged reminder on the server and the successful
+correction in that same editor.

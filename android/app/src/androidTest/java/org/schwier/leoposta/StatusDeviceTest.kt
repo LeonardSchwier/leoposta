@@ -1,6 +1,7 @@
 package org.schwier.leoposta
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.Base64
@@ -11,6 +12,16 @@ import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+
+internal fun ComposeTestRule.awaitAccountFolders(session: UiSession, account: Account, files: DavFileSession) {
+    waitUntil(180_000) {
+        runOnUiThread {
+            session.account == account && session.page == Page.Folders && !session.busy &&
+                !session.restoring && files.access != null
+        }
+    }
+    waitForIdle()
+}
 
 class StatusDeviceTest {
     @get:Rule val compose = deviceActivityRule()
@@ -43,14 +54,15 @@ class StatusDeviceTest {
                 }
                 dav.shown(hasText("On device"))
                 dav.shown(hasContentDescription("Konten und Ordner")).performClick()
-                openStatus()
-                val grant = compose.runOnIdle { checkNotNull(models[DavFileSession::class.java].access) }
+                val files = compose.runOnIdle { models[DavFileSession::class.java] }
+                openStatus(session, files)
+                val grant = compose.runOnIdle { checkNotNull(files.access) }
                 val copies = cache.copies(account, grant::checkActive)
                 val store = OfflineDavStore(dav.context, account, kind, login, grant::checkActive)
                 try {
                     exercise(copies, store, login)
                     dav.click("Zurück")
-                    openStatus()
+                    openStatus(session, files)
                     compose.onNodeWithText("Erneut prüfen").assertDoesNotExist()
                     compose.onNode(hasText("Posteingang · erreichbar", substring = true)).assertDoesNotExist()
                     requireEmptyOutbox(dav.context, account)
@@ -67,7 +79,8 @@ class StatusDeviceTest {
         dav.marker("Verified account status")
     }
 
-    private fun openStatus() {
+    private fun openStatus(session: UiSession, files: DavFileSession) {
+        compose.awaitAccountFolders(session, account, files)
         val link = hasText("Kontostatus") and hasClickAction() and isEnabled()
         dav.shown(hasScrollToIndexAction()).performScrollToNode(link)
         dav.shown(link).performClick()

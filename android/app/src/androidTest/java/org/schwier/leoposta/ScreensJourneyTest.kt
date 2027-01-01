@@ -43,6 +43,61 @@ class ScreensJourneyTest {
         compose.runOnIdle { assertEquals(1, clicks) }
     }
 
+    @Test fun waitsForFolderActionsBeforeCheckingStatus() {
+        val account = Account("a@example.test", "fictional", "imap.example.test", "smtp.example.test")
+        val session = UiSession(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        session.account = account
+        session.page = Page.Folders
+        session.busy = true
+        val files = DavFileSession().apply { unlocked() }
+        var clicks = 0
+        compose.setContent {
+            LazyColumn {
+                item {
+                    Button(onClick = { clicks++ }, enabled = !session.busy && files.access != null) {
+                        Text("Kontostatus")
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Kontostatus").assertIsNotEnabled()
+        val delayed = object : ComposeTestRule by compose {
+            override fun waitUntil(timeoutMillis: Long, condition: () -> Boolean) {
+                compose.waitUntil(timeoutMillis) {
+                    val ready = condition()
+                    if (!ready) compose.runOnIdle {
+                        if (session.busy) {
+                            files.lock()
+                            session.busy = false
+                        } else files.unlocked()
+                    }
+                    ready
+                }
+            }
+        }
+        delayed.awaitAccountFolders(session, account, files)
+        val link = hasText("Kontostatus") and hasClickAction() and isEnabled()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(link)
+        compose.onNode(link).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, clicks) }
+    }
+
+    @Test fun taskValidationTargetsTheActiveEditor() {
+        val message = "Aufgabendaten prüfen. Die Erinnerung ist ungültig."
+        compose.setContent {
+            Text(message)
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = {},
+                title = { Text("Aufgabe bearbeiten") },
+                text = { Text(message) },
+                confirmButton = {}
+            )
+        }
+        compose.onAllNodesWithText(message).assertCountEquals(2)
+        compose.onNode(taskValidationInEditor())
+            .assertIsDisplayed().assert(hasAnyAncestor(isDialog()))
+    }
+
     @Test fun launchChecksSetupBeforeSaving() {
         compose.setContent {
             Leoposta(emptyList(), { error("Unexpected save") }, {}, false, {})

@@ -28,6 +28,8 @@ test('standalone device checks require real completions, including offline MIME 
     'ContactImagesTest.chosenFilesBecomeBoundedJpegsWithWhiteBackground',
     'ContactImagesTest.malformedOversizedAndPartialPicturesAreRejected',
     'ScreensJourneyTest.waitsForDeferredRowsBelowTheViewport',
+    'ScreensJourneyTest.waitsForFolderActionsBeforeCheckingStatus',
+    'ScreensJourneyTest.taskValidationTargetsTheActiveEditor',
     'OfflineTest.managedSelectionKeepsMailAndAttachmentsButRetiresTheOldCache',
     'OfflineTest.offlineMimeSurvivesReopeningWithinTheCurrentMailbox',
     'DeliveryTransferTest.accountCheckKeepsJobsDormantAndDoesNotResolveUncertainDeliveries',

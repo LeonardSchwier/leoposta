@@ -44,3 +44,13 @@ Use the [task details design](../design/android-task-details.md), [Linux task be
 While the Compose test waits for a network checkpoint, advance the UI
 through `waitUntil`. Block only the network worker on the fixture's
 release signal. Keep the existing deadlines and the request counts.
+
+## Validation while editing a task
+
+Reproduce a negative reminder in `TaskDetailsDeviceTest.kt` on both mailbox
+layouts. Count the collection and editor messages separately. In
+`ScreensJourneyTest.kt` put identical feedback in both places and assert
+which one is displayed. Register the check in `scripts/android-parity-local.js`
+and its test. Require the active dialog for validation and verify that the
+invalid value has not reached CalDAV. Run the focused device test and
+`android-tasks.device.ts`, then both full layouts.

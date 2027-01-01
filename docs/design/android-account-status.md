@@ -51,3 +51,13 @@ and DAV content before and after each Android journey. Preserve unread
 mail, the explicit mail copy, queued edits and unresolved outcomes.
 Record a result only when the check belongs to the same unlocked screen
 and the account and relevant DAV login are still current.
+
+## Opening status during folder discovery
+
+The folder screen renders before its IMAP listing completes. During the
+request the status action stays disabled. Tests must wait for the intended
+account on the folder screen, a completed request and restoration, and
+current access before searching for the enabled action. The same conditions
+apply on return from status. A disabled button or a different account must
+never satisfy the check. The status inspection still leaves mail, contacts
+and local edits unchanged.

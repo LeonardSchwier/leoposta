@@ -21,6 +21,8 @@ export const deviceStorageTests = [
   'ScreensJourneyTest.contactCannotChangeRecipientsOfAnExistingDraft',
   'ScreensJourneyTest.composeRemovesAttachmentBeforeDiscard',
   'ScreensJourneyTest.waitsForDeferredRowsBelowTheViewport',
+  'ScreensJourneyTest.waitsForFolderActionsBeforeCheckingStatus',
+  'ScreensJourneyTest.taskValidationTargetsTheActiveEditor',
   'SnoozeStateTest.encryptedStatePreservesSignedPackedIdentitiesAndAccountSeparation',
   'VaultTest.encryptedRoundTripAndRemoval',
   'VaultTest.nativeGenerationChange'
