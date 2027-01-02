@@ -73,22 +73,26 @@ test.describe('message list rows', () => {
     await expect(app.locator('.message-view .message-subject')).toHaveText('Café crème und Äpfel')
   })
 
-  test('dates: today shows a time, yesterday says Yesterday, older shows the date', async ({ mailbox, app }) => {
-    const now = new Date()
-    const todayEarly = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 5)
-    const yesterdayLate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 55)
-    const old = new Date(now.getTime() - 40 * DAY)
-    await mailbox.seed('INBOX', [
-      { subject: 'Dated today', text: 't', date: todayEarly },
-      { subject: 'Dated yesterday', text: 'y', date: yesterdayLate },
-      { subject: 'Dated old', text: 'o', date: old }
-    ])
-    await app.reload()
-    await expect(row(app, 'Dated today').locator('.message-date')).toHaveText(/\d{1,2}:\d{2}/)
-    await expect(row(app, 'Dated yesterday').locator('.message-date')).toHaveText('Yesterday')
-    const oldText = old.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-    await expect(row(app, 'Dated old').locator('.message-date')).toHaveText(oldText)
-  })
+  for (const day of [undefined, '2026-01-01', '2026-01-15', '2026-12-15']) {
+    test(`dates: today shows a time, yesterday says Yesterday, older shows the date${day ? ` (on ${day})` : ''}`, async ({ mailbox, app }) => {
+      const now = day ? new Date(`${day}T12:00:00`) : new Date()
+      if (day) await app.clock.setFixedTime(now)
+      const todayEarly = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 5)
+      const yesterdayLate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 55)
+      const old = new Date(now.getTime() - 40 * DAY)
+      await mailbox.seed('INBOX', [
+        { subject: 'Dated today', text: 't', date: todayEarly },
+        { subject: 'Dated yesterday', text: 'y', date: yesterdayLate },
+        { subject: 'Dated old', text: 'o', date: old }
+      ])
+      await app.reload()
+      await expect(row(app, 'Dated today').locator('.message-date')).toHaveText(/\d{1,2}:\d{2}/)
+      await expect(row(app, 'Dated yesterday').locator('.message-date')).toHaveText('Yesterday')
+      const year = old.getFullYear() === now.getFullYear() ? undefined : 'numeric'
+      const oldText = old.toLocaleDateString('en-US', { year, month: 'short', day: 'numeric' })
+      await expect(row(app, 'Dated old').locator('.message-date')).toHaveText(oldText)
+    })
+  }
 
   test('a date in another timezone is shown in local time', async ({ mailbox, user, app }) => {
     await appendRaw(mailbox, 'INBOX', [
