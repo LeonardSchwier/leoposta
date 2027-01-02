@@ -1,4 +1,6 @@
 export const deviceStorageTests = [
+  'AppLockScreenTest.choiceIsStoredAndCanBeTakenBackFromTheAccountSetup',
+  'AppLockScreenTest.warningOffersSettingsRetryAndContinuing',
   'DeliveryTransferTest.delayedDuplicateFailsTheRecoveryProofEvenWhenTheComposeDraftIsGone',
   'DeliveryTransferTest.persistedJobCanBeWithdrawnWithoutDelivery',
   'DeliveryTransferTest.schedulingAndUndoSurviveBothSidesOfOwnershipCommit',

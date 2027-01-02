@@ -644,7 +644,7 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
 @Composable
 internal fun Leoposta(
     accounts: List<Account>, save: (AccountAddition) -> Unit, remove: (Account) -> Unit,
-    monitoring: Boolean, toggle: () -> Unit
+    monitoring: Boolean, toggle: () -> Unit, requireLock: (() -> Unit)? = null
 ) {
     val session = viewModel<UiSession>()
     LaunchedEffect(accounts) {
@@ -658,7 +658,7 @@ internal fun Leoposta(
             if (tools) {
                 AccountTools(accounts, { tools = false; save(it); session.switchTo(it.account) }, { tools = false })
             } else if (session.page == Page.Setup || accounts.isEmpty()) {
-                Setup(accounts, { session.navigate(Page.Inbox) }, { tools = true }) {
+                Setup(accounts, { session.navigate(Page.Inbox) }, { tools = true }, requireLock) {
                     save(AccountAddition(it))
                     session.switchTo(it)
                 }
@@ -666,7 +666,7 @@ internal fun Leoposta(
                 session.account?.let { active ->
                     if (session.restoring) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
-                    } else key(active) { Mailbox(session, active, accounts, remove, monitoring, toggle) }
+                    } else key(active) { Mailbox(session, active, accounts, remove, monitoring, toggle, requireLock) }
                 }
             }
         }
@@ -674,7 +674,9 @@ internal fun Leoposta(
 }
 
 @Composable
-private fun Setup(accounts: List<Account>, cancel: () -> Unit, tools: () -> Unit, save: (Account) -> Unit) {
+private fun Setup(
+    accounts: List<Account>, cancel: () -> Unit, tools: () -> Unit, requireLock: (() -> Unit)?, save: (Account) -> Unit
+) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var imap by remember { mutableStateOf("") }
@@ -696,6 +698,7 @@ private fun Setup(accounts: List<Account>, cancel: () -> Unit, tools: () -> Unit
         Text("Leoposta", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
         Text("Konto hinzufügen", style = MaterialTheme.typography.titleLarge)
         TextButton(tools) { Text("Import, Export & Kontostatus") }
+        requireLock?.let { AppLockOff(appLockText(), it) }
         Field("E-Mail-Adresse", email, {
             if (email.isNotBlank() && !email.trim().equals(it.trim(), true)) {
                 password = ""
@@ -778,7 +781,7 @@ private fun Action(icon: ImageVector, label: String, enabled: Boolean = true, cl
 @Composable
 internal fun Mailbox(
     s: UiSession, a: Account, accounts: List<Account>, remove: (Account) -> Unit,
-    monitoring: Boolean, toggle: () -> Unit
+    monitoring: Boolean, toggle: () -> Unit, requireLock: (() -> Unit)? = null
 ) {
     var combined by remember { mutableStateOf(false) }
     if (combined) {
@@ -969,6 +972,7 @@ internal fun Mailbox(
                                 leadingContent = { Icon(Icons.Default.CloudDownload, null) },
                                 modifier = Modifier.clickable { copyMail = true })
                             FolderEditor(s)
+                            requireLock?.let { AppLockOff(appLockText(), it) }
                             HorizontalDivider()
                         }
                     }
