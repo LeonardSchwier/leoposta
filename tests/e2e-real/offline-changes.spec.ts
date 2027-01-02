@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { test, expect, TOKEN, mbox } from './fixtures'
 import { expectList, specialItem } from './helpers-folders'
-import { copied, offlineStatus } from './helpers-offline'
+import { copied, offlineStatus, withPreviousCopy } from './helpers-offline'
 
 const H = { 'x-leoposta-token': TOKEN }
 const SAVED = 'Saved on this computer. It will reach the server when it can be reached.'
@@ -21,13 +21,19 @@ test('changes made with the mail server stopped reach it once, in order, when it
   await app.reload()
   await expectList(app, ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot'])
 
-  await mailbox.with(async (c) => {
-    const lock = await c.getMailboxLock('INBOX')
-    try { await c.messageDelete({ subject: 'Echo' }, { uid: false }) } finally { lock.release() }
-  })
-  imap('stop-imap')
   let serverBack = false
-  try {
+  await withPreviousCopy({
+    request, base, email: user, messages: 6,
+    imap(command) {
+      imap(command)
+      serverBack = command === 'start-imap'
+    }
+  }, async () => {
+    await mailbox.with(async (c) => {
+      const lock = await c.getMailboxLock('INBOX')
+      try { expect(await c.messageDelete({ subject: 'Echo' }, { uid: false })).toBe(true) } finally { lock.release() }
+    })
+  }, async () => {
     await app.reload()
     await expectList(app, ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot'])
     const row = (subject: string) => app.locator('.message-row', { hasText: subject })
@@ -55,10 +61,7 @@ test('changes made with the mail server stopped reach it once, in order, when it
     await app.keyboard.press('s')
 
     expect((await offlineStatus(request, base, user)).changes.pending).toBeGreaterThanOrEqual(6)
-  } finally {
-    imap('start-imap')
-    serverBack = true
-  }
+  })
   expect(serverBack).toBe(true)
 
   await specialItem(app, 'Sent').click()

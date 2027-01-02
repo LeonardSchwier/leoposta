@@ -32,3 +32,63 @@ In `tests/e2e-real/offline-dav-create.spec.ts`, reproduce an already listed pair
 2. Implement the parser in `scripts/android-parity-local.js` and call it from an isolated Android Playwright test. Keep remote-provider tests in their existing individual journeys. Use a separate device case that deliberately queues a delayed duplicate and proves the recovery check detects it.
 3. Exercise the encrypted MIME cache across re-opening, loss of network and invalidation on a disposable account. Check body, attachment and headers. Extend the Linux offline viewer test to show the matching raw headers while Dovecot is stopped.
 4. Link only those results that assert the corresponding behaviour. Run the contract and both IMAP layouts with the exact source revision and check that all original tests still run.
+
+## Visible outcomes
+
+1. In `scripts/android-parity-run.test.js`, require the named Linux cases
+   and their Android counterparts for visible actions. In
+   `scripts/android-parity-local.test.js`, check every new Compose method.
+   Run both files with `node --test` before changing the registry. Confirm
+   that the missing cases fail independently.
+2. In `tests/e2e-real/offline-read.spec.ts`, save a readable message with a
+   Message-ID, open it with IMAP stopped, require the thread lookup and
+   snooze request to report their specific server failures, check the
+   waiting list and restore IMAP in a finally block. Verify the same UID
+   and a successful lookup on reconnection. Run against both separators.
+3. In `ScreensJourneyTest.kt`, add tests for changing the system theme,
+   the reader, and paste selection. In the connectivity cases, close
+   an emulator loopback connection before TLS and require evidence of the
+   actual connection. Check the visible failure and the absence of a local
+   snooze record. Require these results in `scripts/android-parity-local.js`
+   and run the complete local instrumentation group.
+4. In `SmimeTest.kt`, use the existing temporary PKCS#12 fixture. Check a
+   rejected password, the expected certificate and matching address on
+   retry. Run the release JVM tests. Compare with the Linux import journey.
+5. Exercise the real Linux preference and the conversation it exposes in
+   `conversation.spec.ts`, a cancelled paste in `formatted-paste.spec.ts`
+   and a local image in `reading.spec.ts`. Check the delivered message,
+   underlying server records and decoded image. Run as PWA and desktop.
+6. In `docs/android-parity.json`, link only independently demonstrated
+   behaviours. Preserve the limits of each comparison. Run the catalogue,
+   continuity, device and provider checks, then the verification gate
+   against the tested tree. Compare the packaged application inputs
+   with the previously tested revision.
+
+7. In `scripts/android-parity-local.test.js`, reject a missing or different
+   clipboard fixture name. Implement the check in `scripts/android-parity-local.js`
+   and use its arguments only in `verifyDeviceStorage`. Name the disposable
+   emulator in `.github/workflows/android.yml` and document the separate
+   permission in `android/README.md`. Only write the fixture after the activity
+   has focus and confirms an empty clipboard. Clear only its own entry.
+8. Require the actual preference change in the conversation test's response
+   predicate and verify the response and persisted view.
+
+## Show the change in test mappings
+
+1. Extend the temporary Git fixture in
+   `scripts/android-parity-continuity.test.js`. Test two missing pairs,
+   a partial pair with an open review, a review without a partial flag
+   and complete mappings including a device-only mapping. Reuse cases
+   between IDs and cover additional device journeys. Require a comparison
+   between six old IDs and seven current ones. The open count must move
+   from four to two. Check that rejected comparisons emit no success table.
+   Run `node --test scripts/android-parity-continuity.test.js` before
+   implementing output and inspect the failing assertion.
+2. In `scripts/android-parity-continuity.js`, load each revision once.
+   Preserve `compareWithBase(sha, root)` and its result. On CLI success,
+   calculate `open = missing + partialPairs + reviewOnly` and render
+   fixed Markdown labels with numeric counts. Route the same output through
+   `tee -a "$GITHUB_STEP_SUMMARY"` in `.github/workflows/android.yml` with
+   Bash pipeline failure propagation. Re-run the Node test and check both
+   a successful comparison and an invalid base through the workflow command.
+   Compare the counts with the mapped test inventory on disk.

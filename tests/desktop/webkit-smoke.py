@@ -187,6 +187,7 @@ DRAG_PREP_JS = r"""
   const target = [...document.querySelectorAll('.sidebar .folder-item')]
     .find((b) => (b.querySelector('.folder-name') || {}).textContent === folder);
   if (!row || !target) return JSON.stringify({ ready: false, why: 'row ' + !!row + ' folder ' + !!target });
+  window.__dragFolder = folder;
   const c = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + Math.min(r.width / 2, 120), y: r.top + r.height / 2 }; };
   return JSON.stringify({ ready: true, row: c(row), folder: c(target), dpr: window.devicePixelRatio });
 })()
@@ -203,7 +204,20 @@ DRAG_MEASURE_JS = r"""
   };
   const ghost = document.querySelector('.lp-drag-image--ghost');
   const inbox = [...document.querySelectorAll('.sidebar .folder-item .folder-name')].find((e) => e.textContent === 'Inbox');
-  return JSON.stringify({ ghost: !!ghost && !ghost.hidden, title: textRect(ghost && ghost.querySelector('.lp-drag-image__title')), reference: textRect(inbox) });
+  let marker = null;
+  if (ghost && !ghost.hidden) {
+    let mark = ghost.querySelector('[data-paint-check]');
+    if (!mark) {
+      mark = document.createElement('span');
+      mark.dataset.paintCheck = '';
+      mark.style.cssText = 'position:absolute;right:0;bottom:0;width:8px;height:4px;pointer-events:none;background:linear-gradient(to right,#f0f 50%,#0f0 50%)';
+      ghost.appendChild(mark);
+    }
+    const r = mark.getBoundingClientRect();
+    marker = {x:r.x, y:r.y, w:r.width, h:r.height};
+  }
+  return JSON.stringify({ ghost: !!ghost && !ghost.hidden, marker,
+    title: textRect(ghost && ghost.querySelector('.lp-drag-image__title')), reference: textRect(inbox) });
 })()
 """
 
@@ -211,8 +225,10 @@ DRAG_CHECK_JS = r"""
 (() => {
   const subject = %(subject)s;
   const rowLeft = [...document.querySelectorAll('.message-row')].some((r) => r.textContent.includes(subject));
+  const active = [...document.querySelectorAll('.sidebar .drop-target .folder-name')]
+    .some((e) => e.textContent === window.__dragFolder);
   return JSON.stringify({ done: !rowLeft && (window.__dragImages || []).length > 0, rowLeft,
-    images: window.__dragImages || [], highlighted: !!window.__dropHighlight, leftovers: document.querySelectorAll('.lp-drag-image').length,
+    images: window.__dragImages || [], active, highlighted: !!window.__dropHighlight, leftovers: document.querySelectorAll('.lp-drag-image').length,
     dpr: window.devicePixelRatio });
 })()
 """
@@ -274,12 +290,29 @@ def token_script(origin, token):
         json.dumps(origin), json.dumps(token))
 
 
-def capture_root(ox, oy, rect, scale):
-    x, y = int(round((ox + rect["x"]) * scale)), int(round((oy + rect["y"]) * scale))
-    w, h = max(2, int(round(rect["w"] * scale))), max(2, int(round(rect["h"] * scale)))
+def capture_root():
     with tempfile.NamedTemporaryFile(suffix=".png") as f:
-        subprocess.run(["import", "-window", "root", "-crop", "%dx%d+%d+%d" % (w, h, x, y), "+repage", f.name], check=True)
+        subprocess.run(["import", "-window", "root", f.name], check=True)
         return GdkPixbuf.Pixbuf.new_from_file(f.name)
+
+
+def screen_rect(rect, ox, oy, scale):
+    return (round((ox + rect["x"]) * scale), round((oy + rect["y"]) * scale),
+            round(rect["w"] * scale), round(rect["h"] * scale))
+
+
+def overlaps(a, b):
+    x, y, w, h = a
+    u, v, width, height = b
+    return x < u + width and u < x + w and y < v + height and v < y + h
+
+
+def painted(mark):
+    px = mark.get_pixels()
+    def color(x):
+        i = mark.get_height() // 2 * mark.get_rowstride() + x * mark.get_n_channels()
+        return tuple(px[i:i + 3])
+    return color(mark.get_width() // 4) == (255, 0, 255) and color(3 * mark.get_width() // 4) == (0, 255, 0)
 
 
 def text_detail(pixbuf):
@@ -329,6 +362,7 @@ class Smoke:
         self.drag_deadline = None
         self.drag_nudges = 0
         self.drag_sharpness = None
+        self.drag_marker = None
 
         ctx = WebKit2.WebContext.new_ephemeral()
         ctx.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
@@ -501,11 +535,21 @@ class Smoke:
     def xdotool(self, *commands):
         self.drag_proc = subprocess.Popen(["sh", "-c", " && ".join(commands)])
 
+    def drag_scale_matches(self, r):
+        scale, dpr, expected = self.win.get_scale_factor(), r.get("dpr"), self.args.drag_scale
+        if expected is None or scale == dpr == expected:
+            return True
+        self.failures.append("expected drag scale %d, got GTK %s and WebKit %s" % (expected, scale, dpr))
+        self.finish(1, "drag")
+        return False
+
     def on_drag_prep(self, r):
         if self.phase != "drag" or self.drag_plan is not None:
             return
         if not r.get("ready"):
             self.last_view = r.get("why")
+            return
+        if not self.drag_scale_matches(r):
             return
         scale = self.win.get_scale_factor()
         _, ox, oy = self.win.get_window().get_origin()
@@ -537,7 +581,13 @@ class Smoke:
             self.xdotool(*["xdotool mousemove %d %d" % (rx + (fx - rx) * i // 12, ry + (fy - ry) * i // 12) for i in range(1, 13)])
             return
         if self.drag_stage == "travel":
-            if not r.get("highlighted"):
+            if not self.drag_scale_matches(r):
+                return
+            if not r.get("highlighted") or not r.get("active"):
+                if self.drag_sharpness is not None:
+                    self.failures.append("drag moved off the destination after the measurement")
+                    self.finish(1, "drag")
+                    return
                 self.drag_nudges += 1
                 self.xdotool("xdotool mousemove %d %d" % (fx + wiggle, fy))
                 return
@@ -545,9 +595,18 @@ class Smoke:
                 self.drag_stage = "measure"
                 self.eval(DRAG_MEASURE_JS, self.on_drag_measure)
                 return
+            if self.args.drag_screenshot:
+                try:
+                    frame = capture_root()
+                    if self.drag_marker and painted(frame.new_subpixbuf(*self.drag_marker)):
+                        return
+                    frame.savev(self.args.drag_screenshot, "png", [], [])
+                except (GLib.Error, OSError, subprocess.SubprocessError) as exc:
+                    self.failures.append("could not save the drag frame: %s" % exc)
+                    self.finish(1, "drag")
+                    return
             self.drag_stage = "drop"
-            shot = ["import -window root %s || true" % json.dumps(self.args.drag_screenshot)] if self.args.drag_screenshot else []
-            self.xdotool(*shot, "xdotool mousemove %d %d" % (fx + 2, fy), "xdotool mouseup 1")
+            self.xdotool("xdotool mousemove %d %d" % (fx + 2, fy), "xdotool mouseup 1")
             return
         if self.drag_stage == "drop":
             self.drag_stage = "done"
@@ -556,18 +615,42 @@ class Smoke:
     def on_drag_measure(self, m):
         if self.phase != "drag" or self.drag_stage != "measure":
             return
-        if not m.get("ghost") or not m.get("title") or not m.get("reference"):
+        if not m.get("ghost") or not m.get("title") or not m.get("reference") or not m.get("marker"):
             self.failures.append("no drag chip drawn in the page during the drag on a HiDPI screen: %s" % m)
             self.finish(1, "drag")
             return
         scale = self.win.get_scale_factor()
         _, ox, oy = self.win.get_window().get_origin()
-        title = text_detail(capture_root(ox, oy, m["title"], scale))
-        reference = text_detail(capture_root(ox, oy, m["reference"], scale))
+        try:
+            frame = capture_root()
+        except (GLib.Error, OSError, subprocess.SubprocessError) as exc:
+            self.failures.append("could not capture the drag frame: %s" % exc)
+            self.finish(1, "drag")
+            return
+        marker, subject, inbox = rects = [screen_rect(m[key], ox, oy, scale) for key in ("marker", "title", "reference")]
+        if any(x < 0 or y < 0 or w < 2 or h < 2 or x + w > frame.get_width() or y + h > frame.get_height()
+               for x, y, w, h in rects) or overlaps(marker, subject) or overlaps(marker, inbox) or overlaps(subject, inbox):
+            self.failures.append("invalid drag measurement areas: %s" % m)
+            self.finish(1, "drag")
+            return
+        if not painted(frame.new_subpixbuf(*marker)):
+            self.drag_stage = "travel"
+            return
+        self.drag_marker = marker
+        title = text_detail(frame.new_subpixbuf(*subject))
+        reference = text_detail(frame.new_subpixbuf(*inbox))
         self.drag_sharpness = {"title": round(title, 2), "reference": round(reference, 2)}
         print("[smoke] drag chip detail %.2f vs sidebar text %.2f (device px, scale %d)" % (title, reference, scale), flush=True)
         if reference <= 0 or title < 0.5 * reference:
             self.failures.append("the dragged chip is blurred: detail %.2f vs %.2f for sidebar text (a 1x bitmap blown up)" % (title, reference))
+            self.finish(1, "drag")
+            return
+        self.eval("(() => { document.querySelector('.lp-drag-image--ghost [data-paint-check]').remove(); return 'true'; })()",
+                  self.on_drag_marker_removed)
+
+    def on_drag_marker_removed(self, removed):
+        if removed is not True:
+            self.failures.append("could not remove the drag preview marker")
             self.finish(1, "drag")
             return
         self.drag_stage = "travel"
@@ -577,6 +660,8 @@ class Smoke:
             self.last_view = r
             return
         if self.drag_proc is not None and self.drag_proc.poll() is None:
+            return
+        if not self.drag_scale_matches(r):
             return
         imgs, dpr = r.get("images") or [], r.get("dpr") or 1
         problems = []
@@ -678,6 +763,7 @@ def main():
     ap.add_argument("--drag-to-folder", metavar="NAME",
                     help="then drag the --click-text row onto sidebar mailbox NAME with the real pointer (needs xdotool, X11)")
     ap.add_argument("--drag-screenshot", metavar="PNG", help="screen grab during that drag (needs ImageMagick import)")
+    ap.add_argument("--drag-scale", type=int, choices=(1, 2), help="require this GTK scale and WebKit pixel ratio for the drag")
     ap.add_argument("--screenshot", help="write a PNG of the window on success")
     ap.add_argument("--width", type=int, default=1180)
     ap.add_argument("--height", type=int, default=780)

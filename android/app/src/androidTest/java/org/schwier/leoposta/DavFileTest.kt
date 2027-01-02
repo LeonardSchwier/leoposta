@@ -29,13 +29,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.platform.app.InstrumentationRegistry
-import java.security.KeyStore
-import java.security.cert.CertificateFactory
-import java.util.Base64
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManagerFactory
-import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -100,7 +95,7 @@ class DavFileTest {
         check(Vault.accounts(context).isEmpty() && !Vault.monitoring(context))
         val account = Account("files-$run@example.test", "pass", "localhost", "localhost")
         val login = DavLogin("https://localhost:19995/files-$run/$folder/", "files-$run", "pass")
-        val trust = testTrust(requireNotNull(args.getString("davCert")))
+        val trust = DeviceCredential(compose).loopbackTrust(requireNotNull(args.getString("davCert")))
         val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
         val send = { request: Request ->
             Dav.execute(login, request.newBuilder(), OkHttpClient.Builder().sslSocketFactory(tls.socketFactory, trust))
@@ -114,7 +109,7 @@ class DavFileTest {
             val dest = document(resolver, "Export-$run." + format.lowercase(), mime).also { made.add(it) }
             requireNotNull(resolver.openOutputStream(source, "wt")).use { it.write(fixture(run, card).toByteArray()) }
             val chooser = DocumentResults(context, source, dest, mime)
-            val files = DavFileSession()
+            val files = DavFileSession().apply { unlocked() }
             compose.setContent {
                 MaterialTheme {
                     CompositionLocalProvider(LocalActivityResultRegistryOwner provides chooser) {
@@ -213,15 +208,6 @@ class DavFileTest {
         }
     }
 
-    private fun testTrust(encoded: String): X509TrustManager {
-        val cert = CertificateFactory.getInstance("X.509").generateCertificate(Base64.getUrlDecoder().decode(encoded).inputStream())
-        val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
-            load(null)
-            setCertificateEntry("localhost", cert)
-        }
-        val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
-        return factory.trustManagers.filterIsInstance<X509TrustManager>().single()
-    }
 }
 
 private class DocumentResults(context: Context, source: Uri, destination: Uri, mime: String) : ActivityResultRegistryOwner {

@@ -208,11 +208,24 @@ export function readAlarm({ ACTION, TRIGGER }) {
   return /^\d{8}T\d{6}Z$/.test(value) ? { at: value } : null
 }
 
+const MAX_EXPLICIT_DATES = 4096
+
+function readDates(property, target) {
+  if (target.length >= MAX_EXPLICIT_DATES) return
+  const values = property.value.split(',', MAX_EXPLICIT_DATES - target.length)
+  for (const value of values) {
+    const date = parseDateValue(value, property.params)
+    if (!date || date.mo < 1 || date.mo > 12 || date.d < 1 || date.d > daysInMonth(date.y, date.mo)) continue
+    if (date.h > 23 || date.mi > 59 || date.s > 59) continue
+    target.push(date)
+  }
+}
+
 export function parseEvents(ics) {
   const lines = unfoldLines(ics)
   const out = []
   for (const b of blocks(lines, 'VEVENT')) {
-    const ev = { uid: '', summary: '', location: '', description: '', attendees: [], conference: [], exdates: [], rrule: null, dtstart: null, dtend: null, duration: null, recurrenceId: null, status: '', alarms: [] }
+    const ev = { uid: '', summary: '', location: '', description: '', attendees: [], conference: [], exdates: [], rdates: [], series: false, rrule: null, dtstart: null, dtend: null, duration: null, recurrenceId: null, status: '', alarms: [] }
     let depth = 0
     let alarm = null
     for (const line of b.slice(1, -1)) {
@@ -252,11 +265,11 @@ export function parseEvents(ics) {
         case 'DURATION': ev.duration = parseDuration(p.value); break
         case 'RRULE': ev.rrule = p.value.trim(); break
         case 'RECURRENCE-ID': ev.recurrenceId = parseDateValue(p.value, p.params); break
+        case 'EXRULE': ev.series = true; break
+        case 'RDATE':
         case 'EXDATE':
-          for (const v of p.value.split(',')) {
-            const d = parseDateValue(v, p.params)
-            if (d) ev.exdates.push(d)
-          }
+          ev.series = true
+          readDates(p, p.name === 'RDATE' ? ev.rdates : ev.exdates)
           break
         case 'ATTENDEE': {
           const m = /^mailto:(.+)$/i.exec(p.value.trim())
@@ -265,6 +278,7 @@ export function parseEvents(ics) {
         }
       }
     }
+    if (ev.recurrenceId && ev.status === 'CANCELLED' && !ev.dtstart) ev.dtstart = ev.recurrenceId
     if (ev.dtstart) out.push(ev)
   }
   return out
@@ -308,7 +322,11 @@ function parseRrule(s) {
 
 function daysInMonth(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate() }
 function withDate(parts, y, mo, d) { return { ...parts, y, mo, d } }
-function keyOf(p) { return `${p.y}-${p.mo}-${p.d}T${p.h}:${p.mi}:${p.s}` }
+function occurrenceKey(p) {
+  if (p.allDay) return dateKey(p)
+  if (p.utc || p.tzid) return toUtcMs(p)
+  return `${dateKey(p)}T${p.h}:${p.mi}:${p.s}`
+}
 function dateKey(p) { return `${p.y}-${p.mo}-${p.d}` }
 
 function periodDates(rule, start, py, pmo, pd) {
@@ -428,13 +446,31 @@ function advance(rule, y, mo, d) {
 const MAX_ITERATIONS = 20000
 
 export function occurrenceStarts(ev, rangeEndMs, until = Infinity, info = {}) {
+  const starts = ruleStarts(ev, rangeEndMs, until, info)
+  if (!ev.rdates?.length && !ev.exdates.length) return starts
+  const excluded = new Set(ev.exdates.map(occurrenceKey))
+  const unique = new Map()
+  for (const candidate of starts) {
+    const key = occurrenceKey(candidate)
+    if (!excluded.has(key) && !excluded.has(dateKey(candidate))) unique.set(key, candidate)
+  }
+  for (const date of ev.rdates ?? []) {
+    if (until !== Infinity && Date.now() > until) break
+    if (date.allDay !== ev.dtstart.allDay || toUtcMs(date) >= rangeEndMs) continue
+    const key = occurrenceKey(date)
+    if (!unique.has(key) && !excluded.has(key) && !excluded.has(dateKey(date))) unique.set(key, date)
+  }
+  const dates = [...unique.values()]
+  return ev.rdates?.length ? dates.sort((a, b) => toUtcMs(a) - toUtcMs(b)) : dates
+}
+
+function ruleStarts(ev, rangeEndMs, until, info) {
   if (!ev.rrule) return [ev.dtstart]
   const rule = parseRrule(ev.rrule)
   if (!['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(rule.freq)) return [ev.dtstart]
   const start = ev.dtstart
   const startMs = toUtcMs(start)
   const untilMs = rule.until ? toUtcMs(rule.until.allDay ? { ...rule.until, h: 23, mi: 59, s: 59 } : rule.until) : Infinity
-  const ex = new Set(ev.exdates.map(e => (e.allDay ? dateKey(e) : keyOf(e))))
   const out = []
   let produced = 0
   let [py, pmo, pd] = rule.freq === 'MONTHLY' ? [start.y, start.mo, 1] : rule.freq === 'YEARLY' ? [start.y, 1, 1] : [start.y, start.mo, start.d]
@@ -449,7 +485,7 @@ export function occurrenceStarts(ev, rangeEndMs, until = Infinity, info = {}) {
       }
       produced++
       if (ms >= rangeEndMs) return out
-      if (!ex.has(keyOf(cand)) && !ex.has(dateKey(cand))) out.push(cand)
+      out.push(cand)
     }
     ;[py, pmo, pd] = advance(rule, py, pmo, pd)
     if (!(Date.UTC(py, pmo - 1, pd) <= rangeEndMs + 366 * 86400000)) return out
@@ -510,12 +546,12 @@ export function expandForRange(ics, rangeStartMs = -Infinity, rangeEndMs = Infin
   }
   for (const m of masters) {
     if (spent()) break
-    const recurring = !!m.rrule
     const own = overrides.filter(o => o.uid === m.uid)
-    const overridden = new Set(own.map(o => toUtcMs(o.recurrenceId)))
+    const recurring = !!m.rrule || m.series || own.length > 0
+    const overridden = new Set(own.map(o => occurrenceKey(o.recurrenceId)))
     for (const st of occurrenceStarts(m, rangeEndMs, limit?.until)) {
       if (spent()) break
-      if (recurring && overridden.has(toUtcMs(st))) continue
+      if (recurring && overridden.has(occurrenceKey(st))) continue
       emit(m, st, recurring ? { recurring: true, rrule: m.rrule, recurrenceId: formatForClient(st) } : { recurring: false })
     }
     for (const o of own) {

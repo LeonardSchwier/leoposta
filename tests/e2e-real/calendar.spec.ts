@@ -1,4 +1,5 @@
 import { test, expect, TOKEN, accountBody } from './fixtures'
+import { calendarDate, calendarZone } from './calendar-day'
 import { Dav, ics, ymd } from './dav'
 import type { Page } from '@playwright/test'
 
@@ -6,12 +7,20 @@ const H = { 'x-leoposta-token': TOKEN }
 const pad = (n: number) => String(n).padStart(2, '0')
 const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 
-test.use({ timezoneId: 'Europe/Berlin' })
+test.use({ timezoneId: calendarZone })
 
 async function openCalendar(app: Page) {
   await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
   await expect(app.locator('.calendar')).toBeVisible()
 }
+async function saveUpdatedEvent(app: Page) {
+  const write = app.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/calendar/event')
+  await app.getByRole('button', { name: 'Save changes' }).click()
+  expect((await write).ok()).toBe(true)
+  await expect(app.getByRole('dialog', { name: 'Edit event' })).toHaveCount(0)
+  await expect(app.getByTestId('toast')).toContainText('Event updated')
+}
+
 const cell = (app: Page, d: Date) => app.locator(`.cell[data-date="${iso(d)}"]`)
 
 test.describe('calendar', () => {
@@ -23,7 +32,7 @@ test.describe('calendar', () => {
     await expect(app.locator('.cal-item', { hasText: 'Personal' })).toBeVisible()
     await expect(app.locator('.cal-item', { hasText: 'Work' })).toBeVisible()
 
-    const day = new Date(); day.setDate(12)
+    const day = calendarDate(); day.setDate(12)
     await cell(app, day).click()
     await expect(app.getByRole('heading', { name: 'New event' })).toBeVisible()
     await app.getByLabel('Target calendar').selectOption({ label: 'Personal' })
@@ -74,7 +83,7 @@ test.describe('calendar', () => {
   test('all-day (multi-day), TZID, UTC and recurring events are placed on the right local days; month/week navigation', async ({ app, user }) => {
     const dav = new Dav(user)
     const cal = await dav.mkcalendar('personal', 'Personal')
-    const now = new Date()
+    const now = calendarDate()
     const y = now.getFullYear(), m = now.getMonth()
     const d = (day: number, month = m) => new Date(y, month, day)
     await dav.put(`${cal}allday.ics`, ics('allday-1', [`DTSTART;VALUE=DATE:${ymd(d(3))}`, `DTEND;VALUE=DATE:${ymd(d(6))}`, 'SUMMARY:Holiday trip']), 'text/calendar')
@@ -157,7 +166,7 @@ test.describe('calendar', () => {
     const loaded = new Promise<void>((r) => { release = r })
     await app.route('**/api/calendar/calendars', async (route) => { await loaded; await route.continue() })
     await app.locator('.sidebar').getByRole('button', { name: /Calendar/ }).click()
-    const day = new Date(); day.setDate(17)
+    const day = calendarDate(); day.setDate(17)
     await cell(app, day).click()
     await expect(app.getByRole('heading', { name: 'New event' })).toHaveCount(0)
     release()
@@ -169,7 +178,7 @@ test.describe('calendar', () => {
     const dav = new Dav(user)
     const cal = await dav.mkcalendar('personal', 'Personal')
     await openCalendar(app)
-    const day = new Date(); day.setDate(14)
+    const day = calendarDate(); day.setDate(14)
     await cell(app, day).click()
     await expect(app.getByRole('heading', { name: 'New event' })).toBeVisible()
     const look = (label: string) => app.getByLabel(label, { exact: true }).evaluate((el) => {
@@ -188,7 +197,7 @@ test.describe('calendar', () => {
   test('creates an all-day event and edits one occurrence of a series without losing the rule', async ({ app, user }) => {
     const dav = new Dav(user)
     const cal = await dav.mkcalendar('personal', 'Personal')
-    const now = new Date()
+    const now = calendarDate()
     const d = (day: number) => new Date(now.getFullYear(), now.getMonth(), day)
     await dav.put(`${cal}series.ics`, ics('series-1', [`DTSTART:${ymd(d(2))}T080000Z`, `DTEND:${ymd(d(2))}T083000Z`, 'RRULE:FREQ=WEEKLY;COUNT=3', 'SUMMARY:Standup']), 'text/calendar')
     await openCalendar(app)
@@ -221,7 +230,7 @@ test.describe('calendar', () => {
     test.setTimeout(150_000)
     const dav = new Dav(user)
     const cal = await dav.mkcalendar('personal', 'Personal')
-    const now = new Date()
+    const now = calendarDate()
     const y = now.getFullYear(), m = now.getMonth()
     const first = new Date(y, m, 1)
     const mon = new Date(y, m, 1 + ((8 - first.getDay()) % 7))
@@ -291,8 +300,7 @@ test.describe('calendar', () => {
     await app.getByLabel('Ends').selectOption('until')
     const untilDay = new Date(y, m + 1, mon.getDate())
     await app.getByLabel('Repeat until').fill(iso(untilDay))
-    await app.getByRole('button', { name: 'Save changes' }).click()
-    await expect(app.getByTestId('toast')).toContainText('Event updated')
+    await saveUpdatedEvent(app)
     ;({ body, vevent } = await veventOf())
     const untilUtc = new Date(Date.UTC(untilDay.getFullYear(), untilDay.getMonth(), untilDay.getDate(), 23, 59, 59) - berlinOffsetMin(untilDay) * 60_000)
     expect(vevent).toContain(`RRULE:FREQ=MONTHLY;UNTIL=${untilUtc.toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`)
@@ -313,8 +321,7 @@ test.describe('calendar', () => {
     await expect(app.getByLabel('Repeat until')).toHaveValue(iso(untilDay))
     await app.getByLabel('Repeat', { exact: true }).selectOption('NONE')
     await expect(app.getByLabel('Ends')).toHaveCount(0)
-    await app.getByRole('button', { name: 'Save changes' }).click()
-    await expect(app.getByTestId('toast')).toContainText('Event updated')
+    await saveUpdatedEvent(app)
     ;({ vevent } = await veventOf())
     expect(vevent).not.toContain('RRULE')
     expect(vevent).toContain(`DTSTART;TZID=Europe/Berlin:${ymd(mon)}T090000`)
@@ -330,7 +337,7 @@ test.describe('calendar', () => {
     test.setTimeout(150_000)
     const dav = new Dav(user)
     const cal = await dav.mkcalendar('personal', 'Personal')
-    const now = new Date()
+    const now = calendarDate()
     const y = now.getFullYear(), m = now.getMonth()
     const day = new Date(y, m, 10)
     const firstMon = new Date(y, m, 1 + ((8 - new Date(y, m, 1).getDay()) % 7))
@@ -357,8 +364,7 @@ test.describe('calendar', () => {
     await expect(app.getByLabel('Repeat', { exact: true })).toHaveValue('CUSTOM')
     await expect(app.getByTestId('custom-repeat')).toContainText('FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1')
     await app.getByLabel('Title').fill('First Monday lunch')
-    await app.getByRole('button', { name: 'Save changes' }).click()
-    await expect(app.getByTestId('toast')).toContainText('Event updated')
+    await saveUpdatedEvent(app)
     const custom = Object.values(await dav.list(cal)).find((o) => o.includes('custom-1'))!
     expect(custom).toContain('RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1')
     expect(custom).toContain('SUMMARY:First Monday lunch')
@@ -374,7 +380,7 @@ test.describe('calendar', () => {
   test('editing in a series: End follows Start, deleted and changed dates stay, a changed date is edited alone', async ({ app, user }) => {
     const dav = new Dav(user)
     const cal = await dav.mkcalendar('personal', 'Personal')
-    const now = new Date()
+    const now = calendarDate()
     const d = (day: number) => ymd(new Date(now.getFullYear(), now.getMonth(), day))
     const at = (day: number, time: string) => `;TZID=Europe/Berlin:${d(day)}T${time}`
     await dav.put(`${cal}s.ics`, ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//e2e//EN',
@@ -407,7 +413,7 @@ test.describe('calendar', () => {
   test('moving an event across the daylight-saving change keeps the wall time', async ({ app, user }) => {
     const dav = new Dav(user)
     const cal = await dav.mkcalendar('personal', 'Personal')
-    const year = new Date().getFullYear() + 1
+    const year = calendarDate().getFullYear() + 1
     const lastSunday = new Date(year, 2, 31 - new Date(year, 2, 31).getDay())
     const before = new Date(year, 2, lastSunday.getDate() - 1)
     const after = new Date(year, 2, lastSunday.getDate() + 1)
@@ -425,7 +431,7 @@ test.describe('calendar', () => {
   test('"+N more", the editor keyboard, an unticked target calendar and a named attendee', async ({ app, user }) => {
     const dav = new Dav(user)
     const cal = await dav.mkcalendar('personal', 'Personal')
-    const now = new Date()
+    const now = calendarDate()
     const day = new Date(now.getFullYear(), now.getMonth(), 12)
     for (let i = 0; i < 5; i++) await dav.put(`${cal}m${i}.ics`, ics(`m${i}`, [`DTSTART;VALUE=DATE:${ymd(day)}`, `SUMMARY:Item ${i}`]), 'text/calendar')
     await openCalendar(app)
@@ -449,7 +455,7 @@ test.describe('calendar', () => {
   test('imports an .ics with several events', async ({ app, user }) => {
     const dav = new Dav(user)
     const cal = await dav.mkcalendar('personal', 'Personal')
-    const now = new Date()
+    const now = calendarDate()
     const d = (day: number) => ymd(new Date(now.getFullYear(), now.getMonth(), day))
     const file = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//e2e//EN',
       'BEGIN:VEVENT', 'UID:imp-a', 'DTSTAMP:20260101T000000Z', `DTSTART;VALUE=DATE:${d(11)}`, 'SUMMARY:Imported A', 'END:VEVENT',
@@ -494,7 +500,7 @@ test.describe('calendar', () => {
   test('Year shows all twelve months with the events in their day cells; a day creates, an event edits, the arrows change the year', async ({ app, user }) => {
     const dav = new Dav(user)
     const cal = await dav.mkcalendar('personal', 'Personal')
-    const y = new Date().getFullYear()
+    const y = calendarDate().getFullYear()
     const at = (m: number, dd: number) => new Date(y, m, dd)
     await dav.put(`${cal}spring.ics`, ics('yv-spring', [`DTSTART;VALUE=DATE:${ymd(at(3, 9))}`, `DTEND;VALUE=DATE:${ymd(at(3, 10))}`, 'SUMMARY:Spring fair']), 'text/calendar')
     await dav.put(`${cal}autumn.ics`, ics('yv-autumn', [`DTSTART;VALUE=DATE:${ymd(at(9, 21))}`, `DTEND;VALUE=DATE:${ymd(at(9, 22))}`, 'SUMMARY:Autumn trip']), 'text/calendar')
@@ -533,7 +539,7 @@ test.describe('calendar', () => {
   test('Year shows a multi-day all-day event as one box that spans its days, split at the month end, and a click on the box edits the event', async ({ app, user }) => {
     const dav = new Dav(user)
     const cal = await dav.mkcalendar('personal', 'Personal')
-    const y = new Date().getFullYear()
+    const y = calendarDate().getFullYear()
     const day = (m: number, dd: number) => new Date(y, m, dd)
     await dav.put(`${cal}trip.ics`, ics('yb-trip', [`DTSTART;VALUE=DATE:${ymd(day(2, 10))}`, `DTEND;VALUE=DATE:${ymd(day(2, 14))}`, 'SUMMARY:Alpine trip']), 'text/calendar')
     await dav.put(`${cal}holiday.ics`, ics('yb-holiday', [`DTSTART;VALUE=DATE:${ymd(day(6, 30))}`, `DTEND;VALUE=DATE:${ymd(day(7, 3))}`, 'SUMMARY:Summer break']), 'text/calendar')
@@ -572,3 +578,111 @@ function berlinOffsetMin(day: Date): number {
   const utc = new Date(probe.toLocaleString('en-US', { timeZone: 'UTC' }))
   return Math.round((berlin.getTime() - utc.getTime()) / 60_000)
 }
+
+test('RDATE without RRULE shows both hours and warns before deleting the entire series from the editor or context menu', async ({ app, user }) => {
+  await app.clock.setFixedTime(new Date('2027-02-10T11:00:00Z'))
+  const dav = new Dav(user)
+  const calendar = await dav.mkcalendar('extra-hours', 'Extra hours')
+  const href = calendar + 'hours.ics'
+  await dav.put(href, ics('hours', [
+    'DTSTART;TZID=Europe/Berlin:20270210T090000', 'DTEND;TZID=Europe/Berlin:20270210T093000',
+    'RDATE;TZID=Europe/Berlin:20270210T170000', 'SUMMARY:Shared hours',
+  ]), 'text/calendar')
+  const before = await dav.list(calendar)
+  await app.reload()
+  await openCalendar(app)
+  await app.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Month' }).click()
+  const hours = app.locator('.cell[data-date="2027-02-10"] .chip', { hasText: 'Shared hours' })
+  const morning = hours.filter({ hasText: '09:00' })
+  const evening = hours.filter({ hasText: '17:00' })
+  const confirm = async (click: () => Promise<void>, accept: boolean) => {
+    const prompt = app.waitForEvent('dialog')
+    const action = click()
+    const question = await prompt
+    const text = question.message()
+    if (accept) await question.accept()
+    else await question.dismiss()
+    await action
+    expect(text).toBe('Delete this event and all its repetitions?')
+  }
+  await expect(morning).toBeVisible()
+  await confirm(() => morning.click({ button: 'right' }), false)
+  expect(await dav.list(calendar)).toEqual(before)
+  await expect(evening).toBeVisible()
+  await evening.click()
+  const dialog = app.getByRole('dialog', { name: 'Edit event' })
+  await expect(dialog.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: 'Delete this date' })).toHaveCount(0)
+  await expect(dialog.getByRole('radio', { name: 'This date only' })).toHaveCount(0)
+  const remove = dialog.getByRole('button', { name: 'Delete all dates' })
+  await confirm(() => remove.click(), false)
+  expect(await dav.list(calendar)).toEqual(before)
+  await confirm(() => remove.click(), true)
+  await expect(hours).toHaveCount(0)
+  await expect.poll(() => dav.list(calendar)).toEqual({})
+})
+
+test.describe('Concurrent calendar deletion', () => {
+  test.use({ allowApiErrors: [[/^DELETE \/api\/calendar\/event\?[^ ]+ -> 409 /, /status of 409/], { scope: 'test' }] })
+
+  test('a stale single event cannot delete a series added by another client', async ({ app, user }) => {
+    await app.clock.setFixedTime(new Date('2027-02-10T11:00:00Z'))
+    const dav = new Dav(user)
+    const calendar = await dav.mkcalendar('shared', 'Shared')
+    const href = calendar + 'meeting.ics'
+    const times = ['DTSTART;TZID=Europe/Berlin:20270210T090000', 'DTEND;TZID=Europe/Berlin:20270210T093000']
+    await dav.put(href, ics('meeting', [...times, 'SUMMARY:Original meeting']), 'text/calendar')
+    await app.reload()
+    await openCalendar(app)
+    await app.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Month' }).click()
+    const chips = app.locator('.cell[data-date="2027-02-10"] .chip')
+    await chips.filter({ hasText: 'Original meeting' }).click()
+    const dialog = app.getByRole('dialog', { name: 'Edit event' })
+    await expect(dialog.getByLabel('Title')).toHaveValue('Original meeting')
+    await dav.put(href, ics('meeting', [...times, 'RDATE;TZID=Europe/Berlin:20270210T170000', 'SUMMARY:External series']), 'text/calendar')
+    const changed = await dav.list(calendar)
+    const response = app.waitForResponse((r) => r.request().method() === 'DELETE' && new URL(r.url()).pathname === '/api/calendar/event')
+    app.once('dialog', (prompt) => prompt.accept())
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+    expect((await response).status()).toBe(409)
+    await expect(app.getByText('It was changed elsewhere meanwhile. Open it again.', { exact: true })).toBeVisible()
+    expect(await dav.list(calendar)).toEqual(changed)
+    await app.reload()
+    await openCalendar(app)
+    await expect(chips.filter({ hasText: 'External series' })).toHaveCount(2)
+  })
+})
+
+test.describe('Concurrent calendar update', () => {
+  test.use({ allowApiErrors: [[/^PUT \/api\/calendar\/event -> 409 /, /status of 409/], { scope: 'test' }] })
+
+  test('editing a stale override preserves another client’s excluded date', async ({ app, user }) => {
+    const dav = new Dav(user)
+    const cal = await dav.mkcalendar('personal', 'Personal')
+    const now = calendarDate()
+    const d = (day: number) => ymd(new Date(now.getFullYear(), now.getMonth(), day))
+    const at = (day: number, time: string) => `;TZID=Europe/Berlin:${d(day)}T${time}`
+    await dav.put(`${cal}s.ics`, ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//e2e//EN',
+      'BEGIN:VEVENT', 'UID:s', 'DTSTAMP:20260101T000000Z', `DTSTART${at(5, '090000')}`, `DTEND${at(5, '093000')}`, 'RRULE:FREQ=DAILY;COUNT=5', `EXDATE${at(6, '090000')}`, 'SUMMARY:Daily', 'END:VEVENT',
+      'BEGIN:VEVENT', 'UID:s', 'DTSTAMP:20260101T000000Z', `RECURRENCE-ID${at(7, '090000')}`, `DTSTART${at(7, '140000')}`, `DTEND${at(7, '150000')}`, 'SUMMARY:Special', 'END:VEVENT',
+      'END:VCALENDAR', ''].join('\r\n'), 'text/calendar')
+    await app.reload()
+    await openCalendar(app)
+    const onDay = (day: number) => cell(app, new Date(now.getFullYear(), now.getMonth(), day))
+
+    await onDay(7).locator('.chip', { hasText: 'Special' }).click()
+    await expect(app.getByText('your edits apply to this date only')).toBeVisible()
+    await app.getByLabel('Title', { exact: true }).fill('Special, renamed')
+    const href = cal + 's.ics'
+    const original = Object.values(await dav.list(cal))[0]
+    const edited = original.replace('SUMMARY:Daily', 'EXDATE' + at(8, '090000') + '\r\nSUMMARY:Daily')
+    expect(edited).not.toEqual(original)
+    await dav.put(href, edited, 'text/calendar')
+    const before = await dav.list(cal)
+    const result = app.waitForResponse((r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/calendar/event')
+    await app.getByLabel('Title', { exact: true }).press('Enter')
+    expect((await result).status()).toBe(409)
+    await expect(app.getByText('The event was changed elsewhere meanwhile. Open it again.', { exact: true })).toBeVisible()
+    expect(await dav.list(cal)).toEqual(before)
+  })
+})

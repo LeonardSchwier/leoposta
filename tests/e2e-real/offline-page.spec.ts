@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { test, expect, TOKEN } from './fixtures'
 import { expectList, specialItem } from './helpers-folders'
-import { copied, offlineStatus } from './helpers-offline'
+import { copied, offlineStatus, withPreviousCopy } from './helpers-offline'
 import { openPreferences } from './helpers-actions'
 
 const H = { 'x-leoposta-token': TOKEN }
@@ -37,12 +37,12 @@ test('the header and Preferences > Offline show what is copied, what waits and w
   await app.getByRole('button', { name: 'Close preferences' }).click()
   await expect(app.getByTestId('offline-line')).toHaveCount(0)
 
-  await mailbox.with(async (c) => {
-    const lock = await c.getMailboxLock('INBOX')
-    try { await c.messageDelete({ subject: 'Bravo' }, { uid: false }) } finally { lock.release() }
-  })
-  imap('stop-imap')
-  try {
+  await withPreviousCopy({ request, base, email: user, messages: 3, imap }, async () => {
+    await mailbox.with(async (c) => {
+      const lock = await c.getMailboxLock('INBOX')
+      try { expect(await c.messageDelete({ subject: 'Bravo' }, { uid: false })).toBe(true) } finally { lock.release() }
+    })
+  }, async () => {
     await app.reload()
     await expectList(app, ['Alpha', 'Bravo', 'Charlie'])
     await app.locator('.message-row', { hasText: 'Alpha' }).click()
@@ -54,9 +54,7 @@ test('the header and Preferences > Offline show what is copied, what waits and w
     await openPreferences(app, 'Offline')
     await expect(app.getByTestId('offline-pending')).toHaveText('3 changes')
     await app.getByRole('button', { name: 'Close preferences' }).click()
-  } finally {
-    imap('start-imap')
-  }
+  })
 
   await specialItem(app, 'Sent').click()
   await specialItem(app, 'Inbox').click()

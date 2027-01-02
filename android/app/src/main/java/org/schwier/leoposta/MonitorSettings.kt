@@ -80,7 +80,7 @@ fun MonitorSettings(a: Account, folders: List<String>, monitoring: Boolean, togg
                             error = ""
                             editing = false
                             if (Vault.monitoring(context)) {
-                                context.startForegroundService(Intent(context, MailMonitor::class.java))
+                                MailMonitor.request(context)
                             }
                         } catch (_: Exception) {
                             error = "Ordnerauswahl konnte nicht übernommen werden."

@@ -4,6 +4,14 @@ import { pathToFileURL } from 'node:url'
 
 const named = value => typeof value === 'string' && value.trim().length > 0
 
+export function deviceJourneys(feature) {
+  if (!('androidDevice' in feature) && !('additionalDeviceTests' in feature)) return []
+  const extra = 'additionalDeviceTests' in feature ? feature.additionalDeviceTests : []
+  if (!Array.isArray(extra) || ('additionalDeviceTests' in feature && !extra.length)) return null
+  const required = [feature.androidDevice, ...extra]
+  return required.every(named) && new Set(required).size === required.length ? required : null
+}
+
 function passingCases(platform, report, sha, failures) {
   const passed = new Set()
   if (!Array.isArray(report?.cases) || !report.cases.length) {
@@ -53,7 +61,8 @@ export function check(catalogue, linuxResults, androidResults, sha) {
     if ('equivalent' in feature && (!named(feature.equivalent) || !named(feature.review))) {
       failures.push(id + ': unreviewed equivalent')
     }
-    if ('androidDevice' in feature && (!named(feature.androidDevice) || !deviceCases.has(feature.androidDevice))) {
+    const required = deviceJourneys(feature)
+    if (!required || required.some(name => !deviceCases.has(name))) {
       failures.push(id + ': android device missing or not passed')
     }
     for (const [platform, passed] of Object.entries(platforms)) {

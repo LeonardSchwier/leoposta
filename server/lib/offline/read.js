@@ -1,3 +1,5 @@
+import { isKeptMove, calendarDraftRevision } from './davOps.js'
+import { hrefKey, sameHref } from '../dav.js'
 import { readTasks } from '../todos.js'
 import { listedKey } from './davSync.js'
 import fs from 'node:fs'
@@ -122,17 +124,36 @@ export function copyBooks(store) {
   }
 }
 
-export function copyEvents(store, { calendar, start, end }) {
-  if (!store.collections('calendar').some((c) => c.href === calendar)) return null
+function calendarEvents(objects, { calendar, start, end }) {
   const rangeStart = boundToMs(start)
   const rangeEnd = boundToMs(end, true)
   const events = []
-  for (const o of store.davObjects('calendar', calendar)) {
+  for (const o of objects) {
+    const draftRevision = calendarDraftRevision(o.data)
     for (const ev of expandForRange(o.data, rangeStart, rangeEnd)) {
-      events.push({ ...ev, uid: ev.uid || lastName(o.href).replace(/\.ics$/i, ''), etag: o.etag, href: o.href, calendar, ics: o.data })
+      events.push({ ...ev, uid: ev.uid || lastName(o.href).replace(/\.ics$/i, ''), etag: o.verified ? o.etag : '', href: o.href, calendar, ics: o.data, draftRevision })
     }
   }
-  return { events, offline: true }
+  return events
+}
+
+export function copyEvents(store, query) {
+  if (!store.collections('calendar').some((c) => c.href === query.calendar)) return null
+  return { events: calendarEvents(store.davObjects('calendar', query.calendar), query), offline: true }
+}
+
+export function eventOverlay(store, query) {
+  const pending = new Map()
+  const kept = store.failedOps().filter(isKeptMove)
+  for (const op of [...kept, ...store.pending()]) {
+    if ((op.kind === 'dav-put' || op.kind === 'dav-delete') && op.payload.type === 'calendar' && sameHref(op.folder, query.calendar)) {
+      pending.set(hrefKey(op.payload.href), op)
+    }
+  }
+  if (!pending.size) return null
+  const puts = [...pending.values()].filter((op) => op.kind === 'dav-put').map((op) => op.payload)
+  const local = calendarEvents(puts, query)
+  return (events) => ({ events: events.filter((ev) => !pending.has(hrefKey(ev.href))).concat(local) })
 }
 
 export function copyContacts(store, { book, q }) {

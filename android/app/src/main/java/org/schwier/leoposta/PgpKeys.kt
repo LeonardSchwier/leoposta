@@ -30,8 +30,9 @@ internal class PgpKeys(private val context: Context) {
         try {
             val reader = PGPainless.readKeyRing()
             val key = if (privateKey) reader.secretKeyRing(bytes) else reader.publicKeyRing(bytes)
-            save(a, requireNotNull(key))
-            return PgpText.fingerprint(key)
+            val fingerprint = PgpText.fingerprint(requireNotNull(key))
+            save(a, key)
+            return fingerprint
         } finally {
             bytes.fill(0)
         }
@@ -39,7 +40,7 @@ internal class PgpKeys(private val context: Context) {
 
     fun save(a: Account, ring: PGPKeyRing) = synchronized(lock) {
         val privateKey = ring is PGPSecretKeyRing
-        if (privateKey) require(PGPainless.inspectKeyRing(ring).emailAddresses.any { it.equals(a.email, true) })
+        if (privateKey) require(keyMailboxes(PGPainless.inspectKeyRing(ring).validUserIds).any { it.equals(a.email, true) })
         val key = checkNotNull(Vault.keyFor(context, a))
         val encrypt = Cipher.getInstance("AES/GCM/NoPadding")
         encrypt.init(Cipher.ENCRYPT_MODE, key)
@@ -62,7 +63,7 @@ internal class PgpKeys(private val context: Context) {
 
     private fun read(a: Account, privateKey: Boolean): PGPKeyRing? = synchronized(lock) {
         val target = file(a, privateKey)
-        if (!target.baseFile.exists()) return@synchronized null
+        if (!storedValue(target.baseFile)) return@synchronized null
         val bytes = target.readFully()
         val key = checkNotNull(Vault.keyFor(context, a))
         val decrypt = Cipher.getInstance("AES/GCM/NoPadding")

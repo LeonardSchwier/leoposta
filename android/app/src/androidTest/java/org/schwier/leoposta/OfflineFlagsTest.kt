@@ -17,7 +17,17 @@ class OfflineFlagsPersistenceTest {
             Vault.replace(c, listOf(a, b))
             OfflineFlags(c).opened(a, source, row.uid, true)
             val flags = OfflineFlags(c)
-            assertFalse(flags.file(a).baseFile.readBytes().decodeToString().contains(source))
+            val base = flags.file(a).baseFile
+            val original = base.readBytes()
+            assertFalse(original.decodeToString().contains(source))
+            val backup = base.resolveSibling(base.name + ".bak")
+            check(!backup.exists() && base.renameTo(backup))
+            assertThrows(java.io.IOException::class.java) { flags.status(a) }
+            assertFalse(base.exists())
+            assertArrayEquals(original, backup.readBytes())
+            assertTrue(flags.status(a, source).startsWith("1 "))
+            assertFalse(backup.exists())
+            assertArrayEquals(original, base.readBytes())
             assertTrue(flags.sync(a, source, snapshot).value.single().read)
             assertFalse(flags.sync(b, source, snapshot).value.single().read)
             assertFalse(flags.sync(a, "INBOX", snapshot).value.single().read)

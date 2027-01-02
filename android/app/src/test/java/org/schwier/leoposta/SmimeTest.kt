@@ -33,7 +33,7 @@ class SmimeTest {
             .build(JcaContentSignerBuilder("SHA256withRSA").build(rootKey.private)))
     private val root = certificate(true)
     private val cert = certificate(false)
-    private val trusted = SmimeEngine(setOf(TrustAnchor(root, null)))
+    private val trusted = SmimeEngine { setOf(TrustAnchor(root, null)) }
     private val archive = ByteArrayOutputStream().also { out ->
         KeyStore.getInstance("PKCS12").apply {
             load(null, password)
@@ -41,6 +41,43 @@ class SmimeTest {
             store(out, password)
         }
     }.toByteArray()
+
+    @Test fun onlyCertificateChecksLoadTheTrustStore() {
+        var loads = 0
+        val engine = SmimeEngine {
+            loads++
+            setOf(TrustAnchor(root, null))
+        }
+        assertEquals(0, loads)
+        val draft = Draft(email, "Local draft", "Ordinary message.", null, null, emptyList(), false)
+        assertFalse(engine.protectedBody(draft.body))
+        assertFalse(engine.protectedBody("A note about S/MIME"))
+        assertTrue(engine.protectedBody("-----BEGIN S/MIME signed-data-----"))
+        assertTrue(engine.protectedBody("-----end s/mime-----"))
+        assertEquals(0, loads)
+        assertEquals(cert, engine.recipient(cert.encoded, email))
+        assertEquals(1, loads)
+        assertEquals(cert, engine.recipient(cert.encoded, email))
+        assertEquals(1, loads)
+        assertThrows(IllegalArgumentException::class.java) {
+            engine.recipient(cert.encoded, "other@example.invalid")
+        }
+        assertEquals(1, loads)
+    }
+
+    @Test fun trustStoreFailureRejectsTheCertificateButKeepsPlainTextAvailable() {
+        var attempts = 0
+        val engine = SmimeEngine {
+            attempts++
+            error("Unavailable trust store")
+        }
+        assertFalse(engine.protectedBody("Plain text"))
+        assertEquals(0, attempts)
+        assertThrows(IllegalStateException::class.java) { engine.recipient(cert.encoded, email) }
+        assertEquals(1, attempts)
+        assertTrue(engine.protectedBody("-----BEGIN S/MIME signed-data-----"))
+        assertEquals(1, attempts)
+    }
 
     @Test fun signedAndEncryptedRoundTrip() {
         val id = trusted.identity(archive, password, email)
@@ -53,6 +90,33 @@ class SmimeTest {
         assertArrayEquals(message, trusted.decrypt(payload, id))
         payload[payload.lastIndex - 5] = (payload[payload.lastIndex - 5].toInt() xor 1).toByte()
         assertThrows(Exception::class.java) { trusted.decrypt(payload, id) }
+    }
+
+    @Test fun checkedTextNamesTheIssuerAndDisclosesUncheckedRevocationAndUnsignedHeaders() {
+        val example = generateSequence(java.io.File(".").absoluteFile) { it.parentFile }
+            .map { it.resolve("docs/contracts/mail-signatures.json") }.first { it.isFile }
+            .readText().let { org.json.JSONObject(it) }
+        val id = trusted.identity(archive, password, email)
+        val message = "Content-Type: text/plain; charset=UTF-8\r\n\r\nChecked".toByteArray()
+        val signed = trusted.sign(message, id)
+        val result = trusted.checkSignature(signed, email)
+        assertArrayEquals(message, result.content)
+        assertTrue(result.notice.contains("Adresse $email"))
+        assertTrue(result.notice.contains("Aussteller CN=Fixture"))
+        assertTrue(result.notice.contains("Widerruf ungeprüft"))
+        assertFalse(result.notice.contains("vertrauenswürdig"))
+        assertFalse(result.notice.contains("Gültige Signatur"))
+        assertFalse(result.toString().contains("Checked"))
+        assertFalse(result.toString().contains(email))
+        assertEquals("S/MIME(redacted)", result.toString())
+        assertFalse(example.getJSONArray("smime").getJSONObject(0).getBoolean("knownUnrevoked"))
+        assertEquals(listOf("subject", "date", "recipients"), example.getJSONArray("unsigned").let {
+            List(it.length()) { index -> it.getString(index) }
+        })
+        assertTrue(result.notice.contains("Betreff, Datum und Empfänger"))
+        assertThrows(Exception::class.java) { trusted.checkSignature(signed, "") }
+        assertThrows(Exception::class.java) { trusted.checkSignature(signed, "other@example.test") }
+        assertThrows(Exception::class.java) { Smime.checkSignature(signed, email) }
     }
 
     @Test fun malformedOrUnpreparedMailCannotSend() {
@@ -71,6 +135,10 @@ class SmimeTest {
     @Test fun noAutomaticTrustOrAddressSubstitution() {
         assertThrows(Exception::class.java) { trusted.identity(archive, password, "other@example.invalid") }
         assertThrows(Exception::class.java) { trusted.identity(archive, "wrong".toCharArray(), email) }
+        val loaded = trusted.identity(archive, password, email)
+        assertEquals(email, loaded.email)
+        assertEquals(cert, loaded.certificate)
+        assertEquals(listOf(cert, root), loaded.chain)
         assertThrows(Exception::class.java) { trusted.encrypt(byteArrayOf(1), mapOf("other@example.invalid" to cert)) }
         assertThrows(Exception::class.java) { Smime.recipient(cert.encoded, email) }
     }

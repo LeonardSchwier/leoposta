@@ -1,0 +1,24 @@
+{
+  "id": "compose.rich-quotes",
+  "sender": "Erika Muster",
+  "original": {
+    "plain": "The plan, see the document.",
+    "html": "<p>The <b>plan</b>, see <a href=\"https://example.test/plan\">the document</a>:</p>\n<ul><li>Monday</li><li>Tuesday</li></ul><img src=\"https://example.test/pixel.gif\" width=\"1\" height=\"1\"><blockquote>Earlier mail</blockquote>",
+    "url": "https://example.test/plan",
+    "link": "the document",
+    "bold": "plan",
+    "items": [
+      "Monday",
+      "Tuesday"
+    ],
+    "nested": "Earlier mail",
+    "excluded": "pixel"
+  },
+  "answer": "My answer.",
+  "quoteLines": [
+    "> The plan, see the document <https://example.test/plan>:",
+    "> - Monday",
+    "> - Tuesday",
+    ">> Earlier mail"
+  ]
+}

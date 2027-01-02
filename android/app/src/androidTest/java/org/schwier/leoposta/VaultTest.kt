@@ -12,7 +12,17 @@ class VaultTest {
         try {
             Vault.replace(ctx, listOf(fixture))
             assertEquals(listOf(fixture), Vault.accounts(ctx))
-            assertFalse(ctx.noBackupFilesDir.resolve("accounts").readText().contains(fixture.password))
+            val base = ctx.noBackupFilesDir.resolve("accounts")
+            assertFalse(base.readText().contains(fixture.password))
+            val original = base.readBytes()
+            val backup = base.resolveSibling(base.name + ".bak")
+            check(!backup.exists() && base.renameTo(backup))
+            assertThrows(java.io.IOException::class.java) { Vault.checkStatus(ctx, fixture) }
+            assertFalse(base.exists())
+            assertArrayEquals(original, backup.readBytes())
+            assertEquals(listOf(fixture), Vault.accounts(ctx))
+            assertArrayEquals(original, base.readBytes())
+            assertFalse(backup.exists())
         } finally {
             Vault.replace(ctx, emptyList())
         }

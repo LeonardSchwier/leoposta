@@ -26,14 +26,17 @@ jobs:
           (github.event_name == 'push' && github.ref == 'refs/heads/main')
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-        run: node scripts/android-parity-continuity.js "$BASE_SHA"
+        shell: bash
+        run: |
+          set -o pipefail
+          node scripts/android-parity-continuity.js "$BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install desktop test dependencies
         run: |
           npm ci
           npx playwright install --with-deps chromium
           docker pull docker.io/dovecot/dovecot:latest
           docker pull docker.io/tomsquest/docker-radicale:latest
-      - run: node --test scripts/android-idle.test.js scripts/android-parity*.test.js server/lib/davContract.test.js server/lib/davFilesContract.test.js
+      - run: node --test scripts/android-idle.test.js scripts/android-parity*.test.js server/lib/*Contract.test.js server/lib/offline/scope.test.js
       - name: Prepare Android and Rust toolchains
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
@@ -78,16 +81,40 @@ jobs:
             echo "::add-mask::$LEOPOSTA_TEST_PIN"
             export LEOPOSTA_TEST_PIN
             "${device[@]}" shell svc power stayon true
+            for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
+              "${device[@]}" shell settings put global "$scale" 0
+            done
             "${device[@]}" shell wm dismiss-keyguard
             "${device[@]}" shell locksettings set-pin "$LEOPOSTA_TEST_PIN" >/dev/null
             "${device[@]}" shell input keyevent KEYCODE_HOME
             trap 'tests/stack/stack.sh down' EXIT
             tests/stack/stack.sh up "$E2E_LAYOUT"
-            npx playwright test -c playwright.android.config.ts
+            LEOPOSTA_TEST_CLIPBOARD_AVD=NativeDelivery npx playwright test -c playwright.android.config.ts
           )
           echo 'Android 10 launcher, relocking, retry, activity recreation, read status and private IMAP IDLE notification verified.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked the foreground notification and stop action, blocked notification access and authenticated folder selection, including cancellation and unread status.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked service status across a disconnect and an explicit retry. Verified inline signer information and rejection of an unknown S/MIME issuer.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Imported a public key through the file picker, confirmed the device lock and verified that a rejected replacement preserves the saved key.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked contact photos through the Android picker, reauthentication, multiple values, birthdays and stale updates on CardDAV.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked recipient choices against the active CardDAV book, keyboard confirmation, exact SMTP recipients, Bcc privacy and the Sent copy.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked a formatted reply, removing bold from the answer, both MIME alternatives, threading and one delivery to the author.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Added message participants to CardDAV, declined a duplicate and opened a matching message in its original IMAP folder.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Opened and created VCF and ICS files in DocumentsUI, confirmed the device credential and verified changes made during export.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Native contact and event file imports, live exports and duplicate handling checked against Radicale with isolated Android documents.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked both folder orders, all 125 message identities, interrupted paging and the offline inbox after a new delivery and a star change.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked manual mail windows, pause, relocking, missing content and local removal with source messages intact.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Verified SMTP delivery, Bcc privacy and one delivery across restart after a lost acknowledgement.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Verified that unlocking a draft sends nothing and a separate Send preserves the unchanged message ID.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked keyboard selection, folder search, command shortcuts, text entry, message delivery and threaded replies.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked recurring tasks, step changes, reminders, stale edits and locking between parent and step requests.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked address book and calendar defaults, a failed selection and no repeated list creation after locking on Radicale.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked confirmed replies, restart after missing SMTP confirmation and calendar updates from received mail.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked encrypted offline copies, a missing DAV receipt, a calendar conflict and a task edit across lock.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked all five calendar views, series warnings, new events, time changes and concurrent server edits.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked recurring events against Radicale, including omitted dates, moved exceptions and cancellation before deleting the entire series.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked read-only subscriptions, a failed download, refresh after an hour, renaming, removal and the ten-calendar limit.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked the first matching inbox rule, a disabled refresh, a folder move, flags and no replay against Dovecot.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checked persisted network jobs for delivery, periodic mail checks and snoozing. Verified delivery after the two test mail services returned during the hold.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Verified individual instrumentation results for offline mail, protected storage, delivery scheduling and setup.' >> "$GITHUB_STEP_SUMMARY"
       # Only catalogue gaps are informational on porting branches. A failed
       # provider, test command or revision check always fails this job.

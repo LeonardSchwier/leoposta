@@ -26,6 +26,7 @@ test('Android 10 unlocks once, reads the selected message and notifies in the ba
   expect(output).toContain('Color warning stayed private until unlock ' + run)
   await proof.verify()
   expect(output).toContain('Private IDLE notification passed ' + run)
+  expect(output).toContain('Foreground status and stop verified ' + run)
   const after = await box.messages('INBOX')
   expect(after).toHaveLength(2)
   expect(after[0].uid).toBe(before[0].uid)

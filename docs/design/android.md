@@ -23,9 +23,18 @@ Keep Linux Svelte and the Node API stable. Introduce a Rust workspace with typed
 
 The [collection contract](../contracts/dav-collections.json) supplies identical server responses and expected selections to the Linux and Android test suites. Update the cases before changing how either client interprets a collection. Exercise writes on isolated Radicale separately. A remote edit between reading and deleting must leave the newer object intact.
 
+The [selection examples](../contracts/dav-selection.json) name the original
+and replacement collections and the expected provider state. In both
+interfaces, switch the address book and calendar, reopen them, then save a
+contact and an event. Exercise two existing task lists and one newly created
+list. Check every destination independently. On Android, a cancelled
+selection or failed read keeps the previous default. See the [Android
+collection design](android-dav-collections.md).
+
 | Capability | Observable result | Scope |
 | --- | --- | --- |
 | Direct DAV access | The user can select an address book, event calendar or task list on the configured server. | Both clients. Android currently stores one selection per kind and account. |
+| Create a task list | The server stores its name as display text at a fresh URL. The event calendar stays unchanged. | Both clients. Android requires an advertised calendar home. |
 | Android system sync | Other Android apps can edit synchronized records through the OS contacts and calendar providers. | Separate Android feature, pending. Requires explicit consent, account isolation, conflict handling and tests for account removal and revocation. |
 
 ## Required journeys
@@ -54,6 +63,8 @@ Use a restricted renderer only for sanitised mail content. Disable scripts, brid
 Wrap per-account encryption keys with Android Keystore and encrypt the database and attachment cache. Exclude private data from backups and logs. Support a system biometric or device credential lock. Keep signing and decryption passphrases in memory only, honour the documented expiry and clear on lock. After first device unlock, the proposed app lock allows the mail worker to use transport credentials for sync and already prepared outgoing messages. It blocks interactive access and new private-key operations. Jobs needing a locked private key wait for user unlock. Locked notifications hide content. Remove account keys, jobs and cached data on removal.
 
 Persist a durable outbox before scheduling. Give each send one owning device. Show delays when offline or suspended. Reconcile uncertain SMTP completion against Sent and require user intervention when ambiguous. Never retry an uncertain delivery automatically. Queue offline edits transactionally and surface conflicts. Test concurrent Linux and Android actions on the same mailbox, including duplicate rule execution and snooze recovery.
+
+The [offline DAV copy](android-offline-dav.md) stores each selected collection separately. Keep manual synchronization explicit. Preserve pending drafts across lock, compare the live UID, ETag and original text, and verify any interrupted update against the server before offering another write. The system contacts and calendar databases are outside this scope.
 
 ## Google-free notifications
 

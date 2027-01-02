@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "shortcuts": [
+    {"id":"keyboard.palette","label":"Command palette","de":"Schnellzugriff","keys":[["Ctrl","K"]]},
+    {"id":"keyboard.menu","label":"Main menu","de":"Konten und Ordner","keys":[["F10"]]},
+    {"id":"keyboard.preferences","label":"Preferences","de":"Einstellungen","keys":[["Ctrl",","]]},
+    {"id":"keyboard.shortcuts","label":"Keyboard shortcuts","de":"Tastenkürzel","keys":[["?"],["Ctrl","?"]]},
+    {"id":"keyboard.search","label":"Search","de":"Suche","keys":[["/"]]},
+    {"id":"keyboard.escape","label":"Close dialog or deselect","de":"Zurück oder Auswahl aufheben","keys":[["Esc"]]},
+    {"id":"keyboard.compose","label":"New message","de":"Schreiben","keys":[["N"],["C"],["Ctrl","N"]]},
+    {"id":"keyboard.navigate","label":"Next message","de":"Nächste Nachricht","keys":[["J"],["↓"]]},
+    {"id":"keyboard.navigate","label":"Previous message","de":"Vorherige Nachricht","keys":[["K"],["↑"]]},
+    {"id":"keyboard.extend-selection","label":"Add next or previous to the selection","de":"Auswahl erweitern","keys":[["Shift","↓"],["Shift","↑"]]},
+    {"id":"keyboard.reply","label":"Reply","de":"Antworten","keys":[["R"]]},
+    {"id":"keyboard.archive","label":"Archive","de":"Archivieren","keys":[["A"]]},
+    {"id":"keyboard.delete","label":"Delete","de":"Löschen bestätigen","keys":[["D"],["Delete"]]},
+    {"id":"keyboard.star","label":"Star or unstar","de":"Markierung ändern","keys":[["S"]]},
+    {"id":"keyboard.read","label":"Mark read or unread","de":"Lesestatus ändern","keys":[["U"]]},
+    {"id":"keyboard.move","label":"Move to folder","de":"Verschieben","keys":[["V"]]},
+    {"id":"keyboard.send","label":"Send","de":"Senden","keys":[["Ctrl","Enter"]]}
+  ]
+}

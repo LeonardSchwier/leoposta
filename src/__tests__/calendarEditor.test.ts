@@ -11,6 +11,13 @@ let events: Record<string, unknown>[]
 let saved: { calendar: string, ics: string }[]
 let toasts: string[]
 let holdSave: Promise<void> | null
+let holdEvents: Promise<void> | null
+let failedLoad: boolean
+let rejectDelete: boolean
+let moveResult: { queued?: boolean, sourceQueued?: boolean }
+let deletes: string[]
+let removedBodies: unknown[]
+const displayedRevision = '3b'.repeat(32)
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -20,14 +27,30 @@ beforeEach(() => {
   saved = []
   toasts = []
   holdSave = null
+  holdEvents = null
+  failedLoad = false
+  rejectDelete = false
+  moveResult = {}
+  deletes = []
+  removedBodies = []
   setFetch(async (input: string, init?: TestInit) => {
     const url = String(input)
     if (url.includes('/calendar/calendars')) return jsonResponse(200, { calendars: [{ href: 'cal1', displayname: 'Work' }, { href: 'cal2', displayname: 'Home' }] })
-    if (url.includes('/calendar/events')) return jsonResponse(200, { events: url.includes('cal1') ? events : [] })
+    if (url.includes('/calendar/events')) {
+      await holdEvents
+      if (failedLoad) return jsonResponse(503, { error: 'Calendar unavailable' })
+      return jsonResponse(200, { events: url.includes('cal1') ? events : [] })
+    }
+    if (url.includes('/calendar/event') && init?.method === 'DELETE') {
+      deletes.push(url)
+      removedBodies.push(JSON.parse(init.body ?? '{}'))
+      await holdSave
+      return rejectDelete ? jsonResponse(409, { error: 'Not deleted' }) : jsonResponse(200, { success: true })
+    }
     if (url.includes('/calendar/event') && init?.method === 'PUT') {
       await holdSave
       saved.push(JSON.parse(init.body ?? '{}'))
-      return jsonResponse(200, { success: true })
+      return jsonResponse(200, { success: true, ...moveResult })
     }
     if (url.includes('/contacts/calendars')) return jsonResponse(200, { addressBooks: [] })
     if (url.includes('/defaults')) return jsonResponse(200, { calendar: '', addressBook: '' })
@@ -211,6 +234,185 @@ describe('editor keyboard', () => {
   })
 })
 
+describe('event identity during a DAV update', () => {
+  const planned = { uid: 'plan', href: 'cal1/project.ics', summary: 'Planning', start: '20260313', allDay: true }
+
+  const displayedIcs = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:plan', 'DTSTART;VALUE=DATE:20260313', 'SUMMARY:Planning', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
+
+  it('loads the confirmed filename and details when reopening a draft after it was uploaded', async () => {
+    events = [{ ...planned, draftRevision: displayedRevision, etag: '' }]
+    await start()
+    events = [{ ...planned, href: 'cal1/safe.ics', location: 'New room', etag: 'confirmed' }]
+    q('.chip').click()
+    await tick()
+    expect(field('Location').value).toBe('New room')
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    try {
+      button('Delete').click()
+      await tick()
+      expect(deletes).toHaveLength(1)
+      const parameters = new URL(deletes[0], 'https://app.example.test').searchParams
+      expect(parameters.get('href')).toBe('cal1/safe.ics')
+      expect(parameters.get('etag')).toBe('confirmed')
+      expect(removedBodies).toEqual([{}])
+    } finally {
+      confirm.mockRestore()
+    }
+  })
+
+  it('does not open a different occurrence after the queued one disappeared', async () => {
+    events = [{ ...planned, draftRevision: displayedRevision, etag: '' }]
+    await start()
+    events = [{ ...planned, start: '20260314', etag: 'newer' }]
+    q('.chip').click()
+    await tick()
+    expect(q('.modal')).toBeNull()
+    expect(toasts.join(' ')).toContain('changed')
+    expect(deletes).toEqual([])
+  })
+
+  it('does not replace a new editor with a late confirmation of a draft', async () => {
+    events = [{ ...planned, draftRevision: displayedRevision, etag: '' }]
+    await start()
+    let release!: () => void
+    holdEvents = new Promise<void>(resolve => { release = resolve })
+    try {
+      q('.chip').click()
+      await tick()
+      expect(q('.modal')).toBeNull()
+      await newEvent()
+      await set('Title', 'Independent appointment')
+      events = [{ ...planned, etag: 'confirmed' }]
+    } finally {
+      release()
+      await tick()
+    }
+    expect(field('Title').value).toBe('Independent appointment')
+  })
+
+  it('includes the original collection and ETag and skips the second request for an atomic move', async () => {
+    moveResult = { queued: true, sourceQueued: true }
+    events = [{ ...planned, ics: displayedIcs, draftRevision: displayedRevision, etag: '"original"' }]
+    await start()
+    q('.chip').click()
+    await tick()
+    await set('Target calendar', 'cal2')
+    button('Save changes').click()
+    await tick()
+    expect(deletes).toEqual([])
+    expect(saved).toMatchObject([{
+      calendar: 'cal2', from: planned.href, draftRevision: displayedRevision,
+      moveSource: { calendar: 'cal1', etag: '"original"' }
+    }])
+    expect(q('.modal')).toBeNull()
+  })
+
+  for (const [result, description] of [[{}, 'direct'], [{ queued: true }, 'legacy queued']] as const) {
+    it('sends the source removal after a ' + description + ' save', async () => {
+      moveResult = result
+      events = [{ ...planned, etag: 'move-v1' }]
+      await start()
+      q('.chip').click()
+      await tick()
+      await set('Target calendar', 'cal2')
+      button('Save changes').click()
+      await tick()
+      expect(saved).toHaveLength(1)
+      expect(deletes).toHaveLength(1)
+      const parameters = new URL(deletes[0], 'https://app.example.test').searchParams
+      expect(parameters.get('calendar')).toBe('cal1')
+      expect(parameters.get('href')).toBe(planned.href)
+      expect(parameters.get('moved')).toBe('1')
+      expect(parameters.get('etag')).toBe('move-v1')
+    })
+  }
+
+  it('retires all old occurrences before a delayed response, including when a calendar fails to reload', async () => {
+    events = [planned, { ...planned, start: '20260314' }, { ...planned, href: 'cal1/other.ics', start: '20260315', summary: 'Other' }]
+    await start()
+    expect(target.querySelectorAll('.chip')).toHaveLength(3)
+    q('.chip').click()
+    await tick()
+    await set('Target calendar', 'cal2')
+    let release!: () => void
+    holdEvents = new Promise<void>(resolve => { release = resolve })
+    try {
+      button('Save changes').click()
+      await tick()
+      expect(saved).toMatchObject([{ calendar: 'cal2', from: planned.href }])
+      expect(q('.modal')).toBeNull()
+      expect([...target.querySelectorAll('.chip')].map(entry => entry.textContent?.trim())).toEqual(['Other'])
+    } finally {
+      failedLoad = true
+      release()
+      await tick()
+    }
+    expect(q('.cal-err')?.textContent).toContain('Calendar unavailable')
+    expect(q('.chip')).toBeNull()
+    events = []
+    failedLoad = false
+    button('Retry').click()
+    await tick()
+    expect(q('.cal-err')).toBeNull()
+    expect(q('.chip')).toBeNull()
+  })
+
+  it('prevents opening a context-deleted series while its request is pending', async () => {
+    events = [planned, { ...planned, start: '20260314' }]
+    await start()
+    let release!: () => void
+    holdSave = new Promise<void>(resolve => { release = resolve })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const old = q('.chip')
+    try {
+      old.dispatchEvent(new MouseEvent('contextmenu', { cancelable: true, bubbles: true }))
+      await tick()
+      expect(q('.chip')).toBeNull()
+      old.click()
+      old.dispatchEvent(new MouseEvent('contextmenu', { cancelable: true, bubbles: true }))
+      await tick()
+      expect(q('.modal')).toBeNull()
+      expect(confirm).toHaveBeenCalledOnce()
+    } finally {
+      events = []
+      release()
+      await tick()
+      confirm.mockRestore()
+    }
+    expect(q('.chip')).toBeNull()
+  })
+
+  it('sends the displayed version when editing an existing resource', async () => {
+    events = [{ ...planned, etag: 'seen-v1' }]
+    await start()
+    q('.chip').click()
+    await tick()
+    await set('Title', 'Changed')
+    button('Save changes').click()
+    await tick()
+    expect(saved).toMatchObject([{ href: planned.href, etag: 'seen-v1' }])
+  })
+
+  it('keeps the original resource available after a rejected deletion', async () => {
+    events = [{ ...planned, etag: 'old&version', ics: displayedIcs, draftRevision: displayedRevision }]
+    await start()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    try {
+      rejectDelete = true
+      q('.chip').dispatchEvent(new MouseEvent('contextmenu', { cancelable: true, bubbles: true }))
+      await tick()
+      expect(new URL(deletes[0], 'https://app.example.test').searchParams.get('etag')).toBe('old&version')
+      expect(removedBodies).toEqual([{ draftRevision: displayedRevision }])
+      expect(toasts.join(' ')).toContain('Not deleted')
+      q('.chip').click()
+      await tick()
+      expect(field('Title').value).toBe('Planning')
+    } finally {
+      confirm.mockRestore()
+    }
+  })
+})
+
 describe('saving', () => {
   it('ticks the calendar the event went into', async () => {
     await start()
@@ -253,7 +455,7 @@ describe('saving', () => {
   it('a date with its own override is changed alone and says so', async () => {
     const ics = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:s', 'DTSTART:20260310T100000Z', 'DTEND:20260310T110000Z', 'RRULE:FREQ=DAILY;COUNT=5', 'SUMMARY:Series', 'END:VEVENT',
       'BEGIN:VEVENT', 'UID:s', 'RECURRENCE-ID:20260312T100000Z', 'DTSTART:20260312T120000Z', 'DTEND:20260312T130000Z', 'SUMMARY:Special', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
-    events = [{ uid: 's', summary: 'Special', start: '20260312T120000Z', end: '20260312T130000Z', recurring: true, rrule: 'FREQ=DAILY;COUNT=5', recurrenceId: '20260312T100000Z', ics }]
+    events = [{ href: 'cal1/s.ics', etag: 'override-r1', draftRevision: displayedRevision, uid: 's', summary: 'Special', start: '20260312T120000Z', end: '20260312T130000Z', recurring: true, rrule: 'FREQ=DAILY;COUNT=5', recurrenceId: '20260312T100000Z', ics }]
     await start()
     q<HTMLButtonElement>('.chip').click()
     await tick()
@@ -262,7 +464,9 @@ describe('saving', () => {
     await set('Title', 'Special 2')
     button('Save changes').click()
     await tick()
+    expect(saved).toMatchObject([{ href: 'cal1/s.ics', etag: 'override-r1', draftRevision: displayedRevision }])
     const [series, override] = saved[0].ics.split('BEGIN:VEVENT').slice(1)
+    expect(saved[0]).not.toHaveProperty('baseIcs')
     expect(series).toContain('SUMMARY:Series')
     expect(override).toContain('SUMMARY:Special 2')
   })
@@ -281,5 +485,42 @@ describe('import', () => {
     setFetch(async (input: string) => jsonResponse(200, String(input).includes('/calendar/calendars') ? { calendars: [] } : {}))
     await start()
     expect(q('.import-btn').classList.contains('disabled')).toBe(true)
+  })
+})
+
+describe('explicit series resources from a previous calendar copy', () => {
+  it.each([
+    ['RDATE;VALUE=DATE:20260314'],
+    ['EXDATE;VALUE=DATE:20260317'],
+    ['END:VEVENT', 'BEGIN:VEVENT', 'UID:sibling', 'RECURRENCE-ID;VALUE=DATE:20260314', 'DTSTART;VALUE=DATE:20260315'],
+  ])('guards both delete paths even when an older response says recurring=false: %s', async (...extra) => {
+    const ics = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:sibling', 'DTSTART;VALUE=DATE:20260312',
+      'SUMMARY:Stored dates', ...extra, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
+    events = [{ uid: 'sibling', summary: 'Stored dates', start: '20260312', allDay: true, recurring: false, ics }]
+    await start()
+    const warning = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    try {
+      q('.chip').dispatchEvent(new MouseEvent('contextmenu', { cancelable: true, bubbles: true }))
+      await tick()
+      expect(warning).toHaveBeenLastCalledWith('Delete this event and all its repetitions?')
+      q('.chip').click()
+      await tick()
+      expect(q('.modal')).not.toBeNull()
+      expect(q('.modal .primary')).toBeNull()
+      expect(q('.scope')).toBeNull()
+      expect(button('Delete')).toBeUndefined()
+      expect(button('Delete this date')).toBeUndefined()
+      button('Delete all dates').click()
+      await tick()
+      expect(warning).toHaveBeenCalledTimes(2)
+      expect(warning).toHaveBeenLastCalledWith('Delete this event and all its repetitions?')
+      expect(saved).toEqual([])
+      expect(deletes).toEqual([])
+      button('Cancel').click()
+      await tick()
+      expect(q('.modal')).toBeNull()
+    } finally {
+      warning.mockRestore()
+    }
   })
 })

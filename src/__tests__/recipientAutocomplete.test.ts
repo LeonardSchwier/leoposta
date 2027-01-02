@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, vi, afterEach } from 'vitest'
+import contract from '../../docs/contracts/contact-suggestions.json'
 import { unmount } from 'svelte'
 import RecipientAutocomplete from '../components/RecipientAutocomplete.svelte'
 import ParentWrapper from './ParentWrapper.svelte'
@@ -15,6 +16,7 @@ function pickBody(u: string): unknown {
   if (u.includes('/contacts?book=b1')) {
     return {
       contacts: [
+        ...contract.crowd.addresses.map((email, i) => ({ uid: 'round-' + i, name: contract.crowd.name, email })),
         { uid: 'c1', name: 'Jane Doe', email: 'jane@example.com', org: 'Acme' },
         { uid: 'c2', name: 'Multi Mail', email: 'm1@x.test', emails: ['m1@x.test', 'm2@x.test'] }
       ]
@@ -165,6 +167,66 @@ describe('RecipientAutocomplete', () => {
     }
     return { c, target, input, press }
   }
+
+  it('applies the suggestion limit after excluding earlier recipients and commits the ninth address', async () => {
+    const { crowd, limit } = contract
+    const { c, input, target, press } = await open(crowd.query)
+    try {
+      const shown = () => Array.from(target.querySelectorAll('.sug-email'), el => el.textContent!.trim())
+      const first = shown()
+      expect(new Set(first).size).toBe(limit)
+      expect(first).toHaveLength(limit)
+      const remaining = crowd.addresses.filter(address => !first.includes(address))
+      expect(remaining).toHaveLength(1)
+      input.value = [...first, crowd.query].join(', ')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await sleep(250)
+      expect(shown()).toEqual(remaining)
+      await press('Enter')
+      expect(input.value).toBe([...first, ...remaining].join(', '))
+    } finally {
+      unmount(c)
+    }
+  })
+
+  it.each(['Enter', 'Tab', ','])('does not replace a still-quoted display name on %j', async (key) => {
+    const { crowd, limit } = contract
+    const inputText = [...crowd.addresses.slice(0, limit), '"Unfinished <' + crowd.query].join('; ')
+    const { c, input, target, press } = await open(inputText)
+    try {
+      await press(key)
+      expect(input.value).toBe(inputText)
+      expect(target.querySelector('.suggestions')).toBeNull()
+    } finally {
+      unmount(c)
+    }
+  })
+
+  it('accepts a prefix in an address after a closed quoted name', async () => {
+    const { c, input, press } = await open('"Example, Jane" <jan')
+    try {
+      await press('Enter')
+      expect(input.value).toBe('jane@example.com')
+    } finally {
+      unmount(c)
+    }
+  })
+
+  it('ignores a mouse selection from the previous input during the debounce', async () => {
+    const { c, input, target } = await open('jane')
+    try {
+      const row = target.querySelector('[role=option]')!
+      expect(row).not.toBeNull()
+      input.value = contract.first
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+      await sleep(250)
+      expect(input.value).toBe(contract.first)
+      expect(target.querySelector('.suggestions')).toBeNull()
+    } finally {
+      unmount(c)
+    }
+  })
 
   it.each(['Enter', 'Tab', ','])('a complete typed address is not replaced by a longer contact on %j', async (key) => {
     const { c, input, press } = await open('1@x.test')

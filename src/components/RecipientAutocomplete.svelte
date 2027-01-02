@@ -56,8 +56,8 @@
   })
 
   function activeToken(v: string): string {
-    const { parts } = segments(v)
-    return (parts[parts.length - 1] ?? '').trim()
+    const { parts, quoted } = segments(v)
+    return quoted ? '' : (parts[parts.length - 1] ?? '').trim()
   }
 
   function searchText(token: string): string {
@@ -75,8 +75,9 @@
     }
     const taken = new Set(splitRecipients(v).map((p) => recipientAddress(p).toLowerCase()))
     suggestions = cache
-      .matches(token, maxSuggestions)
+      .matches(token, maxSuggestions + taken.size)
       .filter((c) => !taken.has(c.email.toLowerCase()))
+      .slice(0, maxSuggestions)
     suggestionIndex = -1
   }
 
@@ -149,6 +150,10 @@
       return
     }
     if (e.key === 'Enter') {
+      if (segments(value).quoted) {
+        e.preventDefault()
+        return
+      }
       const text = open ? choice() : activeToken(value)
       if (!text) return
       e.preventDefault()
@@ -158,6 +163,7 @@
 
   function onRowMouseDown(e: MouseEvent, c: Contact): void {
     e.preventDefault()
+    if (suggestionsFor !== value || input.value !== value || !suggestions.includes(c)) return
     commit(c.email)
   }
 

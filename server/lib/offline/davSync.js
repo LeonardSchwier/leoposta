@@ -14,7 +14,7 @@ const KINDS = {
   <d:prop><d:getetag/><c:calendar-data/></d:prop>
 ${hrefs.join('')}
 </c:calendar-multiget>`,
-    parse: (xml) => extractDataBlocks(xml, 'calendar-data').map((b) => ({ href: b.href, etag: b.etag, data: decodeXmlText(b.body) })),
+    parse: (xml, strongOnly = false) => extractDataBlocks(xml, 'calendar-data', strongOnly).map((b) => ({ href: b.href, etag: b.etag, data: decodeXmlText(b.body) })),
     batch: { maxBatch: 200, minBatch: 25, concurrency: 4 },
   },
   task: {
@@ -45,7 +45,7 @@ async function syncCollection({ acct, store, dav, kind, collection }) {
   const spec = KINDS[kind]
   const { urlPath, entries } = await listObjects(acct, kind, collection, dav)
   const unsent = unsentHrefs(store)
-  const known = store.objectEtags(kind, collection)
+  const known = store.objectEtags(kind, collection, kind === 'calendar')
   const stored = [...known].map(([href, etag]) => ({ href, etag })).filter((s) => !unsent.has(hrefKey(s.href)))
   const changed = entries.filter((e) => {
     if (unsent.has(hrefKey(e.href))) return false
@@ -54,10 +54,15 @@ async function syncCollection({ acct, store, dav, kind, collection }) {
   })
   const gone = stored.filter((s) => !entries.some((e) => sameHref(e.href, s.href))).map((s) => s.href)
   if (changed.length) {
-    const fetchBatch = async (hrefs) => spec.parse((await dav.request('REPORT', urlPath, spec.report(hrefs), null, acct, 1)).body)
+    const fetchBatch = async (hrefs) => spec.parse((await dav.request('REPORT', urlPath, spec.report(hrefs), null, acct, 1)).body, kind === 'calendar')
     const fetched = await multigetWithRetry(urlPath, changed.map((e) => `<d:href>${e.href}</d:href>`), fetchBatch, acct, spec.batch)
     const etagOf = (href) => changed.find((e) => sameHref(e.href, href))?.etag || ''
-    store.upsertObjects(kind, collection, fetched.map((o) => ({ ...o, etag: etagOf(o.href) || o.etag, uid: (UID.exec(o.data) || [])[1]?.trim() || '' })))
+    store.upsertObjects(kind, collection, fetched.map((o) => ({
+      ...o,
+      etag: kind === 'calendar' ? o.etag : etagOf(o.href) || o.etag,
+      verified: kind === 'calendar' && !!o.etag,
+      uid: (UID.exec(o.data) || [])[1]?.trim() || '',
+    })))
     const replaced = fetched.map((o) => o.href)
     gone.push(...stored.filter((s) => replaced.some((h) => sameHref(h, s.href)) && !replaced.includes(s.href)).map((s) => s.href))
   }

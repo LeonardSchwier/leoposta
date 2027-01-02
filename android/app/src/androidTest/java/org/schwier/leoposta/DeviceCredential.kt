@@ -12,6 +12,27 @@ import java.security.cert.CertificateFactory
 import java.util.Base64
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
+
+internal class TestMonitoring(private val context: android.content.Context) {
+    private val prefs = context.getSharedPreferences("alerts", 0)
+    private val hadSetting = prefs.contains("enabled")
+
+    init {
+        check(!Vault.monitoring(context))
+    }
+
+    fun restore(cleanup: () -> Unit = {}) {
+        try {
+            val edit = prefs.edit()
+            if (hadSetting) edit.putBoolean("enabled", false) else edit.remove("enabled")
+            check(edit.commit())
+            check(!Vault.monitoring(context) && prefs.contains("enabled") == hadSetting)
+        } finally {
+            cleanup()
+        }
+    }
+}
 
 internal class DeviceCredential(private val compose: ComposeTestRule) {
     fun checkEmulator() {
@@ -22,17 +43,18 @@ internal class DeviceCredential(private val compose: ComposeTestRule) {
     }
 
     private fun focusedWindow(ui: UiAutomation): String {
-        val window = ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand("dumpsys window"))
-        return window.bufferedReader().useLines { lines ->
-            lines.firstOrNull { "mCurrentFocus=" in it }.orEmpty()
+        val window = ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand("dumpsys window displays"))
+        val matches = window.bufferedReader().useLines { lines ->
+            lines.filter { "mCurrentFocus=" in it }.toList()
         }
+        return matches.singleOrNull().orEmpty()
     }
 
     fun credentialWindow(ui: UiAutomation): String {
         var window = ""
         compose.waitUntil(240_000) {
             window = focusedWindow(ui)
-            "com.android.settings/com.android.settings.password.ConfirmLockPassword" in window
+            window.trimEnd().endsWith(" com.android.settings/com.android.settings.password.ConfirmLockPassword}")
         }
         return window
     }
@@ -53,6 +75,7 @@ internal class DeviceCredential(private val compose: ComposeTestRule) {
         val first = credentialWindow(ui)
         check(pending == null || first == pending) { "Activity recreation replaced the confirmation dialog" }
         require(pin.matches(Regex("[0-9]{6}")))
+        check(focusedWindow(ui) == first) { "Android changed the focused credential window" }
         input(ui, "text $pin")
         input(ui, "keyevent KEYCODE_ENTER")
         compose.waitUntil(180_000) {
@@ -73,11 +96,15 @@ internal class DeviceCredential(private val compose: ComposeTestRule) {
         check(result.bufferedReader().use { it.readText().isBlank() }) { "Emulator input failed" }
     }
 
-    fun loopback(encoded: String): SSLContext {
+    fun loopback(encoded: String): SSLContext = SSLContext.getInstance("TLS").apply {
+        init(null, arrayOf(loopbackTrust(encoded)), null)
+    }
+
+    fun loopbackTrust(encoded: String): X509TrustManager {
         val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null) }
         val cert = Base64.getUrlDecoder().decode(encoded)
         store.setCertificateEntry("loopback", CertificateFactory.getInstance("X.509").generateCertificate(cert.inputStream()))
         val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
-        return SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }
+        return trust.trustManagers.filterIsInstance<X509TrustManager>().single()
     }
 }

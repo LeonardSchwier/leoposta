@@ -1,8 +1,9 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect } from './fixtures'
+import { calendarDate, calendarZone } from './calendar-day'
 import { Dav, ics } from './dav'
 
-test.use({ timezoneId: 'Europe/Berlin' })
+test.use({ timezoneId: calendarZone })
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const ymd = (d: Date) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`
@@ -20,7 +21,7 @@ async function drag(page: Page, from: Locator, dx: number, dy: number) {
 test('an event is dragged to another time and day and resized; a repeating one only for that date', async ({ app, user }) => {
   const dav = new Dav(user)
   const cal = await dav.mkcalendar('personal', 'Personal')
-  const now = new Date()
+  const now = calendarDate()
   const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7))
   const day = (n: number) => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + n)
   const at = (d: Date, time: string) => `TZID=Europe/Berlin:${ymd(d)}T${time}`

@@ -16,12 +16,14 @@ const domTests = [
   'src/__tests__/appSearch.test.ts',
   'src/__tests__/appFocus.test.ts',
   'src/__tests__/appNavigation.test.ts',
+  'src/__tests__/appOpenUnread.test.ts',
   'src/__tests__/appBulk.test.ts',
   'src/__tests__/appPalette.test.ts',
   'src/__tests__/appSelection.test.ts',
   'src/__tests__/appShortcuts.test.ts',
   'src/__tests__/appStartRefresh.test.ts',
   'src/__tests__/appStaleList.test.ts',
+  'src/__tests__/appPaging.test.ts',
   'src/__tests__/appUnifiedInbox.test.ts',
   'src/__tests__/boot.test.ts',
   'src/__tests__/calendarEditor.test.ts',
@@ -100,7 +102,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'node',
-          include: ['src/**/*.{test,spec}.{ts,js}'],
+          include: ['src/**/*.{test,spec}.{ts,js}', 'tests/e2e-real/**/*.test.ts'],
           exclude: domTests,
           environment: 'node'
         }

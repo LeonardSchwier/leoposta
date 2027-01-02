@@ -97,6 +97,8 @@ export function openStore(dir, { check = true } = {}) {
       .run(o.kind, o.folder, o.uid, o.uidvalidity, o.payload, o.attempts, o.last_error, o.failed, o.created)
   }
   if (!db.prepare('PRAGMA table_info(messages)').all().some((c) => c.name === 'raw_bytes')) db.exec('ALTER TABLE messages ADD COLUMN raw_bytes INTEGER')
+  if (!db.prepare('PRAGMA table_info(dav_objects)').all().some((c) => c.name === 'verified')) db.exec('ALTER TABLE dav_objects ADD COLUMN verified INTEGER NOT NULL DEFAULT 0')
+  if (!db.prepare('PRAGMA table_info(dav_objects)').all().some((c) => c.name === 'published_draft')) db.exec('ALTER TABLE dav_objects ADD COLUMN published_draft INTEGER NOT NULL DEFAULT 0')
   fs.chmodSync(file, 0o600)
 
   const q = {
@@ -130,11 +132,12 @@ export function openStore(dir, { check = true } = {}) {
     davPutCollection: db.prepare('INSERT INTO dav_collections (kind, href, name) VALUES (?, ?, ?) ON CONFLICT(kind, href) DO UPDATE SET name = excluded.name'),
     davDropCollections: db.prepare('DELETE FROM dav_collections WHERE kind = ? AND href NOT IN (SELECT value FROM json_each(?))'),
     davDropObjectsOf: db.prepare('DELETE FROM dav_objects WHERE kind = ? AND collection NOT IN (SELECT href FROM dav_collections WHERE kind = ?)'),
-    davObjects: db.prepare('SELECT collection, href, etag, uid, data FROM dav_objects WHERE kind = ? AND collection = ? ORDER BY href'),
-    davPutObject: db.prepare(`INSERT INTO dav_objects (kind, collection, href, etag, uid, data) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(kind, href) DO UPDATE SET collection = excluded.collection, etag = excluded.etag, uid = excluded.uid, data = excluded.data`),
+    davObjects: db.prepare('SELECT collection, href, etag, uid, data, verified FROM dav_objects WHERE kind = ? AND collection = ? ORDER BY href'),
+    publishedCalendar: db.prepare("SELECT uid, etag, data FROM dav_objects WHERE kind = 'calendar' AND collection = ? AND href = ? AND verified = 1 AND published_draft = 1"),
+    davPutObject: db.prepare(`INSERT INTO dav_objects (kind, collection, href, etag, uid, data, verified, published_draft) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(kind, href) DO UPDATE SET collection = excluded.collection, etag = excluded.etag, uid = excluded.uid, data = excluded.data, verified = excluded.verified, published_draft = excluded.published_draft`),
     davDelObject: db.prepare('DELETE FROM dav_objects WHERE kind = ? AND href = ?'),
-    davEtags: db.prepare('SELECT href, etag FROM dav_objects WHERE kind = ? AND collection = ? ORDER BY href'),
+    davEtags: db.prepare('SELECT href, etag, verified FROM dav_objects WHERE kind = ? AND collection = ? ORDER BY href'),
     davCount: db.prepare('SELECT COUNT(*) AS n FROM dav_collections WHERE kind = ?'),
     davObjectCount: db.prepare('SELECT COUNT(*) AS n FROM dav_objects WHERE kind = ?'),
     folderCounts: db.prepare(`SELECT f.path, f.delimiter, f.special_use,
@@ -327,13 +330,14 @@ export function openStore(dir, { check = true } = {}) {
     },
     collections: (kind) => q.davCollections.all(kind),
     upsertObjects(kind, collection, objects) {
-      inTransaction(() => { for (const o of objects) q.davPutObject.run(kind, collection, o.href, o.etag || '', o.uid || '', o.data) })
+      inTransaction(() => { for (const o of objects) q.davPutObject.run(kind, collection, o.href, o.etag || '', o.uid || '', o.data, o.verified ? 1 : 0, kind === 'calendar' && o.publishedDraft === true ? 1 : 0) })
     },
     removeObjects(kind, hrefs) {
       inTransaction(() => { for (const h of hrefs) q.davDelObject.run(kind, h) })
     },
     davObjects: (kind, collection) => q.davObjects.all(kind, collection),
-    objectEtags: (kind, collection) => new Map(q.davEtags.all(kind, collection).map((r) => [r.href, r.etag])),
+    publishedCalendar: (collection, href) => q.publishedCalendar.get(collection, href),
+    objectEtags: (kind, collection, verifiedOnly = false) => new Map(q.davEtags.all(kind, collection).map((r) => [r.href, verifiedOnly && !r.verified ? null : r.etag])),
     davCounts: () => ({
       calendars: q.davCount.get('calendar').n, events: q.davObjectCount.get('calendar').n,
       books: q.davCount.get('card').n, contacts: q.davObjectCount.get('card').n,

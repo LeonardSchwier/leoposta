@@ -124,30 +124,33 @@ internal class InboxWork : ViewModel() {
 }
 
 @Composable
-internal fun InboxList(s: UiSession, results: List<Letter>, listState: LazyListState) {
+internal fun InboxList(s: UiSession, results: List<Letter>, listState: LazyListState, selection: InboxSelection) {
     val a = s.account ?: return
     val folder = s.folder
     val work = viewModel<InboxWork>()
-    var selected by remember(a, folder, s.query, s.serverQuery) { mutableStateOf(emptySet<Long>()) }
-    var prompt by remember(a, folder, s.query, s.serverQuery) { mutableStateOf<InboxChange?>(null) }
-    var target by remember(a, folder) { mutableStateOf<String?>(null) }
+    val selected = selection.ids
+    val target = selection.target
+    DisposableEffect(s, selection) {
+        s.pendingSelection = { selection.ids.isNotEmpty() || selection.prompt != null }
+        onDispose { s.pendingSelection = { false } }
+    }
     val chosen = results.filter { it.uid in selected }
+    LaunchedEffect(selection, selected, results) {
+        if (selection.ids == selected && chosen.size != selected.size) selection.clear()
+    }
+    LaunchedEffect(selection, selection.cursor) {
+        val cursor = selection.cursor ?: return@LaunchedEffect
+        val index = results.indexOfFirst { it.uid == cursor }
+        if (index >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == index }) listState.scrollToItem(index)
+    }
     val available = !work.working && !s.busy
     val active = work.belongs(a, folder)
     fun toggle(uid: Long) {
-        selected = if (uid in selected) selected - uid else selected + uid
+        val current = selection.ids
+        selection.replace(if (uid in current) current - uid else current + uid)
     }
-    fun ask(change: InboxChange) {
-        target = null
-        prompt = change
-        if (change == InboxChange.Move) work.loadFolders(a, folder)
-    }
-    BackHandler(selected.isNotEmpty()) {
-        if (!work.working) {
-            selected = emptySet()
-            prompt = null
-        }
-    }
+    fun ask(change: InboxChange) = selection.ask(change, work, a, folder)
+    BackHandler(selected.isNotEmpty()) { if (!work.working) selection.clear() }
     if (work.working) {
         androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
             Surface(shape = MaterialTheme.shapes.large) {
@@ -169,10 +172,10 @@ internal fun InboxList(s: UiSession, results: List<Letter>, listState: LazyListS
             }
         }
     }
-    val action = prompt
+    val action = selection.prompt
     if (action != null && !work.working) {
         AlertDialog(
-            onDismissRequest = { prompt = null },
+            onDismissRequest = { selection.prompt = null },
             title = { Text(action.title) },
             text = {
                 Column {
@@ -182,7 +185,7 @@ internal fun InboxList(s: UiSession, results: List<Letter>, listState: LazyListS
                         LazyColumn(Modifier.heightIn(max = 280.dp)) {
                             items(work.destinations.orEmpty()) { name ->
                                 NavigationDrawerItem(label = { Text(name) }, selected = name == target,
-                                    onClick = { target = name })
+                                    onClick = { selection.target = name })
                             }
                         }
                     }
@@ -195,19 +198,18 @@ internal fun InboxList(s: UiSession, results: List<Letter>, listState: LazyListS
             confirmButton = {
                 TextButton({
                     work.apply(s, a, folder, chosen.map { it.uid }, action, target)
-                    selected = emptySet()
-                    prompt = null
+                    selection.clear()
                 }, enabled = available && chosen.isNotEmpty() && chosen.size == selected.size &&
                     (action != InboxChange.Move || target != null)) { Text(action.title) }
             },
-            dismissButton = { TextButton({ prompt = null }) { Text("Abbrechen") } }
+            dismissButton = { TextButton({ selection.prompt = null }) { Text("Abbrechen") } }
         )
     }
     if (selected.isNotEmpty()) {
         Surface(color = MaterialTheme.colorScheme.primaryContainer) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ selected = emptySet() }) { Icon(Icons.Default.Close, "Auswahl aufheben") }
+                IconButton({ selection.clear() }) { Icon(Icons.Default.Close, "Auswahl aufheben") }
                 Text("${chosen.size} ausgewählt", style = MaterialTheme.typography.labelLarge)
                 val read = if (chosen.any { !it.read }) InboxChange.Read else InboxChange.Unread
                 val star = if (chosen.any { !it.starred }) InboxChange.Star else InboxChange.Unstar
@@ -223,7 +225,7 @@ internal fun InboxList(s: UiSession, results: List<Letter>, listState: LazyListS
                 IconButton({ ask(InboxChange.Move) }, enabled = available) {
                     Icon(Icons.Default.Folder, "Verschieben")
                 }
-                TextButton({ selected = results.mapTo(mutableSetOf()) { it.uid } }, enabled = available) {
+                TextButton({ selection.replace(results.mapTo(mutableSetOf()) { it.uid }) }, enabled = available) {
                     Text("Alle Treffer auswählen")
                 }
             }
@@ -239,13 +241,15 @@ internal fun InboxList(s: UiSession, results: List<Letter>, listState: LazyListS
                 select = { toggle(mail.uid) },
                 star = { if (selected.isEmpty()) s.star(mail) else toggle(mail.uid) },
                 swipe = { operation ->
-                    selected = setOf(mail.uid)
+                    selection.replace(setOf(mail.uid))
                     ask(operation)
                 })
             HorizontalDivider(Modifier.padding(start = 72.dp))
         }
-        if (s.serverQuery.isEmpty() && s.letters.size >= s.limit) item {
-            TextButton({ s.limit += 100; s.refresh() }, enabled = available) { Text("Ältere Nachrichten laden") }
+        if (s.serverQuery.isEmpty() && s.hasMore) item {
+            TextButton({ s.loadMore() }, enabled = available) {
+                Text(if (s.oldest) "Neuere Nachrichten laden" else "Ältere Nachrichten laden")
+            }
         }
     }
 }

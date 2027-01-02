@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Process
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import javax.net.ssl.SSLContext
 import org.junit.Assume.assumeTrue
@@ -29,7 +31,7 @@ class RecoveryDeliveryTest {
         val run = requireNotNull(args.getString("recoveryRun"))
         require(run.matches(Regex("[a-f0-9]{16}")))
         val phase = requireNotNull(args.getString("recoveryPhase"))
-        require(phase in setOf("submit", "resume", "cleanup"))
+        require(phase in setOf("submit", "resume", "resend", "cleanup"))
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val device = DeviceCredential(compose)
@@ -80,10 +82,41 @@ class RecoveryDeliveryTest {
                     checkBlocked(run)
                     checkDraft(store, account, run)
                     requireEmptyOutbox(context, account)
-                    if (!submit) {
+                    if (phase == "resend") {
+                        compose.onNodeWithText("Geprüft – nicht zugestellt").performScrollTo().assertIsEnabled().performClick()
+                        awaitText("Entwurf freigegeben. Zum Senden erneut bestätigen.")
+                        compose.onNodeWithText("Geprüft – nicht zugestellt").assertDoesNotExist()
+                        val delay = compose.onNode(isToggleable() and hasText("Versand 30 Sekunden zurückhalten"))
+                        delay.performScrollTo()
+                        if (delay.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.ToggleableState] ==
+                            androidx.compose.ui.state.ToggleableState.On) delay.performClick()
+                        delay.assertIsOff()
+                        for (value in listOf("dropped-once-$run@example.test", "Unconfirmed $run", "Single delivery $run")) {
+                            compose.onNodeWithText(value).performScrollTo().assertIsDisplayed().assertIsEnabled()
+                        }
+                        checkDraft(store, account, run, uncertain = false)
+                        requireEmptyOutbox(context, account)
+                        val send = compose.onNodeWithText("Senden")
+                        send.assertIsDisplayed().assertIsEnabled()
+                        send.performSemanticsAction(SemanticsActions.OnClick) { click ->
+                            val current = ViewModelProvider(monitor.lastActivity as MainActivity)[UiSession::class.java]
+                            check(current.account == account && current.page == Page.Write)
+                            check(!current.sending && !current.busy && !current.uncertain && !current.restoring)
+                            check(!current.delaySend)
+                            check(click())
+                            check(current.sending)
+                            instrumentation.sendStatus(0, Bundle().apply {
+                                putString(Instrumentation.REPORT_KEY_STREAMRESULT, "\nRecovery unlocked $run\n")
+                            })
+                        }
+                        awaitText("Nachricht gesendet")
+                        compose.onNodeWithText("Schreiben").assertIsDisplayed()
+                    } else if (!submit) {
                         compose.onNodeWithText("Als gesendet abschließen").performScrollTo().performClick()
                         awaitText("Schreiben")
                         compose.onNodeWithText("Senden").assertDoesNotExist()
+                    }
+                    if (!submit) {
                         check(store.read(account) == null && !store.file(account).baseFile.exists())
                         requireEmptyOutbox(context, account)
                     }
@@ -128,15 +161,17 @@ class RecoveryDeliveryTest {
         awaitText("Versand unklar. Bitte „Gesendet“ prüfen.")
     }
 
-    private fun checkDraft(store: DraftStore, account: Account, run: String) {
+    private fun checkDraft(store: DraftStore, account: Account, run: String, uncertain: Boolean = true) {
         val draft = checkNotNull(store.read(account))
-        check(draft.uncertain && draft.to == "dropped-once-$run@example.test")
+        check(draft.uncertain == uncertain && draft.to == "dropped-once-$run@example.test")
         check(draft.subject == "Unconfirmed $run" && draft.body == "Single delivery $run")
         check(draft.cc.isEmpty() && draft.bcc.isEmpty() && draft.uploads.isEmpty())
         check(draft.sender.isEmpty() && !draft.richText && draft.folder == null && draft.uid == null)
     }
 
     private fun checkBlocked(run: String) {
+        compose.onNodeWithText("Senden").assertIsNotEnabled()
+        compose.pressMailKey(android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.META_CTRL_ON)
         compose.onNodeWithText("Senden").assertIsNotEnabled()
         compose.onNodeWithText("Versandstatus unklar. Prüfe „Gesendet“ und den Empfänger, bevor du erneut sendest.")
             .performScrollTo().assertIsDisplayed()

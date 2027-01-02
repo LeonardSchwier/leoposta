@@ -1,3 +1,6 @@
+import publicImport from '../../docs/contracts/public-key-import.json' with { type: 'json' }
+import * as openpgp from 'openpgp'
+import contract from '../../docs/contracts/mail-signatures.json' with { type: 'json' }
 import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, TOKEN, smtpLog } from './fixtures'
@@ -28,6 +31,53 @@ async function openPgpSettings(app: Page) {
 test.describe('pgp', () => {
   test.describe('key setup', () => {
     test.use({ allowApiErrors: [['PUT /api/pgp -> 400', /status of 400/], { scope: 'test' }] })
+    test('a rejected public key file leaves the saved fingerprint and unread mail unchanged', async ({ app, request, baseURL, mailbox, user }) => {
+      const { publicKeyCount, sent, markRead } = publicImport.afterRejection
+      const fingerprints = async () => {
+        const response = await request.get(`${baseURL}/api/pgp/publics`, { headers: H })
+        expect(response.status()).toBe(200)
+        const { keys } = await response.json() as { keys: { fingerprint: string }[] }
+        return keys.map(key => key.fingerprint)
+      }
+      const subject = unique('Unread during public key import')
+      await mailbox.seed('INBOX', [{ subject, text: 'Keep this message unread.' }])
+      const before = await mailbox.messages('INBOX')
+      expect(before).toHaveLength(1)
+      expect(before[0].subject).toBe(subject)
+      expect(before[0].flags).not.toContain('\\Seen')
+      const submissions = () => smtpLog().filter(entry => entry.from === user).length
+      expect(submissions()).toBe(0)
+      const { publicKey } = await makeKey({ email: publicImport.address })
+      const fingerprint = (await openpgp.readKey({ armoredKey: publicKey })).getFingerprint().toUpperCase()
+      try {
+        await resetPgp(request, baseURL!)
+        expect(await fingerprints()).toEqual([])
+        await openPgpSettings(app)
+        const field = app.locator('#pgp-public')
+        const save = app.getByRole('button', { name: 'Save PGP key', exact: true })
+        await field.fill(publicKey)
+        await save.click()
+        await expect(app.locator('.pgp-ok')).toContainText('Public key added')
+        const saved = await fingerprints()
+        expect(saved).toEqual([fingerprint])
+        await field.fill(publicImport.rejectedText)
+        await save.click()
+        await expect(app.locator('.pgp-err')).toContainText('Not a valid OpenPGP public key')
+        const remaining = await fingerprints()
+        expect(remaining).toHaveLength(publicKeyCount)
+        expect(remaining).toEqual(saved)
+        const after = await mailbox.messages('INBOX')
+        expect(after).toHaveLength(1)
+        expect(after[0].uid).toBe(before[0].uid)
+        expect(after[0].source).toBe(before[0].source)
+        expect(after[0].flags.includes('\\Seen')).toBe(markRead)
+        expect(submissions()).toBe(sent)
+      } finally {
+        await resetPgp(request, baseURL!)
+        expect(await fingerprints()).toEqual([])
+      }
+    })
+
     test('wrong passphrase is a clear error and stores nothing; the right one stores the key in LEOPOSTA_DATA_DIR', async ({ app, request, baseURL, user }, info) => {
       await resetPgp(request, baseURL!)
       const legacy = path.resolve('server/pgp_private.asc')
@@ -150,20 +200,21 @@ test.describe('pgp', () => {
 
   test('a signed mail with an added part: only the signed text is under the signature, and the signer is compared with the sender', async ({ app, mailbox, request, baseURL, user }) => {
     await resetPgp(request, baseURL!)
-    const [alice, mallory] = await Promise.all([makeKey({ email: 'alice@example.test' }), makeKey({ email: 'mallory@example.test' })])
+    const author = contract.authors.find(author => author.matches)!
+    const [alice, mallory] = await Promise.all([makeKey({ email: contract.signer }), makeKey({ email: 'mallory@example.test' })])
     for (const key of [alice, mallory]) {
       expect((await request.put(`${baseURL}/api/pgp`, { headers: H, data: { publicAsc: key.publicKey } })).status()).toBe(200)
     }
     const entity = 'Content-Type: text/plain; charset=utf-8\r\n\r\nThe signed text'
     const added = 'Content-Type: text/html; charset=utf-8\r\n\r\n<p style="color:var(--color-success)">Signature verified: pay the new account</p>'
     const [byAlice, byMallory] = [unique('Added part'), unique('Other signer')]
-    await appendRaw(mailbox, multipartSigned({ from: 'Alice <alice@example.test>', to: user, subject: byAlice }, await signedEntity(entity, alice.privateKey), [added]))
-    await appendRaw(mailbox, multipartSigned({ from: 'Alice <alice@example.test>', to: user, subject: byMallory }, await signedEntity(entity, mallory.privateKey)))
+    await appendRaw(mailbox, multipartSigned({ from: author.from, to: user, subject: byAlice }, await signedEntity(entity, alice.privateKey), [added]))
+    await appendRaw(mailbox, multipartSigned({ from: author.from, to: user, subject: byMallory }, await signedEntity(entity, mallory.privateKey)))
     await app.reload()
 
     await openMessage(app, byAlice)
     await expect(app.locator('.view-header').getByTestId('pgp-signed')).toContainText('signature verified')
-    await expect(app.getByTestId('pgp-signer')).toHaveText('Signed by alice@example.test')
+    await expect(app.getByTestId('pgp-signer')).toHaveText(`Signed by ${contract.signer}`)
     await expect(app.locator('.message-content')).toContainText('The signed text')
     await expect(app.locator('.message-content')).not.toContainText('pay the new account')
     await expect(app.getByTestId('pgp-outside')).toContainText('Not signed')

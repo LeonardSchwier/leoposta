@@ -23,10 +23,14 @@ object Vault {
     fun setMonitoring(c: Context, enabled: Boolean) =
         c.getSharedPreferences("alerts", 0).edit().putBoolean("enabled", enabled).apply()
 
+    @Synchronized internal fun checkStatus(c: Context, a: Account) {
+        check(storedValue(file(c).baseFile, statusOnly = true) && a in accounts(c))
+    }
+
     @Synchronized fun accounts(c: Context): List<Account> {
         val store = keys()
         val f = file(c)
-        if (!f.baseFile.exists()) return emptyList()
+        if (!storedValue(f.baseFile)) return emptyList()
         return f.openRead().use { input ->
             val rows = JSONArray(input.bufferedReader().readText())
             List(rows.length()) { i ->
@@ -42,11 +46,16 @@ object Vault {
         }
     }
 
-    @Synchronized fun keyFor(c: Context, a: Account): SecretKey? {
+    @Synchronized internal fun accountKeyId(c: Context, a: Account): String? {
         val index = accounts(c).indexOf(a)
         if (index < 0) return null
         val row = JSONArray(file(c).readFully().decodeToString()).getJSONArray(index)
-        return keys().getKey(alias(row.getString(0)), null) as SecretKey
+        return row.getString(0)
+    }
+
+    @Synchronized fun keyFor(c: Context, a: Account): SecretKey? {
+        val id = accountKeyId(c, a) ?: return null
+        return keys().getKey(alias(id), null) as SecretKey
     }
 
     @Synchronized fun replace(c: Context, accounts: List<Account>) {

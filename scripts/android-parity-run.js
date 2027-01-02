@@ -4,6 +4,7 @@ import { basename, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { SaxesParser } from 'saxes'
+import { deviceJourneys } from './android-parity.js'
 
 export function verifyRevision(expected, actual) {
   if (!/^[a-f0-9]{40}$/.test(expected) || expected !== actual) throw Error('Checkout does not match workflow revision')
@@ -63,8 +64,15 @@ const delivery = [
   'PASS: folder create/rename/delete, unread, move, archive, search, trash',
   'PASS: IMAP IDLE, TLS delivery, Sent copy, read, star, download',
   'PASS: SMTP refusal, lost acknowledgement and missing Sent folder',
+  'PASS: lock during IMAP filing keeps one reply without starting APPEND',
   'PASS: attachment limits, eight files totaling 1 MiB and Unicode body',
-  'PASS: valid reply threading and no duplicate deliveries'
+  'PASS: valid reply threading and no duplicate deliveries',
+  'PASS: deliberate resend keeps the same outbound Message-ID and separate reply headers',
+  'PASS: offline copy uses delivery dates in three zones and keeps the source unread',
+  'PASS: mailbox order starts at either end without changing identities or flags',
+  'PASS: exact contact mail across folders, private sent copy and unread state',
+  'PASS: IMAP search refusal reported for the affected folder only',
+  'PASS: folder search matches To and reports rejection without local fallback'
 ]
 
 export function integrationCases(output) {
@@ -75,6 +83,26 @@ export function integrationCases(output) {
   }
   const cases = [{ id: 'Delivery.main', status: 'passed' }]
   const davLines = new Set(output.dav.split(/\r?\n/))
+  if (!davLines.has('Contact photo, multiple values, birthday and conflict checks passed')) {
+    throw Error('Missing Radicale assertions: contact fields')
+  }
+  cases.push({ id: 'DavLive.main.contactFields', status: 'passed' })
+  if (!davLines.has('Weekly task advancement, step reopening, reminder and stale write checks passed')) {
+    throw Error('Missing Radicale assertions: task details')
+  }
+  cases.push({ id: 'DavLive.main.taskDetails', status: 'passed' })
+  if (!davLines.has('Calendar homes, task-list creation and independent collection selection passed')) {
+    throw Error('Missing Radicale assertions: collection selection')
+  }
+  cases.push({ id: 'DavLive.main.collections', status: 'passed' })
+  if (!davLines.has('Offline contact receipt, concurrent calendar edit and conditional task update passed')) {
+    throw Error('Missing Radicale assertions: offline DAV')
+  }
+  cases.push({ id: 'DavLive.main.offline', status: 'passed' })
+  if (!davLines.has('Mail calendar personal copy, conditional update, removal and independent edit passed')) {
+    throw Error('Missing Radicale assertions: calendar invitations')
+  }
+  cases.push({ id: 'DavLive.main.mailCalendar', status: 'passed' })
   if (!davLines.has('Conditional DAV writes stop on HTTP 503 with Retry-After zero')) {
     throw Error('Missing Radicale assertions: no automatic mutation retries')
   }
@@ -129,8 +157,12 @@ export function requireMappedCases(features, reports) {
 export function deviceEvidence(report, features, sha) {
   verifyRevision(sha, report?.config?.metadata?.revision)
   const cases = playwrightCases(report, 'android-device')
-  const mapped = features.filter(feature => 'androidDevice' in feature)
-  if (!mapped.length || mapped.some(feature => !feature.androidDevice)) throw Error('Missing device mappings')
+  const mapped = features.flatMap(feature => {
+    const journeys = deviceJourneys(feature)
+    if (!journeys) throw Error(feature.id + ': invalid device mappings')
+    return journeys.map(androidDevice => ({ id: feature.id, androidDevice }))
+  })
+  if (!mapped.length) throw Error('Missing device mappings')
   requireCases(mapped, 'androidDevice', cases)
   return { sha, cases }
 }

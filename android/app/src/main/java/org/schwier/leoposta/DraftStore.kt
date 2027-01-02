@@ -12,9 +12,10 @@ internal class Draft(
     val to: String, val subject: String, val body: String,
     val folder: String?, val uid: Long?, val uploads: List<Upload>, val uncertain: Boolean,
     val cc: String = "", val bcc: String = "", val messageId: String = "", val references: String = "",
-    val richText: Boolean = false, val sender: String = ""
+    val richText: Boolean = false, val sender: String = "", val submission: Submission? = null
 ) {
-    fun withStatus(pending: Boolean) = Draft(to, subject, body, folder, uid, uploads, pending, cc, bcc, messageId, references, richText, sender)
+    fun withStatus(pending: Boolean, outbound: Submission? = submission) =
+        Draft(to, subject, body, folder, uid, uploads, pending, cc, bcc, messageId, references, richText, sender, outbound)
 }
 
 internal class DraftStore(private val context: Context, private val slot: String = "compose") {
@@ -35,18 +36,27 @@ internal class DraftStore(private val context: Context, private val slot: String
         }
     }
 
-    private fun row(a: Account): JSONArray? {
+    private fun row(a: Account, statusOnly: Boolean = false): JSONArray? {
         val target = file(a)
-        if (!target.baseFile.exists()) return null
+        if (!storedValue(target.baseFile, statusOnly)) return null
         val bytes = target.readFully()
         val decrypt = cipher(a, bytes.copyOfRange(0, 12))
         return JSONArray(decrypt.doFinal(bytes, 12, bytes.size - 12).decodeToString())
+    }
+
+    fun deliveryUncertain(a: Account): Boolean? = synchronized(lock) {
+        require(slot.startsWith("scheduled-"))
+        row(a, statusOnly = true)?.getBoolean(5)
     }
 
     fun read(a: Account): Draft? = synchronized(lock) {
         val row = row(a) ?: return@synchronized null
         if (row.length() > 12 && Outbox.indexed(context, row.getString(12))) return@synchronized null
         val files = row.getJSONArray(6)
+        val submission = if (row.isNull(14)) null else row.getJSONArray(14).let {
+            require(it.length() == 2)
+            Submission.restore(it.getString(0), it.getString(1))
+        }
         Draft(row.getString(0), row.getString(1), row.getString(2),
             if (row.isNull(3)) null else row.getString(3),
             if (row.isNull(4)) null else row.getString(4).toLong(),
@@ -54,7 +64,7 @@ internal class DraftStore(private val context: Context, private val slot: String
                 val pair = files.getJSONArray(i)
                 Upload(pair.getString(0), Base64.getDecoder().decode(pair.getString(1)))
             }, row.getBoolean(5), row.optString(7, ""), row.optString(8, ""),
-            row.optString(9, ""), row.optString(10, ""), row.optBoolean(11), row.optString(13, ""))
+            row.optString(9, ""), row.optString(10, ""), row.optBoolean(11), row.optString(13, ""), submission)
     }
 
     private fun commit(a: Account, draft: Draft, transfer: String? = null) {
@@ -67,12 +77,13 @@ internal class DraftStore(private val context: Context, private val slot: String
             .put(draft.uncertain).put(files)
             .put(draft.cc).put(draft.bcc).put(draft.messageId).put(draft.references).put(draft.richText)
         row.put(transfer ?: "").put(draft.sender)
+        draft.submission?.let { row.put(JSONArray().put(it.id.toString()).put(it.from)) }
         persist(a, slot, row.toString().toByteArray())
     }
 
     fun senders(a: Account): Senders = synchronized(lock) {
         val target = file(a, "senders")
-        if (!target.baseFile.exists()) return@synchronized Senders(a.email)
+        if (!storedValue(target.baseFile)) return@synchronized Senders(a.email)
         val bytes = target.readFully()
         val data = cipher(a, bytes.copyOfRange(0, 12), "senders").doFinal(bytes, 12, bytes.size - 12)
         val fields = JSONArray(data.decodeToString())
@@ -86,11 +97,30 @@ internal class DraftStore(private val context: Context, private val slot: String
 
     private fun text(a: Account, kind: String): String? {
         val target = file(a, kind)
-        if (!target.baseFile.exists()) return null
+        if (!storedValue(target.baseFile)) return null
         val bytes = target.readFully()
         return cipher(a, bytes.copyOfRange(0, 12), kind)
             .doFinal(bytes, 12, bytes.size - 12).decodeToString()
     }
+
+    fun replies(a: Account) = InviteHistory({
+        synchronized(lock) {
+            val target = file(a, REPLIES)
+            val bytes = try {
+                target.openRead().use { PgpText.bounded(it, InviteHistory.MAX_BYTES + 28) }
+            } catch (e: java.io.FileNotFoundException) {
+                if (storedValue(target.baseFile)) throw e
+                return@synchronized null
+            }
+            require(bytes.size > 28)
+            cipher(a, bytes.copyOfRange(0, 12), REPLIES)
+                .doFinal(bytes, 12, bytes.size - 12).decodeToString(throwOnInvalidSequence = true)
+        }
+    }, { value ->
+        synchronized(lock) { persist(a, REPLIES, value.toByteArray()) }
+    })
+
+    fun deleteReplies(a: Account) = DraftStore(context, REPLIES).delete(a)
 
     fun signature(a: Account): String = synchronized(lock) { text(a, "signature").orEmpty() }
 
@@ -102,7 +132,7 @@ internal class DraftStore(private val context: Context, private val slot: String
         if (value == null) {
             val target = file(a, COLOR)
             target.delete()
-            check(!target.baseFile.exists())
+            check(!storedValue(target.baseFile))
         } else {
             persist(a, COLOR, value.id.toByteArray())
         }
@@ -147,13 +177,21 @@ internal class DraftStore(private val context: Context, private val slot: String
     }
 
     fun save(a: Account, draft: Draft) = synchronized(lock) {
-        check(!draft.uncertain && read(a)?.uncertain != true)
-        commit(a, draft)
+        commit(a, draft.continuing(read(a)))
     }
 
-    fun beginSend(a: Account, draft: Draft) = synchronized(lock) {
-        check(!draft.uncertain && read(a)?.uncertain != true)
-        commit(a, draft.withStatus(true))
+    fun saveScheduled(a: Account, draft: Draft, compose: Boolean): Draft = synchronized(lock) {
+        check(slot.startsWith("scheduled-") && read(a) == null)
+        val previous = if (compose) DraftStore(context).read(a) else null
+        val queued = draft.continuing(previous)
+        commit(a, queued)
+        queued
+    }
+
+    fun beginSend(a: Account, draft: Draft): PreparedSubmission = synchronized(lock) {
+        val prepared = draft.prepareSubmission(read(a), senders(a))
+        commit(a, prepared.draft)
+        prepared
     }
 
     fun reconcile(a: Account) = synchronized(lock) {
@@ -165,10 +203,11 @@ internal class DraftStore(private val context: Context, private val slot: String
     fun delete(a: Account) = synchronized(lock) {
         val target = file(a)
         target.delete()
-        check(!target.baseFile.exists())
+        check(!storedValue(target.baseFile))
     }
 
     private companion object {
+        const val REPLIES = "invitation-replies"
         const val COLOR = "account-color"
         val lock = Any()
     }

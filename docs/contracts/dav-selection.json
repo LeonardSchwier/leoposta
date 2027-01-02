@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "books": [
+    {
+      "slug": "homebook",
+      "name": "Address list A"
+    },
+    {
+      "slug": "colleagues",
+      "name": "Colleagues"
+    }
+  ],
+  "calendars": [
+    {
+      "slug": "personal",
+      "name": "Personal"
+    },
+    {
+      "slug": "work",
+      "name": "Work"
+    }
+  ],
+  "tasks": [
+    {
+      "slug": "garden",
+      "name": "Garden"
+    },
+    {
+      "slug": "household",
+      "name": "Household"
+    }
+  ],
+  "name": "Reisen & Bücher <2027>",
+  "contact": "Erika Muster",
+  "event": "Design review",
+  "firstTask": "Check soil",
+  "secondTask": "Buy milk",
+  "newTask": "Check timetable"
+}

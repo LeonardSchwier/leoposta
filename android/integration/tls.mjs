@@ -1,8 +1,9 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, createSecureContext, TLSSocket } from 'node:tls'
 import { connect, createServer as tcpServer } from 'node:net'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { relaySearch } from './refuse-search.mjs'
 
 const dir = process.argv[2]
 const tls = { key: readFileSync(dir + '/key.pem'), cert: readFileSync(dir + '/cert.pem') }
@@ -18,6 +19,38 @@ for (const [port, upstream] of [[19893, 3903], [19465, 4347]]) {
   await once(server, 'listening')
   servers.push(server)
 }
+const filingSignal = dir + '/filing'
+const filing = createServer(tls, client => {
+  const local = connect(3903, '127.0.0.1')
+  let tail = Buffer.alloc(0)
+  const signalDuringListing = chunk => {
+    const data = Buffer.concat([tail, chunk])
+    if (data.includes('* LIST ')) {
+      local.off('data', signalDuringListing)
+      writeFileSync(filingSignal, '', { mode: 0o600 })
+      tail = Buffer.alloc(0)
+    } else tail = Buffer.from(data.subarray(-6))
+  }
+  local.on('data', signalDuringListing)
+  client.on('close', () => local.destroy())
+  client.on('error', () => local.destroy())
+  local.on('error', () => client.destroy())
+  client.pipe(local).pipe(client)
+})
+filing.listen(0, '127.0.0.1')
+await once(filing, 'listening')
+servers.push(filing)
+const refuseInboxSearch = createServer(tls, client => {
+  const local = connect(3903, '127.0.0.1')
+  client.on('close', () => local.destroy())
+  client.on('error', () => local.destroy())
+  local.on('error', () => client.destroy())
+  local.pipe(client)
+  relaySearch(client, local)
+})
+refuseInboxSearch.listen(0, '127.0.0.1')
+await once(refuseInboxSearch, 'listening')
+servers.push(refuseInboxSearch)
 const secureContext = createSecureContext(tls)
 for (const [port, upstream, imap] of [[19143, 3903, true], [19587, 4347, false]]) {
   const listener = tcpServer(client => {
@@ -61,8 +94,11 @@ async function run(test, options = []) {
 }
 try {
   process.exitCode = await run('UntrustedCertificate') || await run('Delivery', [
+    '-Dtest.filingSignal=' + filingSignal, '-Dtest.filingPort=' + filing.address().port,
+    '-Dtest.refuseInboxSearch=' + refuseInboxSearch.address().port,
     '-Djavax.net.ssl.trustStore=' + dir + '/trust', '-Djavax.net.ssl.trustStorePassword=fixture'
   ])
 } finally {
   for (const server of servers) server.close()
+  rmSync(filingSignal, { force: true })
 }

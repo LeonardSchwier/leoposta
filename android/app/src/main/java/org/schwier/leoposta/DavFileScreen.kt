@@ -59,6 +59,7 @@ private class FileReply(val feedback: String = "", val plan: DavFilePlan? = null
 @Composable
 internal fun DavFileScreen(account: Account, target: DavFileTarget, files: DavFileSession, onClose: () -> Unit,
                            remote: (DavLogin, DavKind) -> DavFileRemote = { login, kind -> DavFileRemote(login, kind) }) {
+    val grant = files.access ?: return
     val kind = target.kind
     val owner = LocalLifecycleOwner.current
     val context = LocalContext.current.applicationContext
@@ -96,12 +97,13 @@ internal fun DavFileScreen(account: Account, target: DavFileTarget, files: DavFi
     }
 
     fun load(): DavLogin {
+        grant.checkActive()
         val current = requireNotNull(Dav.load(context, account, kind))
         require(target.matches(account, current))
         return current
     }
 
-    LaunchedEffect(account, target, started) {
+    LaunchedEffect(account, target, started, grant) {
         if (!started) return@LaunchedEffect
         loadFailed = false
         try {
@@ -115,6 +117,7 @@ internal fun DavFileScreen(account: Account, target: DavFileTarget, files: DavFi
 
     fun perform(writing: Boolean, failure: String, progress: DavFileProgress? = null,
                 action: CoroutineScope.(DavLogin) -> FileReply) {
+        if (!started || grant !== files.access) return
         val expected = login ?: return
         val ticket = files.begin(target, writing, progress) ?: return
         preview = null
@@ -124,6 +127,7 @@ internal fun DavFileScreen(account: Account, target: DavFileTarget, files: DavFi
                     val current = load()
                     require(current == expected)
                     ensureActive()
+                    grant.checkActive()
                     action(current)
                 }
                 if (files.finish(ticket, result.feedback)) {
@@ -141,17 +145,19 @@ internal fun DavFileScreen(account: Account, target: DavFileTarget, files: DavFi
     }
 
     val current = login
-    LaunchedEffect(files.selection, current, started) {
+    LaunchedEffect(files.selection, current, started, grant) {
         if (current == null || !started) return@LaunchedEffect
-        val file = files.claim(target, account, current, unlocked = true) ?: return@LaunchedEffect
+        val file = files.claim(target, account, current, grant) ?: return@LaunchedEffect
         val uri = Uri.parse(file.uri)
         val resolver = context.contentResolver
         if (file.writing) {
             perform(true, "Export fehlgeschlagen. Die Zieldatei kann leer oder unvollständig sein.") { saved ->
                 val data = remote(saved, kind).export()
                 ensureActive()
+                grant.checkActive()
                 requireNotNull(resolver.openOutputStream(uri, "wt")).use { stream ->
                     ensureActive()
+                    grant.checkActive()
                     stream.write(data)
                 }
                 FileReply("Export gespeichert.")
@@ -161,6 +167,7 @@ internal fun DavFileScreen(account: Account, target: DavFileTarget, files: DavFi
                 val bytes = requireNotNull(resolver.openInputStream(uri)).use(::readDavFile)
                 val parsed = DavFileCodec.parse(kind, bytes)
                 ensureActive()
+                grant.checkActive()
                 FileReply(plan = remote(saved, kind).preview(parsed))
             }
         }
@@ -202,7 +209,10 @@ internal fun DavFileScreen(account: Account, target: DavFileTarget, files: DavFi
                 Text("Neue Einträge werden auf dem angezeigten Server gespeichert. Bestehende bleiben erhalten.")
                 Button(enabled = files.available && plan.count > 0, onClick = {
                     perform(true, "Import unterbrochen. Sammlung vor dem nächsten Versuch prüfen.", plan.progress) {
-                        val result = plan.owner.submit(plan) { ensureActive() }
+                        val result = plan.owner.submit(plan) {
+                            ensureActive()
+                            grant.checkActive()
+                        }
                         val counts = result.counts()
                         FileReply(if (result.uncertain) "$counts. Weitere Speicherung unklar. Bitte auf dem Server prüfen." else counts)
                     }

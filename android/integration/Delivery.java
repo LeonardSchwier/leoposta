@@ -3,6 +3,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 import org.schwier.leoposta.*;
@@ -29,6 +30,32 @@ public class Delivery {
             copies(target, "INBOX", 0);
             copies(sender, Mailboxes.INSTANCE.special(sender, "Sent"), 0);
         }
+    }
+
+    static void lockWhileFiling() throws Exception {
+        Account owner = account();
+        Account organizer = account();
+        var entered = java.nio.file.Path.of(System.getProperty("test.filingSignal"));
+        if (java.nio.file.Files.exists(entered)) throw new AssertionError("Unexpected filing connection");
+        Account sending = new Account(owner.getEmail(), "pass", "localhost", "localhost",
+            Integer.parseInt(System.getProperty("test.filingPort")), 19465);
+        String raw = String.join("\r\n", "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Test//EN", "METHOD:REQUEST",
+            "BEGIN:VEVENT", "UID:local-meeting@example.test", "SEQUENCE:2", "DTSTAMP:20270102T090000Z",
+            "DTSTART:20270210T090000Z", "DTEND:20270210T103000Z", "SUMMARY:Weekly planning",
+            "ORGANIZER:mailto:" + organizer.getEmail(), "ATTENDEE:mailto:" + owner.getEmail(),
+            "END:VEVENT", "END:VCALENDAR", "");
+        var event = Invitation.Companion.read(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8), "REQUEST",
+            organizer.getEmail(), owner.getEmail());
+        var reply = event.reply(InviteAnswer.ACCEPTED, java.time.Instant.parse("2027-01-03T10:11:12Z"));
+        boolean filed = Mail.INSTANCE.sendInvitation(sending, reply, () -> {
+            if (java.nio.file.Files.exists(entered)) throw new java.util.concurrent.CancellationException();
+            return kotlin.Unit.INSTANCE;
+        });
+        if (!java.nio.file.Files.exists(entered)) throw new AssertionError("Did not reach the filing connection");
+        copies(organizer, "INBOX", 1);
+        copies(owner, Mailboxes.INSTANCE.special(owner, "Sent"), 0);
+        if (filed) throw new AssertionError("Unexpected Sent confirmation after lock");
+        System.out.println("PASS: lock during IMAP filing keeps one reply without starting APPEND");
     }
 
     static void deliveryOutcomes() throws Exception {
@@ -100,15 +127,259 @@ public class Delivery {
         System.out.println("PASS: valid reply threading and no duplicate deliveries");
     }
 
+    static void unrelatedParent() throws Exception {
+        Account writer = account();
+        Account recipient = account();
+        var mail = Mail.INSTANCE;
+        if (!mail.send(recipient, writer.getEmail(), "Unrelated mail", "Another conversation")) {
+            throw new AssertionError("Unrelated parent fixture");
+        }
+        long uid = mail.list(writer, "INBOX").get(0).getUid();
+        if (header(writer, "INBOX", "Message-ID").isBlank()) throw new AssertionError("Expected new parent");
+        var draft = new Draft(recipient.getEmail(), "Old reply", "Original body", "INBOX", uid, List.of(),
+            false, "", "", "", "<earlier@example.test>", false, "", null);
+        var profile = new Senders(writer.getEmail(), "", "", "");
+        var submission = SubmissionKt.prepareSubmission(draft, null, profile);
+        if (!submission.send(writer, null)) throw new AssertionError("Unthreaded copy");
+        copies(recipient, "INBOX", 1);
+        for (String folder : List.of("INBOX", Mailboxes.INSTANCE.special(writer, "Sent"))) {
+            var owner = folder.equals("INBOX") ? recipient : writer;
+            if (!header(owner, folder, "In-Reply-To").isEmpty() || !header(owner, folder, "References").isEmpty()) {
+                throw new AssertionError("Stored reply followed an unrelated UID");
+            }
+        }
+    }
+
+    static void manualResend() throws Exception {
+        unrelatedParent();
+        Account writer = account();
+        Account recipient = account("dropped-once-");
+        String sent = Mailboxes.INSTANCE.special(writer, "Sent");
+        String parent = "<parent@example.test>";
+        UUID outbound = UUID.randomUUID();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                boolean filed = Mail.INSTANCE.send(writer, recipient.getEmail(), "Reviewed mail", "Same message",
+                    null, null, sent, List.of(), "", "", parent, "<previous@example.test>", false,
+                    new Senders(writer.getEmail(), "", "", ""), "", outbound);
+                if (attempt != 1 || !filed) throw new AssertionError("Unexpected resend status");
+            } catch (Exception failure) {
+                if (attempt != 0 || !(failure instanceof javax.mail.MessagingException)) throw failure;
+            }
+            copies(recipient, "INBOX", attempt + 1);
+            copies(writer, sent, attempt);
+        }
+        String id = header(recipient, "INBOX", "Message-ID");
+        if (!id.equals("<" + outbound + "@leoposta.invalid>") || id.equals(parent)
+            || !id.equals(header(recipient, "INBOX", "Message-ID", 2))
+            || !id.equals(header(writer, sent, "Message-ID"))) {
+            throw new AssertionError("Reviewed message changed its outbound Message-ID");
+        }
+        for (int index = 1; index <= 2; index++) {
+            if (!header(recipient, "INBOX", "In-Reply-To", index).equals(parent)
+                || !header(recipient, "INBOX", "References", index).contains(parent)) {
+                throw new AssertionError("Resend changed reply headers");
+            }
+        }
+        for (var item : Mail.INSTANCE.list(recipient, "INBOX")) {
+            if (!item.getSubject().equals("Reviewed mail") ||
+                !Mail.INSTANCE.read(recipient, "INBOX", item.getUid()).trim().equals("Same message")) {
+                throw new AssertionError("Resend changed the content");
+            }
+        }
+        System.out.println("PASS: deliberate resend keeps the same outbound Message-ID and separate reply headers");
+    }
+
     static String header(Account account, String folder, String name) throws Exception {
+        return header(account, folder, name, 1);
+    }
+
+    static String header(Account account, String folder, String name, int index) throws Exception {
         try (var store = Mail.INSTANCE.connect(account, false)) {
             var box = store.getFolder(folder);
             box.open(javax.mail.Folder.READ_ONLY);
             try {
-                var values = box.getMessage(1).getHeader(name);
+                var values = box.getMessage(index).getHeader(name);
                 return values == null ? "" : String.join(",", values);
             } finally { box.close(false); }
         }
+    }
+
+    static javax.mail.Message contactMessage(String field, String address, String subject) throws Exception {
+        String header = field.equals("From") ? "" : "From: sender@example.test\r\n";
+        String raw = header + field + ": " + address + "\r\nSubject: " + subject +
+            "\r\nDate: Tue, 20 May 2025 09:00:00 +0000\r\nMessage-ID: <" + UUID.randomUUID() + "@example.test>\r\n" +
+            "\r\npeople@example.test in a body alone is irrelevant\r\n";
+        return new javax.mail.internet.MimeMessage(javax.mail.Session.getInstance(new java.util.Properties()),
+            new java.io.ByteArrayInputStream(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
+    static void mailboxOrder() throws Exception {
+        var owner = account();
+        var mail = Mail.INSTANCE;
+        int count = 125;
+        var messages = new javax.mail.Message[count];
+        var session = javax.mail.Session.getInstance(new java.util.Properties());
+        for (int i = 0; i < count; i++) {
+            var message = new javax.mail.internet.MimeMessage(session);
+            message.setFrom("sender@example.test");
+            message.setRecipients(javax.mail.Message.RecipientType.TO, owner.getEmail());
+            message.setSubject("Folder date " + (i + 1));
+            message.setSentDate(java.util.Date.from(java.time.Instant.parse("2025-01-01T00:00:00Z").plusSeconds(i * 86400L)));
+            message.setText("Test message");
+            message.setFlag(i % 2 == 0 ? javax.mail.Flags.Flag.FLAGGED : javax.mail.Flags.Flag.SEEN, true);
+            message.saveChanges();
+            messages[i] = message;
+        }
+        try (var store = mail.connect(owner, false)) {
+            store.getFolder("INBOX").appendMessages(messages);
+        }
+        var original = mail.list(owner, "INBOX", count);
+        if (original.size() != count || original.stream().map(Letter::getUid).distinct().count() != count) {
+            throw new AssertionError("Missing or repeated source message");
+        }
+        for (boolean oldest : List.of(false, true)) {
+            for (int limit : List.of(100, 200)) {
+                var page = mail.list(owner, "INBOX", limit, oldest);
+                var ordered = KeyboardListKt.orderedMail(page, "", oldest);
+                if (ordered.size() != Math.min(limit, count)) throw new AssertionError("Wrong page size");
+                for (int i = 0; i < ordered.size(); i++) {
+                    var item = ordered.get(i);
+                    int n = oldest ? i + 1 : count - i;
+                    if (!item.getSubject().equals("Folder date " + n)) {
+                        throw new AssertionError("Expected folder date " + n + ", got " + item.getSubject());
+                    }
+                    if (!original.get(count - n).equals(item) || item.getRead() != (n % 2 == 0) ||
+                        item.getStarred() != (n % 2 == 1)) throw new AssertionError("Mailbox order changed a message");
+                }
+            }
+        }
+        if (!original.equals(mail.list(owner, "INBOX", count))) throw new AssertionError("Mailbox data changed");
+        System.out.println("PASS: mailbox order starts at either end without changing identities or flags");
+    }
+
+    static void contactSearch() throws Exception {
+        var a = account();
+        var boxes = Mailboxes.INSTANCE;
+        var mail = Mail.INSTANCE;
+        var archive = boxes.special(a, "Archive");
+        var sent = boxes.special(a, "Sent");
+        var junk = boxes.special(a, "Junk");
+        var trash = boxes.special(a, "Trash");
+        String first = "people@example.test";
+        String second = "team@example.test";
+        try (var store = mail.connect(a, false)) {
+            var inbox = new ArrayList<javax.mail.Message>();
+            inbox.add(contactMessage("From", "Person <PEOPLE@example.test>", "Sender"));
+            for (int i = 0; i < 501; ++i) inbox.add(contactMessage("From", "extra" + first, "Subset"));
+            store.getFolder("INBOX").appendMessages(inbox.toArray(new javax.mail.Message[0]));
+            store.getFolder(archive).appendMessages(new javax.mail.Message[]{
+                contactMessage("Cc", second, "Carbon"), contactMessage("To", first, "Recipient")
+            });
+            store.getFolder(sent).appendMessages(new javax.mail.Message[]{contactMessage("Bcc", second, "Blind")});
+            store.getFolder(junk).appendMessages(new javax.mail.Message[]{contactMessage("From", first, "Junk")});
+            store.getFolder(trash).appendMessages(new javax.mail.Message[]{contactMessage("To", second, "Trash")});
+        }
+        var result = ContactMailProviderKt.contactMail(a, List.of(first, second), () -> kotlin.Unit.INSTANCE);
+        if (result.getTotal() != 4 || !result.getFailed().isEmpty() || result.getHits().size() != 4) {
+            throw new AssertionError("Wrong number of exact contact matches or incomplete search");
+        }
+        var expected = Map.of("Sender", "INBOX", "Recipient", archive, "Carbon", archive, "Blind", sent);
+        var seen = new java.util.HashSet<String>();
+        for (var hit : result.getHits()) {
+            String subject = hit.getLetter().getSubject();
+            if (!hit.getFolder().equals(expected.get(subject)) || !seen.add(subject))
+                throw new AssertionError("Unexpected contact result or folder");
+        }
+        for (String folder : List.of("INBOX", archive, sent, junk, trash)) {
+            var entries = mail.list(a, folder, 600);
+            int count = folder.equals("INBOX") ? 502 : folder.equals(archive) ? 2 : 1;
+            if (entries.size() != count || entries.stream().anyMatch(Letter::getRead)) {
+                throw new AssertionError("A contact search changed the mailbox");
+            }
+        }
+        System.out.println("PASS: exact contact mail across folders, private sent copy and unread state");
+        Account limited = new Account(a.getEmail(), "pass", "localhost", "localhost",
+            Integer.parseInt(System.getProperty("test.refuseInboxSearch")), 19465);
+        var partial = ContactMailProviderKt.contactMail(limited, List.of(first, second), () -> kotlin.Unit.INSTANCE);
+        if (!partial.getFailed().equals(List.of("INBOX")) || partial.getTotal() != 3 ||
+            partial.getHits().stream().anyMatch(hit -> hit.getFolder().equals("INBOX"))) {
+            throw new AssertionError("Server refusal did not produce the expected partial search");
+        }
+        System.out.println("PASS: IMAP search refusal reported for the affected folder only");
+        var searchUser = account();
+        String route = "route-only@example.test";
+        try (var store = mail.connect(searchUser, false)) {
+            store.getFolder("INBOX").appendMessages(new javax.mail.Message[]{
+                contactMessage("To", route, "Recipient only"), contactMessage("Cc", route, "Carbon only")
+            });
+        }
+        var rows = boxes.find(searchUser, "INBOX", route);
+        if (rows.size() != 1 || !rows.get(0).getSubject().equals("Recipient only")) {
+            throw new AssertionError("Wrong result searching only To");
+        }
+        var denied = new Account(searchUser.getEmail(), "pass", "localhost", "localhost",
+            Integer.parseInt(System.getProperty("test.refuseInboxSearch")), 19465);
+        try {
+            boxes.find(denied, "INBOX", route);
+            throw new AssertionError("Local fallback after rejected server search");
+        } catch (Exception failure) {
+            if (!(failure instanceof javax.mail.MessagingException) || !failure.toString().contains("Search unavailable")) {
+                throw failure;
+            }
+        }
+        var untouched = mail.list(searchUser, "INBOX", 100);
+        if (untouched.size() != 2 || untouched.stream().anyMatch(Letter::getRead)) throw new AssertionError("Changed flags");
+        System.out.println("PASS: folder search matches To and reports rejection without local fallback");
+    }
+
+    static void copySelection() throws Exception {
+        var user = account();
+        var mail = Mail.INSTANCE;
+        var zone = java.util.TimeZone.getDefault();
+        try (var store = mail.connect(user, false)) {
+            var batch = new ArrayList<javax.mail.Message>();
+            for (var day : List.of("2026-09-29", "2026-09-30", "2026-10-01")) {
+                var base = (javax.mail.internet.MimeMessage) contactMessage("From", "sender@example.test", day);
+                var delivered = java.util.Date.from(java.time.Instant.parse(day + "T12:00:00Z"));
+                batch.add(new javax.mail.internet.MimeMessage(base) {
+                    public java.util.Date getReceivedDate() { return delivered; }
+                });
+            }
+            store.getFolder("INBOX").appendMessages(batch.toArray(new javax.mail.Message[0]));
+        }
+        try {
+            for (var id : List.of("Pacific/Kiritimati", "America/Los_Angeles", "Europe/Berlin")) {
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(id));
+                try (var folder = MailCopyImap.open(user, "INBOX")) {
+                    if (folder.getCount() != 3 || folder.getValidity() < 1) throw new AssertionError("Wrong mailbox");
+                    var hits = folder.batch(1, 3, java.time.LocalDate.parse("2026-09-30"));
+                    if (hits.size() != 2 || !hits.get(0).getLetter().getSubject().equals("2026-10-01") ||
+                        !hits.get(1).getLetter().getSubject().equals("2026-09-30")) throw new AssertionError("Wrong delivery window");
+                    for (var row : hits) {
+                        var bytes = folder.read(row.getLetter().getUid());
+                        if (bytes.length != row.getSize() || bytes.length == 0) throw new AssertionError("Wrong body size");
+                    }
+                    if (folder.batch(2, 3, null).size() != 2) throw new AssertionError("Wrong range");
+                    folder.verify();
+                }
+            }
+        } finally {
+            java.util.TimeZone.setDefault(zone);
+        }
+        var denied = new Account(user.getEmail(), "pass", "localhost", "localhost",
+            Integer.parseInt(System.getProperty("test.refuseInboxSearch")), 19465);
+        try (var folder = MailCopyImap.open(denied, "INBOX")) {
+            try {
+                folder.batch(1, 3, java.time.LocalDate.parse("2026-09-30"));
+                throw new AssertionError("Rejected delivery window used local fallback");
+            } catch (Exception failure) {
+                if (!(failure instanceof javax.mail.MessagingException) || !failure.toString().contains("Search unavailable")) throw failure;
+            }
+        }
+        var untouched = mail.list(user, "INBOX", 100);
+        if (untouched.size() != 3 || untouched.stream().anyMatch(Letter::getRead)) throw new AssertionError("Changed source");
+        System.out.println("PASS: offline copy uses delivery dates in three zones and keeps the source unread");
     }
 
     public static void main(String[] args) throws Exception {
@@ -227,6 +498,11 @@ public class Delivery {
         System.out.println("PASS: UID mapping, partial read, bulk star, reversible archive");
         System.out.println("PASS: folder create/rename/delete, unread, move, archive, search, trash");
         System.out.println("PASS: IMAP IDLE, TLS delivery, Sent copy, read, star, download");
+        lockWhileFiling();
         deliveryOutcomes();
+        manualResend();
+        copySelection();
+        mailboxOrder();
+        contactSearch();
     }
 }

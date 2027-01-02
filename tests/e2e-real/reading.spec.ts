@@ -1,6 +1,9 @@
+import { waitParsed } from './helpers-sending'
 import { test, expect, mbox, type Mailbox } from './fixtures'
 import { appendRaw, openMessage, rawMessage, row } from './helpers-reading'
+import { expectMessageWindow } from './helpers-folders'
 import { settled } from './settled'
+import order from '../../docs/contracts/mailbox-order.json' with { type: 'json' }
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -74,20 +77,31 @@ test.describe('message list rows', () => {
   })
 
   test('dates: today shows a time, yesterday says Yesterday, older shows the date', async ({ mailbox, app }) => {
-    const now = new Date()
+    const now = new Date(2027, 1, 1, 12)
+    await app.clock.setFixedTime(now)
     const todayEarly = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 5)
     const yesterdayLate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 55)
-    const old = new Date(now.getTime() - 40 * DAY)
-    await mailbox.seed('INBOX', [
+    const previousYear = new Date(now.getTime() - 40 * DAY)
+    const examples = [
       { subject: 'Dated today', text: 't', date: todayEarly },
       { subject: 'Dated yesterday', text: 'y', date: yesterdayLate },
-      { subject: 'Dated old', text: 'o', date: old }
-    ])
+      { subject: 'Dated same year', text: 's', date: new Date(2027, 0, 15, 12) },
+      { subject: 'Dated old', text: 'o', date: previousYear }
+    ]
+    await mailbox.seed('INBOX', examples)
+    const before = await mailbox.messages('INBOX')
+    expect(before.map(m => m.subject)).toEqual(examples.map(m => m.subject))
+    for (const [i, message] of before.entries()) {
+      expect(message.flags).not.toContain('\\Seen')
+      const header = message.source?.match(/^Date: (.+)$/mi)?.[1]
+      expect(Date.parse(header ?? '')).toBe(examples[i].date.getTime())
+    }
     await app.reload()
     await expect(row(app, 'Dated today').locator('.message-date')).toHaveText(/\d{1,2}:\d{2}/)
     await expect(row(app, 'Dated yesterday').locator('.message-date')).toHaveText('Yesterday')
-    const oldText = old.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-    await expect(row(app, 'Dated old').locator('.message-date')).toHaveText(oldText)
+    await expect(row(app, 'Dated same year').locator('.message-date')).toHaveText('Jan 15')
+    await expect(row(app, 'Dated old').locator('.message-date')).toHaveText('Dec 23, 2026')
+    expect(await mailbox.messages('INBOX')).toEqual(before)
   })
 
   test('a date in another timezone is shown in local time', async ({ mailbox, user, app }) => {
@@ -239,6 +253,46 @@ test.describe('attachments', () => {
     await expect(app.locator('.preview-modal')).toHaveCount(0)
     const [dl2] = await Promise.all([app.waitForEvent('download'), items.nth(1).locator('.att-download').click()])
     expect(dl2.suggestedFilename()).toBe('empty.txt')
+  })
+
+  test('a local PNG opens with its original dimensions and pixels and closes', async ({ mailbox, app }) => {
+    const png = await app.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 32
+      const context = canvas.getContext('2d')!
+      context.fillStyle = '#ff0000'
+      context.fillRect(0, 0, 32, 32)
+      return canvas.toDataURL('image/png').split(',')[1]
+    })
+    const content = Buffer.from(png, 'base64')
+    await mailbox.seed('INBOX', [{
+      subject: 'Local tile', text: 'Local PNG.',
+      attachments: [{ filename: 'tile.png', content, contentType: 'image/png' }]
+    }])
+    await openMessage(app, 'Local tile')
+    await app.getByTitle('Preview tile.png', { exact: true }).click()
+    const preview = app.getByRole('dialog', { name: 'Preview tile.png', exact: true })
+    const image = preview.getByRole('img', { name: 'tile.png', exact: true })
+    await expect(image).toBeVisible()
+    const decoded = await image.evaluate(async (img: HTMLImageElement) => {
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = img.naturalWidth
+      canvas.height = img.naturalHeight
+      const context = canvas.getContext('2d')!
+      context.drawImage(img, 0, 0)
+      return { width: canvas.width, height: canvas.height, rgba: Array.from(context.getImageData(16, 16, 1, 1).data) }
+    })
+    expect(decoded).toEqual({ width: 32, height: 32, rgba: [255, 0, 0, 255] })
+    await preview.getByRole('button', { name: 'Close preview', exact: true }).click()
+    await expect(preview).toHaveCount(0)
+    const messages = await waitParsed(mailbox, 'INBOX')
+    expect(messages).toHaveLength(1)
+    expect(messages[0].attachments).toHaveLength(1)
+    const [attachment] = messages[0].attachments
+    expect(attachment.filename).toBe('tile.png')
+    expect(attachment.contentType).toBe('image/png')
+    expect(attachment.content.equals(content)).toBe(true)
   })
 
   test('a mail with many attachments lists them all', async ({ mailbox, app }) => {
@@ -461,4 +515,46 @@ test('inbox date order starts newest first and pages from the oldest end on dema
   await expect(app.locator('.message-row .message-subject').last()).toHaveText('Dated letter 51')
   await sort.click()
   await expect(first).toHaveText('Dated letter 51')
+})
+
+test('both date orders page through all 125 messages in a virtual list without changing IMAP UIDs or flags', async ({ mailbox, app }) => {
+  const subjects = Array.from({ length: order.count }, (_, i) => order.subject + (i + 1))
+  await mailbox.seed('INBOX', subjects.map((subject, i) => ({
+    subject, text: subject, date: new Date(Date.parse(order.firstDay + 'T00:00:00Z') + i * DAY),
+    flags: i % 2 ? ['\\Seen'] : ['\\Flagged']
+  })))
+  const snapshot = async () => (await mailbox.messages('INBOX')).map(({ uid, subject, flags }) => ({ uid, subject, flags: flags.sort() }))
+  const before = await snapshot()
+  expect(before.map(m => m.subject)).toEqual(subjects)
+  await app.reload()
+  const list = app.getByRole('listbox', { name: 'Messages' })
+  const rows = list.locator('.message-row .message-subject')
+  const more = app.getByRole('button', { name: 'Load more' })
+  const sort = app.getByRole('button', { name: 'Sort by date' })
+  for (const start of [order.newest, order.oldest]) {
+    const expected = start === order.newest ? [...subjects].reverse() : subjects
+    await expect(rows.first()).toHaveText(order.subject + start)
+    const height = await list.locator('.message-row').first().evaluate(el => el.getBoundingClientRect().height)
+    expect(height).toBeGreaterThan(0)
+    for (const count of [50, 100, order.count]) {
+      await list.evaluate(el => el.scrollTo(0, el.scrollHeight))
+      await expect(rows.last()).toHaveText(expected[count - 1])
+      if (count < order.count) {
+        await more.click()
+        await settled(app)
+      }
+    }
+    await expect(more).toHaveCount(0)
+    const visible = await list.evaluate((el, h) => Math.ceil(el.clientHeight / h), height)
+    expect(visible).toBeGreaterThan(0)
+    const seen: string[] = []
+    for (let offset = 0; offset < order.count; offset += visible) {
+      await list.evaluate((el, top) => el.scrollTo(0, top), offset * height)
+      const { rendered, from } = await expectMessageWindow(rows, expected, offset, visible)
+      seen.push(...rendered.slice(offset - from, offset - from + visible))
+    }
+    expect(seen).toEqual(expected)
+    if (start === order.newest) await sort.click()
+  }
+  expect(await snapshot()).toEqual(before)
 })

@@ -34,7 +34,7 @@ internal class FlagReport(
     val changed get() = confirmed.isNotEmpty() || stale > 0 || unsupported > 0
 }
 
-internal class FlagState {
+internal class FlagState(val copyGeneration: String? = null) {
     private data class Key(val folder: String, val uid: Long, val seen: Boolean)
     private val edits = linkedMapOf<Key, FlagEdit>()
     private val cached = linkedMapOf<Key, FlagEdit>()
@@ -53,7 +53,12 @@ internal class FlagState {
         while (cached.size > 10_000) cached.remove(cached.keys.first())
     }
 
-    fun fetched(folder: String, rows: List<Letter>): Int {
+    fun restore(edit: FlagEdit, acknowledged: Boolean, generation: String?) {
+        if (acknowledged && generation != copyGeneration) return
+        add(edit.folder, listOf(edit.uid), edit.change, acknowledged)
+    }
+
+    fun fetched(folder: String, rows: List<Letter>, copied: List<Letter> = emptyList()): Int {
         val ids = rows.mapTo(hashSetOf()) { it.uid }
         val validity = ids.firstOrNull()?.ushr(32)
         val before = edits.size
@@ -62,13 +67,28 @@ internal class FlagState {
             cached.keys.removeAll { it.folder == folder && it.uid ushr 32 != validity }
         }
         cached.keys.removeAll { it.folder == folder && it.uid in ids }
+        if (copyGeneration != null && copied.isNotEmpty()) {
+            val originals = copied.associateBy { it.uid }
+            for (fresh in rows) {
+                val saved = originals[fresh.uid] ?: continue
+                fun remember(seen: Boolean, change: InboxChange) {
+                    if (Key(folder, fresh.uid, seen) !in edits) add(folder, listOf(fresh.uid), change, true)
+                }
+                if (saved.read != fresh.read) remember(true, if (fresh.read) InboxChange.Read else InboxChange.Unread)
+                if (saved.starred != fresh.starred) remember(false, if (fresh.starred) InboxChange.Star else InboxChange.Unstar)
+            }
+        }
         return before - edits.size
     }
 
-    fun project(folder: String, rows: List<Letter>): List<Letter> = rows.map { row ->
+    fun searchResults(folder: String, rows: List<Letter>) = overlay(folder, rows, includeAcknowledged = false)
+
+    fun project(folder: String, rows: List<Letter>) = overlay(folder, rows, includeAcknowledged = true)
+
+    private fun overlay(folder: String, rows: List<Letter>, includeAcknowledged: Boolean): List<Letter> = rows.map { row ->
         fun value(seen: Boolean): Boolean? {
             val key = Key(folder, row.uid, seen)
-            return (edits[key] ?: cached[key])?.enabled
+            return (edits[key] ?: if (includeAcknowledged) cached[key] else null)?.enabled
         }
         val read = value(true) ?: row.read
         val starred = value(false) ?: row.starred
@@ -125,10 +145,12 @@ internal class OfflineFlags(private val context: Context) {
 
     private fun lock(a: Account) = locks[a.email.hashCode() and 15]
 
-    private fun read(a: Account): FlagState {
-        val state = FlagState()
+    private fun read(
+        a: Account, generation: String? = Offline(context).copies(a).flagGeneration(), statusOnly: Boolean = false
+    ): FlagState {
+        val state = FlagState(generation)
         val target = file(a)
-        if (!target.baseFile.exists()) return state
+        if (!storedValue(target.baseFile, statusOnly)) return state
         val bytes = target.readFully()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, checkNotNull(Vault.keyFor(context, a)), GCMParameterSpec(128, bytes, 0, 12))
@@ -136,8 +158,8 @@ internal class OfflineFlags(private val context: Context) {
         val data = JSONArray(cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString())
         for (i in 0 until data.length()) {
             val row = data.getJSONArray(i)
-            state.add(row.getString(0), listOf(row.getString(1).toLong()),
-                InboxChange.valueOf(row.getString(2)), row.getBoolean(3))
+            val change = FlagEdit(row.getString(0), row.getString(1).toLong(), InboxChange.valueOf(row.getString(2)))
+            state.restore(change, row.getBoolean(3), row.optString(4, "").ifEmpty { null })
         }
         return state
     }
@@ -145,7 +167,9 @@ internal class OfflineFlags(private val context: Context) {
     private fun write(a: Account, state: FlagState) {
         val rows = JSONArray()
         fun put(edit: FlagEdit, acknowledged: Boolean) {
-            rows.put(JSONArray().put(edit.folder).put(edit.uid.toString()).put(edit.change.name).put(acknowledged))
+            val row = JSONArray().put(edit.folder).put(edit.uid.toString()).put(edit.change.name).put(acknowledged)
+            if (acknowledged && state.copyGeneration != null) row.put(state.copyGeneration)
+            rows.put(row)
         }
         state.pending.forEach { put(it, false) }
         state.applied.forEach { put(it, true) }
@@ -215,18 +239,34 @@ internal class OfflineFlags(private val context: Context) {
         write(a, state)
     }
 
-    fun sync(a: Account, folder: String, rows: Snapshot<List<Letter>>): Snapshot<List<Letter>> = synchronized(lock(a)) {
-        val state = read(a)
-        if (!rows.cached) {
-            val old = state.applied.size
-            val discarded = state.fetched(folder, rows.value)
-            val result = flush(a, folder, state)
-            if (result.changed || discarded > 0 || state.applied.size != old) {
-                write(a, state)
-            }
-        }
-        Snapshot(state.project(folder, rows.value), rows.cached)
+    fun searchResults(a: Account, folder: String, rows: List<Letter>) = synchronized(lock(a)) {
+        read(a).searchResults(folder, rows)
     }
+
+    fun sync(a: Account, folder: String, rows: Snapshot<List<Letter>>): Snapshot<List<Letter>> = synchronized(lock(a)) {
+        val state = read(a, rows.copyGeneration)
+        if (!rows.cached) {
+            val copies = Offline(context).copies(a)
+            val saved = try {
+                if (rows.copyGeneration == null) null else copies.listing(folder)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@synchronized Snapshot(state.searchResults(folder, rows.value), false)
+            }
+            if (rows.copyGeneration != saved?.generation ||
+                (rows.copyGeneration == null && copies.flagGeneration() != null)) {
+                return@synchronized Snapshot(state.searchResults(folder, rows.value), false)
+            }
+            val old = state.applied
+            val discarded = state.fetched(folder, rows.value, saved?.letters.orEmpty())
+            val result = flush(a, folder, state)
+            if (result.changed || discarded > 0 || state.applied != old) write(a, state)
+        }
+        Snapshot(state.project(folder, rows.value), rows.cached, rows.copyGeneration)
+    }
+
+    fun status(a: Account): String = synchronized(lock(a)) { flagStatus(read(a, null, statusOnly = true).pending) }
 
     fun status(a: Account, folder: String): String = synchronized(lock(a)) {
         val count = read(a).pending.count { it.folder == folder }

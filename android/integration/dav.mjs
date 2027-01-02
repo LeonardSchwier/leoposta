@@ -5,6 +5,16 @@ import { connect } from 'node:net'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 
+const shared = JSON.parse(readFileSync(new URL('../../docs/contracts/dav-offline.json', import.meta.url), 'utf8'))
+const { contact, event, task } = shared
+const examples = [
+  contact.title, contact.edited, contact.notes, contact.newNotes,
+  event.title, event.edited, '', event.remote,
+  task.title, task.edited, task.notes, task.newNotes,
+]
+if (shared.version !== 1 || examples.some(value => typeof value !== 'string' || value.length > 256)) {
+  throw Error('Invalid offline DAV contract')
+}
 const dir = process.argv[2]
 const tls = { key: readFileSync(dir + '/key.pem'), cert: readFileSync(dir + '/cert.pem') }
 const server = createServer(tls, client => {
@@ -27,11 +37,11 @@ for (const [kind, component] of [['Contact', ''], ['Event', 'VEVENT'], ['Task', 
   const response = await fetch(root + kind + '/', { method, headers, body, redirect: 'error' })
   if (!response.ok) throw Error(kind + ' setup failed ' + response.status)
 }
-const attempts = { PUT: 0, DELETE: 0 }
+const attempts = { PUT: 0, DELETE: 0, MKCALENDAR: 0 }
 const busy = serveHttps(tls, async (request, response) => {
   request.resume()
   await once(request, 'end')
-  if (request.method === 'PUT' || request.method === 'DELETE') {
+  if (request.method === 'PUT' || request.method === 'DELETE' || request.method === 'MKCALENDAR') {
     attempts[request.method]++
     response.writeHead(503, { 'Retry-After': '0' }).end()
     return
@@ -44,7 +54,7 @@ busy.listen(0, '127.0.0.1')
 await once(busy, 'listening')
 const test = spawn('java', ['-Djava.net.preferIPv4Stack=true', '-Djavax.net.ssl.trustStore=' + dir + '/trust',
   '-Djavax.net.ssl.trustStorePassword=fixture', '-cp', process.argv[3], 'android/integration/davLive.java',
-  String(busy.address().port)], { stdio: 'inherit' })
+  String(busy.address().port), ...examples], { stdio: 'inherit' })
 const [status] = await once(test, 'exit')
 busy.close()
 server.close()
@@ -52,6 +62,7 @@ if (status === 0) {
   if (attempts.PUT !== 2 || attempts.DELETE !== 1) {
     throw Error('Unexpected DAV writes after 503: PUT=' + attempts.PUT + ' DELETE=' + attempts.DELETE)
   }
+  if (attempts.MKCALENDAR !== 1) throw Error('Unexpected task-list writes after 503: ' + attempts.MKCALENDAR)
   console.log('Conditional DAV writes stop on HTTP 503 with Retry-After zero')
 }
 process.exitCode = status ?? 1

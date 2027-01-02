@@ -2,11 +2,11 @@ import crypto from 'node:crypto'
 import * as openpgp from 'openpgp'
 import MailComposer from 'nodemailer/lib/mail-composer/index.js'
 
-export async function makeKey({ type = 'ecc', email = 'me@example.test', passphrase } = {}) {
+export async function makeKey({ type = 'ecc', email = 'me@example.test', passphrase = undefined, date = new Date() } = {}) {
   const opts = type === 'rsa'
     ? { type: 'rsa', rsaBits: 3072 }
     : { type: 'ecc', curve: 'curve25519Legacy' }
-  const k = await openpgp.generateKey({ ...opts, userIDs: [{ name: 'Test', email }], passphrase, format: 'armored' })
+  const k = await openpgp.generateKey({ ...opts, userIDs: [{ name: 'Test', email }], passphrase, date, format: 'armored' })
   return { privateKey: k.privateKey, publicKey: k.publicKey, passphrase }
 }
 
@@ -24,12 +24,12 @@ async function build(mail) {
   return new MailComposer(mail).compile().build()
 }
 
-export async function inlineEncrypted({ from, to, subject, text, publicKey, signWith, signPassphrase }) {
+export async function inlineEncrypted({ from, to, subject, text, publicKey, signWith = undefined, signPassphrase = undefined }) {
   const armored = await encryptText(text, publicKey, { signWith, signPassphrase })
   return build({ from, to, subject, text: armored })
 }
 
-export async function pgpMimeEncrypted({ from, to, subject, text, attachments = [], publicKey, signWith, signPassphrase }) {
+export async function pgpMimeEncrypted({ from, to, subject, text, attachments = [], publicKey, signWith = undefined, signPassphrase = undefined }) {
   const inner = (await build({ text, attachments })).toString('utf-8')
   const sep = inner.indexOf('\r\n\r\n')
   const headers = inner.slice(0, sep).split(/\r\n(?![ \t])/).filter(h => /^content-/i.test(h)).join('\r\n')

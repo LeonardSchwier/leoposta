@@ -1,4 +1,5 @@
 import http from 'node:http'
+import f from '../../docs/contracts/calendar-subscriptions.json' with { type: 'json' }
 import { test, expect, TOKEN } from './fixtures'
 import { calendarSubscribePort } from './stateDir'
 
@@ -11,6 +12,10 @@ let server: http.Server
 
 test.beforeAll(async () => {
   server = http.createServer((req, res) => {
+    if (req.url === '/' + f.host + f.path) {
+      res.writeHead(200, { 'content-type': 'text/calendar' }).end(f.invalid)
+      return
+    }
     if (req.url !== '/calendar.example.test/holidays.ics') { res.writeHead(404).end(); return }
     res.writeHead(200, { 'content-type': 'text/calendar' }).end(ics)
   })
@@ -38,6 +43,12 @@ test('a public calendar is subscribed by its address, shown read-only, renamed a
   await address.fill('webcal://calendar.example.test/gone.ics')
   await subscribe.click()
   await expect(subs.getByRole('alert')).toContainText('answered 404')
+  await address.fill(f.url)
+  await subscribe.click()
+  await expect(subs.getByRole('alert')).toContainText('The address does not hold a calendar.')
+  await expect(address).toHaveValue(f.url)
+  await expect(subs.getByRole('checkbox')).toHaveCount(0)
+  expect(await names()).toEqual([])
 
   await address.fill('webcal://calendar.example.test/holidays.ics')
   await subscribe.click()

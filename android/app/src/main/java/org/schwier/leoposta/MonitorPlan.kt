@@ -46,8 +46,10 @@ internal fun Context.allowedMail(): Boolean {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
 }
 
-internal fun Context.notice(channel: String, title: String): Notification.Builder {
-    val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+internal fun Context.notice(
+    channel: String, title: String,
+    open: PendingIntent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+): Notification.Builder {
     return Notification.Builder(this, channel).setSmallIcon(R.drawable.ic_mail)
         .setVisibility(Notification.VISIBILITY_SECRET).setContentIntent(open).setContentTitle(title)
 }
@@ -59,8 +61,20 @@ internal object MonitorPlan {
     private fun pausedKey(a: Account) = "paused-" + monitorKey(a, "")
     fun paused(c: Context, a: Account) = prefs(c).getBoolean(pausedKey(a), false)
 
-    @Synchronized fun pause(c: Context, a: Account) {
-        if (Vault.keyFor(c, a) != null) prefs(c).edit().putBoolean(pausedKey(a), true).apply()
+    private val selections = MonitorSelections()
+
+    @Synchronized fun selection(c: Context, a: Account) = selections.read(key(a), folders(c, a))
+
+    @Synchronized fun pause(
+        c: Context, a: Account, selection: MonitorSelection, commit: (() -> Unit) -> Boolean
+    ): Boolean {
+        if (!selections.current(key(a), selection) || Vault.keyFor(c, a) == null) return false
+        if (!Vault.monitoring(c) || !c.allowedMail()) return false
+        val change = prefs(c).edit().putBoolean(pausedKey(a), true)
+        if (!commit { change.apply() }) return false
+        val prefix = monitorKey(a, "").substringBefore('.') + "."
+        MailAlerts.clear(c) { it.startsWith(prefix) }
+        return true
     }
 
     private fun cipher(c: Context, a: Account, iv: ByteArray? = null) =
@@ -83,19 +97,24 @@ internal object MonitorPlan {
         val removed = folders(c, a) - selected
         val encrypt = cipher(c, a)
         val bytes = encrypt.iv + encrypt.doFinal(JSONArray(selected.toList()).toString().toByteArray())
+        selections.invalidate(key(a))
         check(prefs(c).edit().remove(pausedKey(a)).putString(key(a), Base64.getEncoder().encodeToString(bytes)).commit())
         val edit = c.getSharedPreferences("inbox_positions", 0).edit()
-        removed.forEach { edit.remove(monitorKey(a, it)) }
+        val keys = removed.mapTo(mutableSetOf()) { monitorKey(a, it) }
+        keys.forEach { edit.remove(it) }
         edit.apply()
+        MailAlerts.clear(c) { it in keys }
     }
 
     @Synchronized fun remove(c: Context, a: Account) {
+        selections.invalidate(key(a))
         val positions = c.getSharedPreferences("inbox_positions", 0)
         val edit = positions.edit()
         val prefix = monitorKey(a, "").substringBefore('.') + "."
         positions.all.keys.filter { it.startsWith(prefix) }.forEach { edit.remove(it) }
         edit.apply()
         prefs(c).edit().remove(key(a)).remove(pausedKey(a)).apply()
+        MailAlerts.clear(c) { it.startsWith(prefix) }
     }
 
     fun schedule(c: Context) {
@@ -109,10 +128,13 @@ internal object MonitorPlan {
 
     fun cancel(c: Context) {
         c.getSystemService(JobScheduler::class.java).cancel(JOB)
+        MailAlerts.clear(c) { true }
+        c.getSystemService(NotificationManager::class.java).cancel(2)
     }
 }
 
-internal fun Context.reconcile(folder: IMAPFolder, id: String, active: () -> Boolean) {
+internal fun Context.reconcile(folder: IMAPFolder, account: Account, name: String, active: () -> Boolean) {
+    val id = monitorKey(account, name)
     val positions = getSharedPreferences("inbox_positions", 0)
     val generation = folder.uidValidity
     val count = folder.messageCount
@@ -150,43 +172,43 @@ internal fun Context.reconcile(folder: IMAPFolder, id: String, active: () -> Boo
     synchronized(MonitorPlan) {
         if (!active() || !Vault.monitoring(this) || !allowedMail()) return
         if (checkpoint(positions.getString(id, null)) != old) return
-        if (unread) {
-            getSystemService(NotificationManager::class.java).notify(2,
-                notice("mail", "Neue E-Mail").setAutoCancel(true).build())
-        }
+        if (account !in Vault.accounts(this) || MonitorPlan.paused(this, account) ||
+            name !in MonitorPlan.folders(this, account)) return
+        if (generation != oldGeneration) MailAlerts.clear(this) { it == id }
+        if (unread) MailAlerts.publish(this, id)
         check(positions.edit().putString(id, "$generation:$latest").commit())
     }
 }
 
 class MailCatchUp : JobService() {
     private val worker = Executors.newSingleThreadExecutor()
-    @Volatile private var current: JobParameters? = null
+    private val runs = MonitorJobs<JobParameters> { it.jobId }
     private var running: Future<*>? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
         if (!Vault.monitoring(this) || !allowedMail()) {
+            Vault.setMonitoring(this, false)
             MonitorPlan.cancel(this)
             return false
         }
-        current = params
+        runs.begin(params)
         running = worker.submit {
             try {
                 for (a in Vault.accounts(this)) {
-                    if (current !== params) break
+                    if (!runs.active(params) || !Vault.monitoring(this) || !allowedMail()) break
+                    if (MonitorPlan.paused(this, a)) continue
+                    val selection = runCatching { MonitorPlan.selection(this, a) }.getOrNull() ?: continue
                     try {
-                        if (MonitorPlan.paused(this, a)) continue
                         OfflineFlags(this).replay(a)
-                        val folders = MonitorPlan.folders(this, a)
+                        val folders = selection.folders
                         if (folders.isEmpty()) continue
                         Mail.connect(a).use { store ->
                             for (name in folders) {
-                                if (current !== params || !Vault.monitoring(this) || !allowedMail()) break
+                                if (!runs.active(params) || !Vault.monitoring(this) || !allowedMail()) break
                                 val folder = store.getFolder(name) as IMAPFolder
                                 try {
                                     folder.open(Folder.READ_ONLY)
-                                    reconcile(folder, monitorKey(a, name)) {
-                                        current === params && !MonitorPlan.paused(this, a) && name in MonitorPlan.folders(this, a)
-                                    }
+                                    reconcile(folder, a, name) { runs.active(params) }
                                 } catch (e: AuthenticationFailedException) {
                                     throw e
                                 } catch (_: Exception) {
@@ -196,14 +218,16 @@ class MailCatchUp : JobService() {
                             }
                         }
                     } catch (_: AuthenticationFailedException) {
-                        runCatching { MonitorPlan.pause(this, a) }
+                        runCatching {
+                            MonitorPlan.pause(this, a, selection) { write -> runs.commit(params, write) }
+                        }
                     } catch (_: Exception) {
                     }
                 }
             } finally {
                 mainExecutor.execute {
-                    if (current === params) {
-                        current = null
+                    if (runs.end(params)) {
+                        running = null
                         jobFinished(params, false)
                     }
                 }
@@ -213,13 +237,15 @@ class MailCatchUp : JobService() {
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
-        current = null
-        running?.cancel(true)
+        if (runs.stop(params)) {
+            running?.cancel(true)
+            running = null
+        }
         return false
     }
 
     override fun onDestroy() {
-        current = null
+        runs.clear()
         worker.shutdownNow()
         super.onDestroy()
     }

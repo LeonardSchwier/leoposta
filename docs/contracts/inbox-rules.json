@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "rules": [
+    {"id":"paused","enabled":false,"conditions":[{"field":"subject","operator":"starts_with","value":"Invoice "}],"action":{"type":"flag"}},
+    {"id":"move","enabled":true,"conditions":[{"field":"from","operator":"equals","value":"BILLING@example.test"},{"field":"subject","operator":"starts_with","value":"invoice "}],"action":{"type":"move","value":"Receipts"}},
+    {"id":"label","enabled":true,"conditions":[{"field":"cc","operator":"ends_with","value":"ops@example.test"},{"field":"subject","operator":"not_contains","value":"skip"}],"action":{"type":"label","value":"Team_1"}},
+    {"id":"star","enabled":true,"conditions":[{"field":"subject","operator":"contains","value":"[urgent]"},{"field":"to","operator":"equals","value":"first@example.test; second@example.test"},{"field":"subject","operator":"not_equals","value":"IGNORE [URGENT]"},{"field":"folder","operator":"equals","value":"inbox"}],"action":{"type":"flag"}}
+  ],
+  "before": {"subject":"Invoice before","fromAddress":"billing@example.test","from":"Erika Muster","to":["reader@example.test"],"cc":[],"folder":"INBOX","expected":null},
+  "disabled": {"subject":"Invoice while paused","fromAddress":"billing@example.test","from":"Erika Muster","to":["reader@example.test"],"cc":[],"folder":"INBOX","expected":null},
+  "arrivals": [
+    {"subject":"INVOICE exactly once","fromAddress":"billing@example.test","from":"Erika Muster","to":["reader@example.test"],"cc":["ops@example.test"],"folder":"INBOX","expected":"move"},
+    {"subject":"Invoice unrelated","fromAddress":"other@example.test","from":"billing@example.test","to":["reader@example.test"],"cc":[],"folder":"INBOX","expected":null},
+    {"subject":"Receipt only","fromAddress":"billing@example.test","from":"Erika Muster","to":["reader@example.test"],"cc":[],"folder":"INBOX","expected":null},
+    {"subject":"Team notice","fromAddress":"office@example.test","from":"Erika Muster","to":["reader@example.test"],"cc":["other@example.test","OPS@example.test"],"folder":"INBOX","expected":"label"},
+    {"subject":"Skip notice","fromAddress":"office@example.test","from":"Erika Muster","to":["reader@example.test"],"cc":["ops@example.test"],"folder":"INBOX","expected":null},
+    {"subject":"A [URGENT] update","fromAddress":"other@example.test","from":"Erika Muster","to":["first@example.test","second@example.test"],"cc":[],"folder":"INBOX","expected":"star"},
+    {"subject":"Ignore [urgent]","fromAddress":"other@example.test","from":"Erika Muster","to":["first@example.test","second@example.test"],"cc":[],"folder":"INBOX","expected":null},
+    {"subject":"Almost [urgent]","fromAddress":"other@example.test","from":"Erika Muster","to":["first@example.test"],"cc":[],"folder":"INBOX","expected":null},
+    {"subject":"A g update","fromAddress":"other@example.test","from":"Erika Muster","to":["first@example.test","second@example.test"],"cc":[],"folder":"INBOX","expected":null}
+  ]
+}

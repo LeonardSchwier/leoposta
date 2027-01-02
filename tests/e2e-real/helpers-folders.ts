@@ -50,6 +50,22 @@ export async function expectList(page: Page, subjects: string[]) {
   await expect.poll(() => listSubjects(page)).toEqual(subjects)
 }
 
+export async function expectMessageWindow(rows: Locator, expected: string[], offset: number, visible: number) {
+  const window = expected.slice(offset, offset + visible)
+  expect(window.length).toBeGreaterThan(0)
+  let rendered: string[] = []
+  await expect.poll(async () => {
+    rendered = (await rows.allTextContents()).map(text => text.trim())
+    const start = rendered.indexOf(window[0])
+    return start < 0 ? [] : rendered.slice(start, start + window.length)
+  }).toEqual(window)
+  expect(rendered.length).toBeLessThanOrEqual(visible + 10)
+  const from = expected.indexOf(rendered[0])
+  expect(from).toBeGreaterThanOrEqual(0)
+  expect(rendered).toEqual(expected.slice(from, from + rendered.length))
+  return { rendered, from }
+}
+
 export async function seedTagged(mailbox: Mailbox, folders: string[]) {
   for (const f of folders) await mailbox.seed(f, [{ subject: `In ${f}` }])
 }

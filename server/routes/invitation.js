@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto'
 import express, { Router } from 'express'
 import { attachmentSource } from './mail.js'
 import { buildMessageData, isRequestId } from './send.js'
 import { coveredPart } from '../lib/protectedMail.js'
 import { findCalendarPart, readInvitation, findByUid, describeStored, planAdd, planReply, planRemove, PARTSTATS } from '../lib/invitation.js'
-import { davRequest, resolveDavBase, joinDavPath, extractDataBlocks, isDavConfigured, davErrorResponse, decodeXmlText } from '../lib/dav.js'
+import { davRequest, resolveDavBase, joinDavPath, extractDataBlocks, validCalendarRevision, isDavConfigured, davErrorResponse, decodeXmlText } from '../lib/dav.js'
 import { createSmtpTransporter } from '../lib/imap.js'
 import { accepted, digestOf, sendOnce, SendUnsure } from '../lib/deliveries.js'
 import { invalidateAccountDavCache } from '../lib/state.js'
@@ -24,12 +25,12 @@ function calendarParam(req) {
 }
 
 async function loadInvitation(req) {
-  const src = await attachmentSource(req)
+  const src = await attachmentSource(req, { requireLive: req.method !== 'GET' })
   if (src.error) return src
   const ics = findCalendarPart(await coveredPart(src.parsed, src.source))
   const inv = ics ? readInvitation(ics, [src.acct.email]) : null
   if (!inv) return { status: 404, error: 'no_invitation' }
-  return { acct: src.acct, parsed: src.parsed, ics, inv, sender: src.parsed.from?.value?.[0]?.address || '' }
+  return { acct: src.acct, offline: src.offline, parsed: src.parsed, ics, inv, sender: src.parsed.from?.value?.[0]?.address || '' }
 }
 
 async function findStored(acct, calendar, { uid, recurrenceId }) {
@@ -42,15 +43,33 @@ async function findStored(acct, calendar, { uid, recurrenceId }) {
   </c:comp-filter></c:comp-filter></c:filter>
 </c:calendar-query>`
   const r = await davRequest('REPORT', joinDavPath(basePath, calendar) + '/', report, null, acct, 1)
-  const found = extractDataBlocks(r.body, 'calendar-data').map((b) => ({ href: b.href, etag: b.etag, ics: decodeXmlText(b.body) }))
+  const found = extractDataBlocks(r.body, 'calendar-data', true).map((b) => ({ href: b.href, etag: b.etag, ics: decodeXmlText(b.body) }))
   return findByUid(found, uid, acct.email, recurrenceId)
 }
 
-function describe({ inv, ics, acct, sender }, stored) {
-  return describeStored({ inv, ics, stored, ownAddress: acct.email, sender })
+function revision(ctx, stored) {
+  const identity = [ctx.acct.id, ctx.calendar, ctx.ics, ctx.sender, stored.href, stored.etag, stored.ics]
+  return createHash('sha256').update(JSON.stringify(identity)).digest('hex')
+}
+
+function describe(ctx, stored) {
+  if (!stored) return null
+  const view = describeStored({ inv: ctx.inv, ics: ctx.ics, stored, ownAddress: ctx.acct.email, sender: ctx.sender })
+  return { ...view, preview: revision(ctx, stored) }
+}
+
+const CHANGED = 'The calendar changed meanwhile. Open the invitation again.'
+
+function calendarConflict(res) {
+  return res.status(409).json({ error: CHANGED, code: 'calendar_conflict' })
 }
 
 function needsConfirmation(req, res, ctx, stored) {
+  const preview = req.body?.preview
+  if (stored ? !validCalendarRevision(stored.etag) || preview !== revision(ctx, stored) : preview !== undefined) {
+    calendarConflict(res)
+    return true
+  }
   if (req.query.confirm === '1' || !describe(ctx, stored)?.conflict) return false
   res.status(409).json({ error: 'This would replace or remove a different event in your calendar. Open the mail again and confirm it.', code: 'calendar_conflict' })
   return true
@@ -58,7 +77,10 @@ function needsConfirmation(req, res, ctx, stored) {
 
 async function apply(acct, calendar, uid, plan, stored) {
   if (!plan) return
-  const condition = !plan.href ? { 'If-None-Match': '*' } : stored?.etag ? { 'If-Match': `"${stored.etag}"` } : {}
+  if (plan.href && (stored?.href !== plan.href || !validCalendarRevision(stored.etag))) {
+    throw Object.assign(new Error('The calendar entry has no verified version.'), { davStatus: 412 })
+  }
+  const condition = plan.href ? { 'If-Match': '"' + stored.etag + '"' } : { 'If-None-Match': '*' }
   if (plan.op === 'delete') {
     await davRequest('DELETE', plan.href, null, null, acct, undefined, condition)
   } else {
@@ -70,7 +92,7 @@ async function apply(acct, calendar, uid, plan, stored) {
 }
 
 function davFail(res, err, acct) {
-  if (err.davStatus === 412) return res.status(409).json({ error: 'The calendar changed meanwhile. Open the invitation again.', code: 'calendar_conflict' })
+  if (err.davStatus === 412) return calendarConflict(res)
   const r = davErrorResponse(err, acct, 'CalDAV')
   if (r.status >= 500) console.error('[invitation] CalDAV error:', err && err.message)
   res.status(r.status).json({ error: r.error, code: r.code })
@@ -80,7 +102,7 @@ async function begin(req, res, { needCalendar }) {
   const calendar = calendarParam(req)
   if (calendar === null) { res.status(400).json({ error: 'invalid calendar' }); return null }
   const loaded = await loadInvitation(req)
-  if (loaded.error) { res.status(loaded.status).json({ error: loaded.error }); return null }
+  if (loaded.error) { res.status(loaded.status).json({ error: loaded.error, code: loaded.code }); return null }
   const dav = !!calendar && isDavConfigured(loaded.acct)
   if (needCalendar && !dav) { res.status(400).json({ error: 'Set up a calendar (CalDAV) in Preferences first.', code: 'no_calendar' }); return null }
   return { ...loaded, calendar, dav }
@@ -91,14 +113,16 @@ router.get('/message/:id/invitation', async (req, res) => {
   try {
     ctx = await begin(req, res, { needCalendar: false })
     if (!ctx) return
+    if (ctx.offline) return res.json({ invitation: ctx.inv, stored: null, calendar: false, offline: true })
     const stored = ctx.dav ? await findStored(ctx.acct, ctx.calendar, ctx.inv) : null
+    if (stored && !validCalendarRevision(stored.etag)) return res.json({ invitation: ctx.inv, stored: null, calendar: true, unverified: true })
     res.json({ invitation: ctx.inv, stored: describe(ctx, stored), calendar: ctx.dav })
   } catch (err) {
     davFail(res, err, ctx && ctx.acct)
   }
 })
 
-router.post('/message/:id/invitation/add', async (req, res) => {
+router.post('/message/:id/invitation/add', express.json({ limit: '4kb' }), async (req, res) => {
   let ctx = null
   try {
     ctx = await begin(req, res, { needCalendar: true })
@@ -114,7 +138,7 @@ router.post('/message/:id/invitation/add', async (req, res) => {
   }
 })
 
-router.post('/message/:id/invitation/remove', async (req, res) => {
+router.post('/message/:id/invitation/remove', express.json({ limit: '4kb' }), async (req, res) => {
   let ctx = null
   try {
     ctx = await begin(req, res, { needCalendar: true })
@@ -149,9 +173,12 @@ router.post('/message/:id/invitation/reply', express.json({ limit: '4kb' }), asy
   if (!ctx) return
   const { acct, inv, ics, parsed, calendar, dav } = ctx
   let stored = null
-  let calendarError = ''
   if (dav) {
-    try { stored = await findStored(acct, calendar, inv) } catch (err) { calendarError = davErrorResponse(err, acct, 'CalDAV').error }
+    try {
+      stored = await findStored(acct, calendar, inv)
+    } catch (err) {
+      return davFail(res, err, acct)
+    }
   }
   let plan
   try {
@@ -166,7 +193,7 @@ router.post('/message/:id/invitation/reply', express.json({ limit: '4kb' }), asy
       icalEvent: plan.mail.icalEvent
     }
     const digest = digestOf(acct, { to: messageData.to, subject: messageData.subject, body: messageData.text, inReplyTo: messageData.inReplyTo })
-    await sendOnce({ id: sendId, digest, resend: resend === true, acct, from: messageData.from.address }, async (messageId) => {
+    await sendOnce({ id: sendId, digest, attemptedAt: req.body.attemptedAt, resend: resend === true, acct, from: messageData.from.address }, async (messageId) => {
       const date = new Date()
       const answer = { success: true, messageId }
       await createSmtpTransporter(acct).sendMail({ ...messageData, messageId, date })
@@ -178,12 +205,13 @@ router.post('/message/:id/invitation/reply', express.json({ limit: '4kb' }), asy
     console.error('[invitation] reply not sent:', err && err.message)
     return res.status(502).json({ error: `The reply could not be sent: ${err.message}` })
   }
-  if (dav && !calendarError && plan.calendar) {
+  let calendarError = ''
+  if (dav && plan.calendar) {
     try {
       await apply(acct, calendar, inv.uid, plan.calendar, stored)
       stored = plan.calendar.op === 'delete' ? null : await findStored(acct, calendar, inv)
     } catch (err) {
-      calendarError = davErrorResponse(err, acct, 'CalDAV').error
+      calendarError = err.davStatus === 412 ? CHANGED : davErrorResponse(err, acct, 'CalDAV').error
     }
   }
   res.json({ success: true, sent: true, stored: describe(ctx, stored), ...(calendarError ? { calendarError } : {}) })

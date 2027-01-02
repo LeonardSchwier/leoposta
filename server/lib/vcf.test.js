@@ -97,6 +97,16 @@ test('parseCard: folded lines, item groups, vCard 4 URIs, escapes and unicode', 
   assert.deepEqual(c.adr, { street: 'Hauptstr. 1', locality: 'Köln', region: '', postalCode: '50667', country: 'DE' })
 })
 
+test('parseCard keeps phone extension delimiters readable after a CardDAV round trip', async () => {
+  const { parseCard } = await import('./vcf.js')
+  const card = parseCard([
+    'BEGIN:VCARD', 'VERSION:4.0', 'UID:tel', 'FN:Erika',
+    'item1.TEL;VALUE=uri:tel:+49123\\;ext=42', 'TEL;VALUE=uri:tel:+49456;ext=12',
+    'TEL;VALUE=text:123\\,456', 'END:VCARD'
+  ].join('\r\n'))
+  assert.deepEqual(card.phones, ['+49123;ext=42', '+49456;ext=12', '123,456'])
+})
+
 test('parseCard: vCard 3.0 with only N gets a display name', async () => {
   const { parseCard } = await import('./vcf.js')
   assert.equal(parseCard('BEGIN:VCARD\r\nVERSION:3.0\r\nN:Doe;Jane;;;\r\nEND:VCARD').name, 'Jane Doe')

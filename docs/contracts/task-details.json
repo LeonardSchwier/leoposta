@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "label": "Plain weekly task",
+      "uid": "plant-care",
+      "summary": "Water plants",
+      "notes": "Keep, don’t discard",
+      "start": "20260202",
+      "due": "20260203",
+      "rule": "FREQ=WEEKLY;COUNT=4",
+      "next": "20260209",
+      "nextDue": "20260210",
+      "remaining": 3,
+      "extra": [
+        "PRIORITY:6",
+        "CATEGORIES:Garden",
+        "X-OTHER-COLOR:Teal",
+        "BEGIN:VALARM",
+        "ACTION:DISPLAY",
+        "DESCRIPTION:Leave alarm text alone",
+        "TRIGGER;RELATED=END:-PT15M",
+        "END:VALARM"
+      ]
+    },
+    {
+      "label": "End of month",
+      "uid": "month-end",
+      "summary": "Send report",
+      "start": "20260131T183000Z",
+      "due": "20260131T193000Z",
+      "rule": "FREQ=MONTHLY;COUNT=3",
+      "next": "20260331T183000Z",
+      "nextDue": "20260331T193000Z",
+      "remaining": 2,
+      "extra": [
+        "BEGIN:VALARM",
+        "ACTION:DISPLAY",
+        "DESCRIPTION:Other reminder",
+        "TRIGGER;VALUE=DATE-TIME:20260131T180000Z",
+        "END:VALARM"
+      ]
+    },
+    {
+      "label": "Skip one",
+      "uid": "one-skip",
+      "summary": "Prepare lunch",
+      "start": "20260402",
+      "due": "20260403",
+      "rule": "FREQ=DAILY;COUNT=4",
+      "next": "20260404",
+      "nextDue": "20260405",
+      "remaining": 2,
+      "extra": [
+        "EXDATE;VALUE=DATE:20260403"
+      ]
+    },
+    {
+      "label": "Leap day",
+      "uid": "leap-day",
+      "summary": "Anniversary",
+      "start": "20240229",
+      "due": "20240301",
+      "rule": "FREQ=YEARLY;COUNT=2",
+      "next": "20280229",
+      "nextDue": "20280301",
+      "remaining": 1,
+      "extra": []
+    },
+    {
+      "label": "End of series",
+      "uid": "finished",
+      "summary": "Final check",
+      "start": "20260702",
+      "due": "20260703",
+      "rule": "FREQ=WEEKLY;COUNT=1",
+      "next": null,
+      "nextDue": null,
+      "remaining": 0,
+      "extra": []
+    }
+  ]
+}

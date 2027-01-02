@@ -125,3 +125,90 @@ it('a focus refresh cannot grant deletion of a newer version behind the open for
     vi.unstubAllGlobals()
   }
 })
+
+it('protects the task being written, retires the old row and keeps it retired when the refresh fails', async () => {
+  render()
+  await vi.waitFor(() => expect(box()).not.toBeNull())
+  const row = () => target.querySelector<HTMLButtonElement>('button.open')
+  let finishWrite!: () => void
+  let finishRead!: () => void
+  const writing = new Promise<void>(resolve => { finishWrite = resolve })
+  const reading = new Promise<void>(resolve => { finishRead = resolve })
+  let reads = 0
+  let puts = 0
+  setFetch(async (url, init) => {
+    if (init?.method === 'PUT') {
+      puts++
+      await writing
+      return jsonResponse(200, { success: true })
+    }
+    if (url.includes('/tasks/lists')) return jsonResponse(200, { configured: true, lists: [{ href: '/c/', name: 'Home' }] })
+    if (++reads === 1) {
+      await reading
+      return jsonResponse(503, { error: 'Refresh failed' })
+    }
+    return jsonResponse(200, { tasks: [{ ...water, etag: 'e2', summary: 'Updated' }] })
+  })
+  box()!.click()
+  flushSync()
+  try {
+    expect(row()!.disabled).toBe(true)
+    row()!.click()
+    flushSync()
+    expect(target.querySelector('[role=dialog]')).toBeNull()
+    finishWrite()
+    await vi.waitFor(() => expect(reads).toBe(1))
+    expect(row()).toBeNull()
+  } finally {
+    finishWrite()
+    finishRead()
+  }
+  await vi.waitFor(() => expect(target.querySelector('[role=alert]')).not.toBeNull())
+  expect(row()).toBeNull()
+  target.querySelector<HTMLButtonElement>('[role=alert] button')!.click()
+  await vi.waitFor(() => expect(row()?.textContent).toContain('Updated'))
+  expect(row()?.disabled).toBe(false)
+  expect(puts).toBe(1)
+})
+
+it('rejects Escape, Cancel and another submit during a task write but keeps the draft after refusal', async () => {
+  render()
+  await vi.waitFor(() => expect(box()).not.toBeNull())
+  target.querySelector<HTMLButtonElement>('button.open')!.click()
+  flushSync()
+  const form = target.querySelector<HTMLFormElement>('form.editor')!
+  const title = form.querySelector('input')!
+  title.value = 'Edited water'
+  title.dispatchEvent(new Event('input', { bubbles: true }))
+  flushSync()
+  let release!: () => void
+  const waiting = new Promise<void>(resolve => { release = resolve })
+  let puts = 0
+  setFetch(async (_url, init) => {
+    if (init?.method === 'PUT') {
+      puts++
+      await waiting
+      return jsonResponse(409, { error: 'Changed' })
+    }
+    return jsonResponse(200, { tasks: [water] })
+  })
+  const cancel = form.querySelector<HTMLButtonElement>('.actions button:not(.danger):not(.primary)')!
+  form.requestSubmit()
+  flushSync()
+  try {
+    expect(cancel.disabled).toBe(true)
+    cancel.click()
+    title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    form.requestSubmit()
+    flushSync()
+    expect(form.isConnected).toBe(true)
+    expect(puts).toBe(1)
+  } finally {
+    release()
+  }
+  await vi.waitFor(() => expect(cancel.disabled).toBe(false))
+  expect(title.value).toBe('Edited water')
+  cancel.click()
+  flushSync()
+  expect(target.querySelector('[role=dialog]')).toBeNull()
+})

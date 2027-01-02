@@ -106,9 +106,25 @@
     return ok
   }
 
+  function retire(list: string, task: ApiTask) {
+    if (current !== list) return
+    tasks = tasks.filter(t => t.href !== task.href)
+    if (opened?.href === task.href) {
+      editingUid = null
+      opened = null
+    }
+  }
+
+  function closeEditor() {
+    if (busy) return
+    editingUid = null
+    opened = null
+  }
+
   async function save(list: string, task: ApiTask, ics: string | null) {
     if (ics === null) throw new Error('This task cannot be changed here')
     const r = await TasksAPI.save({ list, ics, uid: task.uid, href: task.href, etag: task.etag }, account)
+    retire(list, task)
     if (r.queued) say(QUEUED_NOTE)
   }
 
@@ -176,29 +192,26 @@
   async function submit(e: SubmitEvent) {
     e.preventDefault()
     const task = opened
-    if (!editing || !task) return
+    if (busy || !editing || !task) return
     if (!form.summary.trim()) { say('Enter a title'); return }
     if (form.freq && form.freq !== 'custom' && (!Number.isInteger(form.interval) || form.interval < 1 || form.interval > 999)) { say('Repeat every: enter a number from 1 to 999'); return }
     const changed = changes()
     if (changed.reminder !== undefined && changed.reminder !== '') void askNotificationPermission()
-    if (!Object.keys(changed).length) { editingUid = null; return }
-    if (await change((list) => save(list, task, patchTodo(task.ics, changed)))) {
-      forgetReminders(task.uid)
-      editingUid = null
-    }
+    if (!Object.keys(changed).length) { closeEditor(); return }
+    if (await change((list) => save(list, task, patchTodo(task.ics, changed)))) forgetReminders(task.uid)
   }
 
   async function remove(task: ApiTask, steps: ApiTask[]) {
     const what = steps.length ? ` and its ${steps.length} step${steps.length > 1 ? 's' : ''}` : ''
     if (!confirm(`Delete “${task.summary || '(no title)'}”${what}?`)) return
-    const ok = await change(async (list) => {
+    await change(async (list) => {
       for (const t of [task, ...steps]) {
         const r = await TasksAPI.remove(list, t, account, t === task ? undefined : task.href)
+        retire(list, t)
         if (r.queued) say(QUEUED_NOTE)
         forgetReminders(t.uid)
       }
     })
-    if (ok && editingUid === task.uid) editingUid = null
   }
 
   async function newList(e: SubmitEvent) {
@@ -231,7 +244,7 @@
 {#snippet row(task: ApiTask, isStep: boolean)}
   <div class="row" class:step={isStep} class:done={task.done}>
     <input type="checkbox" checked={task.done} disabled={busy} aria-label="Done: {task.summary || '(no title)'}" onclick={(e) => { e.preventDefault(); void toggle(task) }} />
-    <button type="button" class="open" onclick={() => open(task)}>
+    <button type="button" class="open" disabled={busy} onclick={() => open(task)}>
       <span class="title">{task.summary || '(no title)'}</span>
       {#if task.due}<span class="due" class:late={!task.done && overdue(task.due, Date.now())}>{dueLabel(task.due)}{task.rrule ? ' · repeats' : ''}</span>{/if}
     </button>
@@ -252,7 +265,7 @@
     <h2>Task Lists</h2>
     <nav aria-label="Task lists">
       {#each lists as list (list.href)}
-        <button type="button" class="item" class:active={current === list.href} aria-current={current === list.href} onclick={() => selectList(list.href)}>{list.name}</button>
+        <button type="button" class="item" class:active={current === list.href} aria-current={current === list.href} disabled={busy} onclick={() => selectList(list.href)}>{list.name}</button>
       {/each}
     </nav>
     {#if configured}
@@ -292,16 +305,16 @@
 </section>
 
 {#if editing}
-  <Dialog label="Task" onClose={() => { editingUid = null }}>
-    <form class="editor" onsubmit={submit} novalidate>
-      <label>Title<input bind:value={form.summary} maxlength="500" /></label>
+  <Dialog label="Task" onClose={closeEditor}>
+    <form class="editor" onsubmit={submit} novalidate aria-busy={busy}>
+      <label>Title<input readonly={busy} bind:value={form.summary} maxlength="500" /></label>
       <div class="pair">
-        <label>Due date<input type="date" bind:value={form.date} /></label>
-        <label>Due time<input type="time" bind:value={form.time} disabled={!form.date} /></label>
+        <label>Due date<input type="date" disabled={busy} bind:value={form.date} /></label>
+        <label>Due time<input type="time" bind:value={form.time} disabled={busy || !form.date} /></label>
       </div>
       <div class="pair">
         <label>Repeat
-          <select aria-label="Repeat" bind:value={form.freq} disabled={!form.date}>
+          <select aria-label="Repeat" bind:value={form.freq} disabled={busy || !form.date}>
             <option value="">Never</option>
             <option value="DAILY">Daily</option>
             <option value="WEEKLY">Weekly</option>
@@ -311,17 +324,17 @@
           </select>
         </label>
         {#if form.freq && form.freq !== 'custom'}
-          <label>Repeat every<input type="number" min="1" max="999" bind:value={form.interval} /></label>
+          <label>Repeat every<input type="number" disabled={busy} min="1" max="999" bind:value={form.interval} /></label>
         {/if}
       </div>
       <label>Reminder
-        <select aria-label="Reminder" bind:value={form.reminder} disabled={!form.date}>
+        <select aria-label="Reminder" bind:value={form.reminder} disabled={busy || !form.date}>
           {#each reminderChoices(!form.time, form.reminder) as choice (choice.value)}
             <option value={choice.value}>{choice.value === 0 ? 'When due' : choice.label}</option>
           {/each}
         </select>
       </label>
-      <label>Notes<textarea bind:value={form.notes} rows="3"></textarea></label>
+      <label>Notes<textarea readonly={busy} bind:value={form.notes} rows="3"></textarea></label>
       {#if !tasks.some((t) => t.uid === editing.parent)}
         <fieldset>
           <legend>Steps</legend>
@@ -333,7 +346,7 @@
             </div>
           {/each}
           <div class="step-row">
-            <input class="step-input" aria-label="New step" placeholder="Add a step" maxlength="500" bind:value={step} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addStep() } }} />
+            <input class="step-input" disabled={busy} aria-label="New step" placeholder="Add a step" maxlength="500" bind:value={step} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addStep() } }} />
             <button type="button" disabled={busy || !step.trim()} onclick={addStep}>Add step</button>
           </div>
         </fieldset>
@@ -341,7 +354,7 @@
       <div class="actions">
         <button type="button" class="danger" disabled={busy} onclick={() => opened && remove(opened, editingSteps)}>Delete</button>
         <span class="spacer"></span>
-        <button type="button" onclick={() => { editingUid = null }}>Cancel</button>
+        <button type="button" disabled={busy} onclick={closeEditor}>Cancel</button>
         <button type="submit" class="primary" disabled={busy}>Save</button>
       </div>
     </form>

@@ -1,6 +1,8 @@
 import { defineConfig } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
+import { androidTiming } from './scripts/android-parity-timing.js'
 
+const timing = androidTiming(process.env)
 const outputFile = process.env.ANDROID_DEVICE_REPORT
 
 function revision() {
@@ -11,15 +13,12 @@ function revision() {
 
 export default defineConfig({
   testDir: './tests/e2e-real',
-  testMatch: [
-    '**/android-credential.device.ts', '**/android-dav.device.ts',
-    '**/android-inboxes.device.ts', '**/android-local.device.ts', '**/android-recovery.device.ts'
-  ],
+  testMatch: ['**/android-*.device.ts'],
   projects: [{ name: 'android-device' }],
   workers: 1,
   retries: 0,
-  timeout: 1_200_000,
+  timeout: timing.timeout(1_200_000),
   outputDir: '.e2e-real/android-credential',
-  metadata: outputFile ? { revision: revision() } : {},
+  metadata: outputFile ? { revision: revision(), emulatorTiming: timing.mode } : {},
   reporter: outputFile ? [['list'], ['json', { outputFile }]] : 'list'
 })

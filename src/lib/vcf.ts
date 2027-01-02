@@ -1,4 +1,5 @@
 import { buildVTimezone } from './tz'
+import { vcardPhone } from '../../server/lib/vcardPhone.js'
 
 export interface CalEvent {
   uid: string
@@ -116,6 +117,23 @@ function propName(line: string): string {
   return m ? m[1].toUpperCase() : ''
 }
 
+const labelOwners = new Set([
+  'TEL', 'EMAIL', 'PHOTO', 'ADR', 'URL', 'IMPP', 'X-ABRELATEDNAMES', 'X-SOCIALPROFILE', 'X-ABDATE'
+])
+
+function propertyGroup(line: string): string {
+  return /^([A-Za-z0-9-]+)\./.exec(line)?.[1].toUpperCase() ?? ''
+}
+
+function labelGroups(lines: string[]): Set<string> {
+  const groups = new Set<string>()
+  for (const line of lines) {
+    const group = propertyGroup(line)
+    if (group && labelOwners.has(propName(line))) groups.add(group)
+  }
+  return groups
+}
+
 function unescVcf(v: string): string {
   return v.replace(/\\([nN,;\\])/g, (_, ch: string) => (ch === 'n' || ch === 'N' ? '\n' : ch))
 }
@@ -164,6 +182,7 @@ export function contactToVCFObj(c: ContactInput, base?: string): string {
     }
   }
   const v4 = version.startsWith('4')
+  const groups = labelGroups(kept)
   const added: string[] = []
 
   function shown(prop: string, last = false): number {
@@ -187,15 +206,19 @@ export function contactToVCFObj(c: ContactInput, base?: string): string {
   if (nAt < 0) added.push(`N:${structuredName(name)}`)
   else if (renamed) kept[nAt] = `${splitLine(kept[nAt]).head}:${structuredName(name, splitLine(kept[nAt]).value)}`
 
+  function editedPhone(previous: string, value: string): string {
+    const scheme = /^tel:/i.exec(previous.trim())?.[0]
+    return scheme ? scheme + value : escVcf(value)
+  }
+
   function putRows(prop: 'EMAIL' | 'TEL', rows: ValueRow[], fresh: (value: string) => string): void {
-    const prefix = prop === 'EMAIL' ? /^mailto:/i : /^tel:/i
     const free = new Set(rows.filter((r) => r.was !== undefined))
     const gone: number[] = []
     let ordinal = -1
     kept.forEach((line, i) => {
       if (propName(line) !== prop) return
       const { head, value } = splitLine(line)
-      const current = value.trim().replace(prefix, '')
+      const current = prop === 'TEL' ? vcardPhone(value) : value.trim().replace(/^mailto:/i, '')
       if (!current) return
       ordinal++
       const same = [...free].filter((r) => r.was === current)
@@ -205,18 +228,17 @@ export function contactToVCFObj(c: ContactInput, base?: string): string {
       free.delete(row)
       const next = row.value.trim()
       if (!next) gone.push(i)
-      else if (next !== current) kept[i] = `${head}:${prefix.test(value.trim()) ? `${prop === 'TEL' ? 'tel:' : 'mailto:'}${next}` : next}`
+      else if (next !== current) {
+        const updated = prop === 'TEL' ? editedPhone(value, next) : (/^mailto:/i.test(value.trim()) ? 'mailto:' + next : next)
+        kept[i] = `${head}:${updated}`
+      }
     })
-    for (const i of gone) {
-      const group = /^([\w-]+)\./.exec(kept[i])?.[1]
-      kept[i] = ''
-      if (group) kept.forEach((line, k) => { if (line.startsWith(`${group}.X-AB`)) kept[k] = '' })
-    }
+    for (const i of gone) kept[i] = ''
     for (const row of rows) if (row.was === undefined && row.value.trim()) added.push(fresh(row.value.trim()))
   }
 
   const newEmail = (email: string) => (v4 ? `EMAIL:${email}` : `EMAIL;TYPE=INTERNET:${email}`)
-  const newPhone = (phone: string) => (v4 ? `TEL;TYPE=cell:${phone}` : `TEL;TYPE=CELL:${phone}`)
+  const newPhone = (phone: string) => (v4 ? 'TEL;TYPE=cell:' : 'TEL;TYPE=CELL:') + escVcf(phone)
   if (c.emails) putRows('EMAIL', c.emails, newEmail)
   if (c.phones) putRows('TEL', c.phones, newPhone)
   if (c.birthday !== undefined) {
@@ -235,7 +257,7 @@ export function contactToVCFObj(c: ContactInput, base?: string): string {
   if (!c.emails) put(shown('EMAIL'), (v) => v.trim().replace(/^mailto:/i, '') === email, () => email,
     email && newEmail(email))
   const phone = (c.phone || '').trim()
-  if (!c.phones) put(shown('TEL'), (v) => v.trim().replace(/^tel:/i, '') === phone, (v) => (/^tel:/i.test(v.trim()) ? `tel:${phone}` : phone),
+  if (!c.phones) put(shown('TEL'), (v) => vcardPhone(v) === phone, (v) => editedPhone(v, phone),
     phone && newPhone(phone))
   const org = (c.org || '').trim()
   put(shown('ORG', true), (v) => unescVcf(components(v)[0]).trim() === org, (v) => [escVcf(org), ...components(v).slice(1)].join(';'),
@@ -256,6 +278,13 @@ export function contactToVCFObj(c: ContactInput, base?: string): string {
       return [old[0] || '', sameStreet ? old[1] || '' : '', sameStreet ? old[2] || '' : street, locality, region, postalCode, country].join(';')
     },
     hasAddress ? `ADR;TYPE=HOME:;;${street};${locality};${region};${postalCode};${country}` : '')
+
+  for (const group of labelGroups(kept)) groups.delete(group)
+  if (groups.size) {
+    kept.forEach((line, i) => {
+      if (groups.has(propertyGroup(line)) && ['X-ABLABEL', 'X-ABADR'].includes(propName(line))) kept[i] = ''
+    })
+  }
 
   const lines = ['BEGIN:VCARD', `VERSION:${version}`, `UID:${id}`, ...kept.filter(Boolean), ...added, 'END:VCARD']
   return lines.map(foldOctets).join('\r\n') + '\r\n'

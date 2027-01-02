@@ -5,6 +5,29 @@ import org.junit.Test
 import javax.mail.MessagingException
 
 class MailTest {
+    @Test fun onlyAnExplicitSingleAuthorCanBeComparedWithTheSigningAddress() {
+        fun read(headers: String) = Mail.parse(("$headers\r\nContent-Type: text/plain\r\n\r\nMail").byteInputStream())
+        val examples = generateSequence(java.io.File(".").absoluteFile) { it.parentFile }
+            .map { it.resolve("docs/contracts/mail-signatures.json") }.first { it.isFile }
+            .readText().let { org.json.JSONObject(it) }.getJSONArray("authors")
+        for (i in 0 until examples.length()) {
+            val row = examples.getJSONObject(i)
+            val from = row.getString("from")
+            val author = if (from.isEmpty()) "" else "From: $from\r\n"
+            val message = read("${author}Sender: relay@example.test\r\nReply-To: reply@example.test")
+            assertEquals("Mail", message.text)
+            assertEquals(if (row.isNull("mailbox")) "" else row.getString("mailbox"), message.from)
+        }
+        for (author in listOf(
+            "From: Person <one@example.test>\r\nFrom: other@example.test",
+            "From: one@example.test, other@example.test",
+            "From: Team: one@example.test;",
+            "From: local",
+            "From: "
+        )) assertEquals("", read(author).from)
+        assertEquals("real@example.test", read("From: \"shown@example.test\" <real@example.test>").from)
+    }
+
     @Test fun attachmentUsesDecodedSizeAndSafeName() {
         val raw = """Content-Type: multipart/mixed; boundary=test
 

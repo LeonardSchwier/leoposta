@@ -1,3 +1,4 @@
+import contract from '../../docs/contracts/mail-signatures.json' with { type: 'json' }
 import crypto from 'node:crypto'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { simpleParser } from 'mailparser'
@@ -104,6 +105,9 @@ test.describe('S/MIME', () => {
     const mine = authority.issue({ email: user })
     const theirs = authority.issue({ email: max.email, name: 'Max Muster' })
     const [signed, secret] = [unique('Signed by Max'), unique('Secret for Max')]
+    const mismatch = unique('Unrelated sender')
+    const other = contract.authors.find(author => author.mailbox && !author.matches)!
+    await append(mailbox, signedMail(theirs, 'Unrelated header', { from: other.from, to: user, subject: mismatch }))
 
     await append(mailbox, signedMail(theirs, 'Hello from Max', { from: `Max Muster <${max.email}>`, to: user, subject: signed }))
     await app.reload()
@@ -143,9 +147,14 @@ test.describe('S/MIME', () => {
     await openMessage(app, signed)
     await expect(app.getByTestId('pgp-signed')).toContainText('signature verified')
     await expect(app.getByTestId('pgp-signer')).toContainText(`Signed by ${max.email}`)
-    await expect(app.getByTestId('pgp-signer')).toContainText('The subject, date and recipients are unsigned')
+    await expect(app.getByTestId('pgp-signer')).toContainText('issued by Example Test Root')
+    const [subject, date, recipients] = contract.unsigned
+    await expect(app.getByTestId('pgp-signer')).toContainText(`The ${subject}, ${date} and ${recipients} are unsigned`)
     await expect(app.getByTestId('pgp-signer')).toContainText('Checked against local revocation lists')
     await expect(app.locator('.message-content')).toContainText('Hello from Max')
+    await openMessage(app, mismatch)
+    await expect(app.getByTestId('pgp-signed')).toContainText('not the sender')
+    await expect(app.locator('.pgp-chip.verified')).toHaveCount(0)
 
     await openCompose(app)
     const compose = app.locator('.modal.compose')

@@ -97,8 +97,8 @@ function davSeeded() {
   const s = openStore(tmp())
   s.setCollections('calendar', [{ href: '/dav/cal/work/', name: 'Work' }])
   s.upsertObjects('calendar', '/dav/cal/work/', [
-    { href: '/dav/cal/work/a.ics', etag: 'e1', uid: 'a', data: ICS_A },
-    { href: '/dav/cal/work/b.ics', etag: 'e2', uid: 'b', data: ICS_B },
+    { verified: true, href: '/dav/cal/work/a.ics', etag: 'e1', uid: 'a', data: ICS_A },
+    { verified: true, href: '/dav/cal/work/b.ics', etag: 'e2', uid: 'b', data: ICS_B },
   ])
   s.setCollections('card', [{ href: '/dav/card/main/', name: 'Contacts' }])
   s.upsertObjects('card', '/dav/card/main/', [

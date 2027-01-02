@@ -54,7 +54,7 @@ internal fun importCards(cards: List<FileBlock>, batch: FileBatchBuilder) {
             lines.removeAll { key(it) == "FN" }
             lines.add("FN:" + card.displayName(id))
         }
-        val text = fileWire(listOf("BEGIN:VCARD") + lines + "END:VCARD")
+        val text = contactForUpload(fileWire(listOf("BEGIN:VCARD") + lines + "END:VCARD"))
         if (text.toByteArray().size > CARD_LIMIT) batch.reject("Kontakt größer als 64 KiB")
         else batch.add(id, text)
     }

@@ -3,7 +3,7 @@ import { Dav } from './dav'
 import { appendRaw, openMessage, rawMessage } from './helpers-reading'
 import { envelopesFor, newRecipient, waitParsed, unique } from './helpers-sending'
 import { specialItem } from './helpers-folders'
-import { openPreferences } from './helpers-actions'
+import { openPreferences, openMailbox, openRow } from './helpers-actions'
 import type { Page } from '@playwright/test'
 
 test.use({ timezoneId: 'Europe/Berlin' })
@@ -427,4 +427,128 @@ test('a calendar reminder needs confirmation before an older invitation removes 
   await expect(replace).toContainText('This mail is older than the event in your calendar.')
   await replace.getByRole('button', { name: 'Cancel' }).click()
   expect((await stored(dav, cal))[0]).toContain('TRIGGER:-PT15M')
+})
+
+test.describe('A calendar update during the invitation preview', () => {
+  test.use({ allowApiErrors: [[/^POST \/api\/message\/[^/]+\/invitation\/reply\?.* -> 409 .*calendar_conflict/, /status of 409/], { scope: 'test' }] })
+
+  test('confirming a stale invitation cannot replace a newer calendar entry or send a reply', async ({ app, user, mailbox }) => {
+    const dav = new Dav(user)
+    const cal = await dav.mkcalendar('work', 'Work')
+    const href = cal + 'review.ics'
+    const uid = 'review-' + Date.now() + '@example.test'
+    const title = unique('Calendar review')
+    const other = await newRecipient()
+    const previous = invitationIcs(user, uid, { summary: title }).replace('METHOD:REQUEST\r\n', '')
+    const offer = invitationIcs(user, uid, { sequence: 3, summary: title + ' request' }).replaceAll(ORGANIZER, other.email)
+    await dav.put(href, previous, 'text/calendar')
+    await appendRaw(mailbox, 'INBOX', [invitationMail(user, title, offer, 'REQUEST', other.email)])
+    await openMessage(app, title)
+    await card(app).getByRole('button', { name: 'Accept' }).click()
+    const prompt = app.getByRole('dialog', { name: 'Replace this event in your calendar?' })
+    await expect(prompt).toContainText(title)
+    const changed = previous.replace('LOCATION:Room 4', 'LOCATION:Updated on the server')
+    expect(changed).not.toEqual(previous)
+    await dav.put(href, changed, 'text/calendar')
+    const before = await dav.list(cal)
+    expect(before[href]).toContain('LOCATION:Updated on the server')
+    const result = app.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/invitation/reply'))
+    await prompt.getByRole('button', { name: 'Answer and Replace' }).click()
+    const response = await result
+    expect(new URL(response.url()).searchParams.get('confirm')).toBe('1')
+    expect(response.status()).toBe(409)
+    expect(await response.json()).toMatchObject({ code: 'calendar_conflict' })
+    await expect(card(app).getByRole('alert')).toContainText('Open the invitation again.')
+    expect(await dav.list(cal)).toEqual(before)
+    expect(await envelopesFor('Accepted: ' + title + ' request')).toHaveLength(0)
+    expect(await other.messages('INBOX')).toHaveLength(0)
+  })
+})
+
+test.describe('An unanswered delivery after a calendar change', () => {
+  test.use({ allowApiErrors: [[/invitation\/reply.* -> 409 .*(send_unknown|calendar_conflict)/, /status of 409/], { scope: 'test' }] })
+
+  for (const withId of [true, false]) {
+    const titleOfTest = withId ? 'an unknown invitation reply keeps its request ID through a calendar conflict, reopening and archiving until the user explicitly resends'
+      : 'archiving an invitation without a Message-ID keeps an unknown answer protected until the user explicitly resends'
+
+    test(titleOfTest, async ({ app, user, mailbox }) => {
+      const organizer = await newRecipient('dropped-once-')
+      const dav = new Dav(user)
+      const calendar = await dav.mkcalendar('work', 'Work')
+      const title = unique('Recovery')
+      const ics = invitationIcs(user, unique('recovery').replace(' ', '-'), { summary: title }).replaceAll(ORGANIZER, organizer.email)
+      const subject = 'Invitation: ' + title
+      const originalId = withId ? '<' + unique('invitation-archive').replace(' ', '-') + '@example.test>' : undefined
+      const raw = invitationMail(user, subject, ics, 'REQUEST', organizer.email).toString('utf8')
+      const mail = raw.replace(/^Message-ID:[^\r\n]*\r\n/im, originalId ? 'Message-ID: ' + originalId + '\r\n' : '')
+      await appendRaw(mailbox, 'INBOX', [Buffer.from(mail)])
+      const source = (await mailbox.messages('INBOX')).find((m) => m.subject === subject)!
+      const idOf = (raw?: string) => /^Message-ID:\s*([^\r\n]+)/im.exec(raw ?? '')?.[1].trim()
+      expect(source.source).toBeTruthy()
+      expect(idOf(source.source)).toBe(originalId)
+      await mailbox.seed('Archive', Array.from({ length: source.uid === 2 ? 2 : 1 }, (_, i) => ({ subject: 'Existing archive item ' + i })))
+      await openMessage(app, subject)
+      const accept = card(app).getByRole('button', { name: 'Accept', exact: true })
+      const prompt = app.getByRole('dialog', { name: 'Send this answer again?' })
+      const answers = () => envelopesFor('Accepted: ' + title)
+      const reply = async (click: () => Promise<void>, code: number) => {
+        const result = app.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/invitation/reply'))
+        await click()
+        const response = await result
+        expect(response.status()).toBe(code)
+        return response.request().postDataJSON()
+      }
+      const original = await reply(() => accept.click(), 409)
+      await expect(prompt).toContainText('may already have been sent')
+      expect(await answers()).toHaveLength(1)
+      const href = calendar + 'previous.ics'
+      await dav.put(href, ics.replace('METHOD:REQUEST\r\n', '').replace('LOCATION:Room 4', 'LOCATION:Elsewhere'), 'text/calendar')
+      const changed = await dav.list(calendar)
+      const raced = await reply(() => prompt.getByRole('button', { name: 'Send again' }).click(), 409)
+      expect(raced).toMatchObject({ sendId: original.sendId, resend: true })
+      await expect(card(app).getByRole('alert')).toContainText('Open the invitation again.')
+      expect(await dav.list(calendar)).toEqual(changed)
+      await openMessage(app, subject)
+      await expect(card(app)).toContainText('The delivery of your acceptance is not confirmed.')
+      await expect(card(app).getByRole('button', { name: 'Decline' })).toHaveCount(0)
+      await expect(card(app).getByRole('button', { name: 'Maybe' })).toHaveCount(0)
+      expect(await answers()).toHaveLength(1)
+      const check = await reply(() => accept.click(), 409)
+      expect(check.sendId).toBe(original.sendId)
+      expect(check.resend).toBeUndefined()
+      await expect(prompt).toContainText('may already have been sent')
+      expect(await answers()).toHaveLength(1)
+      expect(await dav.list(calendar)).toEqual(changed)
+      await prompt.getByRole('button', { name: 'Cancel' }).click()
+      await expect(prompt).toHaveCount(0)
+      await app.locator('.message-view').getByRole('button', { name: 'Archive', exact: true }).click()
+      await mailbox.waitFor('Archive', (messages) => messages.some((m) => m.subject === subject))
+      expect((await mailbox.messages('INBOX')).filter((m) => m.subject === subject)).toHaveLength(0)
+      const archived = (await mailbox.messages('Archive')).filter((m) => m.subject === subject)
+      expect(archived).toHaveLength(1)
+      expect(archived[0].uid).not.toBe(source.uid)
+      expect(idOf(archived[0].source)).toBe(originalId)
+      expect(archived[0].source === source.source).toBe(true)
+      await app.reload()
+      await openMailbox(app, 'Archive')
+      await openRow(app, subject)
+      await expect(card(app)).toContainText('The delivery of your acceptance is not confirmed.')
+      await expect(card(app).getByRole('button', { name: 'Decline' })).toHaveCount(0)
+      await expect(card(app).getByRole('button', { name: 'Maybe' })).toHaveCount(0)
+      expect(await answers()).toHaveLength(1)
+      const reviewed = await reply(() => accept.click(), 409)
+      expect(reviewed.sendId).toBe(original.sendId)
+      expect(reviewed.resend).toBeUndefined()
+      await expect(prompt).toContainText('may already have been sent')
+      expect(await answers()).toHaveLength(1)
+      expect(await dav.list(calendar)).toEqual(changed)
+      const confirmed = await reply(() => prompt.getByRole('button', { name: 'Send again' }).click(), 200)
+      expect(confirmed).toMatchObject({ sendId: original.sendId, resend: true })
+      const sent = await answers()
+      expect(sent).toHaveLength(2)
+      expect(sent[1].parsed.messageId).toBe(sent[0].parsed.messageId)
+      expect(Object.values(await dav.list(calendar))[0]).toContain('PARTSTAT=ACCEPTED')
+    })
+  }
 })

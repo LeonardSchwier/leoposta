@@ -44,7 +44,6 @@ internal class DavFileRemote @JvmOverloads constructor(
     private val metadata = "DAV:"
     private val format = if (cards) "urn:ietf:params:xml:ns:carddav" else "urn:ietf:params:xml:ns:caldav"
     private val data = if (cards) "address-data" else "calendar-data"
-    private val success = Regex("""HTTP/\d+(?:\.\d+)?\s+200(?:\s+.*)?""", RegexOption.IGNORE_CASE)
 
     init {
         require((cards || kind == DavKind.Event) && url.encodedPath.endsWith('/'))
@@ -56,12 +55,8 @@ internal class DavFileRemote @JvmOverloads constructor(
         return DavDiscovery.responses(send(request), documents = true)
     }
 
-    private fun properties(response: DavDiscovery.Element): List<DavDiscovery.Element> {
-        response.one(metadata, "status")?.let { require(success.matches(it.value())) }
-        return response.named(metadata, "propstat").filter {
-            success.matches(it.one(metadata, "status")?.value().orEmpty())
-        }.flatMap { requireNotNull(it.one(metadata, "prop")).children }.also { require(it.isNotEmpty()) }
-    }
+    private fun properties(response: DavDiscovery.Element) =
+        response.successfulProperties().also { require(it.isNotEmpty()) }
 
     private fun href(row: DavDiscovery.Element): String {
         val node = requireNotNull(row.one(metadata, "href"))

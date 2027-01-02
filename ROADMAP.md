@@ -100,6 +100,7 @@ update it as each item lands.
   - [x] 3d. Send through the backend outbox when neither the SMTP nor the IMAP server can be reached (`send`: the whole message with its Message-ID and date; sent and filed in Sent once the server is back; a refusal is listed with its reason; a failure after the connection was made is never sent again). Scheduled and undo-send mail were already kept by the backend (`scheduled.json`, retries up to 24 h). Still open: the browser's IndexedDB outbox stays for the case that the backend itself cannot be reached (a remote backend, no network), together with its Unsent panel; sends are retried on the next sync (every 5 minutes, or Sync now), scheduled sends are listed in the Scheduled panel (see below); queued sends of the backend outbox are listed in the Outbox
   - [x] 4a. Calendars and contacts: copy and read offline
   - [x] 4b. Calendars and contacts: offline edits (events, contacts) with `If-Match`; a conflict keeps the edit as a copy. Imports still need the server
+  - [x] 4c. [DAV editor refresh](docs/design/calendar-offline-reopen.md) removes obsolete rows after saving and preserves a queued calendar move when editing again on reconnection.
   - [x] 5. Preferences > Offline and the status line: progress per account, calendars and contacts, changes that wait or failed (with the reason, Dismiss), Sync now. Pause, a bandwidth limit and the scope are separate items below
   - [x] 6. The IndexedDB message cache is gone (the old store is deleted on open); reading falls back to the backend copy (ADR 6)
   - [x] 7a. Hardening: a damaged database is moved aside and rebuilt (waiting changes are rescued); the copy of bodies pauses below 2 GB free disk space (`LEOPOSTA_OFFLINE_MIN_FREE_BYTES`) and says so
@@ -446,7 +447,81 @@ Two independent judges (opus, sonnet) were shown five candidates from the "Still
     delayed return of snoozed mail, offline read and star replay, attachment
     previews, recurring event edits and public calendar subscriptions.
   - Recent development builds add the Android 10 device confirmation fix,
-    live CardDAV and CalDAV file transfers, [account colours and combined inbox actions](docs/design/android-inboxes.md).
+    live CardDAV and CalDAV file transfers, [account colours and combined inbox actions](docs/design/android-inboxes.md),
+    [private IMAP IDLE alerts for the selected folder](docs/design/android-alerts.md),
+    [contact photos, birthdays and individually editable addresses and numbers](docs/design/android-contact-fields.md)
+    and [adding correspondents, finding their mail and selecting VCF and ICS files](docs/design/android-address-book.md).
+    Android [task editing](docs/design/android-task-details.md) also handles
+    repeating tasks, direct steps and end-relative reminders in a connected list.
+    Delivery of due-time alerts is still open.
+  - [Recipient suggestions](docs/design/android-contact-suggestions.md) match names
+    and individual addresses in To, Cc and Bcc. Linux searches all connected
+    books and Android reads the active book of the current account. The two
+    platforms share examples for preserving previous and fully typed addresses.
+  - [Public OpenPGP key import](docs/design/android-public-key-import.md)
+    preserves the previous key when inspection of a new file fails. Both
+    clients check the stored fingerprint after rejection. Android has one
+    public key per account. Private key selection through the system picker
+    still needs a device test.
+  - [Android background jobs](docs/design/android-network-jobs.md) declare
+    the network state permission required on modern Android. Test delayed
+    delivery, periodic mail checks and snooze registration. A shared
+    delivery case compares a queued message and its attachment on both
+    clients. Long power-saving cycles still need device coverage.
+  - [Formatted replies](docs/design/android-formatted-replies.md) share
+    a delivery example with Linux. Android keeps the initial plain answer
+    and offers a formatted quotation on an untouched reply. Forwarding
+    and restoring the original choice from a draft remain outside this path.
+  - [Inbox order](docs/design/android-folder-order.md) starts at either
+    end of an IMAP folder. The Linux and Android checks share a long
+    mailbox, page through all messages and verify unchanged IMAP flags.
+  - [Encrypted offline mail](docs/design/android-mail-copies.md) supports
+    manual downloads, delivery windows, folder choices, pause, cancellation
+    and local removal. Android checks at most 5,000 positions per selected
+    folder. Automatic refresh and a full offline text index remain open.
+  - [Calendar views](docs/design/android-calendar-views.md) add month, week,
+    day, 30-day agenda and year for one online calendar. Select an empty
+    hour to create an event. Preview and confirm moves or duration changes
+    for individual timed events. Linux and Android share dates and expected
+    provider times. Complex recurrences and multi-calendar overlays remain open.
+    Linux also checks the event revision before changing or deleting a
+    series. An offline edit checks the exact queued version so an older
+    window cannot replace a newer draft. Extra dates trigger a warning
+    before a whole series can be deleted.
+  - [Series with exceptions](docs/design/calendar-series.md) keep omitted dates
+    and separately rescheduled appointments when a supported start time changes.
+    Both clients check the resulting calendar and deletion of the whole series.
+    A [delivered offline draft](docs/design/calendar-draft-delivery.md) on Linux
+    can still be edited, moved or deleted from the open editor when the saved
+    draft and current server version match.
+  - [Read-only subscriptions](docs/design/calendar-subscriptions.md) use shared
+    refresh and capacity examples. A truncated calendar cannot replace a good
+    copy. Android saves an encrypted copy per subscription and can rename or
+    remove it locally. System calendar sync is still open.
+  - [Encrypted offline DAV copies](docs/design/android-offline-dav.md) allow
+    reading, search and edits to titles, names or notes of existing contacts,
+    events and tasks. A transfer uses conditional writes and explicit review
+    when confirmation is missing. Scheduled replay, offline creation, deletion
+    and moves remain open on Android.
+  - [Invitations and appointments in mail](docs/design/android-mail-calendar.md)
+    support individual requests, changes of answer, explicit calendar actions
+    and a review after uncertain delivery. The reader also suggests selected
+    dates and bookings and asks before opening a meeting link. Both clients
+    check the source message online before acting on a calendar invitation.
+    Recurring scheduling, delegated identities and general time zone
+    definitions remain open on Android.
+  - [Physical keyboard commands](docs/design/android-keyboard.md) connect
+    folder and message search, selection, the reader and delivery. A shared
+    fixture checks the bindings in Linux and Android. The single-pane
+    phone layout has no column dividers.
+  - [DAV selection](docs/design/android-dav-collections.md) stores one default
+    per account for contacts, events and tasks. A new task list uses its own
+    VTODO collection. Linux and Android share the expected destinations.
+    Multiple calendars in one view and Android system sync remain open.
+  - [Inbox rules](docs/design/android-inbox-rules.md) combine literal
+    header comparisons and apply one action at refresh. Linux and Android
+    share mail fixtures for move, star and keyword actions, a disabled
+    refresh and a repeat refresh. Body matches and timed expressions are open.
     The [catalogue comparison](docs/design/android-parity-continuity.md)
     checks for lost test references and requires tests on both platforms for
     new capability IDs. Cross-account filing and undo are still open.

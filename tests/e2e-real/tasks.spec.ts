@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 import { Dav } from './dav'
+import contract from '../../docs/contracts/task-details.json' with { type: 'json' }
 
 test.use({ timezoneId: 'UTC' })
 
@@ -64,6 +65,41 @@ test('a list, a repeating task with a step and a reminder are stored as VTODO an
   await expect(editor(app)).toHaveCount(0)
   await expect(app.getByText('No open tasks.', { exact: true })).toBeVisible()
   await expect.poll(async () => (await stored(dav, list)).length).toBe(0)
+})
+
+test('completing an imported weekly task keeps its details and reminder and reopens its completed step', async ({ app, user }) => {
+  const dav = new Dav(user)
+  const list = await dav.mkcalendar('garden', 'Garden', 'VTODO')
+  const task = contract.cases.find(entry => entry.uid === 'plant-care')!
+  const description = 'DESCRIPTION:' + task.notes!.replaceAll(',', '\\,')
+  const parent = todo(task.uid, [
+    `SUMMARY:${task.summary}`, description, `DTSTART;VALUE=DATE:${task.start}`, `DUE;VALUE=DATE:${task.due}`,
+    `RRULE:${task.rule}`, 'STATUS:NEEDS-ACTION', 'SEQUENCE:7', ...task.extra,
+  ])
+  const relation = `RELATED-TO;RELTYPE=PARENT:${task.uid}`
+  const child = todo('fill-pot', [
+    'SUMMARY:Fill pot', relation, 'STATUS:COMPLETED', 'PERCENT-COMPLETE:100', 'COMPLETED:20260202T080000Z',
+  ])
+  await dav.put(`${list}plants.ics`, parent, 'text/calendar')
+  await dav.put(`${list}pot.ics`, child, 'text/calendar')
+  await openTasks(app)
+  await app.getByRole('checkbox', { name: `Done: ${task.summary}`, exact: true }).click()
+  await expect.poll(() => find(dav, list, task.summary)).toContain(`DUE;VALUE=DATE:${task.nextDue}`)
+  await expect.poll(() => find(dav, list, 'Fill pot')).toContain('STATUS:NEEDS-ACTION')
+  const objects = await stored(dav, list)
+  expect(objects).toHaveLength(2)
+  const current = objects.find(raw => raw.includes(`UID:${task.uid}\r\n`))!.split('\r\n')
+  expect(current).toEqual(expect.arrayContaining([
+    `SUMMARY:${task.summary}`, description, 'SEQUENCE:8', 'STATUS:NEEDS-ACTION',
+    `DTSTART;VALUE=DATE:${task.next}`, `DUE;VALUE=DATE:${task.nextDue}`,
+    `RRULE:FREQ=WEEKLY;COUNT=${task.remaining}`, ...task.extra,
+  ]))
+  const step = objects.find(raw => raw.includes('UID:fill-pot\r\n'))!.split('\r\n')
+  expect(step).toEqual(expect.arrayContaining(['SUMMARY:Fill pot', relation, 'STATUS:NEEDS-ACTION']))
+  for (const lines of [current, step]) {
+    expect(lines.filter(line => line.startsWith('STATUS:'))).toEqual(['STATUS:NEEDS-ACTION'])
+    expect(lines.filter(line => /^(COMPLETED|PERCENT-COMPLETE):/.test(line))).toEqual([])
+  }
 })
 
 test('a task from another app keeps its own properties, is completed, and a change made elsewhere is not overwritten', async ({ app, user }) => {

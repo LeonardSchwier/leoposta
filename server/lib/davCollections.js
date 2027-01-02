@@ -1,5 +1,5 @@
 import {
-  davRequest, resolveDavBase, extractResponseSet, isCalendarResource, sameHref, joinDavPath, hrefPath
+  davRequest, resolveDavBase, extractResponseSet, isCalendarResource, sameHref, joinDavPath, hrefPath, strongCalendarTag, decodeXmlText
 } from './dav.js'
 import { trimEndChar } from './trim.js'
 
@@ -32,13 +32,13 @@ const OBJECT_PROPS = `<?xml version="1.0" encoding="utf-8"?>
   </d:prop>
 </d:propfind>`
 
-export function extractEtags(xml) {
+export function extractEtags(xml, strongOnly = false) {
   const out = new Map()
   const responses = String(xml).matchAll(/<(?:\w+:)?response[^>]*>([\s\S]*?)<\/(?:\w+:)?response>/gi)
   for (const m of responses) {
     const href = /<(?:\w+:)?href[^>]*>([\s\S]*?)<\/(?:\w+:)?href>/i.exec(m[1])
     const etag = /<(?:\w+:)?getetag[^>]*>([\s\S]*?)<\/(?:\w+:)?getetag>/i.exec(m[1])
-    if (href && etag) out.set(href[1].trim(), etag[1].trim().replace(/^W\//, '').replace(/"/g, ''))
+    if (href && etag) out.set(href[1].trim(), strongOnly ? strongCalendarTag(decodeXmlText(etag[1].trim())) : etag[1].trim().replace(/^W\//, '').replace(/"/g, ''))
   }
   return out
 }
@@ -106,9 +106,9 @@ export async function listObjects(acct, kind, collection, dav = realDav) {
   const r = kind === 'task'
     ? await dav.request('REPORT', urlPath, TODO_ETAGS, null, acct, 1)
     : await dav.request('PROPFIND', urlPath, OBJECT_PROPS, null, acct, 1)
-  const etags = extractEtags(r.body)
+  const etags = extractEtags(r.body, kind === 'calendar')
   const entries = extractResponseSet(r.body)
     .filter((e) => !sameHref(e.href, urlPath) && !e.resourcetype.includes('collection'))
-    .map((e) => ({ ...e, href: kind === 'task' ? hrefPath(e.href) : e.href, etag: etags.get(e.href) || e.etag }))
+    .map((e) => ({ ...e, href: kind === 'task' ? hrefPath(e.href) : e.href, etag: etags.get(e.href) || (kind === 'calendar' ? '' : e.etag) }))
   return { urlPath, entries }
 }

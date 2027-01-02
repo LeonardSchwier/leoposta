@@ -1,16 +1,28 @@
 import { test, expect } from './fixtures'
 import { Dav, ics } from './dav'
+import { calendarDate, calendarZone } from './calendar-day'
+import type { Page } from '@playwright/test'
 
-test.use({ timezoneId: 'Europe/Berlin' })
+test.use({ timezoneId: calendarZone })
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const ymd = (d: Date) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`
 const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 
 test('day view places events on the hours, a click on an hour creates one there, agenda lists them', async ({ app, user }) => {
+  await checkDay(app, user, calendarDate())
+})
+
+test('the first calendar day of the new year in Berlin starts while UTC is still Sunday', async ({ app, user }) => {
+  const instant = new Date('2023-12-31T23:30:00Z')
+  await app.clock.setFixedTime(instant)
+  expect(iso(calendarDate(instant))).toBe('2024-01-01')
+  await checkDay(app, user, calendarDate(instant))
+})
+
+async function checkDay(app: Page, user: string, now: Date) {
   const dav = new Dav(user)
   const cal = await dav.mkcalendar('personal', 'Personal')
-  const now = new Date()
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
   const at = (d: Date, time: string) => `TZID=Europe/Berlin:${ymd(d)}T${time}`
   await dav.put(`${cal}one.ics`, ics('one', ['SUMMARY:Planning', `DTSTART;${at(now, '090000')}`, `DTEND;${at(now, '103000')}`]), 'text/calendar')
@@ -63,4 +75,4 @@ test('day view places events on the hours, a click on an hour creates one there,
   await app.keyboard.press('Escape')
   await app.getByRole('button', { name: 'Next 30 days' }).click()
   await expect(agenda).toContainText('No events in these 30 days.')
-})
+}

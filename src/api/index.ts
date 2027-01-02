@@ -133,6 +133,7 @@ export interface ApiEvent {
   recurring?: boolean
   rrule?: string
   ics?: string
+  draftRevision?: string
 }
 export type SavePayload = Record<string, unknown>
 interface RawCollections { configured?: boolean, calendars?: CollectionEntry[], addressBooks?: CollectionEntry[], offline?: boolean }
@@ -270,12 +271,12 @@ export const CalendarAPI = {
   })),
   events: (calendar: string, start: string, end: string, email?: string, background = false) =>
     api<{ events?: ApiEvent[], offline?: boolean, failed?: boolean }>(`/calendar/events?calendar=${encodeURIComponent(calendar)}&start=${start}&end=${end}${background ? '&background=1' : ''}`, asAccount(email)),
-  saveEvent: (calendar: string, ics: string, uid?: string, href?: string, etag?: string, from?: string) =>
-    api<QueuedResult>('/calendar/event', { method: 'PUT', body: JSON.stringify({ calendar, ics, uid, href, etag, from }) }),
+  saveEvent: (calendar: string, ics: string, uid?: string, href?: string, etag?: string, from?: string, moveSource?: { calendar: string, etag?: string }, draftRevision?: string) =>
+    api<QueuedResult & { sourceQueued?: boolean }>('/calendar/event', { method: 'PUT', body: JSON.stringify({ calendar, ics, uid, href, etag, from, moveSource, draftRevision }) }),
   createEvent: (calendar: string, ics: string, uid: string, email?: string) =>
     api<QueuedResult>('/calendar/event', { ...asAccount(email), method: 'PUT', body: JSON.stringify({ calendar, ics, uid, create: true }) }),
-  deleteEvent: (calendar: string, uid: string, href?: string, moved?: boolean) =>
-    api<QueuedResult>(`/calendar/event?calendar=${encodeURIComponent(calendar)}&uid=${encodeURIComponent(uid)}${href ? `&href=${encodeURIComponent(href)}` : ''}${moved ? '&moved=1' : ''}`, { method: 'DELETE' }),
+  deleteEvent: (calendar: string, uid: string, href?: string, moved?: boolean, etag?: string, draftRevision?: string) =>
+    api<QueuedResult>(`/calendar/event?calendar=${encodeURIComponent(calendar)}&uid=${encodeURIComponent(uid)}${href ? `&href=${encodeURIComponent(href)}` : ''}${moved ? '&moved=1' : ''}${etag !== undefined ? `&etag=${encodeURIComponent(etag)}` : ''}`, { method: 'DELETE', body: draftRevision ? JSON.stringify({ draftRevision }) : undefined }),
   importICS: (calendar: string, ics: string): Promise<{ imported: number, total: number, failed?: { uid: string, error: string }[] }> =>
     api('/calendar/import', { method: 'POST', body: JSON.stringify({ calendar, ics }) }),
   exportICS: (calendar: string) => apiFetch(`${API_BASE}/api/calendar/export?calendar=${encodeURIComponent(calendar)}`),
@@ -327,7 +328,7 @@ export const SubscriptionAPI = {
   events: (id: string, start: string, end: string): Promise<{ events?: ApiEvent[], warning?: string }> => api(`${subscriptionPath(id)}/events?start=${start}&end=${end}`),
 }
 
-export interface InvitationState { invitation: Invitation, stored: StoredCopy | null, calendar: boolean }
+export interface InvitationState { offline?: boolean, unverified?: boolean, invitation: Invitation, stored: StoredCopy | null, calendar: boolean }
 export interface InvitationResult { success: boolean, stored: StoredCopy | null, sent?: boolean, calendarError?: string }
 
 const invitationPath = (id: string, folder: string, calendar: string, action = '', confirmed = false) =>
@@ -335,9 +336,9 @@ const invitationPath = (id: string, folder: string, calendar: string, action = '
 
 export const InvitationAPI = {
   get: (id: string, folder: string, calendar: string): Promise<InvitationState> => api(invitationPath(id, folder, calendar)),
-  add: (id: string, folder: string, calendar: string, confirmed = false): Promise<InvitationResult> => api(invitationPath(id, folder, calendar, '/add', confirmed), { method: 'POST' }),
-  remove: (id: string, folder: string, calendar: string, confirmed = false): Promise<InvitationResult> => api(invitationPath(id, folder, calendar, '/remove', confirmed), { method: 'POST' }),
-  reply: (id: string, folder: string, calendar: string, partstat: Partstat, confirmed: boolean, request: { sendId: string, resend?: boolean }): Promise<InvitationResult> =>
+  add: (id: string, folder: string, calendar: string, confirmed = false, preview?: string): Promise<InvitationResult> => api(invitationPath(id, folder, calendar, '/add', confirmed), { method: 'POST', body: JSON.stringify({ preview }) }),
+  remove: (id: string, folder: string, calendar: string, confirmed = false, preview?: string): Promise<InvitationResult> => api(invitationPath(id, folder, calendar, '/remove', confirmed), { method: 'POST', body: JSON.stringify({ preview }) }),
+  reply: (id: string, folder: string, calendar: string, partstat: Partstat, confirmed: boolean, request: { sendId: string, resend?: boolean, preview?: string, attemptedAt?: string }): Promise<InvitationResult> =>
     api(invitationPath(id, folder, calendar, '/reply', confirmed), { method: 'POST', body: JSON.stringify({ partstat, ...request }) }),
 }
 

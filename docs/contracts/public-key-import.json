@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "pgp.import",
+  "address": "recipient@example.test",
+  "rejectedText": "This is a contact note, not an OpenPGP key.",
+  "afterRejection": {
+    "publicKeyCount": 1,
+    "fingerprint": "unchanged",
+    "sent": 0,
+    "markRead": false
+  }
+}

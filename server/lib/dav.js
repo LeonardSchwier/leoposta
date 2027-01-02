@@ -199,11 +199,18 @@ export function joinDavPath(basePath, sub) {
 
 const cleanEtag = (raw) => decodeXmlText(raw.trim()).replace(/^W\//, '').replace(/"/g, '')
 
-export function extractDataBlocks(xml, dataTag) {
+export const validCalendarRevision = (value) => typeof value === 'string' && value !== '*' && /^[!#-~]+$/.test(value)
+
+export function strongCalendarTag(raw) {
+  const value = typeof raw === 'string' && /^"([^"]+)"$/.exec(raw)?.[1]
+  return validCalendarRevision(value) ? value : ''
+}
+
+export function extractDataBlocks(xml, dataTag, strongOnly = false) {
   const results = []
   const respRe = /<(\w+:)?response[^>]*>([\s\S]*?)<\/\1response>/gi
   const dataRe = new RegExp(`<((?:\\w+:)?${dataTag})[^>]*>([\\s\\S]*?)<\\/\\1>`, 'i')
-  const etagRe = /<((?:\w+:)?(?:get)?etag)[^>]*>([\s\S]*?)<\/\1>/i
+  const etagRe = /<((?:\w+:)?(?:get)?etag)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/i
   const hrefRe = /<(\w+:)?href[^>]*>([\s\S]*?)<\/\1href>/i
   let m
   while ((m = respRe.exec(xml)) !== null) {
@@ -213,7 +220,11 @@ export function extractDataBlocks(xml, dataTag) {
     const etagM = inner.match(etagRe)
     const href = hrefM ? hrefM[2].trim() : ''
     const body = dataM ? dataM[2].trim() : ''
-    if (href && body) results.push({ href, body, etag: etagM ? cleanEtag(etagM[2]) : '' })
+    if (!href || !body) continue
+    const raw = etagM?.[2] || ''
+    const unique = etagM && !etagRe.test(inner.slice(etagM.index + etagM[0].length))
+    const etag = strongOnly ? (unique ? strongCalendarTag(decodeXmlText(raw.trim())) : '') : cleanEtag(raw)
+    results.push({ href, body, etag })
   }
   return results
 }

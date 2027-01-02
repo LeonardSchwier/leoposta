@@ -21,6 +21,10 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun RichBody(session: UiSession) {
@@ -55,6 +59,20 @@ internal fun RichBody(session: UiSession) {
         val start = field.text.lastIndexOf('\n', field.selection.min - 1) + 1
         val text = field.text.take(start) + marker + field.text.drop(start)
         update(TextFieldValue(text, TextRange(field.selection.min + marker.length, field.selection.max + marker.length)))
+    }
+    val source = session.formattedReply
+    if (source != null && editable && !session.richText && source.matches(session.body)) {
+        key(source) {
+            val lifecycle = LocalLifecycleOwner.current.lifecycle
+            val choice by produceState<FormattedReply.Choice?>(null, source) {
+                this.value = withContext(Dispatchers.Default) { source.prepare() }
+            }
+            choice?.let { selected ->
+                TextButton({
+                    if (lifecycle.currentState == Lifecycle.State.RESUMED) session.useQuotation(selected)
+                }, enabled = !session.busy && !session.restoring) { Text("Formatiertes Zitat verwenden") }
+            }
+        }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("Markdown", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)

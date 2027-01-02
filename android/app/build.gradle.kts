@@ -7,13 +7,16 @@ android {
     namespace = "org.schwier.leoposta"
     compileSdk = 36
     ndkVersion = "28.2.13676358"
+    if (providers.gradleProperty("leopostaReleaseTests").getOrElse("false").toBooleanStrict()) {
+        testBuildType = "release"
+    }
     defaultConfig {
         applicationId = "org.schwier.leoposta"
         minSdk = 29
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.3.5-dev"
+        versionCode = 22
+        versionName = "0.3.19-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }
@@ -46,6 +49,7 @@ dependencies {
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.05.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0") { isTransitive = false }
 }
 
 val nativeCore = tasks.register<Exec>("nativeCore") {

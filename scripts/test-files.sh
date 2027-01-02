@@ -16,7 +16,7 @@ for file in "$@"; do
     server/* | scripts/*) server+=("$file") ;;
     tests/e2e-real/*) real_e2e+=("$file") ;;
     tests/e2e/*) mock_e2e+=("$file") ;;
-    tests/desktop/webkit-smoke.py | tests/desktop/run-desktop-smoke.sh) desktop_smoke=1 ;;
+    tests/desktop/webkit-smoke.py | tests/desktop/test-drag-frame.py | tests/desktop/run-desktop-smoke.sh) desktop_smoke=1 ;;
     tests/desktop/native-notification.py | tests/desktop/native-notification.sh) native_notification=1 ;;
     android/app/src/test/*.kt) android_unit=1 ;;
     *) unknown+=("$file") ;;

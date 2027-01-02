@@ -1,3 +1,4 @@
+import contract from '../../docs/contracts/mail-signatures.json'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import MessageView from '../components/MessageView.svelte'
@@ -60,6 +61,17 @@ describe('content the signature or encryption does not cover', () => {
 describe('who signed', () => {
   const signedBy = (addresses: string[] | undefined, more: MailMessage['pgp'] = {}) =>
     ({ signed: true, verified: true, signer: '0123456789abcdef', signerAddresses: addresses, ...more })
+
+  it.each(contract.authors)('labels the OpenPGP signer for From "$from"', ({ from, mailbox, matches }) => {
+    show({ from, fromAddress: mailbox ?? '', pgp: signedBy([contract.signer]) })
+    expect(!!target.querySelector('.pgp-chip.verified')).toBe(matches)
+    if (matches) {
+      expect(text(byId('pgp-signed'))).toContain('signature verified')
+      expect(text(byId('pgp-signer'))).toBe(`Signed by ${contract.signer}`)
+    } else {
+      expect(text(byId('pgp-signed'))).toContain(`Signed by ${contract.signer}, not by the sender`)
+    }
+  })
 
   it('is green only for a key of the sender (addresses compared without case)', () => {
     show({ pgp: signedBy(['other@example.test', 'erika@example.test']) })

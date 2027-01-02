@@ -1,4 +1,5 @@
 import { unfoldLines, parseProperty, unescapeText, escapeText } from './ics.js'
+import { vcardPhone } from './vcardPhone.js'
 
 export const MAX_CARD_BYTES = 64 * 1024
 export const MAX_CARDS_PER_IMPORT = 500
@@ -80,7 +81,7 @@ export function parseCard(vcf) {
       case 'FN': c.name = unescapeText(v).trim(); break
       case 'N': n = v.split(';').map(unescapeText).map(x => x.trim()); break
       case 'EMAIL': if (v.trim()) c.emails.push(v.trim().replace(/^mailto:/i, '')); break
-      case 'TEL': if (v.trim()) c.phones.push(v.trim().replace(/^tel:/i, '')); break
+      case 'TEL': if (v.trim()) c.phones.push(vcardPhone(v)); break
       case 'ORG': c.org = unescapeText(v.split(/(?<!\\);/)[0]).trim(); break
       case 'NOTE': c.notes = unescapeText(v).trim(); break
       case 'URL': if (!c.website) c.website = v.trim(); break

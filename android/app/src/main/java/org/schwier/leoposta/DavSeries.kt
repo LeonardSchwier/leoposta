@@ -1,11 +1,14 @@
 package org.schwier.leoposta
 
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.time.temporal.Temporal
 
 internal fun unfoldDav(raw: String): List<String> = raw.replace("\r\n", "\n")
     .replace(Regex("\n[ \t]"), "").trimEnd('\n').lines()
@@ -33,11 +36,108 @@ private val ruleTime = DateTimeFormatter.ofPattern("uuuuMMdd'T'HHmmss")
     .withResolverStyle(java.time.format.ResolverStyle.STRICT)
 private val stamp = DateTimeFormatter.ofPattern("uuuuMMdd'T'HHmmss'Z'")
 
-internal class DavDay(val date: LocalDate, val original: LocalDate, val document: DavDocument)
+internal class DavDay @JvmOverloads constructor(
+    val date: LocalDate,
+    val original: LocalDate,
+    val document: DavDocument,
+    val addition: AgendaStamp? = null
+)
+
+private fun AgendaStamp.identity(day: LocalDate = value.toLocalDate()): Temporal {
+    if (allDay) return day
+    val local = day.atTime(value.toLocalTime())
+    return if (zone == null) local else instantOn(day)
+}
+
+private fun AgendaStamp.instantOn(day: LocalDate = value.toLocalDate()): Instant {
+    val wall = day.atTime(value.toLocalTime())
+    val sourceZone = requireNotNull(zone)
+    val offset = requireNotNull(sourceZone.rules.getValidOffsets(wall).singleOrNull())
+    return wall.toInstant(offset)
+}
+
+private fun DavDocument.unchangedCustomInterval(previous: DavDocument): Pair<AgendaStamp, AgendaStamp> {
+    require(previous.hasSeriesDates)
+    for (name in listOf("DTSTART", "DTEND", "RRULE"))
+        require(properties(name).toList() == previous.properties(name).toList())
+    val tzid = Regex("(?i);TZID=([^;:]+)")
+    fun local(name: String): Pair<String, AgendaStamp> {
+        val line = requireNotNull(properties(name).singleOrNull())
+        val parameter = requireNotNull(tzid.findAll(line.substringBefore(':')).singleOrNull())
+        val stamp = AgendaStamp.read(line.removeRange(parameter.range))
+        require(!stamp.allDay && !stamp.utc && stamp.zone == null)
+        return parameter.groupValues[1] to stamp
+    }
+    val (zone, start) = local("DTSTART")
+    val (other, end) = local("DTEND")
+    require(zone == other)
+    return start to end
+}
+
+internal fun DavDocument.requireEventInterval(previous: DavDocument) {
+    try {
+        val (start, end) = try {
+            AgendaStamp.read(properties("DTSTART").single()) to AgendaStamp.read(properties("DTEND").single())
+        } catch (_: java.time.zone.ZoneRulesException) {
+            unchangedCustomInterval(previous)
+        }
+        require(start.allDay == end.allDay)
+        if (start.zone == null || end.zone == null) {
+            require(!start.utc && !end.utc && end.value > start.value)
+        } else {
+            require(end.instantOn() > start.instantOn())
+        }
+    } catch (error: java.time.DateTimeException) {
+        throw IllegalArgumentException(error)
+    }
+}
+
+private fun DavDocument.recurrenceTimes(name: String, invalid: (() -> Unit)? = null) = properties(name).flatMap { line ->
+    val prefix = line.substringBefore(':') + ":"
+    line.substringAfter(':').splitToSequence(',').mapNotNull { raw ->
+        try {
+            AgendaStamp.read(prefix + raw)
+        } catch (error: java.time.DateTimeException) {
+            if (invalid == null) throw error
+            invalid()
+            null
+        } catch (error: IllegalArgumentException) {
+            if (invalid == null) throw error
+            invalid()
+            null
+        }
+    }
+}
 
 private fun rawDay(value: String) = runCatching { LocalDate.parse(value.take(8), compactDate) }.getOrNull()
 private fun DavDocument.day(name: String) = runCatching { LocalDate.parse(field(name).take(10)) }.getOrNull()
-private fun DavDocument.spanDays(): Long {
+internal class DavLength(val days: Long, val clock: Duration)
+
+internal fun DavDocument.eventLength(allDay: Boolean): DavLength? {
+    val line = properties("DURATION").firstOrNull() ?: return null
+    require(properties("DTEND").none() && properties("DURATION").count() == 1)
+    val raw = line.substringAfter(':').removePrefix("+")
+    require(raw.matches(Regex("P([0-9]{1,7}W|([0-9]{1,7}D)?(T([0-9]{1,8}H)?([0-9]{1,8}M)?([0-9]{1,8}S)?)?)")))
+    require(!raw.endsWith('T') && (!allDay || 'T' !in raw))
+    val daily = raw.substringBefore('T')
+    val count = when {
+        daily == "P" -> 0L
+        daily.endsWith("W") -> daily.drop(1).dropLast(1).toLong() * 7
+        else -> daily.drop(1).dropLast(1).toLong()
+    }
+    val clock = if ('T' in raw) Duration.parse("PT" + raw.substringAfter('T')) else Duration.ZERO
+    require(count > 0 || clock > Duration.ZERO)
+    return DavLength(count, clock)
+}
+
+private fun DavDocument.spanDays(onLimit: () -> Unit): Long {
+    if (kind == DavKind.Event && properties("DURATION").any()) {
+        val allDay = field("DTSTART").length == 10
+        val length = requireNotNull(eventLength(allDay))
+        val span = length.days + length.clock.toDays() + if (allDay) 0 else 2
+        if (span > 3660) onLimit()
+        return span.coerceIn(1, 3660)
+    }
     val start = day("DTSTART") ?: return 1
     val finish = day("DTEND") ?: return 1
     val exclusive = field("DTEND").length == 10 || field("DTEND").endsWith(" 00:00:00")
@@ -70,14 +170,29 @@ internal class DavSeries(private val doc: DavDocument) {
         (weekdays == null || unit == ChronoUnit.WEEKS && weekdays.all { it >= 0 }) &&
         listOf("COUNT", "INTERVAL").all { it !in rule || rule[it]?.toLongOrNull() in 1L..1000000L }
     private val skipped = doc.values("EXDATE").flatMap { it.split(',') }.mapNotNull(::rawDay).toSet()
-    private val extra = doc.values("RDATE").flatMap { it.split(',') }.mapNotNull(::rawDay)
+    private fun sameClock(): Boolean = try {
+        val template = AgendaStamp.read(base.top(anchor))
+        val overrides = exceptions.values.asSequence().map { span ->
+            val line = requireNotNull(source.slice(span).singleOrNull { key(it) == "RECURRENCE-ID" })
+            AgendaStamp.read(line)
+        }
+        (doc.recurrenceTimes("EXDATE") + overrides).all {
+            template.matches(it) && template.value.toLocalTime() == it.value.toLocalTime()
+        }
+    } catch (_: java.time.DateTimeException) {
+        false
+    } catch (_: IllegalArgumentException) {
+        false
+    }
     private val seriesId = base.value("UID")
-    val editable = doc.kind == DavKind.Event && first != null && supported && seriesId.isNotBlank() &&
-        "RECURRENCE-ID" !in base.map(::key) && ranges.size <= 256 && exceptions.size + 1 == ranges.size &&
-        null !in exceptions.keys && ranges.all { source.slice(it).value("UID") == seriesId } &&
-        source.none { it.startsWith("BEGIN:VTODO", true) || it.contains("RANGE=THISANDFUTURE", true) } &&
-        (base.value("DTSTART").length > 8 || "VALUE=DATE" in base.top("DTSTART").uppercase()) &&
-        "RDATE" !in base.map(::key)
+    val editable by lazy {
+        doc.kind == DavKind.Event && first != null && supported && seriesId.isNotBlank() &&
+            "RECURRENCE-ID" !in base.map(::key) && ranges.size <= 256 && exceptions.size + 1 == ranges.size &&
+            null !in exceptions.keys && ranges.all { source.slice(it).value("UID") == seriesId } &&
+            source.none { it.startsWith("BEGIN:VTODO", true) || it.contains("RANGE=THISANDFUTURE", true) } &&
+            (base.value("DTSTART").length > 8 || "VALUE=DATE" in base.top("DTSTART").uppercase()) &&
+            "RDATE" !in base.map(::key) && sameClock()
+    }
 
     private fun lastDay(until: String): LocalDate? {
         val date = rawDay(until) ?: return null
@@ -97,7 +212,7 @@ internal class DavSeries(private val doc: DavDocument) {
         }.getOrDefault(date)
     }
 
-    private fun generated(from: LocalDate, until: LocalDate): List<LocalDate> {
+    private fun generated(from: LocalDate, until: LocalDate, checkActive: () -> Unit = {}, onLimit: () -> Unit = {}): List<LocalDate> {
         val origin = first ?: return emptyList()
         if (!supported || unit == null) return listOf(origin).filter { it >= from && it < until }
         val interval = rule["INTERVAL"]?.toLongOrNull() ?: 1L
@@ -110,11 +225,17 @@ internal class DavSeries(private val doc: DavDocument) {
         var accepted = n * offsets.size - if (n > 0) offsets.count { it < origin.dayOfWeek.value - 1 } else 0
         val result = mutableListOf<LocalDate>()
         var attempts = 0
-        while (accepted < count && result.size < 400 && attempts++ < 25000) {
+        while (accepted < count && result.size < 400) {
+            if (attempts++ >= 25000) {
+                onLimit()
+                break
+            }
+            checkActive()
             val candidate = runCatching { anchorDay.plus(n * interval, unit) }.getOrNull() ?: break
             if (candidate >= until || cutoff != null && candidate > cutoff) break
             if (unit !in setOf(ChronoUnit.MONTHS, ChronoUnit.YEARS) || candidate.dayOfMonth == origin.dayOfMonth) {
                 for (offset in offsets) {
+                    checkActive()
                     val current = if (weekdays == null) candidate else candidate.plusDays(offset.toLong())
                     if (current < origin) continue
                     if (current >= until || accepted >= count || cutoff != null && current > cutoff) break
@@ -130,11 +251,31 @@ internal class DavSeries(private val doc: DavDocument) {
     private fun isolated(component: List<String>): DavDocument =
         DavDocument((listOf("BEGIN:VCALENDAR", "VERSION:2.0") + component + "END:VCALENDAR").wire(), doc.kind)
 
+    private fun instanceEnd(original: LocalDate): String? {
+        val start = AgendaStamp.read(requireNotNull(base.singleOrNull { key(it) == "DTSTART" }))
+        val instanceStart = start.zone?.let { start.instantOn(original) }
+        if (base.none { key(it) == "DTEND" }) return null
+        val end = AgendaStamp.read(requireNotNull(base.singleOrNull { key(it) == "DTEND" }))
+        require(start.allDay == end.allDay)
+        if (start.zone == null) {
+            require(end.zone == null)
+            return null
+        }
+        val destination = requireNotNull(end.zone)
+        val duration = Duration.between(start.instantOn(), end.instantOn())
+        require(duration > Duration.ZERO)
+        val finish = requireNotNull(instanceStart).plus(duration).atZone(destination).toLocalDateTime()
+        require(finish.year in 1..9999 && finish.unambiguous(destination))
+        return finish.format(ruleTime) + if (end.utc) "Z" else ""
+    }
+
     private fun template(original: LocalDate): List<String> {
         val start = requireNotNull(first)
         val offset = ChronoUnit.DAYS.between(start, original)
+        val end = instanceEnd(original)
         return base.filterNot { key(it) in listOf("RRULE", "EXDATE", "RDATE", "EXRULE") }.map { line ->
-            if (key(line) !in setOf("DTSTART", "DTEND")) line else {
+            if (key(line) == "DTEND" && end != null) line.substringBefore(':') + ":" + end
+            else if (key(line) !in setOf("DTSTART", "DTEND")) line else {
                 val value = line.substringAfter(':')
                 val day = requireNotNull(rawDay(value)).plusDays(offset)
                 line.substringBefore(':') + ":" + day.format(compactDate) + value.drop(8)
@@ -147,17 +288,65 @@ internal class DavSeries(private val doc: DavDocument) {
         return isolated(lines.filterNot { key(it) == "RECURRENCE-ID" })
     }
 
-    fun days(start: LocalDate, until: LocalDate): List<DavDay> {
-        val from = start.minusDays(doc.spanDays() - 1)
-        val result = (generated(from, until) + extra).asSequence().distinct()
-            .filter { it in from..<until && it !in skipped && it !in exceptions && doc.field("STATUS") != "CANCELLED" }
-            .take(400).map { DavDay(it, it, doc) }.toMutableList()
-        for ((original, span) in exceptions) {
-            if (original == null) continue
-            val item = isolated(source.slice(span))
+    fun days(start: LocalDate, until: LocalDate): List<DavDay> = days(start, until) {}
+
+    fun days(start: LocalDate, until: LocalDate, onLimit: () -> Unit = {}, checkActive: () -> Unit): List<DavDay> {
+        val from = start.minusDays(doc.spanDays(onLimit) - 1)
+        val dates = generated(from, until, checkActive, onLimit)
+        if (doc.field("STATUS") == "CANCELLED") return emptyList()
+        if (ranges.size == 1 && doc.properties("EXDATE").none() && doc.properties("RDATE").none()) {
+            return dates.map {
+                checkActive()
+                DavDay(it, it, doc)
+            }
+        }
+        val template = AgendaStamp.read(base.top(anchor))
+        val blocked = mutableSetOf<Temporal>()
+        val result = mutableListOf<DavDay>()
+        for (excluded in doc.recurrenceTimes("EXDATE")) {
+            checkActive()
+            blocked.add(excluded.identity())
+        }
+        val overrides = mutableSetOf<Temporal>()
+        for (span in ranges) {
+            if (span == primary) continue
+            checkActive()
+            val component = source.slice(span)
+            val original = AgendaStamp.read(requireNotNull(component.singleOrNull { key(it) == "RECURRENCE-ID" }))
+            require(component.value("UID") == seriesId)
+            val identity = original.identity()
+            blocked.add(identity)
+            if (!overrides.add(identity) || component.value("STATUS").equals("CANCELLED", true)) continue
+            val item = isolated(component)
             val current = item.day(anchor) ?: continue
-            if (item.field("STATUS") != "CANCELLED" && current < until && current.plusDays(item.spanDays()) > start) {
-                result.add(DavDay(current, original, item))
+            if (current < until && current.plusDays(item.spanDays(onLimit)) > start) {
+                result.add(DavDay(current, original.value.toLocalDate(), item))
+            }
+        }
+        fun available(time: AgendaStamp, day: LocalDate): Boolean {
+            if (time.zone != null && !day.atTime(time.value.toLocalTime()).unambiguous(time.zone)) {
+                onLimit()
+                return false
+            }
+            return blocked.add(time.identity(day))
+        }
+        for (date in dates) {
+            checkActive()
+            if (available(template, date)) result.add(DavDay(date, date, doc))
+        }
+        for (addition in doc.recurrenceTimes("RDATE", onLimit)) {
+            checkActive()
+            if (result.size >= 400) {
+                onLimit()
+                break
+            }
+            if (!addition.matches(template) && (addition.zone == null || template.zone == null)) {
+                onLimit()
+                continue
+            }
+            val date = addition.value.toLocalDate()
+            if (date in from..<until && available(addition, date)) {
+                result.add(DavDay(date, date, doc, addition))
             }
         }
         return result.sortedBy { it.date }
@@ -171,13 +360,22 @@ internal class DavSeries(private val doc: DavDocument) {
     private fun replace(part: IntRange, replacement: List<String>) =
         (source.take(part.first) + replacement + source.drop(part.last + 1)).wire()
 
+    private fun clockDates(): List<LocalDate>? {
+        val count = rule["COUNT"]?.toIntOrNull() ?: return null
+        if (count > 400) return null
+        val dates = generated(requireNotNull(first), LocalDate.of(10000, 1, 1))
+        require(dates.size == count)
+        return dates
+    }
+
     fun renderMaster(changes: Map<String, String>): String {
-        require(editable)
-        require(changes["DTSTART"]?.let { it == doc.field("DTSTART") } != false)
-        require(changes["RRULE"]?.let { it == doc.field("RRULE") } != false)
-        val updated = isolated(base).render(changes)
+        require(doc.kind == DavKind.Event && (editable || doc.writable))
+        val master = if (doc.writable) doc else isolated(base)
+        val updated = master.render(changes, ContactPhotoEdit.Keep)
+        if (doc.writable) return doc.reconcileSeriesDates(updated, ::clockDates)
         val lines = unfoldDav(updated)
-        return replace(primary, lines.slice(davRanges(lines, "VEVENT").single()))
+        val combined = replace(primary, lines.slice(davRanges(lines, "VEVENT").single()))
+        return doc.reconcileSeriesDates(combined, ::clockDates)
     }
 
     fun change(original: LocalDate, changes: Map<String, String>?): String {

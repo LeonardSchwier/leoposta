@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
+import http from 'node:http'
 import { SMTPServer } from 'smtp-server'
 
 const TOKEN = 'send-once-token-0123456789abcdef'
@@ -515,4 +516,119 @@ test('the reply to an invitation is sent once per request, asks when the outcome
   assert.deepEqual([deliveries()[0].kind, deliveries()[0].subject], ['no-copy', 'Accepted: Planning'])
   await fetch(`${base}/api/deliveries/${deliveries()[0].id}`, { method: 'DELETE', headers: H })
   pool.client = null
+})
+
+test('invitation edits reject weak or changed previews before sending and keep a successful reply after a later 412', async (t) => {
+  const ics = ['BEGIN:VCALENDAR', 'METHOD:REQUEST', 'BEGIN:VEVENT', 'UID:plan@example.test', 'DTSTART:20261215T090000Z', 'SUMMARY:Planning',
+    'ORGANIZER:mailto:max@example.test', `ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:${ERIKA}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
+  const source = Buffer.from(['From: max@example.test', 'Subject: Invite', 'Message-ID: <invite@example.test>', 'MIME-Version: 1.0', 'Content-Type: text/calendar; method=REQUEST', '', ics].join('\r\n'))
+  let cancel = false
+  const pool = getPoolFor(state.accounts[0])
+  pool.connectP = null
+  pool.client = { usable: true, authenticated: 'x', getMailboxLock: async () => ({ release() {} }), fetchOne: async (uid) => ({ uid, source: cancel ? Buffer.from(source.toString().replaceAll('REQUEST', 'CANCEL')) : source }), logout: async () => {} }
+  let revision = '"r1"'
+  let location = 'Room A'
+  let href = '/dav/work/first.ics'
+  let acceptedYet = false
+  let failReport = false
+  const writes = []
+  const dav = http.createServer((req, res) => {
+    req.resume()
+    if (req.method === 'REPORT') {
+      const current = ics.replace('METHOD:REQUEST\r\n', '').replace('SUMMARY:Planning', 'SUMMARY:Planning\r\nLOCATION:' + location)
+      if (failReport) {
+        res.statusCode = 503
+        res.end()
+        return
+      }
+      res.statusCode = 207
+      res.end('<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>' + href + '</d:href><d:propstat><d:prop>' +
+        (revision ? '<d:getetag>' + revision + '</d:getetag>' : '') + '<c:calendar-data>' + current + '</c:calendar-data></d:prop></d:propstat></d:response></d:multistatus>')
+      return
+    }
+    if (req.method === 'PUT' || req.method === 'DELETE') {
+      writes.push([req.method, req.url, req.headers['if-match']])
+      res.statusCode = acceptedYet ? 412 : 204
+      res.end()
+      return
+    }
+    res.statusCode = 207
+    res.end('<d:multistatus xmlns:d="DAV:"/>')
+  })
+  await new Promise((resolve) => dav.listen(0, '127.0.0.1', resolve))
+  const account = state.accounts[0]
+  Object.assign(account, { davUrl: 'http://127.0.0.1:' + dav.address().port + '/dav/', davUser: ERIKA, davPass: 'x' })
+  t.after(async () => {
+    pool.client = null
+    delete account.davUrl
+    delete account.davUser
+    delete account.davPass
+    await new Promise((resolve) => dav.close(resolve))
+  })
+  const route = base + '/api/message/7/invitation'
+  const query = '?folder=INBOX&calendar=/dav/work/'
+  const snapshot = async () => {
+    const response = await fetch(route + query, { headers: H })
+    assert.equal(response.status, 200)
+    const view = await response.json()
+    if (revision !== '"r1"' && revision !== '"r2"') {
+      assert.equal(view.unverified, true)
+      assert.equal(view.stored, null)
+    }
+    return view.stored
+  }
+  const write = async (action, preview, confirm = true) => {
+    cancel = action === 'remove'
+    const response = await fetch(route + '/' + action + query + (confirm ? '&confirm=1' : ''), {
+      method: 'POST', headers: H, body: JSON.stringify({ preview, partstat: 'ACCEPTED', sendId: 'invitation-revision' }),
+    })
+    return { status: response.status, body: await response.json() }
+  }
+  const reject = async (action, preview, confirm = true) => {
+    const result = await write(action, preview, confirm)
+    assert.deepEqual([result.status, result.body.code], [409, 'calendar_conflict'])
+    assert.equal(received.length, 0)
+    assert.deepEqual(writes, [])
+  }
+  for (const bad of ['W/"r1"', '', 'r1', '"one","two"']) {
+    revision = bad
+    const displayed = await snapshot()
+    for (const action of ['add', 'remove', 'reply']) await reject(action, displayed?.preview)
+  }
+  revision = '"r1"'
+  const displayed = await snapshot()
+  assert.match(displayed.preview, /^[0-9a-f]{64}$/)
+  assert.equal(displayed.etag, 'r1')
+  for (const action of ['add', 'remove', 'reply']) await reject(action, undefined)
+  revision = '"r2"'
+  for (const action of ['add', 'remove', 'reply']) await reject(action, displayed.preview)
+  await reject('reply', displayed.preview, false)
+  revision = '"r1"'
+  location = 'Room B'
+  await reject('reply', displayed.preview)
+  location = 'Room A'
+  href = '/dav/work/second.ics'
+  await reject('reply', displayed.preview)
+  href = '/dav/work/first.ics'
+  cancel = true
+  const cancellation = await snapshot()
+  assert.equal((await write('remove', cancellation.preview)).status, 200)
+  assert.deepEqual(writes.splice(0), [['DELETE', href, '"r1"']])
+  cancel = false
+  failReport = true
+  const unavailable = await write('reply', displayed.preview)
+  assert.notEqual(unavailable.status, 200)
+  assert.equal(received.length, 0)
+  failReport = false
+  onMail = (_session, accept) => {
+    acceptedYet = true
+    accept()
+  }
+  const partial = await write('reply', displayed.preview)
+  assert.deepEqual([partial.status, partial.body.success, partial.body.sent], [200, true, true])
+  assert.match(partial.body.calendarError, /calendar|CalDAV/i)
+  assert.deepEqual(writes, [['PUT', href, '"r1"']])
+  assert.equal(received.length, 1)
+  assert.equal((await write('reply', displayed.preview)).body.sent, true)
+  assert.equal(received.length, 1)
 })

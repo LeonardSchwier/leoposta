@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { test, expect, TOKEN } from './fixtures'
 import { expectList, specialItem } from './helpers-folders'
-import { copied, offlineStatus } from './helpers-offline'
+import { copied, offlineStatus, withPreviousCopy } from './helpers-offline'
 
 const H = { 'x-leoposta-token': TOKEN }
 const imap = (cmd: 'stop-imap' | 'start-imap') => execFileSync('bash', ['tests/stack/stack.sh', cmd], { stdio: 'pipe' })
@@ -18,21 +18,19 @@ test('a queued change the server refuses shows a notice with the reason that ope
   await app.reload()
   await expectList(app, ['Alpha', 'Bravo'])
 
-  await mailbox.with(async (c) => {
-    const lock = await c.getMailboxLock('INBOX')
-    try { await c.messageDelete({ subject: 'Bravo' }, { uid: false }) } finally { lock.release() }
-  })
-  imap('stop-imap')
-  try {
+  await withPreviousCopy({ request, base, email: user, messages: 2, imap }, async () => {
+    await mailbox.with(async (c) => {
+      const lock = await c.getMailboxLock('INBOX')
+      try { expect(await c.messageDelete({ subject: 'Bravo' }, { uid: false })).toBe(true) } finally { lock.release() }
+    })
+  }, async () => {
     await app.reload()
     await expectList(app, ['Alpha', 'Bravo'])
     await app.locator('.message-row', { hasText: 'Bravo' }).click()
     await expect(app.locator('.message-content')).toContainText('Bravo text')
     await app.keyboard.press('s')
     await expect(app.getByTestId('offline-line')).toHaveText('2 changes wait for the server')
-  } finally {
-    imap('start-imap')
-  }
+  })
 
   await specialItem(app, 'Sent').click()
   await specialItem(app, 'Inbox').click()

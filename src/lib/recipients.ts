@@ -4,7 +4,7 @@ export function splitRecipients(value: string): string[] {
   return out
 }
 
-export function segments(value: string): { parts: string[]; open: boolean } {
+export function segments(value: string): { parts: string[]; open: boolean; quoted: boolean } {
   const parts: string[] = []
   let cur = ''
   let quoted = false
@@ -19,7 +19,7 @@ export function segments(value: string): { parts: string[]; open: boolean } {
     cur += ch
   }
   parts.push(cur)
-  return { parts, open: quoted || angle }
+  return { parts, open: quoted || angle, quoted }
 }
 
 function pushSegment(out: string[], segment: string) {

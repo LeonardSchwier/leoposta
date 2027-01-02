@@ -12,6 +12,7 @@ import javax.mail.internet.MimeBodyPart
 import javax.mail.internet.MimeMultipart
 import javax.mail.util.ByteArrayDataSource
 import java.util.Properties
+import java.util.UUID
 import javax.mail.FetchProfile
 import javax.mail.Flags
 import javax.mail.Folder
@@ -62,7 +63,9 @@ data class Upload(val name: String, val bytes: ByteArray) {
 }
 
 internal class ParsedMail(val text: String, val files: List<Upload>, val html: String,
-                          val headers: String, val from: String, val inlineIds: Map<String, Int> = emptyMap())
+                          val headers: String, val from: String, val inlineIds: Map<String, Int> = emptyMap(),
+                          val people: List<DavAddress> = emptyList(), val offers: MailOffers? = null,
+                          val quoteHtml: String = "")
 
 object Mail {
     private const val MAX_BYTES = 2 * 1024 * 1024
@@ -111,10 +114,30 @@ object Mail {
             }
         }
 
-    @JvmOverloads fun list(a: Account, folder: String, limit: Int = 100): List<Letter> = opened(a, folder, Folder.READ_ONLY) { box ->
-        val count = box.messageCount
-        if (count == 0) return@opened emptyList()
-        summaries(box, box.getMessages(maxOf(1, count - limit + 1), count))
+    @JvmOverloads fun list(a: Account, folder: String, limit: Int = 100, oldest: Boolean = false): List<Letter> =
+        headers(a, folder, limit, oldest).page(limit, oldest)
+
+    internal fun headers(a: Account, folder: String, limit: Int, oldest: Boolean): FolderHeaders =
+        opened(a, folder, Folder.READ_ONLY) { box ->
+            val count = box.messageCount
+            val window = FolderHeaders.read(count, limit, oldest) { range ->
+                summaries(box, box.getMessages(range.first, range.last))
+            }
+            if (box.messageCount != count) throw javax.mail.MessageRemovedException()
+            window
+        }
+
+    internal fun ruleBatch(box: IMAPFolder, messages: Array<Message>): List<RuleMail> {
+        if (messages.isEmpty()) return emptyList()
+        box.fetch(messages, FetchProfile().apply {
+            add(FetchProfile.Item.ENVELOPE)
+            add("From")
+            add(UIDFolder.FetchProfileItem.UID)
+        })
+        return messages.filterNot { it.isExpunged }.map { message ->
+            RuleMail(identity(box.uidValidity, box.getUID(message)),
+                (message as MimeMessage).messageID.orEmpty(), ruleHeaders(message))
+        }
     }
 
     internal fun summaries(box: IMAPFolder, messages: Array<Message>): List<Letter> {
@@ -221,7 +244,10 @@ object Mail {
 
     internal fun plain(stream: InputStream) = parse(stream).text
 
-    internal fun parse(stream: InputStream): ParsedMail {
+    internal fun parse(stream: InputStream): ParsedMail = parse(stream, null)
+
+    internal fun parse(stream: InputStream, source: MailOrigin?): ParsedMail {
+        val calendar = MailCalendarProbe(source)
         val message = MimeMessage(Session.getInstance(Properties()), bounded(stream, MAX_BYTES).inputStream())
         val files = mutableListOf<Upload>()
         val inlineIds = mutableMapOf<String, Int>()
@@ -229,7 +255,10 @@ object Mail {
         var text: String? = null
         var remaining = 64
         var html: String? = null
-        fun extract(part: Part, depth: Int) {
+        var plainGroup: Multipart? = null
+        var htmlGroup: Multipart? = null
+        var unambiguous = true
+        fun extract(part: Part, depth: Int, group: Multipart? = null, quotable: Boolean = true) {
             if (depth > 8 || --remaining < 0) throw MessagingException("Complex message")
             if (depth == 0 && (part.isMimeType("application/pkcs7-mime") || part.isMimeType("application/x-pkcs7-mime"))) {
                 text = Smime.entity(part.contentType, bounded(part.inputStream, MAX_BYTES))
@@ -237,29 +266,52 @@ object Mail {
             }
             val cid = if (part.isMimeType("image/*")) part.getHeader("Content-ID")?.singleOrNull()
                 ?.trim()?.removeSurrounding("<", ">")?.takeIf { it.length in 1..256 && it.none(Char::isISOControl) } else null
-            if (Part.ATTACHMENT.equals(part.disposition, true) || part.fileName != null || cid != null) {
+            val filename = part.fileName
+            val attachment = Part.ATTACHMENT.equals(part.disposition, true) || filename != null || cid != null
+            val scheduling = part.isMimeType("text/calendar") || filename?.endsWith(".ics", true) == true
+            if (attachment || scheduling) {
                 if (cid != null) inlineIds.putIfAbsent(cid, files.size)
                 val data = bounded(part.inputStream, available)
                 available -= data.size
-                files.add(Upload(safeName(part.fileName.orEmpty()), data))
+                if (scheduling) calendar.consider(part.getHeader("Content-Type")?.singleOrNull(), data)
+                if (attachment) files.add(Upload(safeName(filename.orEmpty()), data))
                 return
             }
-            if (part.isMimeType("text/plain") && text == null) text = part.content as? String
-            if (part.isMimeType("text/html") && html == null) html = part.content as? String
+            if (part.isMimeType("text/plain")) {
+                if (!quotable || text != null) unambiguous = false
+                if (text == null) {
+                    plainGroup = group
+                    text = part.content as? String
+                    if (text == null) unambiguous = false
+                }
+            }
+            if (part.isMimeType("text/html")) {
+                if (!quotable || html != null) unambiguous = false
+                if (html == null) {
+                    htmlGroup = group
+                    html = part.content as? String
+                    if (html == null) unambiguous = false
+                }
+            }
             if (!part.isMimeType("multipart/*")) return
             val parts = part.content as Multipart
             if (parts.count > remaining) throw MessagingException("Too many parts")
+            val alternatives = parts.takeIf { part.isMimeType("multipart/alternative") }
+            val supported = quotable && (alternatives != null || part.isMimeType("multipart/mixed"))
             for (index in 0 until parts.count) {
-                extract(parts.getBodyPart(index), depth + 1)
+                extract(parts.getBodyPart(index), depth + 1, alternatives, supported)
             }
         }
         extract(message, 0)
         val body = text ?: html?.let { Jsoup.parse(it).text() }
-            ?: (if (files.isNotEmpty()) "" else null)
+            ?: (if (calendar.found()) "Kalenderdatei" else if (files.isNotEmpty()) "" else null)
             ?: throw MessagingException("No readable text")
         val headers = message.allHeaderLines.toList().take(300).joinToString("\r\n") { it.take(4096) }
-        val from = (message.from?.singleOrNull() as? InternetAddress)?.address.orEmpty()
-        return ParsedMail(body, files, html.orEmpty(), headers, from, inlineIds)
+        val from = signatureMailbox(message.getHeader("From")?.singleOrNull())
+        val offers = calendar.offers(message, text.orEmpty(), html.orEmpty())
+        val sameBody = text == null || (plainGroup != null && plainGroup === htmlGroup)
+        val quoteHtml = if (unambiguous && sameBody) html.orEmpty() else ""
+        return ParsedMail(body, files, html.orEmpty(), headers, from, inlineIds, correspondents(message), offers, quoteHtml)
     }
 
     internal fun setBody(message: MimeMessage, body: String, uploads: List<Upload>, richText: Boolean = false) {
@@ -267,7 +319,7 @@ object Mail {
         val formatted = richText && !body.trimStart().startsWith("-----BEGIN PGP") &&
             !(body.contains("S/MIME", true) && Smime.protectedBody(body))
         val alternatives = if (formatted) MimeMultipart("alternative").apply {
-            addBodyPart(MimeBodyPart().apply { setText(body, "UTF-8") })
+            addBodyPart(MimeBodyPart().apply { setText(RichText.plain(body), "UTF-8") })
             addBodyPart(MimeBodyPart().apply { setText(RichText.html(body), "UTF-8", "html") })
         } else null
         if (uploads.isEmpty()) {
@@ -296,8 +348,9 @@ object Mail {
         return history.takeLast(20) + id
     }
 
-    private fun copySent(a: Account, message: MimeMessage, sentFolder: String?) {
+    private fun copySent(a: Account, message: MimeMessage, sentFolder: String?, checkActive: () -> Unit) {
         connect(a).use { store ->
+            checkActive()
             val sent = if (sentFolder != null) store.getFolder(sentFolder) else {
                 val folders = store.defaultFolder.list("*").filterIsInstance<IMAPFolder>()
                 folders.firstOrNull { box -> box.attributes.any { it.equals("\\Sent", true) } }
@@ -305,6 +358,7 @@ object Mail {
                     ?: throw MessagingException("Missing Sent folder")
             }
             message.setFlag(Flags.Flag.SEEN, true)
+            checkActive()
             sent.appendMessages(arrayOf(message))
         }
     }
@@ -325,7 +379,8 @@ object Mail {
         references: String = "",
         richText: Boolean = false,
         profile: Senders = Senders(a.email),
-        sender: String = ""
+        sender: String = "",
+        outboundId: UUID = UUID.randomUUID()
     ): Boolean {
         require(listOf(a.email, to, subject).none { '\r' in it || '\n' in it })
         require((replyFolder == null) == (replyUid == null))
@@ -344,7 +399,12 @@ object Mail {
             }
         } else emptyList()
         val session = Session.getInstance(settings(a.outgoingProtocol))
-        val message = MimeMessage(session).apply {
+        require(outboundId.version() == 4 && outboundId.variant() == 2)
+        val message = object : MimeMessage(session) {
+            override fun updateMessageID() {
+                setHeader("Message-ID", "<$outboundId@leoposta.invalid>")
+            }
+        }.apply {
             setFrom(identity)
 
             setSubject(subject, "UTF-8")
@@ -357,11 +417,48 @@ object Mail {
                 setHeader("References", ids.joinToString("\r\n "))
             }
         }
+        return deliver(a, session, message, people, sentFolder) {}
+    }
+
+    internal fun invitationMessage(session: Session, a: Account, reply: InviteReply): MimeMessage {
+        require(reply.from == a.email && !reply.to.equals(a.email, true))
+        require(reply.title == inviteLabel(reply.title, 300))
+        val alternative = MimeMultipart("alternative")
+        alternative.addBodyPart(MimeBodyPart().apply {
+            setText(reply.answer.subject + ": " + reply.title, "UTF-8")
+        })
+        alternative.addBodyPart(MimeBodyPart().apply {
+            val type = "text/calendar; charset=UTF-8; method=REPLY"
+            dataHandler = DataHandler(ByteArrayDataSource(reply.calendar.toByteArray(), type))
+            setHeader("Content-Type", type)
+            setHeader("Content-Transfer-Encoding", "base64")
+        })
+        return MimeMessage(session).apply {
+            setFrom(InternetAddress(inviteMailbox(a.email), true))
+            setRecipient(Message.RecipientType.TO, InternetAddress(inviteMailbox(reply.to), true))
+            setSubject(reply.answer.subject + ": " + reply.title, "UTF-8")
+            setContent(alternative)
+            saveChanges()
+        }
+    }
+
+    @JvmName("sendInvitation")
+    internal fun sendInvitation(a: Account, reply: InviteReply, checkActive: () -> Unit): Boolean {
+        val session = Session.getInstance(settings(a.outgoingProtocol))
+        val message = invitationMessage(session, a, reply)
+        return deliver(a, session, message, requireNotNull(recipients(reply.to, "", "")), null, checkActive)
+    }
+
+    private fun deliver(
+        a: Account, session: Session, message: MimeMessage, people: Recipients, sentFolder: String?, checkActive: () -> Unit
+    ): Boolean {
         val envelope = people.applyTo(message)
         message.saveChanges()
+        checkActive()
         val transport = session.getTransport(a.outgoingProtocol)
         try {
             transport.connect(a.smtp, a.smtpPort, a.email, a.password)
+            checkActive()
             transport.sendMessage(message, envelope)
         } finally {
             try {
@@ -370,8 +467,9 @@ object Mail {
             }
         }
         return try {
+            checkActive()
             people.restoreBlindCopy(message)
-            copySent(a, message, sentFolder)
+            copySent(a, message, sentFolder, checkActive)
             true
         } catch (_: Exception) {
             false

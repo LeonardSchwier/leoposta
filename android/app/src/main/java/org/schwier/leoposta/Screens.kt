@@ -20,7 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.key.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -59,6 +61,7 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
     var restoring by mutableStateOf(false)
     private var lastSave: Job? = null
     private var generation = 0
+    private val preview = RelatedPreview()
 
     var cc by mutableStateOf("")
     var bcc by mutableStateOf("")
@@ -69,6 +72,8 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
     var sender by mutableStateOf("")
     var senders by mutableStateOf<Senders?>(null)
     var richText by mutableStateOf(false)
+    var formattedReply by mutableStateOf<FormattedReply?>(null)
+        private set
 
     private fun snapshot() = Draft(to, subject, body, replyFolder, replyUid, uploads, uncertain,
         cc, bcc, replyMessageId, replyReferences, richText, sender)
@@ -91,7 +96,7 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private fun restore(a: Account, wanted: InboxOpen? = null) {
+    private fun restore(a: Account, wanted: InboxOpen? = null, initialFolder: String? = null) {
         restoring = true
         val version = generation
         viewModelScope.launch {
@@ -102,6 +107,10 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
                 signature = savedSignature
                 senders = identities
                 if (draft == null) {
+                    if (initialFolder != null) {
+                        folder = initialFolder
+                        folders = listOf(folder)
+                    }
                     refresh(wanted)
                 } else {
                     sender = draft.sender
@@ -234,7 +243,20 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
     var letters by mutableStateOf(emptyList<Letter>())
     var selected by mutableStateOf<Letter?>(null)
     var content by mutableStateOf("")
-    var query by mutableStateOf("")
+    private var searching = false
+    private var filterText by mutableStateOf("")
+    var query: String
+        get() = filterText
+        set(value) {
+            if (value == filterText) return
+            if (searching) {
+                request?.cancel()
+                searching = false
+                busy = false
+                feedback = ""
+            }
+            filterText = value
+        }
     var feedback by mutableStateOf("")
     var busy by mutableStateOf(false)
     var sending by mutableStateOf(false)
@@ -246,38 +268,71 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
 
     fun navigate(next: Page) {
         request?.cancel()
+        searching = false
         busy = false
         feedback = ""
         page = next
     }
 
-    private fun <T> runMail(operation: () -> T, failure: String = "Aktion fehlgeschlagen. Verbindung und Kontodaten prüfen.", success: (T) -> Unit) {
+    private fun <T> runMail(
+        operation: suspend () -> T,
+        failure: String = "Aktion fehlgeschlagen. Verbindung und Kontodaten prüfen.",
+        search: Boolean = false,
+        success: (T) -> Unit
+    ) {
         if (busy) return
+        searching = search
         busy = true
         feedback = ""
         request = viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { operation() }
+                ensureActive()
+                searching = false
                 busy = false
                 success(result)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                ensureActive()
+                searching = false
                 busy = false
                 moving = false
-                feedback = failure
+                feedback = when (e) {
+                    is FolderPageUnavailable -> "Diese Seite ist offline nicht vollständig verfügbar. Bitte Verbindung herstellen."
+                    is BodyUnavailable -> "Nachricht nicht offline verfügbar. Bitte Verbindung herstellen."
+                    is MailCopyDamage -> "Offline-Kopie nicht lesbar. Unter „Offline lesen“ prüfen."
+                    else -> failure
+                }
             }
         }
     }
 
-    fun switchTo(next: Account?, wanted: Letter? = null, inboxLimit: Int = 100) {
+    var alertSurface = false
+    var pendingSelection: () -> Boolean = { false }
+
+    fun openAlert(target: AlertTarget, work: InboxWork) {
+        val undo = undoToken != null && feedback.isNotEmpty()
+        val inboxAction = work.working || pendingSelection() ||
+            (account?.let { work.belongs(it, folder) } == true && work.canUndo())
+        if (!canNavigateAlert(page, account == null || alertSurface, busy, sending, moving, restoring, undo, inboxAction)) {
+            android.widget.Toast.makeText(getApplication(), "Neue E-Mail · Aktuelle Ansicht bleibt geöffnet.",
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        switchTo(target.account, initialFolder = target.folder)
+    }
+
+    fun switchTo(next: Account?, wanted: Letter? = null, inboxLimit: Int = 100, initialFolder: String = "INBOX") {
         if (sending) return
         undoToken = null
         headerText = null
-        limit = inboxLimit.coerceIn(100, 5000)
+        order = FolderOrder(limit = inboxLimit.coerceIn(100, 5000))
+        hasMore = false
         serverQuery = ""
         navigate(if (next == null) Page.Setup else Page.Inbox)
         generation++
+        preview.clear()
         draftBlocked = false
         restoring = false
         account = next
@@ -294,12 +349,14 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         content = ""
         letters = emptyList()
         clearDraft()
-        if (next != null) restore(next, wanted?.let { InboxOpen(next, it.uid) })
+        if (next != null) restore(next, wanted?.let { InboxOpen(next, it.uid) }, initialFolder)
     }
 
     var headerText by mutableStateOf<String?>(null)
-    var oldest by mutableStateOf(false)
-    var limit by mutableIntStateOf(100)
+    private var order by mutableStateOf(FolderOrder())
+    val oldest get() = order.oldest
+    var hasMore by mutableStateOf(false)
+        private set
     var serverQuery by mutableStateOf("")
 
     fun editFolder(source: String?, name: String?) {
@@ -311,7 +368,12 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
                 else -> Mailboxes.rename(a, source, name)
             }
         }, "Ordner konnte nicht geändert werden. Systemordner sind geschützt. Nur leere Ordner lassen sich löschen.") {
-            if (source == folder) { folder = it; letters = emptyList() }
+            if (source == folder) {
+                folder = it
+                order = FolderOrder()
+                hasMore = false
+                letters = emptyList()
+            }
             showFolders()
         }
     }
@@ -355,39 +417,71 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
     }
 
     fun searchServer() {
-        val a = account ?: return
+        searchServer(Mailboxes::find)
+    }
+
+    internal fun searchServer(
+        lookup: (Account, String, String, () -> Unit) -> List<Letter>
+    ): Job? {
+        val a = account ?: return null
         val source = folder
         val term = query.trim()
-        if (term.isEmpty()) return
-        runMail({ flags.sync(a, source, Snapshot(Mailboxes.find(a, source, term), false)).value }) {
+        if (busy || term.isEmpty()) return null
+        runMail({
+            val job = currentCoroutineContext().job
+            val found = lookup(a, source, term) { job.ensureActive() }
+            job.ensureActive()
+            flags.searchResults(a, source, found)
+        }, search = true) {
             letters = it
+            hasMore = false
             serverQuery = term
             query = ""
             feedback = "Serverergebnisse für „$term“ · bis zu 500 Nachrichten"
         }
+        return request
     }
 
     fun refresh() = refresh(null)
 
-    private fun refresh(wanted: InboxOpen?) {
+    fun completeFolder() {
+        if (page == Page.Inbox && !busy && !restoring && preview.take(generation, folder)) refresh()
+    }
+
+    fun toggleOrder() {
+        if (busy || restoring || sending || moving || page != Page.Inbox) return
+        val next = order.switched()
+        if (serverQuery.isNotEmpty()) order = next else refresh(null, next)
+    }
+
+    fun loadMore() {
+        if (!hasMore || busy || restoring || sending || moving || page != Page.Inbox || serverQuery.isNotEmpty()) return
+        refresh(null, order.more())
+    }
+
+    private fun refresh(wanted: InboxOpen?, requested: FolderOrder = order) {
         val a = account ?: return
+        if (busy) return
+        preview.clear()
         val source = folder
-        val size = limit
+        fun readWindow() = offline.headers(a, source, requested.requestSize, requested.oldest)
         var ruleFailure = false
         var pending = ""
         runMail({
-            val rows = offline.list(a, source, size)
+            val rows = readWindow()
             val filtered = if (source != "INBOX" || rows.cached) rows else try {
-                if (MailRules.process(getApplication(), a, rows.value)) offline.list(a, source, size) else rows
+                if (MailRules.process(getApplication(), a, rows.value.latest())) readWindow() else rows
             } catch (_: Exception) {
                 ruleFailure = true
                 rows
             }
-            flags.sync(a, source, filtered).also { pending = flags.status(a, source) }
+            flags.sync(a, source, filtered.forFlags(requested)).also { pending = flags.status(a, source) }
         }) {
             if (ruleFailure) feedback = "Filter konnten nicht vollständig angewendet werden."
             serverQuery = ""
-            letters = it.value
+            order = requested
+            hasMore = requested.hasMore(it.value)
+            letters = requested.rows(it.value)
             if (wanted != null && page == Page.Inbox && a == account && folder == source) {
                 val row = wanted.resolve(account, source, letters)
                 if (row != null) open(row) else feedback = "Nachricht nicht mehr im Posteingang"
@@ -402,10 +496,29 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         navigate(Page.Inbox)
         folder = name
         serverQuery = ""
-        limit = 100
+        order = FolderOrder()
+        hasMore = false
         query = ""
         letters = emptyList()
         refresh()
+    }
+
+    fun beginMailCopy(): List<String> {
+        val choices = folders
+        navigate(Page.Inbox)
+        preview.set(generation, folder)
+        hasMore = false
+        letters = emptyList()
+        selected = null
+        parsed = null
+        content = ""
+        attachments = null
+        headerText = null
+        download = null
+        query = ""
+        serverQuery = ""
+        folders = listOf("INBOX")
+        return choices
     }
 
     fun showFolders(move: Boolean = false) {
@@ -420,8 +533,10 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
             folder = source
             query = ""
             serverQuery = ""
-            limit = 100
+            order = FolderOrder()
+            hasMore = false
             letters = listOf(letter)
+            preview.set(generation, source)
         }
         open(letter)
     }
@@ -473,7 +588,17 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun useQuotation(choice: FormattedReply.Choice) {
+        if (page != Page.Write || account == null || busy || sending || restoring || uncertain || richText || armored) return
+        val updated = choice.choose(formattedReply, body) ?: return
+        formattedReply = null
+        body = updated
+        richText = true
+        autosave()
+    }
+
     private fun clearDraft() {
+        formattedReply = null
         richText = false
         sender = ""
         hasDraft = false
@@ -523,9 +648,15 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
         }
         val source = folder
         val initial = composeFields(a.email, reply, content, signature, replyAll, forward, senders ?: Senders(a.email))
+        val original = parsed
+        val offer = if (reply != null && !forward && selected == reply && original != null &&
+            original.text == content && original.quoteHtml.length in 1..128 * 1024) {
+            FormattedReply(initial.body, reply.from, signature, original.quoteHtml)
+        } else null
         fun begin(files: List<Upload>) {
             selected = reply
             clearDraft()
+            formattedReply = offer
             if (reply != null && !forward) {
                 sender = senders?.forReply(reply.to, reply.cc) ?: a.email
                 replyFolder = source
@@ -603,26 +734,15 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
             return
         }
         val draft = snapshot()
-        val files = uploads
-        val recipient = to.trim()
-        val title = subject
-        val message = body
         val version = generation
         sending = true
         feedback = ""
         viewModelScope.launch {
             try {
-                val uid = draft.uid
-                val source = draft.folder
-                withContext(draftIO) { store.beginSend(a, draft) }
+                val prepared = withContext(draftIO) { store.beginSend(a, draft) }
                 uncertain = true
                 val sentFolder = folders.firstOrNull { it.equals("Sent", true) || it.equals("Gesendet", true) }
-                val copied = withContext(Dispatchers.IO) {
-                    Mail.send(a, recipient, title, message, source, uid, sentFolder, uploads = files,
-                        cc = draft.cc, bcc = draft.bcc, replyMessageId = draft.messageId.ifBlank { null },
-                        references = draft.references, richText = draft.richText,
-                        profile = store.senders(a), sender = draft.sender)
-                }
+                val copied = withContext(Dispatchers.IO) { prepared.send(a, sentFolder) }
                 withContext(draftIO) { store.delete(a) }
                 if (version != generation) return@launch
                 clearDraft()
@@ -644,10 +764,22 @@ internal class UiSession(application: Application) : AndroidViewModel(applicatio
 @Composable
 internal fun Leoposta(
     accounts: List<Account>, save: (AccountAddition) -> Unit, remove: (Account) -> Unit,
-    monitoring: Boolean, toggle: () -> Unit
+    monitoring: Boolean, toggle: () -> Unit, alerts: AlertLaunch? = null
 ) {
     val session = viewModel<UiSession>()
-    LaunchedEffect(accounts) {
+    val ticket = alerts?.ticket
+    val inboxWork = viewModel<InboxWork>()
+    LaunchedEffect(accounts, ticket) {
+        if (ticket != null) {
+            val target = try {
+                withContext(Dispatchers.IO) { MailAlerts.consume(session.getApplication(), ticket, accounts) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (alerts.finish(ticket) && target != null) session.openAlert(target, inboxWork)
+        }
         if ((session.account == null && accounts.isNotEmpty()) || session.account != null && session.account !in accounts) session.switchTo(accounts.firstOrNull())
     }
     var tools by remember { mutableStateOf(false) }
@@ -666,7 +798,7 @@ internal fun Leoposta(
                 session.account?.let { active ->
                     if (session.restoring) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
-                    } else key(active) { Mailbox(session, active, accounts, remove, monitoring, toggle) }
+                    } else key(active) { Mailbox(session, active, accounts, remove, monitoring, toggle) { tools = true } }
                 }
             }
         }
@@ -744,19 +876,16 @@ private fun Setup(accounts: List<Account>, cancel: () -> Unit, tools: () -> Unit
         }
         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
         Button(onClick = {
-            val ip = incoming.toIntOrNull() ?: 0
-            val sp = outgoing.toIntOrNull() ?: 0
-            val host = Regex("""[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*""")
-            when {
-                !validRecipient(email.trim()) || password.isEmpty() -> error = "Adresse und Passwort prüfen."
-                accounts.any { it.email.equals(email.trim(), true) } -> error = "Dieses Konto existiert bereits."
-                !host.matches(imap.trim()) || !host.matches(smtp.trim()) ||
-                    ip !in 1..65535 || sp !in 1..65535 -> error = "Server und Ports prüfen."
-                else -> try {
-                    save(Account(email.trim(), password, imap.trim(), smtp.trim(), ip, sp, imapTls, smtpTls))
-                } catch (_: Exception) {
-                    error = "Konto konnte nicht gespeichert werden."
-                }
+            val account = try {
+                manualAccount(accounts, email, password, imap, smtp, incoming, outgoing, imapTls, smtpTls)
+            } catch (problem: ManualAccountError) {
+                error = problem.detail
+                return@Button
+            }
+            try {
+                save(account)
+            } catch (_: Exception) {
+                error = "Konto konnte nicht gespeichert werden."
             }
         }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Konto speichern") }
     }
@@ -778,7 +907,7 @@ private fun Action(icon: ImageVector, label: String, enabled: Boolean = true, cl
 @Composable
 internal fun Mailbox(
     s: UiSession, a: Account, accounts: List<Account>, remove: (Account) -> Unit,
-    monitoring: Boolean, toggle: () -> Unit
+    monitoring: Boolean, toggle: () -> Unit, accountTools: (() -> Unit)? = null
 ) {
     var combined by remember { mutableStateOf(false) }
     if (combined) {
@@ -788,9 +917,17 @@ internal fun Mailbox(
         }
         return
     }
-    var copyMail by remember { mutableStateOf(false) }
-    if (copyMail) {
-        OfflineCopy(a, s.folders) { copyMail = false }
+    val files = viewModel<DavFileSession>()
+    val access = files.access
+    var copyFolders by remember(a, access) { mutableStateOf<List<String>?>(null) }
+    val choices = copyFolders
+    if (choices != null && access != null) {
+        key(a, access) {
+            OfflineCopy(a, choices, access) {
+                copyFolders = null
+                s.showFolders()
+            }
+        }
         return
     }
     var scheduled by remember { mutableStateOf(false) }
@@ -803,14 +940,15 @@ internal fun Mailbox(
         RulesScreen(a, s.folders) { rules = false }
         return
     }
-    var proposedContact by remember { mutableStateOf("") }
-    var dav by remember { mutableStateOf(false) }
-    val files = viewModel<DavFileSession>()
+    var proposedContact by remember(a) { mutableStateOf<DavAddress?>(null) }
+    val contactEdits = viewModel<ContactEditSession>()
+    var dav by remember { mutableStateOf(contactEdits.current != null) }
     var collection by remember { mutableStateOf(DavKind.Contact) }
     val target = files.target
     if (target != null) {
-        DavFileScreen(a, target, files, onClose = {
-            proposedContact = ""
+        val client = viewModel<DavClient>()
+        DavFileScreen(a, target, files, remote = client::files, onClose = {
+            proposedContact = null
             collection = target.kind
             dav = true
             files.close(target)
@@ -819,15 +957,34 @@ internal fun Mailbox(
     }
     if (dav) {
         BackHandler { dav = false }
-        DavScreen(a, { dav = false }, proposedContact, collection) { recipient ->
+        DavScreen(a, { dav = false }, proposedContact, collection, related = { hit ->
+            if (!dav || !canOpenContactMail(s.page, a, s.account, s.busy || s.sending || s.moving || s.restoring)) {
+                false
+            } else {
+                dav = false
+                s.openRelated(hit.folder, hit.letter)
+                true
+            }
+        }) { recipient ->
             dav = false
             s.write(null, contact = recipient)
         }
         return
     }
     var confirm by remember { mutableStateOf(false) }
-    val listState = key(s.folder, s.query) { rememberLazyListState() }
+    val listState = key(a, s.folder, s.query, s.serverQuery, s.oldest) { rememberLazyListState() }
     val letter = s.selected
+    val frame = remember(s.letters, s.query, s.serverQuery, s.oldest) {
+        MailFrame(s.letters, s.query, s.serverQuery, s.oldest)
+    }
+    val ordered = frame.rows
+    val selection = remember(a, s.folder, s.query, s.serverQuery, s.oldest) { InboxSelection() }
+    if (s.page != Page.Inbox) SideEffect { selection.clear() }
+    var confirmDelete by remember(a, s.folder, s.page, letter?.uid) { mutableStateOf(false) }
+    var panel by remember(a, s.folder, s.page) { mutableStateOf<MailDialog?>(null) }
+    val search = remember { FocusRequester() }
+    var typing by remember(s.page) { mutableStateOf(false) }
+    var focusSearch by remember(a, s.folder) { mutableStateOf(false) }
     fun back() {
         if (s.sending || s.moving || (s.busy && s.page == Page.Write)) return
         when (s.page) {
@@ -866,15 +1023,21 @@ internal fun Mailbox(
         )
     }
 
-    var commands by remember { mutableStateOf(false) }
-    if (commands && s.page == Page.Inbox) Commands(s) { commands = false }
-    Scaffold(
-        modifier = Modifier.imePadding().onPreviewKeyEvent {
-            if (s.page == Page.Inbox && !s.busy && it.isCtrlPressed && it.key == Key.K && it.type == KeyEventType.KeyDown) {
-                commands = true
-                true
-            } else false
+    DisposableEffect(s, panel, confirm, confirmDelete) {
+        s.alertSurface = panel == null && !confirm && !confirmDelete
+        onDispose { s.alertSurface = false }
+    }
+    panel?.let { MailOptions(it, s, a, monitoring, toggle) { next -> panel = next } }
+    MailKeyboard(s, a, frame, selection,
+        search = {
+            if (s.page != Page.Inbox) s.navigate(Page.Inbox)
+            focusSearch = true
         },
+        typing = { typing },
+        blocked = { panel != null || confirm || confirmDelete || dav || combined || copyFolders != null || scheduled || rules },
+        back = { back() }, show = { panel = it }, delete = { confirmDelete = true })
+    Scaffold(
+        modifier = Modifier.imePadding().previewMailKeys(s.page == Page.Write),
         topBar = {
             TopAppBar(
                 title = {
@@ -898,7 +1061,8 @@ internal fun Mailbox(
                     when (s.page) {
                         Page.Inbox -> {
                             Action(if (s.oldest) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                                if (s.oldest) "Neueste zuerst" else "Älteste zuerst") { s.oldest = !s.oldest }
+                                if (s.oldest) "Neueste zuerst" else "Älteste zuerst",
+                                !s.busy && !s.restoring && !s.sending && !s.moving) { s.toggleOrder() }
                             Action(Icons.Default.Refresh, "Aktualisieren", !s.busy) { s.refresh() }
                         }
                         Page.Reader -> if (letter != null) {
@@ -906,8 +1070,7 @@ internal fun Mailbox(
                             Action(Icons.AutoMirrored.Filled.DriveFileMove, "Verschieben", !s.busy) { s.showFolders(true) }
                         }
                         Page.Write -> {
-                            val enabled = !s.sending && !s.uncertain && !s.busy && recipients(s.to, s.cc, s.bcc) != null &&
-                            (s.body.isNotBlank() || s.uploads.isNotEmpty()) && s.subject.none { it.isISOControl() }
+                            val enabled = s.sendEnabled()
                             if (!s.cms) LaterButton(s, enabled)
                             TextButton({ s.send() }, enabled = enabled) { Text("Senden") }
                         }
@@ -955,9 +1118,16 @@ internal fun Mailbox(
                             TextButton({ s.navigate(Page.Setup) }, Modifier.padding(horizontal = 12.dp)) {
                                 Text("Konto hinzufügen")
                             }
+                        }
+                        if (accountTools != null) item {
+                            TextButton(accountTools, Modifier.padding(horizontal = 12.dp), enabled = !s.busy && access != null) {
+                                Text("Kontostatus")
+                            }
+                        }
+                        item {
                             ListItem(headlineContent = { Text("Kalender & Kontakte") },
                                 leadingContent = { Icon(Icons.Default.CalendarMonth, null) },
-                                modifier = Modifier.clickable { proposedContact = ""; dav = true })
+                                modifier = Modifier.clickable { proposedContact = null; dav = true })
                             ListItem(headlineContent = { Text("Geplanter Versand") },
                                 leadingContent = { Icon(Icons.Default.ScheduleSend, null) },
                                 modifier = Modifier.clickable { scheduled = true })
@@ -967,7 +1137,9 @@ internal fun Mailbox(
                             MonitorSettings(a, s.folders, monitoring, toggle)
                             ListItem(headlineContent = { Text("Offline lesen") },
                                 leadingContent = { Icon(Icons.Default.CloudDownload, null) },
-                                modifier = Modifier.clickable { copyMail = true })
+                                modifier = Modifier.clickable(enabled = !s.busy && access != null) {
+                                    copyFolders = s.beginMailCopy()
+                                })
                             FolderEditor(s)
                             HorizontalDivider()
                         }
@@ -995,10 +1167,18 @@ internal fun Mailbox(
                     }
                 }
                 Page.Inbox -> {
-                    OutlinedTextField(s.query, { s.query = it }, Modifier.fillMaxWidth().padding(12.dp),
+                    LaunchedEffect(s, a, s.folder, s.busy) { s.completeFolder() }
+                    LaunchedEffect(focusSearch) {
+                        if (focusSearch) {
+                            search.requestFocus()
+                            focusSearch = false
+                        }
+                    }
+                    OutlinedTextField(s.query, { s.query = it }, Modifier.fillMaxWidth().padding(12.dp)
+                        .focusRequester(search).onFocusChanged { typing = it.isFocused },
                         shape = CircleShape, singleLine = true,
                         placeholder = { Text("Absender oder Betreff") },
-                        leadingIcon = { Action(Icons.Default.Search, "Schnellzugriff", !s.busy) { commands = true } },
+                        leadingIcon = { Action(Icons.Default.Search, "Schnellzugriff", !s.busy) { panel = MailDialog.Commands } },
                         trailingIcon = { if (s.query.isNotEmpty()) Action(Icons.Default.Close, "Suche löschen") { s.query = "" } })
                     if (s.query.isNotBlank()) TextButton({ s.searchServer() }, enabled = !s.busy) {
                         Text("Server durchsuchen · auch Empfänger und Text")
@@ -1006,15 +1186,9 @@ internal fun Mailbox(
                     if (s.serverQuery.isNotEmpty()) TextButton({ s.refresh() }, enabled = !s.busy) {
                         Text("Suche „${s.serverQuery}“ beenden")
                     }
-                    val results = remember(s.letters, s.query, s.oldest) {
-                        s.letters.filter { matchesMail(it.from, it.subject, s.query) }
-                            .sortedBy { it.date }.let { if (s.oldest) it else it.reversed() }
-                    }
-                    InboxList(s, results, listState)
+                    InboxList(s, ordered, listState, selection)
                 }
                 Page.Reader -> if (letter != null) {
-                    val ordered = s.letters.filter { matchesMail(it.from, it.subject, s.query) }.sortedBy { it.date }
-                        .let { if (s.oldest) it else it.reversed() }
                     Column(Modifier.pointerInput(letter.uid, ordered) {
                         var distance = 0f
                         detectHorizontalDragGestures(onDragStart = { distance = 0f }, onDragEnd = {
@@ -1028,11 +1202,18 @@ internal fun Mailbox(
                         Text(letter.subject.ifBlank { "(Kein Betreff)" }, style = MaterialTheme.typography.headlineSmall)
                         Text(letter.from, color = MaterialTheme.colorScheme.primary)
                         Text(DateFormat.getDateTimeInstance().format(Date(letter.date)), style = MaterialTheme.typography.labelMedium)
-                        s.parsed?.from?.takeIf(::validRecipient)?.let { sender ->
-                            TextButton({ proposedContact = sender; collection = DavKind.Contact; dav = true }) { Text("Absender zu Kontakten hinzufügen") }
+                        s.parsed?.let { current ->
+                            MailCalendarCard(s, a, current, letter, files.access)
+                            AddCorrespondent(current, !s.busy && !s.sending && !s.moving) { person ->
+                                if (s.account == a && s.page == Page.Reader && s.parsed === current) {
+                                    proposedContact = person
+                                    collection = DavKind.Contact
+                                    dav = true
+                                }
+                            }
                         }
                         ReaderNavigation(s, a, letter, ordered)
-                        ReaderTools(s, letter)
+                        ReaderTools(s, letter, confirmDelete) { confirmDelete = it }
                         SnoozeControls(a, s.folder, letter, !s.busy) { s.navigate(Page.Inbox); s.refresh() }
                         Row {
                             Button({ s.write(letter) }, enabled = !s.busy) { Text("Antworten") }
@@ -1060,7 +1241,7 @@ internal fun Mailbox(
                             if (s.content.contains("S/MIME", true) && Smime.protectedBody(s.content)) {
                                 SmimeReader(a, s.content, message.from)
                             } else {
-                                PgpReader(a, s.content)
+                                PgpReader(a, s.content, message.from)
                                 RichReader(message.html, s.content, message.headers, message.files, message.inlineIds)
                             }
                         }
@@ -1172,21 +1353,6 @@ internal fun DocumentPickers(session: UiSession, unlocked: Boolean) {
     }
     LaunchedEffect(unlocked, session.pendingUri) {
         if (unlocked) session.pendingUri?.let(session::processDocument)
-    }
-}
-
-@Composable
-internal fun AddressField(label: String, value: String, enabled: Boolean, contacts: List<String>, change: (String) -> Unit) {
-    OutlinedTextField(value, change, Modifier.fillMaxWidth(), enabled = enabled,
-        label = { Text(label) }, singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-        isError = value.isNotBlank() && recipients(value, "", "") == null)
-    val boundary = maxOf(value.lastIndexOf(','), value.lastIndexOf(';')) + 1
-    val prefix = value.substring(boundary).trim()
-    if (enabled && prefix.length >= 2) {
-        contacts.asSequence().filter { it.contains(prefix, true) && !it.equals(prefix, true) }.take(4).toList().forEach { email ->
-            TextButton({ change(value.take(boundary) + (if (boundary > 0) " " else "") + email) }) { Text(email) }
-        }
     }
 }
 

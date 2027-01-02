@@ -72,6 +72,45 @@ test.describe('flags', () => {
     await expect.poll(() => flagsOf(mailbox, 'INBOX', 'Keys')).not.toContain(FLAGGED)
   })
 
+  for (const key of ['s', 'u']) {
+    test(`a delayed body response respects the ${key} shortcut pressed while opening unread mail`, async ({ mailbox, app }) => {
+      const subject = 'Delayed body ' + key
+      await mailbox.seed('INBOX', [{ subject, text: 'Confirmed delayed content' }])
+      await app.reload()
+      let resume!: () => void
+      const hold = new Promise<void>(resolve => { resume = resolve })
+      let pending = false
+      await app.route(/\/api\/message\/\d+\?folder=INBOX(&|$)/, async route => {
+        const response = await route.fetch()
+        pending = true
+        await hold
+        await route.fulfill({ response })
+      }, { times: 1 })
+      const item = row(app, subject)
+      try {
+        await expect(item).toHaveClass(/unread/)
+        await openRow(app, subject)
+        await expect.poll(() => pending).toBe(true)
+        await expect.poll(() => flagsOf(mailbox, 'INBOX', subject)).toContain(SEEN)
+        await app.locator('.message-view .message-subject').click()
+        await app.keyboard.press(key)
+        if (key === 's') await expect.poll(() => flagsOf(mailbox, 'INBOX', subject)).toContain(FLAGGED)
+      } finally {
+        resume()
+      }
+      await expect(app.locator('.message-view')).toContainText('Confirmed delayed content')
+      if (key === 's') {
+        await expect(item.getByRole('button', { name: 'Unstar' })).toBeVisible()
+        await expect(item).not.toHaveClass(/unread/)
+        expect(await flagsOf(mailbox, 'INBOX', subject)).toEqual(expect.arrayContaining([FLAGGED, SEEN]))
+      } else {
+        await expect.poll(() => flagsOf(mailbox, 'INBOX', subject)).not.toContain(SEEN)
+        await expect(item).toHaveClass(/unread/)
+        await expect(badge(app, 'Inbox')).toHaveText('1')
+      }
+    })
+  }
+
   test('a starred message seeded on the server shows as starred', async ({ mailbox, app }) => {
     await mailbox.seed('INBOX', [{ subject: 'Pre-starred', flags: [FLAGGED, SEEN] }])
     await app.reload()

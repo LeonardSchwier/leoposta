@@ -1,3 +1,5 @@
+import queuedDelivery from '../../docs/contracts/queued-delivery.json' with { type: 'json' }
+import formattedReply from '../../docs/contracts/formatted-reply.json' with { type: 'json' }
 import crypto from 'node:crypto'
 import { simpleParser } from 'mailparser'
 import { test, expect, TOKEN, accountBody } from './fixtures'
@@ -137,41 +139,67 @@ test('Reply: to the sender, "Re:", threaded headers, quoted original', async ({ 
 test('Reply to a formatted mail: the quote keeps bold, links and lists, the answer goes above it', async ({ app, mailbox, user }) => {
   const ext = await newRecipient('ext')
   const subject = unique('Formatted')
+  const { sender, original, answer, quoteLines } = formattedReply
+  const parent = `<fmt-${Date.now()}@example.test>`
+  const root = '<root@example.test>'
   await mailbox.seed('INBOX', [{
-    from: `Erika Muster <${ext.email}>`, to: user, subject,
-    text: 'The plan, see the document.',
-    html: '<p>The <b>plan</b>, see <a href="https://example.test/plan">the document</a>:</p>\n<ul><li>Monday</li><li>Tuesday</li></ul>' +
-      '<img src="https://example.test/pixel.gif" width="1" height="1"><blockquote>Earlier mail</blockquote>',
-    messageId: `<fmt-${Date.now()}@example.test>`
+    from: `${sender} <${ext.email}>`, to: user, subject,
+    text: original.plain, html: original.html, messageId: parent, references: root
   }])
   await app.reload()
   await openMessage(app, subject)
   await app.locator('.message-view').getByRole('button', { name: 'Reply', exact: true }).click()
   await waitSeeded(app)
   const editor = app.locator('.modal.compose #compose-body')
-  await expect(editor.locator('blockquote b')).toHaveText('plan')
+  await expect(editor.locator('blockquote b')).toHaveText(original.bold)
   await expect(editor.locator('blockquote li')).toHaveCount(2)
+  await expect(editor.locator('blockquote li')).toHaveText(original.items)
+  await expect(editor.locator('blockquote a')).toHaveText(original.link)
+  await expect(editor.locator('blockquote a')).toHaveAttribute('href', original.url)
+  await expect(editor.locator('blockquote blockquote')).toContainText(original.nested)
   await expect(editor.locator('img')).toHaveCount(0)
   await expect(editor).toBeFocused()
-  await app.keyboard.type('My answer.')
+  await app.keyboard.type(answer)
   await sendAndClose(app)
 
-  const [m] = await waitParsed(ext, 'INBOX')
-  expect(m.subject).toBe(`Re: ${subject}`)
-  expect(m.inReplyTo).toMatch(/^<fmt-/)
-  const html = String(m.html)
-  expect(html.indexOf('My answer.')).toBeGreaterThanOrEqual(0)
-  expect(html.indexOf('My answer.')).toBeLessThan(html.indexOf('<blockquote'))
-  expect(html).toContain('<b>plan</b>')
-  expect(html).toContain('href="https://example.test/plan"')
-  expect(html).toContain('<li>Monday</li>')
-  expect(html).not.toContain('pixel')
-  const text = m.text!.replace(/\r\n/g, '\n')
-  expect(text.startsWith('My answer.\n\nOn ')).toBe(true)
-  expect(text).toContain(`Erika Muster <${ext.email}> wrote:\n> The plan, see the document <https://example.test/plan>:`)
-  expect(text).toContain('> - Monday\n> - Tuesday')
-  expect(text).toContain('>> Earlier mail')
-  expect(text).not.toMatch(/^--$/m)
+  const delivered = await waitParsed(ext, 'INBOX')
+  expect(delivered).toHaveLength(1)
+  await sentPath(mailbox)
+  const copies = await waitParsed(mailbox, 'Sent')
+  expect(copies).toHaveLength(1)
+  const envelopes = await envelopesFor(`Re: ${subject}`)
+  expect(envelopes).toHaveLength(1)
+  expect(envelopes[0].to).toEqual([ext.email])
+  expect(delivered[0].messageId).toBeTruthy()
+  expect(copies[0].messageId).toBe(delivered[0].messageId)
+  for (const m of [...delivered, ...copies]) {
+    expect(m.subject).toBe(`Re: ${subject}`)
+    expect(addrs(m.from)).toEqual([user])
+    expect(addrs(m.to)).toEqual([ext.email])
+    expect(addrs(m.cc)).toEqual([])
+    expect(addrs(m.bcc)).toEqual([])
+    expect(m.inReplyTo).toMatch(/^<fmt-/)
+    expect(m.inReplyTo).toBe(parent)
+    expect(m.references).toEqual([root, parent])
+    const html = String(m.html)
+    expect(html.indexOf(answer)).toBeGreaterThanOrEqual(0)
+    expect(html.indexOf(answer)).toBeLessThan(html.indexOf('<blockquote'))
+    expect(html).toContain(`<b>${original.bold}</b>`)
+    expect(html).toContain(`href="${original.url}"`)
+    expect(html).toContain(`>${original.link}</a>`)
+    for (const item of original.items) expect(html).toContain(`<li>${item}</li>`)
+    expect(html).toContain(original.nested)
+    expect(html).not.toContain(original.excluded)
+    expect(html).not.toMatch(/<img\b/i)
+    expect(m.attachments).toHaveLength(0)
+    const text = m.text!.replace(/\r\n/g, '\n')
+    expect(text.startsWith(answer + '\n\nOn ')).toBe(true)
+    expect(text).toContain(`${sender} <${ext.email}> wrote:\n${quoteLines[0]}`)
+    expect(text).toContain(quoteLines.slice(1, 3).join('\n'))
+    expect(text.split('\n').filter(line => /^>+ \S/.test(line))).toEqual(quoteLines)
+    expect(text).not.toContain(original.excluded)
+    expect(text).not.toMatch(/^--$/m)
+  }
 })
 
 test('Forward of a formatted mail keeps its formatting below the forwarded header', async ({ app, mailbox, user }) => {
@@ -380,15 +408,17 @@ test('double-clicking Send sends exactly once', async ({ app, mailbox }) => {
 
 test.describe('offline', () => {
   test.use({ allowApiErrors: [[/ERR_INTERNET_DISCONNECTED/, /Failed to fetch/, /Failed to load/], { scope: 'test' }] })
-  test('compose offline: queued, then sent exactly once when back online', async ({ app, context }) => {
+  test('compose offline: queued, then sent exactly once when back online', async ({ app, context, mailbox, user }) => {
+    const { body, attachment, submissions } = queuedDelivery
+    const file = Buffer.from(attachment.text, 'utf8')
     const rcpt = await newRecipient()
     const subject = unique('Offline')
     await openCompose(app)
     await waitSeeded(app)
     await typeRecipients(app, 'to', rcpt.email)
-    await fillMessage(app, subject, 'Written on a train.')
-    await app.locator('.modal.compose input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Offline notes') })
-    await expect(app.locator('.attachment-chip')).toContainText('notes.txt')
+    await fillMessage(app, subject, body)
+    await app.locator('.modal.compose input[type=file]').setInputFiles({ name: attachment.name, mimeType: 'text/plain', buffer: file })
+    await expect(app.locator('.attachment-chip')).toContainText(attachment.name)
     await context.setOffline(true)
     await app.locator('.modal.compose').getByRole('button', { name: 'Send', exact: true }).click()
     await expect(app.locator('.modal.compose')).toHaveCount(0)
@@ -398,14 +428,44 @@ test.describe('offline', () => {
 
     await context.setOffline(false)
     await expect(app.getByTestId('toast')).toContainText('1 queued message sent')
-    const [m] = await waitParsed(rcpt, 'INBOX')
+    const received = await waitParsed(rcpt, 'INBOX')
+    expect(received).toHaveLength(1)
+    const [m] = received
     expect(m.subject).toBe(subject)
-    expect(m.text?.trim()).toBe('Written on a train.')
-    expect(m.attachments[0].content.toString()).toBe('Offline notes')
+    expect(m.text?.trim()).toBe(body)
+    expect(m.attachments[0].content.toString()).toBe(attachment.text)
+    const copy = await mailbox.waitFor('Sent', rows => rows.find(row => row.subject === subject), 40_000)
+    await sentPath(mailbox)
+    expect(copy.flags).toContain('\\Seen')
+    const sent = await simpleParser(copy.source ?? '', { skipHtmlToText: true })
     await expect(app.locator('.queue-badge')).toHaveCount(0)
     await context.setOffline(true)
     await context.setOffline(false)
     await settled(app)
-    expect(await envelopesFor(subject)).toHaveLength(1)
+    const envelopes = await envelopesFor(subject)
+    expect(envelopes).toHaveLength(1)
+    expect(envelopes).toHaveLength(submissions)
+    const [envelope] = envelopes
+    expect(envelope.from).toBe(user)
+    expect(envelope.to).toEqual([rcpt.email])
+    expect(m.messageId).toBeTruthy()
+    for (const message of [envelope.parsed, m, sent]) {
+      expect(message.messageId).toBe(m.messageId)
+      expect(message.subject).toBe(subject)
+      expect(addrs(message.from)).toEqual([user])
+      expect(addrs(message.to)).toEqual([rcpt.email])
+      expect(addrs(message.cc)).toEqual([])
+      expect(addrs(message.bcc)).toEqual([])
+      expect(message.text?.trim()).toBe(body)
+      expect(message.attachments).toHaveLength(1)
+      expect(message.attachments[0].filename).toBe(attachment.name)
+      expect(message.attachments[0].contentType).toBe('text/plain')
+      expect(message.attachments[0].content).toEqual(file)
+    }
+    expect(await rcpt.messages('INBOX')).toMatchObject([{ subject }])
+    const filed = (await mailbox.messages('Sent')).filter(row => row.subject === subject)
+    expect(filed).toHaveLength(1)
+    expect(filed[0].uid).toBe(copy.uid)
+    await expect(app.locator('.queue-badge')).toHaveCount(0)
   })
 })

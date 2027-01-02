@@ -1,19 +1,45 @@
 export const deviceStorageTests = [
+  'AlertDraftTest.inboxActionsAndSelectionSurviveAnAlert',
+  'AlertDraftTest.restoredAndVisibleEditorsWinOverNotificationTaps',
+  'AlertStorageTest.alertTicketsAreSingleUseAndRemovedWithTheirFolder',
+  'ContactImagesTest.chosenFilesBecomeBoundedJpegsWithWhiteBackground',
+  'ContactImagesTest.malformedOversizedAndPartialPicturesAreRejected',
+  'DeliveryTransferTest.accountCheckKeepsJobsDormantAndDoesNotResolveUncertainDeliveries',
   'DeliveryTransferTest.delayedDuplicateFailsTheRecoveryProofEvenWhenTheComposeDraftIsGone',
   'DeliveryTransferTest.persistedJobCanBeWithdrawnWithoutDelivery',
   'DeliveryTransferTest.schedulingAndUndoSurviveBothSidesOfOwnershipCommit',
   'DraftStoreTest.interruptedDeliveryRequiresReviewAndRetainsReplyAndFiles',
+  'NetworkJobsTest.deferredMailHasOneNetworkJobAndCanBeTakenBack',
+  'NetworkJobsTest.catchUpKeepsOnePeriodicNetworkJob',
+  'NetworkJobsTest.snoozeKeepsBothNetworkChecksUntilRemoved',
   'OfflineFlagsPersistenceTest.encryptedQueueSurvivesRestartAndIsAccountScoped',
   'OfflineTest.cachedMailIsBoundToCurrentAccountGeneration',
+  'OfflineTest.managedSelectionKeepsMailAndAttachmentsButRetiresTheOldCache',
   'OfflineTest.offlineMimeSurvivesReopeningWithinTheCurrentMailbox',
   'PgpStorageTest.secretIsBoundToOneAccountAndSurvivesReopening',
   'ScreensJourneyTest.launchChecksSetupBeforeSaving',
   'ScreensJourneyTest.contactCannotChangeRecipientsOfAnExistingDraft',
   'ScreensJourneyTest.composeRemovesAttachmentBeforeDiscard',
+  'ScreensJourneyTest.waitsForDeferredRowsBelowTheViewport',
+  'ScreensJourneyTest.waitsForFolderActionsBeforeCheckingStatus',
+  'ScreensJourneyTest.taskValidationTargetsTheActiveEditor',
+  'ScreensJourneyTest.setupTracksSystemLightAndDarkMode',
+  'ScreensJourneyTest.failedSnoozeDoesNotLeaveAWaitingRecord',
+  'VisibleReaderTest.rendersPngAttachmentAndClosesItsPreview',
+  'VisibleReaderTest.switchesToThePlainAlternativeAndBack',
+  'VisibleReaderTest.opensLocalConversationExplicitlyAndClosesIt',
+  'VisibleMarkdownTest.dismissesMarkdownThenReplacesOnlyTheSelectionWithFormattedSource',
   'SnoozeStateTest.encryptedStatePreservesSignedPackedIdentitiesAndAccountSeparation',
   'VaultTest.encryptedRoundTripAndRemoval',
   'VaultTest.nativeGenerationChange'
 ]
+
+export function clipboardFixture(avd, approved) {
+  if (typeof avd !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(avd) || approved !== avd) {
+    throw Error('Clipboard test requires LEOPOSTA_TEST_CLIPBOARD_AVD set to the name of the disposable test emulator')
+  }
+  return ['-e', 'pasteFixture', 'empty-avd']
+}
 
 export function verifyStorageResults(output) {
   const completed = new Set()

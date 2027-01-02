@@ -1,0 +1,89 @@
+{
+  "asOf": "2026-12-13T15:30:00Z",
+  "samples": [
+    {
+      "folder": "INBOX",
+      "internal": "2026-09-13",
+      "subject": "On the quarter boundary"
+    },
+    {
+      "folder": "INBOX",
+      "internal": "2026-09-12",
+      "subject": "Before the quarter"
+    },
+    {
+      "folder": "INBOX",
+      "internal": "2025-12-13",
+      "subject": "On the year boundary"
+    },
+    {
+      "folder": "INBOX",
+      "internal": "2025-12-12",
+      "subject": "Previous winter"
+    },
+    {
+      "folder": "Archive",
+      "internal": "2026-12-13",
+      "subject": "Archived today"
+    }
+  ],
+  "windows": [
+    {
+      "months": 0,
+      "archive": true,
+      "total": 5
+    },
+    {
+      "months": 12,
+      "archive": true,
+      "total": 4
+    },
+    {
+      "months": 3,
+      "archive": true,
+      "total": 2
+    },
+    {
+      "months": 3,
+      "archive": false,
+      "total": 1
+    },
+    {
+      "months": 0,
+      "archive": true,
+      "total": 5
+    }
+  ],
+  "cutoffs": [
+    {
+      "today": "2026-12-13",
+      "months": 3,
+      "first": "2026-09-13"
+    },
+    {
+      "today": "2026-12-13",
+      "months": 12,
+      "first": "2025-12-13"
+    },
+    {
+      "today": "2026-05-31",
+      "months": 3,
+      "first": "2026-02-28"
+    },
+    {
+      "today": "2024-05-31",
+      "months": 3,
+      "first": "2024-02-29"
+    },
+    {
+      "today": "2024-02-29",
+      "months": 12,
+      "first": "2023-02-28"
+    },
+    {
+      "today": "2026-12-31",
+      "months": 3,
+      "first": "2026-09-30"
+    }
+  ]
+}

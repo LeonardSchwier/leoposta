@@ -14,7 +14,9 @@ import org.pgpainless.encryption_signing.SigningOptions
 import org.pgpainless.key.protection.SecretKeyRingProtector
 import org.pgpainless.util.Passphrase
 
-internal class PgpResult(val text: String, val encrypted: Boolean, val signer: String?)
+internal class PgpResult(
+    val text: String, val encrypted: Boolean, val signer: String?, val addresses: List<String> = emptyList()
+)
 
 internal object PgpText {
     fun fingerprint(key: PGPKeyRing) = PGPainless.inspectKeyRing(key).fingerprint.toString()
@@ -44,7 +46,7 @@ internal object PgpText {
         try {
             val encryption = recipient?.let {
                 val info = PGPainless.inspectKeyRing(it)
-                require(info.isUsableForEncryption && info.emailAddresses.any { email -> email.equals(address, true) })
+                require(info.isUsableForEncryption && keyMailboxes(info.validUserIds).any { email -> email.equals(address, true) })
                 require(info.fingerprint.toString().equals(checkedFingerprint.trim().replace(" ", ""), true))
                 EncryptionOptions.encryptCommunications().addRecipient(it)
             }
@@ -86,7 +88,10 @@ internal object PgpText {
                 fingerprint(cert)
             } else null
             require(metadata.isEncrypted || signer != null)
-            return PgpResult(bytes.decodeToString(throwOnInvalidSequence = true), metadata.isEncrypted, signer)
+            val addresses = if (signer == null) emptyList() else {
+                keyMailboxes(PGPainless.inspectKeyRing(checkNotNull(cert)).validUserIds)
+            }
+            return PgpResult(bytes.decodeToString(throwOnInvalidSequence = true), metadata.isEncrypted, signer, addresses)
         } finally {
             phrase.clear()
         }

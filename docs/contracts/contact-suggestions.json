@@ -1,0 +1,43 @@
+{
+  "id": "compose.address-completion",
+  "limit": 8,
+  "contact": {
+    "name": "Jane Doe",
+    "addresses": [
+      "jane.work@example.test",
+      "jane.home@example.test"
+    ],
+    "query": "DOE"
+  },
+  "copy": {
+    "name": "Riley Summer",
+    "address": "riley.copy@example.test",
+    "query": "ley.co"
+  },
+  "blind": {
+    "name": "Kim Winter",
+    "address": "kim.private@example.test",
+    "query": "Win"
+  },
+  "literal": {
+    "address": "an@example.test",
+    "similar": "jan@example.test"
+  },
+  "first": "first@example.test",
+  "unselected": "other.book@example.test",
+  "crowd": {
+    "name": "Team Round",
+    "query": "Rou",
+    "addresses": [
+      "round1@example.test",
+      "round2@example.test",
+      "round3@example.test",
+      "round4@example.test",
+      "round5@example.test",
+      "round6@example.test",
+      "round7@example.test",
+      "round8@example.test",
+      "round9@example.test"
+    ]
+  }
+}
