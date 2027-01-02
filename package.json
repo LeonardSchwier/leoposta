@@ -41,7 +41,7 @@
     "@tauri-apps/cli": "^2.12.4",
     "@tsconfig/svelte": "^5.0.9",
     "@types/dompurify": "^3.0.5",
-    "@types/node": "^22.15.0",
+    "@types/node": "^26.6.12",
     "agentic-pdlc": "github:LeonardSchwier/agentic-pdlc#v1.2.0",
     "eslint": "10.17.0",
     "eslint-plugin-svelte": "3.24.1",
