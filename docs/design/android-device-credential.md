@@ -23,6 +23,14 @@ system dialog is still in front before confirming. The test runner must
 explicitly select an emulator and refuse a nonempty profile. Production code must not contain test accounts,
 test trust anchors or any way to skip the system lock.
 
+## No screen lock at all
+
+Android in a container can lack a lock screen of its own. The app then shows
+why it cannot ask and lets the owner continue without an app lock. The choice is
+a plain preference, excluded from backups. It is honoured only while Android
+reports no secure lock and is erased the next time the app sees one. It never
+skips an existing lock.
+
 ## Background mail on the same connection
 
 Finish the launcher journey by enabling the real monitoring service through

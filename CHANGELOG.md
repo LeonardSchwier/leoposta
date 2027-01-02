@@ -4,6 +4,9 @@ All notable changes. No tagged release has been published yet.
 
 ## Unreleased
 
+### Android app lock
+- The Android app no longer stops at "set up a device lock" when Android has no screen lock, for example in a container such as LeoOS. It says so in German or English, offers the lock settings and a retry, and lets the owner continue without an app lock. The choice can be taken back in the app and ends as soon as Android has a screen lock again. Devices with a screen lock behave as before.
+
 ### Security
 - S/MIME checks signatures and recipient certificates against locally imported revocation lists, including each intermediate authority. Import current lists in Settings → Accounts → S/MIME to verify signed mail and encrypt to other people. The app makes no automatic network requests to certificate issuers.
 - Locking an OpenPGP or S/MIME key clears events parsed from decrypted messages in that account. If an account password cannot be unlocked, local mail remains available and queued work waits for the password.

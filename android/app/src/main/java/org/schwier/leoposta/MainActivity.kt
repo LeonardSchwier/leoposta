@@ -32,6 +32,9 @@ class MainActivity : ComponentActivity() {
     private var prompt: CancellationSignal? = null
     private var loading: Job? = null
     private var writing by mutableStateOf(false)
+    private var warnNoLock by mutableStateOf(false)
+    private var openedWithoutLock by mutableStateOf(false)
+    private val appLock by lazy { AppLock.of(applicationContext) }
     private val service get() = Intent(this, MailMonitor::class.java)
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it && !accounts.isNullOrEmpty()) monitor(true) else notice("Benachrichtigungen sind deaktiviert.")
@@ -58,13 +61,15 @@ class MainActivity : ComponentActivity() {
                     Surface(Modifier.fillMaxSize()) {
                         Box(contentAlignment = Alignment.Center) {
                             if (writing) CircularProgressIndicator()
+                            else if (warnNoLock) NoLockScreen(appLockText(), ::lockSettings, ::unlock, ::continueWithoutLock)
                             else Button(onClick = ::unlock) { Text(status) }
                         }
                     }
                 }
             } else {
                 Leoposta(current, { addition -> update(current + addition.account, addition) },
-                    { a -> update(current - a) }, monitoring, ::toggle)
+                    { a -> update(current - a) }, monitoring, ::toggle,
+                    if (openedWithoutLock) ::requireLock else null)
             }
         }
     }
@@ -72,7 +77,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         monitoring = Vault.monitoring(this)
-        if (request.resume()) unlock()
+        val lockReturned = appLock.withoutLock && getSystemService(KeyguardManager::class.java).isDeviceSecure
+        if (lockReturned) {
+            appLock.requireAgain()
+            accounts = null
+        }
+        if (request.resume() || lockReturned) unlock()
     }
 
     override fun onStop() {
@@ -87,11 +97,12 @@ class MainActivity : ComponentActivity() {
     private fun unlock() {
         if (accounts != null || prompt != null || loading?.isActive == true || writing) return
         val lock = getSystemService(KeyguardManager::class.java)
-        if (!lock.isDeviceSecure) {
-            status = "Gerätesperre einrichten und erneut versuchen"
-            return
-        }
+        val gate = appLock.gate(lock.isDeviceSecure)
+        warnNoLock = gate == LockGate.Warn
+        openedWithoutLock = gate == LockGate.Open
         status = "Entsperren"
+        if (gate == LockGate.Open) loadAccounts()
+        if (gate != LockGate.Confirm) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             confirmDeviceCredential(lock)
             return
@@ -115,6 +126,22 @@ class MainActivity : ComponentActivity() {
             prompt = null
             status = "Entsperren fehlgeschlagen · Erneut versuchen"
         }
+    }
+
+    private fun lockSettings() {
+        if (!openLockSettings(this)) notice(appLockText().noSettings)
+    }
+
+    private fun continueWithoutLock() {
+        appLock.continueWithout(getSystemService(KeyguardManager::class.java).isDeviceSecure)
+        unlock()
+    }
+
+    private fun requireLock() {
+        appLock.requireAgain()
+        openedWithoutLock = false
+        accounts = null
+        unlock()
     }
 
     @Suppress("DEPRECATION")
